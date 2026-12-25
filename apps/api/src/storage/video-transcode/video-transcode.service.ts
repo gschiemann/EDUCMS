@@ -42,8 +42,14 @@ export const ACTIVE_TRANSCODE_STATUSES: TranscodeStatus[] = [
 export const TRANSCODE_STALE_MS = 3 * 60_000;
 /** Claims a job may use: the first run plus ONE re-queue after a stall. */
 export const TRANSCODE_MAX_ATTEMPTS = 2;
-/** A job no worker has claimed in this long is failed (every replica down, ffmpeg missing everywhere). */
+/**
+ * How long the whole queue may stand still before the videos waiting in it are
+ * given up: nobody can convert them (ffmpeg missing everywhere, conversions
+ * switched off). A queue that moves gives nobody up, however long it is.
+ */
 export const TRANSCODE_QUEUED_EXPIRY_MS = 24 * 60 * 60_000;
+/** An upload that stamped "converting" has queued its conversion long before this. */
+export const TRANSCODE_FORGOTTEN_AFTER_MS = 10 * 60_000;
 
 const DAY_MS = 24 * 60 * 60_000;
 /**
@@ -158,8 +164,11 @@ export class VideoTranscodeService {
     sourceUrl: string;
     sourceBytes: number | null;
   }): Promise<boolean> {
-    if (VideoTranscodeService.disabled()) return false;
     if (!input.tenantId || !input.assetId || !input.sourceUrl) return false;
+    if (VideoTranscodeService.disabled()) {
+      await this.settleUnqueued(input);
+      return false;
+    }
     try {
       const bytes = Number(input.sourceBytes);
       await this.prisma.client.videoTranscodeJob.createMany({
@@ -356,8 +365,15 @@ export class VideoTranscodeService {
   }
 
   /**
-   * Claim ONE queued job, oldest first. `FOR UPDATE SKIP LOCKED`: two replicas
-   * polling at the same instant claim two different rows, never the same one.
+   * Claim ONE queued job. Customers take turns: next is the oldest job of the
+   * organisation (a district and its schools are one) whose last conversion
+   * started longest ago, or that never had one. So one customer's twenty
+   * videos run in the order they were uploaded, with every other customer's
+   * next video in between, and nobody waits behind anybody else's backlog.
+   *
+   * `FOR UPDATE SKIP LOCKED`: two replicas polling at the same instant claim
+   * two different rows, never the same one — with two customers waiting, one
+   * from each.
    */
   async claimNext(owner: string): Promise<ClaimedTranscodeJob | null> {
     const rows = await this.prisma.client.$queryRawUnsafe<
@@ -379,9 +395,28 @@ export class VideoTranscodeService {
              "progress" = NULL,
              "attempts" = j."attempts" + 1
        WHERE j."id" = (
-         SELECT "id" FROM "video_transcode_jobs"
+         WITH RECURSIVE "org" AS (
+           -- Every location, with the account at the top of its tree.
+           SELECT "id" AS "tenant_id", "id" AS "org_id" FROM "tenants" WHERE "parent_id" IS NULL
+           UNION ALL
+           SELECT t."id", o."org_id" FROM "tenants" t JOIN "org" o ON t."parent_id" = o."tenant_id"
+         ), "served" AS (
+           -- When each organisation last had a conversion start.
+           SELECT "org_id", MAX("started_at") AS "served_at"
+             FROM "video_transcode_jobs" JOIN "org" USING ("tenant_id") GROUP BY "org_id"
+         ), "turn" AS (
+           -- place: a waiting job's position in its own organisation's line.
+           -- LEFT: a location outside every tree (bad data) is still converted.
+           SELECT "id", "served_at",
+                  ROW_NUMBER() OVER (PARTITION BY "org_id" ORDER BY "created_at" ASC) AS "place"
+             FROM "video_transcode_jobs"
+             LEFT JOIN "org" USING ("tenant_id")
+             LEFT JOIN "served" USING ("org_id")
+            WHERE "status" = 'queued'
+         )
+         SELECT "id" FROM "video_transcode_jobs" JOIN "turn" USING ("id")
           WHERE "status" = 'queued'
-          ORDER BY "created_at" ASC
+          ORDER BY "place", "served_at" ASC NULLS FIRST, "created_at"
           LIMIT 1
           FOR UPDATE SKIP LOCKED
        )
@@ -483,10 +518,12 @@ export class VideoTranscodeService {
 
   /**
    * Recover jobs whose worker died: a running job with no heartbeat for
-   * TRANSCODE_STALE_MS is re-queued ONCE, then failed (`stalled`); a job still
-   * queued after TRANSCODE_QUEUED_EXPIRY_MS is failed (`expired`). Every
-   * statement is a guarded state transition, safe on any number of replicas.
-   * A failed job never touches the asset: the original keeps serving.
+   * TRANSCODE_STALE_MS is re-queued ONCE, then failed (`stalled`). And give up
+   * (`expired`) the jobs that have waited TRANSCODE_QUEUED_EXPIRY_MS while no
+   * conversion started for anybody: there is no one left to run them. A long
+   * line is not that; as long as it moves, every job in it gets its turn.
+   * Every statement is a guarded state transition, safe on any number of
+   * replicas. A failed job never touches the asset: the original keeps serving.
    */
   async sweepStale(): Promise<{
     requeued: number;
@@ -532,6 +569,10 @@ export class VideoTranscodeService {
              "finished_at" = ${DB_NOW_UTC}
        WHERE "status" = 'queued'
          AND "created_at" < ${DB_NOW_UTC} - ($1 * INTERVAL '1 millisecond')
+         AND NOT EXISTS (
+           SELECT 1 FROM "video_transcode_jobs"
+            WHERE "started_at" > ${DB_NOW_UTC} - ($1 * INTERVAL '1 millisecond')
+         )
       `,
       TRANSCODE_QUEUED_EXPIRY_MS,
     );
@@ -555,18 +596,22 @@ export class VideoTranscodeService {
    * pipeline settles that stamp on its way out; the ones the stale sweep ends
    * above (`stalled`, `expired`) never reach that exit, so the worker settles
    * these right after a sweep that ended any (VideoTranscodePipeline
-   * `settlePendingVerdict`). Alert media is left out — it is never stamped.
+   * `settlePendingVerdict`), and looks again hourly for the few whose verdict
+   * was lost: the process ended first, or another write to the same JSON put
+   * the old stamp back. Alert media is left out — it is never stamped.
    * One job row per asset (unique `asset_id`), so a terminal job here means no
    * other job is coming for it. Bounded, and joined by primary key: cheap.
    */
   async finishedJobsWithPendingVerdict(
     limit = 50,
-  ): Promise<Array<{ id: string; tenantId: string; assetId: string; reason: string | null }>> {
+  ): Promise<
+    Array<{ id: string; tenantId: string; assetId: string; status: string; reason: string | null }>
+  > {
     const rows = await this.prisma.client.$queryRawUnsafe<
-      Array<{ id: string; tenantId: string; assetId: string; reason: string | null }>
+      Array<{ id: string; tenantId: string; assetId: string; status: string; reason: string | null }>
     >(
       `
-      SELECT j."id", j."tenant_id" AS "tenantId", j."asset_id" AS "assetId", j."reason"
+      SELECT j."id", j."tenant_id" AS "tenantId", j."asset_id" AS "assetId", j."status", j."reason"
         FROM "video_transcode_jobs" j
         JOIN "assets" a ON a."id" = j."asset_id" AND a."tenant_id" = j."tenant_id"
        WHERE j."status" IN ('done', 'skipped', 'failed')
@@ -578,6 +623,29 @@ export class VideoTranscodeService {
       Math.max(1, Math.min(500, Math.trunc(limit))),
     );
     return (rows || []).filter((r) => !!r?.assetId);
+  }
+
+  /**
+   * Videos stamped "converting" by an upload that never queued a conversion:
+   * the process ended between the two writes, or the database refused both the
+   * job and the correction (`settleUnqueued`). The worker queues them now.
+   */
+  async forgottenUploads(): Promise<
+    Array<{ tenantId: string; assetId: string; sourceUrl: string; sourceBytes: number | null }>
+  > {
+    return this.prisma.client.$queryRawUnsafe(
+      `
+      SELECT a."tenant_id" AS "tenantId", a."id" AS "assetId",
+             a."file_url" AS "sourceUrl", a."file_size" AS "sourceBytes"
+        FROM "assets" a
+       WHERE (a."processing_meta" -> 'screen' ->> 'pending') = 'true'
+         AND a."created_at" < ${DB_NOW_UTC} - ($1 * INTERVAL '1 millisecond')
+         AND NOT EXISTS (SELECT 1 FROM "video_transcode_jobs" j WHERE j."asset_id" = a."id")
+       ORDER BY a."created_at"
+       LIMIT 200
+      `,
+      TRANSCODE_FORGOTTEN_AFTER_MS,
+    );
   }
 
   /**

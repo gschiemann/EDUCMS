@@ -289,6 +289,7 @@ import {
 import { LazyPlayerZoneWidget, preloadPlayerRenderer } from './lazyRenderer';
 import { TemplateScaler } from './TemplateScaler';
 import { templateBackground } from '@/lib/template-background';
+import { resolveTemplateBrandColour, templateBrandVars } from '@/lib/template-brand';
 import { TemplateSlide } from './TemplateSlide';
 import { isTemplateSlideItem, templateSlideHeldByTouch, templateSlideIsTouch } from './templateSlideRules';
 // 2026-10-24 — the screen's effective time zone (manifest `timeZone`): the
@@ -302,6 +303,7 @@ import {
   withDefaultTimeZone,
   writeStoredTimeZone,
 } from './screenTimeZone';
+import { applyManifestBrandPalette } from './brandPalette';
 import { useTaurusPolyfills } from '@/components/player/TaurusPolyfills';
 import { resolveAssetUrl } from '@/lib/asset-cdn';
 // Pure, zero-runtime-dependency module (its only import is `import type`),
@@ -452,6 +454,7 @@ import {
 // 2026-09-01 — LED poster canvas rule (NovaStar TB posters). See posterCanvas.ts.
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
+import { cssStringValue } from '@/components/template-builder/css-string-value';
 import { StillThereNotice, TOUCH_NOTICE_SIZES, alertTakesScreen, useEndVisitOnAlert } from './touchVisitNotices';
 import { PAGE_ROTATION_MS, nextRotationPage, reconcilePageNav, reconcileRequestedPage, resolveActivePage, rotationKey } from './pageRotation';
 import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, analyticsTargetFor, navigatePage, startPage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
@@ -3927,6 +3930,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     typeof window === 'undefined' ? null : readStoredTimeZone(window.localStorage),
   );
   const [screenTimeZone, setScreenTimeZone] = useState<string | null>(screenTimeZoneRef.current);
+  // The organisation's brand colours (manifest `brandPalette`; brandPalette.ts).
+  // Set on the template's own box only, never on the page or the alert layer.
+  const [brandPalette, setBrandPalette] = useState<ReturnType<typeof applyManifestBrandPalette>>(null);
   // The completed apply record from the PREVIOUS document (this one came up
   // under its cover), until the telemetry POST has carried it.
   const updateEvidenceRef = useRef<UpdateEvidenceReport | null>(null);
@@ -8018,6 +8024,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           setScreenTimeZone(nextZone);
         }
       } catch { /* a zone is a nicety; the manifest apply is the point */ }
+      setBrandPalette((previous) => applyManifestBrandPalette(previous, manifest, !!em));
 
       // 2026-11-09 — does this tenant protect the on-screen Unpair with a
       // PIN (unpairPin.ts)? An emergency manifest never moves it. Persisted
@@ -11264,7 +11271,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                     // the same helper the stale-bundle auto-reload uses.
                     void reloadUnderCover('refresh-ws');
                   } catch (e) {
-                    console.warn(`[REFRESH_WEB ${corrId}] reload threw:`, (e as Error)?.message);
+                    console.warn(`[REFRESH_WEB ${corrId}] reload threw: ${(e as Error)?.message}`);
                   }
                 };
                 setTimeout(() => fireRefresh(0), delay);
@@ -14433,7 +14440,11 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     // (colour, gradient, image) is lib/template-background.ts, shared with the
     // editor canvas and Preview.
     const templatePaint = templateBackground(tpl);
-    const templateBg: React.CSSProperties = { background: templatePaint.base };
+    // The brand this template is drawn in, on its own box (TemplateScaler). The
+    // root holds the alert overlays too, so it only gets the resolved colour.
+    // Alert content takes no brand: its boards look as they always have.
+    const templateVars = playlist.isEmergency === true ? undefined : templateBrandVars(tpl.brandPalette) ?? templateBrandVars(brandPalette);
+    const templateBg: React.CSSProperties = { background: resolveTemplateBrandColour(templatePaint.base, templateVars) };
     const templateHoles = Object.entries(nativeHoles).filter(([slot, r]) => slot.startsWith('zone:') && r).map(([, r]) => r as NativeHoleRect);
     const templateHoleOpen = templateHoles.length > 0;
     const faceDefaultAlert = !!emergencyFaceStage && !!activeEmergency && playlist?.isEmergency === true && playlist.systemEmergencyLayout === true;
@@ -14556,6 +14567,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           onLayout={(scale, align) => { scalerLayoutRef.current = { scale, align }; }}
           backdrop={{ key: templatePaint.form, style: templatePaint.layer }}
           backdropHoles={templateHoleOpen ? templateHoles : undefined}
+          brandVars={templateVars}
         >
         {/* Render each zone with its live widget. Key by sceneTick on touch
             templates so idle-reset remounts widgets and clears local state. */}
@@ -14698,7 +14710,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             const r = _buildPlayerRules(fieldStyle);
             const fieldOnly = _buildPlayerFieldOnlyRules(fieldStyle);
             if (!r.length && !fieldOnly.length) continue;
-            const sel = `${_zoneSel} [data-field="${(fieldKey as string).replace(/"/g, '\\"')}"]`;
+            const sel = `${_zoneSel} [data-field="${cssStringValue(fieldKey as string)}"]`;
             if (r.length) _cssChunks.push(`${sel}, ${sel} *:not(svg):not(svg *) { ${r.join('; ')} }`);
             if (fieldOnly.length) _cssChunks.push(`${sel} { ${fieldOnly.join('; ')} }`);
           }
@@ -14977,6 +14989,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           <TouchNavOverlay
             template={touchNavigatedTemplate}
             defaultTimeZone={screenTimeZone}
+            brandPalette={brandPalette}
             onBack={() => setTouchNavigatedTemplate(null)}
           />
         )}
@@ -15286,6 +15299,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                   <TemplateSlide
                     template={(item as { template: any }).template}
                     screenTimeZone={screenTimeZone}
+                    brandPalette={playlist?.isEmergency === true ? false : brandPalette}
                     fitMode={canvasOverride.fitMode}
                     active={isActive}
                     onShown={markItemSucceeded}
@@ -17284,6 +17298,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         <TouchNavOverlay
           template={touchNavigatedTemplate}
           defaultTimeZone={screenTimeZone}
+          brandPalette={brandPalette}
           onBack={() => setTouchNavigatedTemplate(null)}
         />
       )}

@@ -2118,6 +2118,9 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       const inInput = isTypingTarget(e.target);
       const mod = e.metaKey || e.ctrlKey;
 
+      // Some browsers go back a page on Backspace: never out of the editor.
+      if (e.key === 'Backspace' && !inInput) e.preventDefault();
+
       // Ctrl/Cmd+S and Ctrl/Cmd+Shift+S: always swallowed — the browser's own
       // "Save page" dialog is never what the operator means inside the editor
       // — but acted on only below the two locks, like every other shortcut.
@@ -3596,6 +3599,7 @@ function BuilderBottomBar() {
               <label className="relative w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-slate-100" title="Text color" aria-label="Text color">
                 <Palette className="w-3.5 h-3.5 text-slate-600" />
                 <span
+                  data-template-brand="true"
                   className="absolute bottom-1 left-1.5 right-1.5 h-1 rounded-sm border border-slate-300"
                   style={{ background: curFieldStyle.color || '#1e293b' }}
                 />
@@ -3610,6 +3614,7 @@ function BuilderBottomBar() {
               <label className="relative w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-slate-100" title="Text background color" aria-label="Text background color">
                 <Paintbrush className="w-3.5 h-3.5 text-slate-600" />
                 <span
+                  data-template-brand="true"
                   className="absolute bottom-1 left-1.5 right-1.5 h-1 rounded-sm border border-slate-300"
                   style={{ background: curFieldStyle.backgroundColor || 'transparent' }}
                 />
@@ -3672,9 +3677,8 @@ function BuilderBottomBar() {
                     id={popoverId('text')}
                     className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-xl shadow-xl px-2 py-1.5 flex items-center gap-1 whitespace-nowrap"
                   >
-                    {/* Brand-color presets — resolve to the per-template brand kit
-                        (BuilderCanvas scopes --brand-primary / --brand-accent to
-                        [data-template-canvas]). Stored as the literal CSS var string
+                    {/* Brand-color presets — resolve where the template is drawn
+                        (lib/template-brand.ts). Stored as the literal CSS var string
                         so a brand recolor live-updates every field that picked it.
                         Satisfies the Editability Standard's "Brand primary / accent"
                         requirement on every color field. */}
@@ -3683,6 +3687,7 @@ function BuilderBottomBar() {
                       () => setFieldStyleProp('color', 'var(--brand-primary)'),
                       <span
                         className="w-3.5 h-3.5 rounded-full border border-slate-300"
+                        data-template-brand="true"
                         style={{ background: 'var(--brand-primary, #4f46e5)' }}
                       />,
                       false,
@@ -3693,6 +3698,7 @@ function BuilderBottomBar() {
                       () => setFieldStyleProp('color', 'var(--brand-accent)'),
                       <span
                         className="w-3.5 h-3.5 rounded-full border border-slate-300"
+                        data-template-brand="true"
                         style={{ background: 'var(--brand-accent, #ec4899)' }}
                       />,
                       false,
@@ -3796,6 +3802,7 @@ function BuilderBottomBar() {
               <label className="relative w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-slate-100" title="Text color" aria-label="Text color">
                 <Palette className="w-3.5 h-3.5 text-slate-600" />
                 <span
+                  data-template-brand="true"
                   className="absolute bottom-1 left-1.5 right-1.5 h-1 rounded-sm border border-slate-300"
                   style={{ background: cfg.color || '#1e293b' }}
                 />

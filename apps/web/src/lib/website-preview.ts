@@ -13,6 +13,8 @@
  *     `file:`, `ftp:`, relative paths, scheme-less text;
  *   - a URL that carries a username or password (`https://user:secret@host`):
  *     a credential must never be handed to a third party;
+ *   - a URL that carries a key in its query or fragment (`?token=…`,
+ *     `#access_token=…`, a JSON Web Token): the link to a private dashboard;
  *   - a host that only exists inside someone's own network — `localhost`,
  *     loopback, RFC 1918 ranges, link-local (`169.254.x.x`, the cloud
  *     metadata address), CGNAT, `*.local`, `*.internal`, single-label names
@@ -21,7 +23,8 @@
  *     disclosed.
  *
  * What it cannot catch, honestly: a PUBLIC hostname that merely RESOLVES to a
- * private address (e.g. `127.0.0.1.nip.io`). A browser has no DNS to ask.
+ * private address (e.g. `127.0.0.1.nip.io`) — a browser has no DNS to ask —
+ * and a key that is part of the path (`/share/9f3c…`), which looks like any id.
  *
  * THE KEY IS THE STORED STRING, UNTOUCHED. `new URL(x).toString()` would add a
  * trailing slash to a bare origin and drop a fragment, and mshots caches by
@@ -72,6 +75,23 @@ function isNonPublicHost(hostname: string): boolean {
   return PRIVATE_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
 }
 
+/** A parameter whose name says that its value is a key. */
+const KEY_ANYWHERE = /token|secret|passw|signature|credential|apikey|authkey|session/;
+const KEY_WORD = /^(key|auth|sig|sid|pwd|pass|code|pin|otp|jwt)$/;
+const WEB_TOKEN = /^eyJ[\w-]+\.[\w-]+\./;
+
+function namesAKey(name: string): boolean {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/);
+  return KEY_ANYWHERE.test(name.toLowerCase()) || words.some((word) => KEY_WORD.test(word));
+}
+
+/** True when the query or the fragment (also `#/page?token=…`) holds a key. */
+function carriesKey(url: URL): boolean {
+  const fragment = url.hash.slice(1);
+  return [url.search, fragment.slice(fragment.indexOf('?') + 1)].some((part) =>
+    Array.from(new URLSearchParams(part)).some(([name, value]) => namesAKey(name) || WEB_TOKEN.test(value)));
+}
+
 /**
  * The screenshot URL for a website, or `null` when this URL must not be sent
  * to the screenshot service (see the file header for what that covers).
@@ -92,5 +112,6 @@ export function websitePreviewUrl(value: string | null | undefined): string | nu
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
   if (url.username || url.password) return null;
   if (isNonPublicHost(url.hostname)) return null;
+  if (carriesKey(url)) return null;
   return `${SCREENSHOT_ENDPOINT}${encodeURIComponent(raw)}?w=640&h=360`;
 }

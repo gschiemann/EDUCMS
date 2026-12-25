@@ -181,8 +181,9 @@ async function agree(page: Page) {
   await conflictPrompt(page).getByRole('button', { name: /^(Replace|Keep both|Keep them all)$/ }).click();
 }
 
-async function openDialog(page: Page) {
-  await page.getByRole('button', { name: 'Add screens', exact: true }).click();
+async function openDialog(page: Page, by: 'click' | 'keyboard' = 'click') {
+  const button = page.getByRole('button', { name: 'Add screens', exact: true });
+  await (by === 'keyboard' ? button.press('Enter') : button.click());
   await expect(dialog(page)).toBeVisible();
 }
 
@@ -280,7 +281,8 @@ test.describe('Add screens — no hidden selection', () => {
     test(`leaving with ${exit} forgets the search and the picks`, async ({ page }) => {
       test.setTimeout(120_000);
       const h = await openWorkspace(page);
-      await openDialog(page);
+      // By the keyboard: Safari gives a clicked button no focus to return.
+      await openDialog(page, 'keyboard');
       const search = dialog(page).getByPlaceholder('Search individual screens…');
       await search.fill('Lobby');
       await screenCard(page, 'Lobby').click();

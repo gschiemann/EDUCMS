@@ -37,6 +37,7 @@ import {
   resolveUploadFormat,
   type ScreenStampJson,
 } from '@cms/api-types';
+import { mediaInputArgs, withoutReaderList } from '../storage/media-input';
 import {
   parseProbe,
   screenCompatibilityIssues,
@@ -172,9 +173,16 @@ export interface ContentEvidence {
 export const READ_FAILURE =
   /stream ends prematurely|error reading http response|connection (?:refused|reset|timed out)|operation timed out|timed out|server returned|http error|failed to resolve|name or service not known|nodename nor servname|network is unreachable|no route to host|input\/output error|i\/o error|broken pipe|\btls\b|\bssl\b|certificate|protocol not found|will reconnect/i;
 
-/** The bytes are not a media container ffmpeg can open, or hold nothing it can decode. */
+/**
+ * The bytes are not a media container ffmpeg can open, or hold nothing it can
+ * decode. "Format not on whitelist" is the same answer about a kind of file the
+ * tools do not read here (media-input.ts): one that names other files instead of
+ * holding a picture or a sound. Its counterpart, "Protocol … not on whitelist",
+ * is about our own storage address, never about the file: it is not here, so it
+ * refuses nothing.
+ */
 export const NOT_MEDIA =
-  /invalid data found when processing input|moov atom not found|ebml header parsing failed|could not find codec parameters|cannot determine format of input|does not contain any stream|unknown format|detected only with low score/i;
+  /invalid data found when processing input|moov atom not found|ebml header parsing failed|could not find codec parameters|cannot determine format of input|does not contain any stream|unknown format|detected only with low score|format not on whitelist/i;
 
 /** The data stops before the container's index says it does (a cut-off upload). */
 export const ENDS_EARLY =
@@ -273,8 +281,7 @@ export function buildTailDecodeArgs(
     '-threads',
     '2',
     ...(seekS > 0 ? ['-ss', seekS.toFixed(3)] : []),
-    '-i',
-    input,
+    ...mediaInputArgs(input),
     ...video,
     '-frames:v',
     '1',
@@ -827,7 +834,7 @@ function oneLine(s: string): string {
 /** ffmpeg's lines for a log: no object addresses, no input URL, one line, capped. */
 export function toolLines(stderr: string): string {
   return oneLine(
-    String(stderr)
+    withoutReaderList(String(stderr))
       .replace(/ @ 0x[0-9a-f]+/gi, '')
       .replace(/https?:\/\/\S+/g, '<input>'),
   );

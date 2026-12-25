@@ -34,6 +34,7 @@ import {
 import { readFileSync } from 'fs';
 import * as path from 'path';
 import { readScreenStamp, withheldFromScreens } from '@cms/api-types';
+import { MEDIA_READERS } from '../storage/media-input';
 import { parseProbe, planTranscode } from '../storage/video-transcode/transcode-profile';
 
 const run = (over: Partial<ToolRun>): ToolRun => ({
@@ -93,6 +94,11 @@ const GOOD_FILE_DROPPED_READ_2 =
 /** A14: a video track with no frames, decoded from the start. */
 const ZERO_FRAME_TRACK =
   "[in#0/mov,mp4,m4a,3gp,3g2,mj2 @ 0x74cf020000] Could not find codec parameters for stream 0 (Video: h264 (avc1 / 0x31637661), none, 640x360): unspecified pixel format\nConsider increasing the value for the 'analyzeduration' (0) and 'probesize' (5000000) options\n[vf#0:0 @ 0x7bd7088000] Cannot determine format of input 0:0 after EOF\n";
+/** 2026-12-25: a file whose reader is not on the list of media-input.ts. The tool prints the whole list back. */
+const READER_NOT_LISTED = `[concat @ 0x74a0c30000] Format not on whitelist '${MEDIA_READERS.join(',')}'\nhttp://127.0.0.1:55480/concat-rel.mp4: Invalid argument\n`;
+/** A mistake of OURS: the protocols did not fit our own storage address (a good MP4). */
+const PROTOCOL_NOT_LISTED =
+  "[http @ 0x79bb003e80] Protocol 'http' not on whitelist 'file'!\nhttp://127.0.0.1:1/x.mp4: Invalid argument\n";
 const ONE_FRAME =
   '#tb 0: 1/25\n#media_type 0: video\n#codec_id 0: rawvideo\n#dimensions 0: 1280x720\n#sar 0: 1/1\n0,         62,         62,        1,  1382400, 0x8a6f7a1b\n';
 
@@ -121,6 +127,11 @@ describe('video: ffprobe', () => {
       [
         'a ZIP named .mp4 (exit 1, invalid data)',
         run({ exitCode: 1, stderr: ZIP_INVALID }),
+        'not-video',
+      ],
+      [
+        'a file that only names other files: its reader is not on the list',
+        run({ exitCode: 1, stderr: READER_NOT_LISTED, stdout: '{\n\n}\n' }),
         'not-video',
       ],
       [
@@ -214,6 +225,10 @@ describe('video: ffprobe', () => {
       ],
       ['ffprobe ran out of time', run({ exitCode: null, timedOut: true })],
       [
+        'the protocols did not fit our own storage address',
+        run({ exitCode: 1, stderr: PROTOCOL_NOT_LISTED, stdout: '{\n\n}\n' }),
+      ],
+      [
         'exit 1 with a message we do not recognise',
         run({ exitCode: 1, stderr: 'something unexpected\n' }),
       ],
@@ -246,6 +261,16 @@ describe('video: ffprobe', () => {
           run({ exitCode: 1, stderr: `${SERVER_5XX}${MOOV_NOT_FOUND}` }),
         ).done?.status,
       ).toBe('unknown');
+    });
+  });
+
+  it('the logged reason says what happened, without the list of every reader', () => {
+    expect(
+      videoProbeStep(run({ exitCode: 1, stderr: READER_NOT_LISTED })).done,
+    ).toEqual({
+      status: 'bad',
+      reason: 'not-video',
+      detail: '[concat] Format not on whitelist <input> Invalid argument',
     });
   });
 
@@ -350,6 +375,10 @@ describe('video: ffprobe', () => {
       'warning',
       '-threads',
       '2',
+      '-protocol_whitelist',
+      'https,tls,tcp,httpproxy',
+      '-format_whitelist',
+      MEDIA_READERS.join(','),
       '-i',
       'https://x/y.mp4',
       '-map',
@@ -482,6 +511,10 @@ describe('video: the end-of-file check', () => {
       '2',
       '-ss',
       '2.500',
+      '-protocol_whitelist',
+      'https,tls,tcp,httpproxy',
+      '-format_whitelist',
+      MEDIA_READERS.join(','),
       '-i',
       'https://x/y.mp4',
       '-map',
@@ -576,6 +609,9 @@ describe('audio: ffprobe must find an audio stream', () => {
     expect(
       classifyAudioProbe(run({ exitCode: 1, stderr: ZIP_INVALID })),
     ).toEqual(expect.objectContaining({ status: 'bad', reason: 'not-audio' }));
+    expect(
+      classifyAudioProbe(run({ exitCode: 1, stderr: READER_NOT_LISTED })),
+    ).toEqual(expect.objectContaining({ status: 'bad', reason: 'not-audio' }));
     expect(classifyAudioProbe(run({ stdout: probeJson([H264]) }))).toEqual(
       expect.objectContaining({ status: 'bad', reason: 'not-audio' }),
     );
@@ -586,6 +622,10 @@ describe('audio: ffprobe must find an audio stream', () => {
     ).toBe('unknown');
     expect(
       classifyAudioProbe(run({ exitCode: null, spawnError: 'ENOENT' })).status,
+    ).toBe('unknown');
+    expect(
+      classifyAudioProbe(run({ exitCode: 1, stderr: PROTOCOL_NOT_LISTED }))
+        .status,
     ).toBe('unknown');
     expect(
       classifyAudioProbe(

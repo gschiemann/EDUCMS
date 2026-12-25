@@ -96,7 +96,7 @@ export const VENUEOS_WIDGET_CAPABILITIES: WidgetCapability[] = [
   {
     key: 'WEATHER',
     kind: 'live',
-    does: 'Live local weather (Open-Meteo, free, no key). Auto-fetches.',
+    does: 'Live local weather (MET Norway, free, no key). Auto-fetches.',
     needs: 'config.location = the venue\'s city, US ZIP, or "lat,lng". WITHOUT it the widget shows a dash and no weather. Always seed the venue\'s location.',
   },
   {

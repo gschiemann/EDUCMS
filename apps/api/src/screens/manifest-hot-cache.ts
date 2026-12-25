@@ -294,6 +294,12 @@ export const MANIFEST_FED_MODELS = new Set([
     // (a proven stutter, an operator's "Try full quality again") — never
     // telemetry-frequency.
     'ScreenPlaybackDemotion',
+    // The organisation's brand colours (2026-12-25). A template's "Brand
+    // primary" / "Brand accent" are drawn from the manifest's `brandPalette`
+    // (screens/manifest-brand.ts), so new colours must reach the screens on
+    // their next poll, not after the 30-minute armed TTL. Written only when
+    // someone saves their brand, never by a screen.
+    'TenantBranding',
 ]);
 
 /**

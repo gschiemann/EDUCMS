@@ -27,6 +27,7 @@ import { X as XIcon, Volume2, VolumeX } from 'lucide-react';
 // from the shared lazy island instead. See app/player/lazyRenderer.ts.
 import { LazyTouchZoneWidget } from '@/app/player/lazyRenderer';
 import { withDefaultTimeZone } from '@/app/player/screenTimeZone';
+import { ownTemplateBrandVars, templateBrandVars } from '@/lib/template-brand';
 
 type TouchOverlayShape =
   | { kind: 'iframe'; url: string }
@@ -268,6 +269,7 @@ export function TouchNavOverlay({
   onBack,
   idleReturnMs = 90_000,
   defaultTimeZone = null,
+  brandPalette = null,
 }: {
   template: any;
   onBack: () => void;
@@ -281,6 +283,8 @@ export function TouchNavOverlay({
    * of their own — the same rule the main template gets (screenTimeZone.ts).
    */
   defaultTimeZone?: string | null;
+  /** The organisation's brand colours, for a template with no brand of its own (`brandKit`, from GET /templates/:id/playback). */
+  brandPalette?: object | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -445,6 +449,7 @@ export function TouchNavOverlay({
               transform: `translate(-50%, -50%) scale(${scale})`,
               transformOrigin: 'center center',
               ...bgStyle,
+              ...(ownTemplateBrandVars(template?.brandKit) ?? templateBrandVars(brandPalette)),
             }}
           >
             {zones

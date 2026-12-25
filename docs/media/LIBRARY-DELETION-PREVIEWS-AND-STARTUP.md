@@ -38,13 +38,16 @@ It is **not** sent, and the tile shows a labelled globe instead, for:
 
 - anything that is not an absolute `http(s)` URL;
 - a URL with a username or password;
+- a URL with a key in its query or fragment (`?token=…`, `?api_key=…`,
+  `#access_token=…`, a JSON Web Token), as the link to a private dashboard has;
 - `localhost`, loopback, `10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`,
   CGNAT (`100.64/10`), multicast/reserved, any IPv6 literal, `*.local`,
   `*.internal`, `*.lan`, `*.localdomain`, `*.home.arpa`, `*.intranet`, `*.corp`,
   `*.home`, and single-label names such as `http://intranet/`.
 
 It cannot catch a public hostname that merely resolves to a private address
-(for example `127.0.0.1.nip.io`); a browser has no DNS to ask.
+(for example `127.0.0.1.nip.io`; a browser has no DNS to ask), or a key that is
+part of the path.
 
 A screenshot the service is still taking fails to load. The thumbnail retries
 three times, 1.5 s, 3 s and 4.5 s apart, then shows the labelled globe. Timers

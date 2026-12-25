@@ -66,3 +66,13 @@ export function RenderSurfaceProvider({
 export function useRenderSurface(): RenderSurface {
   return useContext(RenderSurfaceContext);
 }
+
+/**
+ * Is the slide this widget is in on the glass? False only for a template slide
+ * of a mixed playlist that waits for its turn: it is mounted, hidden, while the
+ * item before it plays (player/TemplateSlide.tsx). A page that runs its own
+ * scripts starts with its turn, as a web page in a playlist does.
+ */
+const OnGlassContext = createContext(true);
+export const OnGlassProvider = OnGlassContext.Provider;
+export const useOnGlass = (): boolean => useContext(OnGlassContext);

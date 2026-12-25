@@ -20,6 +20,7 @@ import {
   resolveSchemeSlot,
   rgbToHex,
 } from './ooxml';
+import { expectLinear } from '../../../test/linear-time';
 
 /**
  * The DEFAULT (map) parser the PPTX code used before the ordered view
@@ -55,6 +56,12 @@ describe('ooxml — the ordered view reproduces the map view exactly', () => {
 
   it.each(samples)('%s', (_name, xml) => {
     expect(parseXml(xml).map).toEqual(referenceMapParser.parse(xml));
+  });
+
+  it.each(['<e/>', '<e>x</e>', '<e a="1"/>'])('reads any number of siblings of one name in proportion to the text: %s', async (piece) => {
+    const three = `<r>${piece.repeat(3)}<f/>${piece.repeat(2)}</r>`;
+    expect(parseXml(three).map).toEqual(referenceMapParser.parse(three));
+    await expectLinear((size) => `<r>${piece.repeat(size / piece.length)}</r>`, parseXml);
   });
 
   it('keeps document order, which the map view provably cannot', () => {

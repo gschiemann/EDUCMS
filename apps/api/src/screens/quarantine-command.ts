@@ -47,7 +47,7 @@ export async function publishClearUpdateQuarantine(
     await deps.redis.publish(`tenant:${screen.tenantId}`, signed);
     return true;
   } catch (e) {
-    console.warn(`[clear-quarantine ${opts.corrId}] redis publish failed for ${screen.id}:`, (e as Error).message);
+    console.warn(`[clear-quarantine ${opts.corrId}] redis publish failed for ${screen.id}: ${(e as Error).message}`);
     return false;
   }
 }

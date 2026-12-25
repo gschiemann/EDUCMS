@@ -544,7 +544,8 @@ export const APP_REGISTRY: AppDefinition[] = [
       widgetType: 'WEBPAGE',
       defaultConfig: {
         url: toGoogleSlidesEmbedUrl(str(v, 'url'), { loop: bool(v, 'loop', true), delayMs: num(v, 'delaySeconds', 5) * 1000 }),
-        staticMode: true, // publish-to-web embeds are plain iframes; skip the interactive JS pass-through
+        // The deck plays in a frame of its own (GoogleSlidesDeck); this is for the still page a screen shows when it cannot.
+        staticMode: true,
       },
     }),
     // `/embed` only appears when toGoogleSlidesEmbedUrl actually matched a
@@ -812,7 +813,7 @@ export const APP_REGISTRY: AppDefinition[] = [
     icon: 'Cloud',
     category: 'weather',
     frictionTier: 'instant',
-    blurb: 'Live current-conditions weather — free, no API key (Open-Meteo).',
+    blurb: 'Live local weather — free, no API key (MET Norway).',
     defaultSize: { w: 28, h: 22 },
     configSchema: [
       { key: 'location', label: 'City or ZIP code', type: 'text', placeholder: 'Springfield, IL or 62704', help: 'You can also paste exact coordinates as "lat,lng" if you have them.', required: true },

@@ -1082,7 +1082,7 @@ export function dispatchDisplayControl(
     // of what the device did with an operator's click.
     nativeCall<string>('displayApply', toDeviceActionJson(cmd))
       .then((res) => {
-        console.log(`[display ${corrId}] ${via} ${cmd.action} →`, res);
+        console.log(`[display ${corrId}] ${via} ${cmd.action} → ${res}`);
         try {
           onDeviceVerdict?.({ raw: typeof res === 'string' ? res : null });
         } catch {
@@ -1091,7 +1091,7 @@ export function dispatchDisplayControl(
       })
       .catch((e) => {
         const message = (e as Error)?.message;
-        console.warn(`[display ${corrId}] ${via} ${cmd.action} bridge call failed:`, message);
+        console.warn(`[display ${corrId}] ${via} ${cmd.action} bridge call failed: ${message}`);
         try {
           onDeviceVerdict?.({ raw: null, error: message ?? 'bridge call failed' });
         } catch {
@@ -1100,7 +1100,7 @@ export function dispatchDisplayControl(
       });
     return { status: 'sent', action: cmd.action };
   } catch (e) {
-    console.warn(`[display ${corrId}] ${via} handler threw:`, (e as Error)?.message);
+    console.warn(`[display ${corrId}] ${via} handler threw: ${(e as Error)?.message}`);
     return { status: 'dropped', reason: 'threw' };
   }
 }

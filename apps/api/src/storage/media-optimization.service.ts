@@ -4,7 +4,9 @@ import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import sharp from 'sharp';
+import { openPicture } from '../common/draw-svg';
+import sharp from '../common/sharp';
+import { mediaInputArgs } from './media-input';
 
 /**
  * Result of an optimization pass. When nothing was done (unsupported type,
@@ -251,7 +253,8 @@ export class MediaOptimizationService {
     try {
       // First read metadata so we can record dimensions for processingMeta —
       // this is a cheap header parse, sharp does NOT decode the whole image.
-      meta = await sharp(buffer, { failOn: 'none' }).metadata();
+      const picture = await openPicture(buffer);
+      meta = picture.meta;
       const origW = typeof meta.width === 'number' ? meta.width : undefined;
       const origH = typeof meta.height === 'number' ? meta.height : undefined;
       const originalDimensions = origW && origH ? { w: origW, h: origH } : undefined;
@@ -269,7 +272,7 @@ export class MediaOptimizationService {
         return { ...passthrough(), originalDimensions, ...source() };
       }
 
-      let pipeline = sharp(buffer, { failOn: 'none' }).rotate();
+      let pipeline = sharp(picture.bytes, { failOn: 'none' }).rotate();
       if (needsResize) {
         // rotate() bakes EXIF into pixels before resize, so use the resulting
         // orientation for the rectangle (orientations 5–8 swap the axes).
@@ -351,10 +354,10 @@ export class MediaOptimizationService {
       buffer, mimeType, ext, optimized: false, originalBytes: buffer.length, finalBytes: buffer.length,
     });
     if (buffer.length < this.IMAGE_MIN_BYTES) return unchanged();
-    const { pages } = await sharp(buffer, { failOn: 'none' }).metadata();
-    if (isAnimatedImage(buffer, pages)) return unchanged();
+    const { bytes, meta } = await openPicture(buffer);
+    if (isAnimatedImage(buffer, meta.pages)) return unchanged();
 
-    const pipeline = sharp(buffer, { failOn: 'none' })
+    const pipeline = sharp(bytes, { failOn: 'none' })
       .rotate() // honor EXIF orientation, then strip metadata
       .resize({
         width: this.IMAGE_MAX_DIM,
@@ -405,7 +408,7 @@ export class MediaOptimizationService {
       await fs.writeFile(inPath, buffer);
       await this.runFfmpeg([
         '-y',
-        '-i', inPath,
+        ...mediaInputArgs(inPath),
         // Scale down to max height, preserve aspect, keep dims even (-2).
         '-vf', `scale=-2:'min(${this.VIDEO_MAX_HEIGHT},ih)'`,
         '-c:v', 'libx264',

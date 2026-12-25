@@ -35,6 +35,7 @@ jest.mock('./ai-providers', () => {
 });
 import { dispatchAi } from './ai-providers';
 import { resolveAiHourlyCap } from './ai-hourly-cap';
+import { expectLinear, HTML_SHAPES, repeatTo } from '../../test/linear-time';
 const dispatchMock = dispatchAi as unknown as jest.Mock;
 
 // ── In-memory Prisma stub ───────────────────────────────────────────
@@ -570,6 +571,19 @@ describe('AiService — Slice 1d inline rewrite', () => {
     expect(sanitizeRewriteText('Hello <b>hi</b> <span onclick="x()">y</span>', 'rich')).toBe('Hello <b>hi</b> <span>y</span>');
     expect(sanitizeRewriteText('<div class="evil">x</div>', 'rich')).toBe('x'); // div not whitelisted
   });
+
+  it('sanitizeRewriteText: tags in tags in tags leave no tag but the whitelisted ones', () => {
+    const nested = `${'<'.repeat(40)}${'p>'.repeat(40)}`;
+    expect(sanitizeRewriteText(nested, 'plain')).not.toMatch(/<[a-z/]/i);
+    expect(sanitizeRewriteText(nested, 'rich')).not.toMatch(/<[a-z/]/i);
+  });
+
+  it.each([...HTML_SHAPES, ['quotes', (size: number) => `${repeatTo('"', size)}x`] as const])(
+    'sanitizeRewriteText costs in proportion to its size: %s',
+    async (_name, make) => {
+      await expectLinear(make, (text) => [sanitizeRewriteText(text, 'plain'), sanitizeRewriteText(text, 'rich')]);
+    },
+  );
 
   it('rejects empty text', async () => {
     const { service } = buildService(makeFakeRedisClient());
@@ -3329,6 +3343,11 @@ describe('AiService — the Designer is capped in BOARDS, and draws 2 by default
     const out = await room.refineDesignerBoard({ tenantId: 't1', html: board, instruction: 'make the headline blue' });
     expect(out.html).toContain('data-field="headline"');
     expect(dispatchMock.mock.calls.filter((c) => c[1].maxTokens === 16000)).toHaveLength(1);
+  });
+
+  it.each(HTML_SHAPES)('an "edit with words" costs in proportion to the size of the board: %s', async (_name, make) => {
+    const { service } = buildService(null, undefined, undefined, undefined, realAllowance({ used: 0 }));
+    await expectLinear(make, (text) => service.refineDesignerBoard({ tenantId: 't1', html: `${'Lunch menu '.repeat(20)}${text}`, instruction: 'make the headline blue' }));
   });
 
   it('a redraw of a cut-off draft is OUR cost: metered as designer-redraw, never a second board credit', async () => {

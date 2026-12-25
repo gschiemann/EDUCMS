@@ -79,8 +79,8 @@ The database stores full addresses. Files restored to a **different** host also 
 
 ## Copy to ARC's storage and prove it
 
-ARC's side must run the open-source `supabase/storage-api` (the same REST dialect). Its
-upload limit must be at least as large as the largest file; the `assets` bucket asks for 2 GiB.
+ARC's side must run the open-source `supabase/storage-api` (the same REST dialect), v1.77.1
+or newer (`docs/INFRASTRUCTURE-HANDOVER.md` says why). Its upload limit must be at least as large as the largest file; the `assets` bucket asks for 2 GiB.
 
 ```
 node scripts/storage-copy.mjs copy   --from ~/prod-storage.env --to ~/arc-storage.env

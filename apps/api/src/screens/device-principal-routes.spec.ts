@@ -89,13 +89,13 @@ const TABLE: Record<string, Decision> = {
   'GET /api/v1/integrations/google-reviews/reviews': { kind: 'player', callSite: 'apps/web/src/lib/reviews/google-reviews-client.ts', needle: '/integrations/google-reviews/reviews' },
   'GET /api/v1/integrations/google-reviews/status': { kind: 'player', callSite: 'apps/web/src/lib/reviews/google-reviews-client.ts', needle: '/integrations/google-reviews/status' },
   'POST /api/v1/proxy/render-capability': { kind: 'player', callSite: 'apps/web/src/lib/render-capability.ts', needle: '/proxy/render-capability' },
+  'POST /api/v1/proxy/site-check': { kind: 'player', callSite: 'apps/web/src/lib/slides-deck.ts', needle: '/proxy/site-check' },
   'GET /api/v1/geocode': { kind: 'player', callSite: 'apps/web/src/lib/geocode.ts', needle: '/api/v1/geocode' },
   'GET /api/v1/branding/me': { kind: 'player', callSite: 'apps/web/src/hooks/use-api.ts', needle: "'/branding/me'" },
 
   // ── open: not tenant admin data, or the handler already decides ──────────
   'GET /api/v1/geocode/reverse': { kind: 'open', why: 'public geocoding lookup; no tenant data' },
   'POST /api/v1/integrations/google-reviews/places/search': { kind: 'open', why: 'handler refuses kind=device itself' },
-  'POST /api/v1/proxy/site-check': { kind: 'open', why: 'SSRF-guarded reachability check of a URL; no tenant data' },
   'GET /api/v1/feature-flags': { kind: 'open', why: 'global feature flags; no tenant data' },
   'GET /api/v1/hardware/catalog': { kind: 'open', why: 'static product catalog' },
   'GET /api/v1/license/tiers': { kind: 'open', why: 'static price catalog' },

@@ -3,12 +3,14 @@
  *   - "still current" is judged for a screen anywhere, so today's all-day
  *     event does not leave the result when the day ends in UTC;
  *   - a rule the parser cannot honour exactly, and a document it has to cut
- *     short, are flagged — never expanded approximately, never cut silently.
+ *     short, are flagged — never expanded approximately, never cut silently;
+ *   - reading a calendar takes time in proportion to its size.
  *
  * Expected values were worked out by hand, not by running the parser.
  */
 import { parseIcs, MAX_CALENDAR_EVENTS, MAX_COLLECTED_EVENTS } from './ics-parser';
 import { wallTimeToInstant } from './ics-timezone';
+import { expectLinear } from '../../test/linear-time';
 
 function wrap(vevents: string, head = ''): string {
   return `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//Test//EN\r\n${head}${vevents}END:VCALENDAR\r\n`;
@@ -156,6 +158,64 @@ describe('zone names in one document', () => {
     // 64 names, each tried as "Nowhere/Zone_n" and as "Zone_n".
     expect(lookups).toBe(64 * 2);
   });
+
+  it('asks Intl about a zone once, however many calendars name it and in whatever capitals', () => {
+    const zones = Intl.supportedValuesOf('timeZone');
+    const calendar = (spell: (zone: string) => string) =>
+      wrap(zones.map((zone) => vevent(`DTSTART;TZID=${spell(zone)}:20261201T100000`, `SUMMARY:${zone}`)).join(''));
+    const first = parseIcs(calendar(String), NOW);
+    const construct = jest.spyOn(Intl, 'DateTimeFormat');
+    const again = [String, (z: string) => z.toLowerCase(), (z: string) => z.toUpperCase()].map((spell) => parseIcs(calendar(spell), NOW));
+    const lookups = construct.mock.calls.length;
+    construct.mockRestore();
+    expect(first.events.every((e) => !e.floating)).toBe(true);
+    expect(again).toEqual([first, first, first]);
+    expect(lookups).toBe(0);
+  });
+});
+
+describe('days named more than once, or far away', () => {
+  const NOW = new Date('2026-11-20T15:00:00Z');
+
+  it('a day a rule names twice is one day', () => {
+    const series = (rule: string) => starts(wrap(vevent('DTSTART:20261101T150000Z', 'SUMMARY:Club', `RRULE:${rule}`)), NOW);
+    // The first and third Tuesday of December 2026, and its last Thursday (the 31st is out of the window).
+    expect(series('FREQ=MONTHLY;BYDAY=1TU,3TU,1TU,+1TU,3TU')).toEqual(['2026-12-01T15:00:00.000Z', '2026-12-15T15:00:00.000Z']);
+    // November and December: the 24th, and the last day of the month as -1 and as its number.
+    expect(series('FREQ=MONTHLY;BYMONTHDAY=24,-1,24,30,30')).toEqual(['2026-11-24T15:00:00.000Z', '2026-11-30T15:00:00.000Z']);
+    // The first and the last weekday of the month, each named twice.
+    expect(series('FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR,MO;BYSETPOS=1,-1,1,-1')).toEqual(['2026-11-30T15:00:00.000Z', '2026-12-01T15:00:00.000Z']);
+  });
+
+  it('an excluded time counts on every day shown, up to the last', () => {
+    // A single event is shown up to 120 days ahead: 20 March 2027, 15:00 UTC.
+    const event = (at: string) => vevent(`DTSTART;TZID=America/Chicago:${at}`, `EXDATE;TZID=America/Chicago:19700101T100000,${at}`);
+    expect(starts(wrap(event('20270320T100000')), NOW)).toEqual([]);
+    expect(starts(wrap(event('20270320T100000').replace(/EXDATE.*\r\n/, '')), NOW)).toEqual(['2027-03-20T15:00:00.000Z']);
+    expect(starts(wrap(event('20261119T090000')), NOW)).toEqual([]);
+    expect(starts(wrap(event('20261119T090000').replace(/EXDATE.*\r\n/, '')), NOW)).toEqual(['2026-11-19T15:00:00.000Z']);
+  });
+});
+
+describe('time to read a calendar', () => {
+  const NOW = new Date('2026-11-20T15:00:00Z');
+  const OLD = 'DTSTART:17000101T100000';
+  // Whole items only: a rule with half a day's name in it is refused, not read.
+  const whole = (item: string, size: number) => Array.from({ length: Math.ceil(size / item.length) }, () => item);
+  const oneRule = (head: string, item: string) => (size: number) => wrap(vevent(OLD, `RRULE:FREQ=${head}=${whole(item, size).join(',')}`));
+  const manyEvents = (rule: string) => (size: number) => wrap(whole(vevent(OLD, `RRULE:FREQ=${rule}`), size).join(''));
+  const positions = Array.from({ length: 366 }, (_, i) => `${i + 1},-${i + 1}`).join(',');
+
+  it.each<[string, (size: number) => string]>([
+    ['one daily rule, a long list of weekdays', oneRule('DAILY;COUNT=99999;BYDAY', 'MO')],
+    ['one daily rule, a long list of days of the month', oneRule('DAILY;COUNT=99999;BYMONTHDAY', '31')],
+    ['one weekly rule, a long list of weekdays', oneRule('WEEKLY;COUNT=99999;BYDAY', 'MO,TU')],
+    ['one monthly rule, a long list of weekdays', oneRule('MONTHLY;COUNT=99999;BYDAY', '1MO,-1FR')],
+    ['one monthly rule, a long list of days', oneRule('MONTHLY;COUNT=99999;BYMONTHDAY', '1,31')],
+    ['one monthly rule, a long list of positions', oneRule('MONTHLY;COUNT=99999;BYDAY=MO;BYSETPOS', '1,-1')],
+    ['many monthly rules, every day and position', manyEvents(`MONTHLY;COUNT=99999;BYDAY=SU,MO,TU,WE,TH,FR,SA;BYSETPOS=${positions}`)],
+    ['many yearly rules, every month, day and position', manyEvents(`YEARLY;COUNT=99999;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=SU,MO,TU,WE,TH,FR,SA;BYSETPOS=${positions}`)],
+  ])('is in proportion to its size: %s', (_, make) => expectLinear(make, (text) => parseIcs(text, NOW)));
 });
 
 describe('wall clock to instant, against Intl directly', () => {

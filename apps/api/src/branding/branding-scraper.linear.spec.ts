@@ -100,6 +100,20 @@ describe('website reader — linear time through scrape()', () => {
   });
 });
 
+describe('website reader — a drawing under another name', () => {
+  it('is read as the text it is, not rendered', async () => {
+    // Nothing of it would show: the one shape is only defined.
+    const drawing = '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="40"><defs><path fill="#c81e1e" d="M0 0h90v40z"/></defs></svg>';
+    jest.mocked(safeFetch).mockImplementation(async (url) => {
+      if (url === site) return { status: 200, contentType: 'text/html', body: Buffer.from(page('<header><img class="logo" src="/logo.png" alt="Acme logo"></header>')), finalUrl: site } as never;
+      if (url.endsWith('/logo.png')) return { status: 200, contentType: 'image/png', body: Buffer.from(drawing), finalUrl: url } as never;
+      throw new Error('not found');
+    });
+    const { logos } = await new BrandingScraperService().scrape(site, 20_000);
+    expect(logos.map((logo) => [logo.url, logo.brandColors])).toEqual([[`${site}logo.png`, ['#c81e1e']]]);
+  });
+});
+
 describe('site check and name helpers — linear time', () => {
   it.each([
     ['white space', (n: number) => `a${repeatTo(' ', n)}b`],

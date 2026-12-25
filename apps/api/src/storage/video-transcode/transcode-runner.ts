@@ -14,6 +14,7 @@
  */
 import { spawn as nodeSpawn, execFile } from 'child_process';
 import * as os from 'os';
+import { withoutReaderList } from '../media-input';
 import {
   buildProbeArgs,
   parseProbe,
@@ -106,7 +107,11 @@ export class SpawnFfmpegRunner implements FfmpegRunner {
       proc.on('close', (code: number | null) => {
         clearTimeout(timer);
         if (code !== 0) {
-          reject(new Error(`ffprobe exited ${code}: ${err.slice(-300)}`));
+          reject(
+            new Error(
+              `ffprobe exited ${code}: ${withoutReaderList(err).slice(-300)}`,
+            ),
+          );
           return;
         }
         try {

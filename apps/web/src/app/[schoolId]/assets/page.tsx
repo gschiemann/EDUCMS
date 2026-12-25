@@ -2574,6 +2574,8 @@ export default function AssetsPage() {
                               tone: 'warn',
                               confirmLabel: 'OK',
                             });
+                          } else if (code === 'ASSET_ALT_TEXT_GENERATION_FAILED') {
+                            await appAlert({ title: t('assetsLib.altText'), message: t('directUpload.altTextFailed'), tone: 'warn', confirmLabel: 'OK' });
                           } else {
                             clog.error('upload', 'alt-text generate failed', { msg: e?.message });
                           }

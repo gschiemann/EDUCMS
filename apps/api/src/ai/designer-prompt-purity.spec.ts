@@ -43,7 +43,7 @@ describe('designer-prompt.ts import graph', () => {
 
   it('negative control: the defects module itself DOES reach cheerio', () => {
     const g = graphOf(path.join(ROOT, 'designer-board-defects.ts'));
-    expect(g.bare).toContain('designer-board-defects.ts → cheerio');
+    expect(g.bare).toContain('page-dom.ts → cheerio');
   });
 });
 

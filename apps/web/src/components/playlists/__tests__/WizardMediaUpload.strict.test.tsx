@@ -30,3 +30,17 @@ it('starts the selected uploads once per click, even under StrictMode', () => {
   expect(start).toHaveBeenCalledTimes(1);
   expect(start.mock.calls[0][0]).toHaveLength(5);
 });
+
+it('refuses audio with the reason, and uploads the rest', () => {
+  start.mockClear();
+  render(<WizardMediaUpload folderId={null} folderName="All media" onUploaded={jest.fn()} onBusy={jest.fn()} />);
+  const input = screen.getByLabelText('Choose playlist files');
+  expect(input.getAttribute('accept')).not.toMatch(/audio|mp3/);
+  fireEvent.change(input, { target: { files: [
+    new File(['x'], 'song.mp3', { type: 'audio/mpeg' }),
+    new File(['x'], 'clip.mp4', { type: 'video/mp4' }),
+  ] } });
+  expect(screen.getByRole('alert').textContent).toContain('song.mp3');
+  fireEvent.click(screen.getByRole('button', { name: /Upload 1/ }));
+  expect(start.mock.calls[0][0].map((file) => file.name)).toEqual(['clip.mp4']);
+});

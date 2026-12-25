@@ -334,6 +334,7 @@ export function TemplatePreviewModal({
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
         <div
           className="relative shadow-2xl ring-1 ring-white/10 overflow-hidden"
+          data-template-brand="true"
           style={{
             width: stageW,
             height: stageH,

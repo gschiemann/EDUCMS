@@ -23,8 +23,11 @@ import { TemplateScaler } from './TemplateScaler';
 import { withDefaultTimeZone } from './screenTimeZone';
 import { templateSlideZones } from './templateSlideRules';
 import { templateBackground } from '@/lib/template-background';
+import { templateBrandVars } from '@/lib/template-brand';
+import { OnGlassProvider } from '@/components/widgets/render-surface';
 import { buildTextStyleRules, buildFieldOnlyStyleRules, textBoxRadius } from '@/components/widgets/text-style-contract';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
+import { cssStringValue } from '@/components/template-builder/css-string-value';
 
 export interface TemplateSlideTemplate {
   id?: string;
@@ -34,6 +37,8 @@ export interface TemplateSlideTemplate {
   bgColor?: string | null;
   bgGradient?: string | null;
   bgImage?: string | null;
+  /** The template's OWN brand colours; absent when it follows the organisation's. */
+  brandPalette?: unknown;
   isTouchEnabled?: boolean;
   zones?: Array<Record<string, any>>;
   scenes?: Array<{ id: string; isDefault?: boolean | null }>;
@@ -69,7 +74,7 @@ export function slideZoneCss(zoneId: string, widgetType: string, cfg: Record<str
     const r = buildTextStyleRules(fieldStyle as any);
     const fieldOnly = buildFieldOnlyStyleRules(fieldStyle as any);
     if (!r.length && !fieldOnly.length) continue;
-    const fsel = `${sel} [data-field="${String(fieldKey).replace(/"/g, '\\"')}"]`;
+    const fsel = `${sel} [data-field="${cssStringValue(fieldKey)}"]`;
     if (r.length) chunks.push(`${fsel}, ${fsel} *:not(svg):not(svg *) { ${r.join('; ')} }`);
     if (fieldOnly.length) chunks.push(`${fsel} { ${fieldOnly.join('; ')} }`);
   }
@@ -79,6 +84,7 @@ export function slideZoneCss(zoneId: string, widgetType: string, cfg: Record<str
 export function TemplateSlide({
   template,
   screenTimeZone,
+  brandPalette = null,
   fitMode = 'auto',
   active = false,
   onShown,
@@ -87,6 +93,8 @@ export function TemplateSlide({
 }: {
   template: TemplateSlideTemplate;
   screenTimeZone: string | null;
+  /** The organisation's brand colours (brandPalette.ts); `false` = this is alert content, which takes no brand. */
+  brandPalette?: object | null | false;
   fitMode?: 'contain' | 'cover' | 'auto';
   /** This slide is the one on the glass (not the hidden next-up). */
   active?: boolean;
@@ -114,6 +122,7 @@ export function TemplateSlide({
   // background slid away from the foreground).
   const paint = templateBackground(template);
   const bg: CSSProperties = { background: paint.base };
+  const brandVars = brandPalette === false ? undefined : templateBrandVars(template.brandPalette) ?? templateBrandVars(brandPalette);
   return (
     <div
       data-template-slide={template.id ?? ''}
@@ -127,6 +136,7 @@ export function TemplateSlide({
         overflow: 'hidden',
         pointerEvents: interactive ? undefined : 'none',
         ...bg,
+        ...brandVars,
       }}
     >
       <TemplateScaler
@@ -158,13 +168,15 @@ export function TemplateSlide({
             >
               {css ? <style>{css}</style> : null}
               <Suspense fallback={null}>
-                <LazyPlayerZoneWidget
-                  zoneId={String(zone.id)}
-                  widgetType={String(zone.widgetType)}
-                  config={withDefaultTimeZone(cfg, screenTimeZone)}
-                  width={zone.width}
-                  height={zone.height}
-                />
+                <OnGlassProvider value={active}>
+                  <LazyPlayerZoneWidget
+                    zoneId={String(zone.id)}
+                    widgetType={String(zone.widgetType)}
+                    config={withDefaultTimeZone(cfg, screenTimeZone)}
+                    width={zone.width}
+                    height={zone.height}
+                  />
+                </OnGlassProvider>
               </Suspense>
             </div>
           );

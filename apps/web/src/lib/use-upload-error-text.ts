@@ -46,6 +46,16 @@ export const CONTENT_REFUSAL_KEYS: Readonly<Record<string, string>> = {
   ASSET_PDF_PASSWORD: 'pdfPassword',
 };
 
+/**
+ * A failure of ours (not of the file): the API keeps the raw reason in its log and
+ * sends a stable code; these are its words. ASSET_PRESIGN_FAILED covers both
+ * starting and continuing an upload.
+ */
+export const SERVICE_FAILURE_KEYS: Readonly<Record<string, string>> = {
+  ASSET_PRESIGN_FAILED: 'presignFailed',
+  ASSET_UPLOAD_INCOMPLETE: 'incomplete',
+};
+
 function fmtBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -74,6 +84,9 @@ export function useUploadErrorText(): (err: unknown, file: File) => string {
       // 2026-10-05 — the file is not what its name says, or a screen cannot play it.
       if (err.source === 'api' && err.apiCode && CONTENT_REFUSAL_KEYS[err.apiCode]) {
         return t(CONTENT_REFUSAL_KEYS[err.apiCode]);
+      }
+      if (err.source === 'api' && err.apiCode && SERVICE_FAILURE_KEYS[err.apiCode]) {
+        return t(SERVICE_FAILURE_KEYS[err.apiCode]);
       }
       // 2026-10-05 — "this kind of file can't be uploaded": the same words, and the
       // same format lists (the shared upload-formats table), as the page's own

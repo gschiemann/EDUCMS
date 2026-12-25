@@ -104,16 +104,16 @@ const WINDOWS_DISPLAY_NAMES: Record<string, string> = {
   newfoundland: 'America/St_Johns',
 };
 
-const MAX_ZONE_CACHE = 300;
-const formatters = new Map<string, Intl.DateTimeFormat | null>();
+/** By zone name in lower case: ICU reads capitals and small letters alike. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
 
 /** The formatter for a zone, or null when ICU does not know the name. */
 function formatterFor(zone: string): Intl.DateTimeFormat | null {
-  const hit = formatters.get(zone);
-  if (hit !== undefined) return hit;
-  let made: Intl.DateTimeFormat | null = null;
+  const key = zone.toLowerCase();
+  const hit = formatters.get(key);
+  if (hit) return hit;
   try {
-    made = new Intl.DateTimeFormat('en-US', {
+    const made = new Intl.DateTimeFormat('en-US', {
       timeZone: zone,
       hourCycle: 'h23',
       year: 'numeric',
@@ -123,13 +123,13 @@ function formatterFor(zone: string): Intl.DateTimeFormat | null {
       minute: 'numeric',
       second: 'numeric',
     });
+    // The name comes from a fetched document, but the cache cannot outgrow the
+    // few hundred names ICU knows: one it does not know is never kept.
+    formatters.set(key, made);
+    return made;
   } catch {
-    made = null;
+    return null;
   }
-  // The name comes from a fetched document: the cache must not grow without
-  // bound. Past the cap a name is simply resolved again each time.
-  if (formatters.size < MAX_ZONE_CACHE) formatters.set(zone, made);
-  return made;
 }
 
 /** Resolve a TZID / X-WR-TIMEZONE value to an IANA zone ICU knows, or null. */
@@ -159,11 +159,9 @@ export function resolveTimeZone(raw: string | undefined | null): string | null {
 
 /** Offset (ms, east of UTC positive) the zone observes at a UTC instant. */
 function offsetAt(fmt: Intl.DateTimeFormat, utcMs: number): number {
-  const parts: Record<string, number> = {};
-  for (const p of fmt.formatToParts(new Date(utcMs))) {
-    if (p.type !== 'literal') parts[p.type] = Number(p.value);
-  }
-  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  // "12/25/2026, 15:47:49": en-US, with the fields `formatterFor` asks for.
+  const [month, day, year, hour, minute, second] = fmt.format(utcMs).split(/\D+/).map(Number);
+  const asUtc = Date.UTC(year, month - 1, day, hour, minute, second);
   return asUtc - Math.floor(utcMs / 1000) * 1000;
 }
 
@@ -172,7 +170,7 @@ const midnightOffsets = new Map<string, number>();
 
 /** The zone's offset at 00:00 UTC of a day number (days since 1970-01-01). */
 function midnightOffset(fmt: Intl.DateTimeFormat, zone: string, day: number): number {
-  const key = `${zone}|${day}`;
+  const key = `${zone.toLowerCase()}|${day}`;
   const hit = midnightOffsets.get(key);
   if (hit !== undefined) return hit;
   const offset = offsetAt(fmt, day * DAY_MS);

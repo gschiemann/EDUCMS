@@ -6715,7 +6715,7 @@ function WidgetConfig({ zone, idx, updateZone }: { zone: Zone; idx: number; upda
           <div className="w-5 h-5 rounded-full bg-emerald-100 flex items-center justify-center flex-shrink-0">
             <span className="text-[10px]">✓</span>
           </div>
-          <span className="text-[10px] text-emerald-700 font-medium">Live data — updates every 15 min via Open-Meteo</span>
+          <span className="text-[10px] text-emerald-700 font-medium">Live weather — updates by itself (MET Norway)</span>
         </div>
       </div>
     );

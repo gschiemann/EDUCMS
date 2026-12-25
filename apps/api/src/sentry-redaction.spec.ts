@@ -56,6 +56,7 @@ import {
   stripUrlSecrets,
   type RedactableEvent,
 } from './sentry-redaction';
+import { expectLinear, repeatTo } from '../test/linear-time';
 
 // A structurally valid JWT: base64url header `{"alg":"HS256","typ":"JWT"}`.
 const DEVICE_JWT =
@@ -332,6 +333,17 @@ describe('sentry redaction — safety of the filter itself', () => {
     for (const key of ['secret', 'token', 'key', 'password', 'API_SECRET', 'refresh_token']) {
       expect(isSensitiveKey(key)).toBe(true);
     }
+  });
+});
+
+describe('sentry redaction — long texts', () => {
+  it.each(['eyJ', 'eyJaaaa.', 'http://', 'https://a', 'wss://a?', 'eyJ '])('takes time in proportion to the text: %j', (piece) =>
+    expectLinear((size) => repeatTo(piece, size), redactString),
+  );
+
+  it('finds a token and a query behind text that only starts like one', () => {
+    expect(redactString(`eyJeyJ- eyJaaaa.bbb.${DEVICE_JWT} end`)).toBe(`eyJeyJ- eyJaaaa.bbb.${FILTERED} end`);
+    expect(redactString('http://http://a wss://b/c?d=e https://f#g')).toBe(`http://http://a wss://b/c?${FILTERED} https://f?${FILTERED}`);
   });
 });
 

@@ -177,7 +177,9 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
       // clicked, leave it there.
       const active = document.activeElement;
       if (active && active !== document.body && !panel?.contains(active)) return;
-      const usable = (el: HTMLElement | null) => !!el && el.isConnected && el.getClientRects().length > 0;
+      // Safari leaves the focus on the page when a button is clicked: then the
+      // Help button itself gets it.
+      const usable = (el: HTMLElement | null) => !!el && el !== document.body && el.isConnected && el.getClientRects().length > 0;
       const target = usable(back) ? back : usable(trigger) ? trigger : document.getElementById('main-content');
       target?.focus({ preventScroll: true });
     };

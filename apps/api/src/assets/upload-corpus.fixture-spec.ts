@@ -9,11 +9,13 @@
  *     MP4s (index first and last), the same cut at 50 / 90 %, sound-only, a
  *     picture / text / ZIP named .mp4, MP4 bytes named .png, HTML named .jpg
  *     and .pdf, a cut-off PDF, and good JPEG / PNG / animated GIF / BMP / audio /
- *     PDF controls.
+ *     PDF controls. Since 2026-12-25 also files that only NAME another file (an
+ *     HLS playlist, an ffmpeg script): there is no picture or sound in them.
  *   • `CorpusServer` serves them over http the way Supabase Storage does — byte
  *     ranges, 206, 416 past the end — and can misbehave on purpose: answer 500,
  *     or drop the connection a third of the way into the body, which is what
- *     proves the check never refuses a GOOD file over a bad read.
+ *     proves the check never refuses a GOOD file over a bad read. It also keeps
+ *     the list of what was asked for (`requested`).
  */
 import { execFileSync } from 'child_process';
 import { promises as fs } from 'fs';
@@ -76,6 +78,30 @@ export function minimalPdf(): Buffer {
     body += `${String(off).padStart(10, '0')} 00000 n \n`;
   body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(body, 'latin1');
+}
+
+/** An ffmpeg `concat` script that names one other file. */
+export function ffmpegScript(names: string): Buffer {
+  return Buffer.from(`ffconcat version 1.0\nfile ${names}\n`);
+}
+
+/** What a storage would have to call a playlist for ffmpeg 8 to read it as one under a video's name. */
+export const HLS_TYPE = 'application/vnd.apple.mpegurl';
+
+/** An HLS playlist with one segment, which it names. */
+export function hlsPlaylist(names: string): Buffer {
+  return Buffer.from(
+    [
+      '#EXTM3U',
+      '#EXT-X-VERSION:3',
+      '#EXT-X-TARGETDURATION:4',
+      '#EXT-X-MEDIA-SEQUENCE:0',
+      '#EXTINF:4.0,',
+      names,
+      '#EXT-X-ENDLIST',
+      '',
+    ].join('\n'),
+  );
 }
 
 /**
@@ -310,6 +336,22 @@ export async function buildUploadCorpus(dir: string): Promise<UploadCorpus> {
       ext: '.mp4',
       bytes: await read('good.jpg'),
     },
+    // They name `good-mp4.mp4`, which lies in the same folder on the server.
+    'script-as-mp4': {
+      mime: 'video/mp4',
+      ext: '.mp4',
+      bytes: ffmpegScript('good-mp4.mp4'),
+    },
+    'playlist-as-mp4': {
+      mime: 'video/mp4',
+      ext: '.mp4',
+      bytes: hlsPlaylist('good-mp4.mp4'),
+    },
+    'script-as-m4a': {
+      mime: 'audio/mp4',
+      ext: '.m4a',
+      bytes: ffmpegScript('good-mp4.mp4'),
+    },
     'mp4-as-png': { mime: 'image/png', ext: '.png', bytes: goodMp4 },
     'text-as-jpg': {
       mime: 'image/jpeg',
@@ -372,6 +414,10 @@ export type ServeMode = 'normal' | 'error500' | 'cut';
 export class CorpusServer {
   mode: ServeMode = 'normal';
   readonly objects = new Map<string, Buffer>();
+  /** The type an object is served as, when it is not the plain default. */
+  readonly types = new Map<string, string>();
+  /** Every path asked for, in order (a missing one too): bucket paths, or the bare URL outside the bucket. */
+  readonly requested: string[] = [];
   private server: http.Server | null = null;
   base = '';
 
@@ -404,6 +450,9 @@ export class CorpusServer {
   private handle(req: http.IncomingMessage, res: http.ServerResponse): void {
     const prefix = '/storage/v1/object/public/assets/';
     const url = decodeURIComponent((req.url || '').split('?')[0]);
+    this.requested.push(
+      url.startsWith(prefix) ? url.slice(prefix.length) : url,
+    );
     const buf = url.startsWith(prefix)
       ? this.objects.get(url.slice(prefix.length))
       : undefined;
@@ -439,7 +488,10 @@ export class CorpusServer {
     const body = buf.subarray(start, end + 1);
     res.statusCode = status;
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader(
+      'Content-Type',
+      this.types.get(url.slice(prefix.length)) ?? 'application/octet-stream',
+    );
     res.setHeader('Content-Length', String(body.length));
     if (status === 206)
       res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);

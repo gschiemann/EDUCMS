@@ -115,6 +115,7 @@ import {
   usePublishToFleet,
 } from '@/hooks/use-api';
 import { WizardMediaUpload } from '@/components/playlists/WizardMediaUpload';
+import { playlistCanPlay } from '@/components/playlists/playlistMedia';
 import {
   DEFAULT_IMAGE_TRANSITION, TRANSITION_LABEL_KEY, WIZARD_TRANSITIONS, isWizardTransition, itemTransitionToSave, takesTransition,
   type WizardTransition,
@@ -543,7 +544,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [showTemplateSlidePicker, setShowTemplateSlidePicker] = useState(false);
   const [assetSearch, setAssetSearch] = useState('');
-  const [assetFilter, setAssetFilter] = useState<'all' | 'images' | 'videos' | 'audio' | 'urls'>('all');
+  const [assetFilter, setAssetFilter] = useState<'all' | 'images' | 'videos' | 'urls'>('all');
   // 2026-05-26 — operator: "when i get to step two you need to show
   // the folders as well so i can select a folder if i want to find my
   // content." Tracks the folder the operator is currently browsing.
@@ -721,9 +722,9 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     const seeded: WizardItem[] = [];
     for (const id of initialAssetIds) {
       const a = byId.get(id);
-      if (!a) continue;
+      if (!a || !playlistCanPlay(a.mimeType)) continue;
       const mime = typeof a.mimeType === 'string' ? a.mimeType : '';
-      const isAV = mime.startsWith('video/') || mime.startsWith('audio/');
+      const isAV = mime.startsWith('video/');
       seeded.push({ assetId: id, durationMs: isAV ? 30000 : 10000 });
     }
     if (seeded.length === 0) return;
@@ -793,6 +794,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   // ─── Derived data ──────────────────────────────────────────────────
 
   const filteredAssets = (assets || []).filter((a: any) => {
+    if (!playlistCanPlay(a.mimeType)) return false;
     // 2026-05-26 — when the operator picks a folder we scope assets to
     // that folder. When they search we span ALL folders so they can
     // find content without first finding the right folder. Root level
@@ -804,7 +806,6 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     }
     if (assetFilter === 'images' && !a.mimeType?.startsWith('image/')) return false;
     if (assetFilter === 'videos' && !a.mimeType?.startsWith('video/')) return false;
-    if (assetFilter === 'audio' && !a.mimeType?.startsWith('audio/')) return false;
     if (assetFilter === 'urls' && a.mimeType !== 'text/html') return false;
     if (assetSearch) {
       const needle = assetSearch.toLowerCase();
@@ -2215,8 +2216,8 @@ function Step2Media({
   onFolderOpen: (id: string | null) => void;
   search: string;
   setSearch: (s: string) => void;
-  filter: 'all' | 'images' | 'videos' | 'audio' | 'urls';
-  setFilter: (f: 'all' | 'images' | 'videos' | 'audio' | 'urls') => void;
+  filter: 'all' | 'images' | 'videos' | 'urls';
+  setFilter: (f: 'all' | 'images' | 'videos' | 'urls') => void;
   selectedIds: Set<string>;
   onToggle: (id: string) => void;
   canUpload: boolean;
@@ -2228,7 +2229,6 @@ function Step2Media({
     { id: 'all', label: 'All' },
     { id: 'images', label: 'Images' },
     { id: 'videos', label: 'Videos' },
-    { id: 'audio', label: 'Audio' },
     { id: 'urls', label: 'URLs' },
   ];
   return (

@@ -37,6 +37,8 @@
  * emergency content, tenant panic settings) stay closed: they are settings.
  */
 
+import { trimEndOf } from '../common/linear-text';
+
 export const SCOPABLE_ROLES: readonly string[] = ['SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER'];
 
 export function isScopableRole(role: unknown): boolean {
@@ -209,8 +211,7 @@ const COMPILED: CompiledRule[] = SCOPED_ROUTE_RULES.map(compile);
 
 /** `/api/v1/x/y?z` → `/api/v1/x/y` (no query, no trailing slash). */
 export function normalizePath(path: string): string {
-  const p = String(path || '').split('?')[0].split('#')[0].replace(/\/+$/, '');
-  return p || '/';
+  return trimEndOf(String(path || '').split('?')[0].split('#')[0], '/') || '/';
 }
 
 export interface ScopedRouteDecision {

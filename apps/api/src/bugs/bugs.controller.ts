@@ -69,6 +69,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
+import { replaceBlocks, replaceTags } from '../common/html-scan';
 import { PrismaService } from '../prisma/prisma.service';
 import { BugAnalyzerService } from './bug-analyzer.service';
 import { BugEnrichmentService } from './bug-enrichment.service';
@@ -220,12 +221,12 @@ export function sanitizeDescription(raw: unknown): string | null {
   let guard = 0;
   while (s !== prev && guard < 10) {
     prev = s;
-    s = s
-      // Drop entire <script>...</script> blocks
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '')
-      .replace(/<\/?[a-z][^>]*>/gi, '');
+    // Drop entire <script>...</script> blocks, then every tag
+    s = replaceTags(replaceBlocks(s, ['script'], () => ''), /<\/?[a-z]/gi, () => '');
     guard++;
   }
+  // Still coming apart after ten rounds: nobody wrote that as text. No "<", no tag.
+  if (s !== prev) s = s.replace(/</g, '');
   return s.trim().slice(0, 5000) || null;
 }
 

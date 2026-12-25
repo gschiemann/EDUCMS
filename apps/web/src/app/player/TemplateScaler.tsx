@@ -47,6 +47,7 @@ export function TemplateScaler({
   onLayout,
   backdrop,
   backdropHoles,
+  brandVars,
   children,
 }: {
   designW: number;
@@ -63,6 +64,12 @@ export function TemplateScaler({
    * backdrop's clip-path cuts them out, translated to the backdrop's origin.
    */
   backdropHoles?: Rect[];
+  /**
+   * The brand colours this template is drawn in (lib/template-brand.ts), set
+   * on this box so the background and every zone inherit them and nothing
+   * around it does. Omit for the page's own defaults.
+   */
+  brandVars?: Record<string, string>;
   /** Protocol 3 (nativeZones.ts): the scale + anchor the native-zone hole math mirrors. */
   onLayout?: (scale: number, align: 'center' | 'left') => void;
   /**
@@ -167,6 +174,7 @@ export function TemplateScaler({
         alignItems: 'center',
         justifyContent: align === 'left' ? 'flex-start' : 'center',
         overflow: 'hidden',
+        ...brandVars,
       }}
     >
       {backdrop && backdropStyle ? (

@@ -45,7 +45,7 @@ import { spawn as nodeSpawn } from 'child_process';
 import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import sharp from 'sharp';
+import sharp from '../common/sharp';
 import { uploadFormatForType } from '@cms/api-types';
 import {
   UPLOAD_IMAGE_MAX_DIM,

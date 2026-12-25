@@ -26,7 +26,8 @@
  *
  * Pure: string in, list out. No I/O, no Nest.
  */
-import * as cheerio from 'cheerio';
+import { tidyText } from '../common/linear-text';
+import { loadPage, type PageElement } from '../common/page-dom';
 
 export type DefectSeverity = 'blocker' | 'major' | 'minor';
 
@@ -64,44 +65,40 @@ export { DesignerHtmlIncompleteError, documentIncompleteness } from './designer-
 import { documentIncompleteness } from './designer-document-completeness';
 
 const WORD_CHARS = /[\p{L}\p{N}]/gu;
+/** Elements whose text nobody sees on the board. */
+const UNSEEN = new Set(['script', 'style', 'noscript', 'template', 'title', 'head']);
 
 /**
  * How much of the board's visible copy the operator can edit. Text inside an
  * image slot (a logo's typeset fallback, a frame's glyph) and aria-hidden
  * ornament are not copy and are not counted. Counted in letters + digits, so a
- * "✹" or a "·" never decides anything.
+ * "✹" or a "·" never decides anything. One walk: whether a text can be edited
+ * is known on the way down to it.
  */
 export function textEditability(html: string): {
   chars: number;
   editableChars: number;
   samples: string[];
 } {
-  let $: cheerio.CheerioAPI;
-  try {
-    $ = cheerio.load(String(html || ''));
-  } catch {
-    return { chars: 0, editableChars: 0, samples: [] };
-  }
-  $('script, style, noscript, template, title, head').remove();
-  const elements = $('body').length ? $('body').find('*').addBack() : $('*');
   let chars = 0;
   let editableChars = 0;
   const samples: string[] = [];
-  elements.contents().each((_i, node) => {
-    const textNode = node as { type?: string; data?: unknown };
-    if (textNode.type !== 'text' || typeof textNode.data !== 'string') return;
-    const text = textNode.data.replace(/\s+/g, ' ').trim();
-    const n = (text.match(WORD_CHARS) || []).length;
-    const $parent = $(node).parent();
-    if (!n || !$parent.length) return;
-    if (
-      $parent.closest('[aria-hidden="true"], [data-imgslot], [data-img]').length
-    )
-      return;
-    chars += n;
-    if ($parent.closest('[data-field]').length) editableChars += n;
-    else if (samples.length < 5) samples.push(text.slice(0, 40));
-  });
+  const read = (el: PageElement, editable: boolean): void => {
+    const { attribs } = el;
+    if (attribs['aria-hidden'] === 'true' || 'data-imgslot' in attribs || 'data-img' in attribs) return;
+    editable ||= 'data-field' in attribs;
+    for (const node of el.children) {
+      if (node.type !== 'text') continue;
+      const text = tidyText(node.data);
+      const n = (text.match(WORD_CHARS) || []).length;
+      chars += n;
+      if (editable) editableChars += n;
+      else if (n && samples.length < 5) samples.push(text.slice(0, 40));
+    }
+    for (const node of el.children) if ('attribs' in node && !UNSEEN.has(node.name)) read(node, editable);
+  };
+  const root = loadPage(String(html || ''))('html')[0];
+  if (root) read(root, false);
   return { chars, editableChars, samples };
 }
 

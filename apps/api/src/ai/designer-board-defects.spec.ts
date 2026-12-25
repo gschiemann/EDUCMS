@@ -13,6 +13,7 @@ import {
   staticRedrawNudge,
   textEditability,
 } from './designer-board-defects';
+import { expectLinear, repeatTo } from '../../test/linear-time';
 
 const BOARD = fs.readFileSync(
   path.join(__dirname, '__fixtures__', 'super-taco-burritos.board.html'),
@@ -61,6 +62,23 @@ describe('textEditability', () => {
     );
     expect(t).toEqual({ chars: 5, editableChars: 5, samples: [] });
   });
+  it('a key, a slot or ornament counts for everything inside it, whatever is in between', () => {
+    const t = textEditability(
+      '<body>top<div data-field="a">one<p>two</p></div><div data-img><b data-field="b">three</b></div><p>four<i>five</i>six</p><div aria-hidden="false">seven</div><svg><title>eight</title><text>nine</text></svg></body>',
+    );
+    expect(t.editableChars).toBe('onetwo'.length);
+    // An element's own words come before those of the elements in it.
+    expect(t.samples).toEqual(['top', 'four', 'six', 'five', 'seven']);
+    expect(t.chars).toBe('toponetwofourfivesixsevennine'.length);
+  });
+  it.each(['<b>x', '<b>x</b>', '<p>x', 'x<br>', '<ul><li>x', '<div data-field=a>x', '<div aria-hidden=true>'])(
+    'takes time in proportion to the board: %s',
+    (piece) =>
+      expectLinear(
+        (size) => `<!doctype html><html><body>${repeatTo(piece, size)}</body></html>`,
+        (html) => designerBoardDefects(html),
+      ),
+  );
 });
 
 describe('designerBoardDefects', () => {

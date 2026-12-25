@@ -10,6 +10,9 @@
  */
 export const MB = 1024 * 1024;
 
+/** A busy machine gets its rounds again. The limits below judge the work; this one only ends a test that hangs. */
+jest.setTimeout(60_000);
+
 /** `piece` over and over, cut at `size` characters. */
 export const repeatTo = (piece: string, size: number): string =>
   piece.repeat(Math.ceil(size / piece.length)).slice(0, size);
@@ -121,6 +124,11 @@ export async function expectLinear(make: (size: number) => string, run: (text: s
   const slower = await machineSlowness();
   const limit = 1000 * slower;
   const quick = QUICK_MS * slower;
+  // From small to large: a superlinear pass misses the limit on one of these already, and nobody sits through the rest.
+  for (let size = MB / 256; size < MB / 4; size *= 2) {
+    const { ms } = await time(() => run(make(size)));
+    if (ms > limit) throw new Error(`Not linear: ${size / 1024} KB took ${ms.toFixed(0)} ms of work; 1 MB may take ${limit.toFixed(0)} ms here.`);
+  }
   const small = make(MB / 4);
   const large = make(MB);
   const best = { quarter: Infinity, whole: Infinity, gap: Infinity };
