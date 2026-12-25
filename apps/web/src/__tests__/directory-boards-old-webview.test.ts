@@ -19,7 +19,7 @@ function needsLowering(code: string): boolean {
   const print = (target: string) => transformSync(code, { target, charset: 'utf8', minifyWhitespace: true }).code;
   return print('chrome66') !== print('esnext');
 }
-const scripts = (html: string) => [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/g)]
+const scripts = (html: string) => [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script\b[^>]*>/gi)]
   .filter((m) => !/type="application/.test(m[1] || '') && m[2].trim()).map((m) => m[2]);
 
 describe('corporate boards on an old system WebView', () => {
