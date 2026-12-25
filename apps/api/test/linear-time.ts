@@ -8,8 +8,6 @@
  * The limits are above what the work takes, far below what a superlinear pass
  * takes, and grow with the time this machine needs for a fixed piece of work.
  */
-import { performance } from 'node:perf_hooks';
-
 export const MB = 1024 * 1024;
 
 /** `piece` over and over, cut at `size` characters. */
@@ -31,38 +29,45 @@ export const HTML_SHAPES: ReadonlyArray<readonly [name: string, make: (size: num
   ['one stylesheet without a brace', (size) => `<style>${repeatTo('x ', size)}</style>`],
 ];
 
+/** All in processor time, in milliseconds: by the clock, a busy machine fails work that is quick. */
 interface Timing {
-  /** Processor time the work took, in milliseconds: a neighbour on the machine hardly changes it. */
   ms: number;
-  /** The longest time a 5 ms timer had to wait. */
+  /** The most work done between two turns of a 5 ms timer: what else had to wait for it. */
   gap: number;
   ticks: number;
 }
 
+const used = (): number => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+
 export async function time(run: () => unknown): Promise<Timing> {
-  let last = performance.now();
+  const start = used();
+  let last = start;
   let gap = 0;
   let ticks = 0;
   const tick = () => {
-    const now = performance.now();
+    const now = used();
     gap = Math.max(gap, now - last);
     last = now;
     ticks++;
   };
   const timer = setInterval(tick, 5);
   try {
-    const start = process.cpuUsage();
     await run();
-    const { user, system } = process.cpuUsage(start);
     tick();
-    return { ms: (user + system) / 1000, gap, ticks };
+    return { ms: last - start, gap, ticks };
   } finally {
     clearInterval(timer);
   }
 }
 
-/** How much slower this machine is right now than the one the limits were set on (never less than 1). */
 let slowness = 0;
+/** How much slower this machine is than the one the limits were set on (never less than 1). */
+export async function machineSlowness(): Promise<number> {
+  return (slowness ||= await measureSlowness());
+}
 async function measureSlowness(): Promise<number> {
   const text = repeatTo('<b class="x">some words </b>', MB);
   let best = Infinity;
@@ -79,16 +84,16 @@ const QUICK_MS = 300;
 const ROUNDS = 6;
 
 /**
- * 1 MB finishes within a second (on the machine the limits were set on), the
- * timer on the main loop is never held up that long either, and four times the
- * text does not take much more than four times as long. Measured again when a
+ * 1 MB takes less than a second of work (on the machine the limits were set on),
+ * the timer on the main loop never waits for more than that either, and four times
+ * the text does not take much more than four times as long. Measured again when a
  * round misses, best against best: a busy machine has quiet moments, a
  * superlinear pass has none.
  */
 export async function expectLinear(make: (size: number) => string, run: (text: string) => unknown): Promise<void> {
-  slowness ||= await measureSlowness();
-  const limit = 1000 * slowness;
-  const quick = QUICK_MS * slowness;
+  const slower = await machineSlowness();
+  const limit = 1000 * slower;
+  const quick = QUICK_MS * slower;
   const small = make(MB / 4);
   const large = make(MB);
   const best = { quarter: Infinity, whole: Infinity, gap: Infinity };

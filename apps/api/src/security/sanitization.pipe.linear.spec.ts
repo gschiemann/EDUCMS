@@ -1,5 +1,5 @@
 import { MAX_MARKUP_CHARS, MAX_MARKUP_DEPTH, SanitizationPipe } from './sanitization.pipe';
-import { expectLinear, HTML_SHAPES, repeatTo, time } from '../../test/linear-time';
+import { expectLinear, HTML_SHAPES, machineSlowness, repeatTo, time } from '../../test/linear-time';
 
 /** The global request sanitizer: linear work, bounded per request, and never weaker past the bound. */
 describe('SanitizationPipe — bounded work', () => {
@@ -43,15 +43,16 @@ describe('SanitizationPipe — bounded work', () => {
   });
 
   it('handles as much markup as one request may carry within a second', async () => {
+    const slower = await machineSlowness();
     for (const piece of ['<b></b>', '<iframe><b></iframe>', '<i style="color:red"></i>', '<svg><style></style></svg>', '<']) {
       const value = repeatTo(piece, MAX_MARKUP_CHARS - 1000);
       let best = Infinity;
       for (let i = 0; i < 4 && best > 500; i++) best = Math.min(best, (await time(() => run(value))).ms);
-      expect(best).toBeLessThan(1000);
+      expect(best).toBeLessThan(1000 * slower);
     }
     let best = Infinity;
     const many = Array.from({ length: 400_000 }, () => '<b>x</b>');
     for (let i = 0; i < 4 && best > 800; i++) best = Math.min(best, (await time(() => run(many))).ms);
-    expect(best).toBeLessThan(1500);
+    expect(best).toBeLessThan(1500 * slower);
   });
 });
