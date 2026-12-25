@@ -221,7 +221,8 @@ const EXAMPLES_BY_VERTICAL: Record<string, SampleUrl[]> = {
 
 function examplesForVertical(vertical?: string | null): SampleUrl[] {
   const key = (vertical || 'K12').toUpperCase();
-  return EXAMPLES_BY_VERTICAL[key] || EXAMPLES_BY_VERTICAL.K12;
+  // An industry with no samples of its own gets none, never school ones.
+  return EXAMPLES_BY_VERTICAL[key] ?? [];
 }
 
 // Vertical-aware placeholder for the URL input. K12 keeps "yourschool.org";
@@ -715,7 +716,7 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
             </Button>
           </form>
 
-          {!preview && !scraping && (
+          {!preview && !scraping && examples.length > 0 && (
             <div className="text-xs text-slate-500 space-y-1">
               <div>
                 {t('tryExample')}{' '}
