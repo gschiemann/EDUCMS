@@ -73,6 +73,7 @@ import {
 import {
   RELEASE_LIST_TTL_MS as RELEASE_TTL_MS,
   OTA_USER_AGENT,
+  boundedBy,
   githubApiHeaders,
   heldReleases,
   noteNewestPlayer,
@@ -2181,14 +2182,17 @@ async function ensureApkInCache(kind: ApkKind, vc: number): Promise<Buffer | nul
   }
   let download = apkDownloads.get(key);
   if (!download) {
-    download = downloadReleaseApk(kind, vc).finally(() => apkDownloads.delete(key));
+    // The limit ends the wait as well as the request: every check that needs
+    // this file's digest waits on this one promise (see boundedBy).
+    const signal = AbortSignal.timeout(APK_DOWNLOAD_LIMIT_MS);
+    download = boundedBy(downloadReleaseApk(kind, vc, signal), signal).finally(() => apkDownloads.delete(key));
     apkDownloads.set(key, download);
   }
   return download;
 }
 
 /** Null when no published release carries the version, or GitHub is not to be asked for it (again) yet. */
-async function downloadReleaseApk(kind: ApkKind, vc: number): Promise<Buffer | null> {
+async function downloadReleaseApk(kind: ApkKind, vc: number, signal: AbortSignal): Promise<Buffer | null> {
   const key = `${kind}:${vc}`;
   const versionName = deriveVersionNameFromCode(vc);
   const tag = await publishedTag(kind, versionName);
@@ -2202,7 +2206,6 @@ async function downloadReleaseApk(kind: ApkKind, vc: number): Promise<Buffer | n
     resolveLogger.warn(`[ota] apk download failed: ${tag} HTTP ${resp.status}`);
     return null;
   };
-  const signal = AbortSignal.timeout(APK_DOWNLOAD_LIMIT_MS);
 
   // 1) Resolve tag → asset id. Asked for again rather than kept from the list:
   // a file attached anew has a new id.
