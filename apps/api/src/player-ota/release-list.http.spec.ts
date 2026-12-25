@@ -52,6 +52,8 @@ const plusField = (before: string) => `${before.slice(0, -1)},"couldNotCheck":tr
 const FAILURES = [
   { name: 'network failure', mode: 'network', problem: 'unreachable', warmAbi: UP_TO_DATE, retryMs: MIN },
   { name: 'no answer in time', mode: 'hang', problem: 'unreachable', warmAbi: UP_TO_DATE, retryMs: MIN },
+  // Seen 2026-12-25 on a starved machine: the limit passed and the call still never settled.
+  { name: 'a call that never comes back, limit or not', mode: 'wedge', problem: 'unreachable', warmAbi: UP_TO_DATE, retryMs: MIN },
   { name: 'HTTP 500', mode: '500', problem: 'unreachable', warmAbi: WRONG_ABI, retryMs: MIN },
   { name: 'HTTP 503', mode: '503', problem: 'unreachable', warmAbi: WRONG_ABI, retryMs: MIN },
   { name: 'a page instead of a list', mode: 'html', problem: 'unreachable', warmAbi: UP_TO_DATE, retryMs: MIN },
@@ -99,10 +101,13 @@ let mode: Mode = 'ok';
 let listCalls: Array<{ url: string; signal: unknown }> = [];
 /** Every call that reached GitHub, in order. */
 let calls: string[] = [];
-/** What GitHub answers when a file is asked for: a status, or 'network'. */
-let files: number | 'network' = 200;
+/** What GitHub answers when a file is asked for: a status, 'network', or 'wedge' (it never answers and never fails). */
+let files: number | 'network' | 'wedge' = 200;
 /** How long GitHub takes to answer. */
 let takesMs = 0;
+/** What the limit of a list read, and of a file download, is shortened to. */
+let readLimitMs = 20;
+let downloadLimitMs = 5_000;
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
@@ -123,6 +128,7 @@ function github(): typeof fetch {
           return new Promise<Response>((_, reject) => {
             init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
           });
+        case 'wedge': return new Promise<Response>(() => undefined);
         case 'html': return new Response('<html>', { status: 200 });
         case 'object': return json(200, {});
         case '500': return new Response('oops', { status: 500 });
@@ -144,6 +150,7 @@ function github(): typeof fetch {
     const file = /\/releases\/assets\/(.+)$/.exec(url)?.[1];
     if (file) {
       if (files === 'network') throw new TypeError('fetch failed');
+      if (files === 'wedge') return new Promise<Response>(() => undefined);
       return new Response(files === 200 ? bytesOf(file) : 'refused', { status: files });
     }
     throw new Error(`unexpected call: ${url}`);
@@ -252,15 +259,18 @@ beforeEach(() => {
   shift = 0;
   const now = Date.now.bind(Date);
   clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + shift);
-  // The real limit is seconds; the double shortens it and keeps its meaning.
+  // The real limits are seconds (a read) and minutes (a download); the double shortens both and keeps their meaning.
   jest.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
     const c = new AbortController();
-    setTimeout(() => c.abort(new DOMException(`timed out (${ms})`, 'TimeoutError')), 20).unref();
+    const shortened = ms >= MIN ? downloadLimitMs : readLimitMs;
+    setTimeout(() => c.abort(new DOMException(`timed out (${ms})`, 'TimeoutError')), shortened).unref();
     return c.signal;
   });
   mode = 'ok';
   files = 200;
   takesMs = 0;
+  readLimitMs = 20;
+  downloadLimitMs = 5_000;
   listCalls = [];
   calls = [];
   global.fetch = github();
@@ -545,6 +555,7 @@ describe('the versioned downloads ask GitHub only for a version that is publishe
   it('many requests at once for one version share one download', async () => {
     await start();
     takesMs = 200;
+    readLimitMs = 2_000; // a slow answer inside its limit
     const all = await Promise.all(Array.from({ length: 20 }, () => download('player', 10129)));
     expect(new Set(all.map((r) => r.text))).toEqual(new Set(['bytes of edu-cms-player-v1.1.29.apk']));
     expect(filesAsked()).toHaveLength(2);
@@ -552,11 +563,13 @@ describe('the versioned downloads ask GitHub only for a version that is publishe
 
   it.each([
     ['network', MIN],
+    ['wedge', MIN],
     [502, MIN],
     [403, 5 * MIN],
   ] as const)('a file that could not be fetched (%s) is not asked for again until %i ms later', async (answer, wait) => {
     await start();
     files = answer;
+    downloadLimitMs = 300; // a download that never comes back ends at its limit
     for (let i = 0; i < 10; i++) expect((await download('player', 10168)).status).toBe(404);
     // The same memory serves the digest the update check needs: no digest, no offer, no second call.
     expect((await behind()).text).toBe(UP_TO_DATE);

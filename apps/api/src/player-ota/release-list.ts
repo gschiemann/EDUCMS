@@ -5,7 +5,8 @@
  * the companion lookup all need the same list. They share this read:
  *
  *   - one GitHub call per RELEASE_LIST_TTL_MS however many callers ask, one at
- *     a time, answered within READ_TIMEOUT_MS;
+ *     a time, answered within READ_TIMEOUT_MS: the wait ends at the limit even
+ *     if the call itself never comes back (boundedBy);
  *   - a failed read is remembered for RETRY_MS, so an outage never costs one
  *     call per screen;
  *   - while reads fail, the last good list stands in for LAST_GOOD_FOR_MS: a
@@ -35,6 +36,8 @@ export const RELEASE_LIST_TTL_MS = 5 * 60 * 1000;
 export const LAST_GOOD_FOR_MS = 2 * 60 * 60 * 1000;
 /** Well under the 15 s an installed Player waits for its update answer. */
 const READ_TIMEOUT_MS = 8_000;
+/** How long the text of a refusal is waited for; without it a 403 reads as "no access". */
+const REFUSAL_BODY_TIMEOUT_MS = 2_000;
 
 /** Why GitHub gave no list. */
 export type ReleaseListProblem =
@@ -181,12 +184,38 @@ async function fetchReleaseList(startedAt: number): Promise<void> {
   failure = null;
 }
 
-async function askForReleases(query: string): Promise<{ resp: Response; body: unknown }> {
-  const resp = await fetch(`https://api.github.com/repos/${releaseRepo()}/releases?${query}`, {
-    headers: githubApiHeaders(),
-    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+/**
+ * `work`, or a rejection the moment `signal` fires. A limit handed to `fetch`
+ * is a request to stop, and a call can still never come back (seen 2026-12-25
+ * on a starved machine: no socket, no pending request, the limit long past).
+ * Every caller of a shared read waits on that one promise, so the wait itself
+ * must end: with this, it ends at the limit whatever the call does.
+ */
+export function boundedBy<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason ?? new Error('The operation was aborted.'));
+    if (signal.aborted) {
+      work.catch(() => undefined); // nobody is left to hear a late failure
+      stop();
+      return;
+    }
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
-  return { resp, body: resp.ok ? await resp.json() : null };
+}
+
+async function askForReleases(query: string): Promise<{ resp: Response; body: unknown }> {
+  const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
+  return boundedBy(
+    (async () => {
+      const resp = await fetch(`https://api.github.com/repos/${releaseRepo()}/releases?${query}`, {
+        headers: githubApiHeaders(),
+        signal,
+      });
+      return { resp, body: resp.ok ? await resp.json() : null };
+    })(),
+    signal,
+  );
 }
 
 /** How long to leave GitHub alone after this refusal. */
@@ -200,7 +229,8 @@ async function problemOf(resp: Response): Promise<ReleaseListProblem> {
   if (resp.status === 403) {
     // GitHub uses 403 for "allowance used up" and for "not yours to read".
     if (resp.headers?.get('x-ratelimit-remaining') === '0' || resp.headers?.get('retry-after')) return 'rate-limited';
-    const text = await resp.text().catch(() => '');
+    // The refusal's own words, read within the limit: a body that never arrives says nothing.
+    const text = await boundedBy(resp.text(), AbortSignal.timeout(REFUSAL_BODY_TIMEOUT_MS)).catch(() => '');
     if (/rate limit/i.test(text)) return 'rate-limited';
   }
   return 'no-access';
