@@ -1,0 +1,83 @@
+name: Web container
+
+# apps/web/Dockerfile builds the web app for a host that is not Vercel
+# (docs/WEB-CONTAINER.md). Production does not use it, so the image is built
+# only when the container itself changes, or by hand before a move. It is not a
+# required check. Nothing is pushed to a registry.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/web/Dockerfile'
+      - 'apps/web/Dockerfile.dockerignore'
+      - '.github/workflows/web-container.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Web image build + smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the image
+        run: |
+          docker build -f apps/web/Dockerfile \
+            --build-arg NEXT_PUBLIC_API_URL=http://127.0.0.1:8080/api/v1 \
+            --build-arg GIT_SHA="$GITHUB_SHA" \
+            -t venueos-web:ci .
+      - name: Start it and wait for its own health check
+        run: |
+          docker run -d --name web -p 13000:3000 venueos-web:ci
+          for _ in $(seq 1 50); do
+            health=$(docker inspect -f '{{.State.Health.Status}}' web)
+            [ "$health" = healthy ] && break
+            [ "$(docker inspect -f '{{.State.Status}}' web)" = running ] || break
+            sleep 2
+          done
+          echo "health: $health"
+          [ "$health" = healthy ]
+          [ "$(docker exec web id -u)" != 0 ]
+      - name: Ask for what a person and a screen open
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:13000
+          want() {
+            got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$base$2")
+            echo "$2 -> $got (want $1)"
+            [ "$got" = "$1" ]
+          }
+          want 200 /
+          want 200 /player
+          want 200 /sw-player.js
+          want 404 /_next/static/no-such-file.js
+          want 200 "$(curl -s "$base/" | grep -oE '/_next/static/[^"\\ ]+\.js' | head -1)"
+          # An old Android WebView behind a TLS proxy needs its polyfills, and the
+          # server adds them by asking itself for the page (WEB_SELF_FETCH).
+          curl -s -o /dev/null -D headers.txt --max-time 20 "$base/player" \
+            -H 'X-Forwarded-Proto: https' \
+            -A 'Mozilla/5.0 (Linux; Android 8.1.0; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/66.0.3359.158 Safari/537.36'
+          grep -i '^x-venueos-legacy-polyfills' headers.txt
+      - name: Container log
+        if: always()
+        run: docker logs --tail 200 web || true
+      - name: Scan the image for known vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: 'venueos-web:ci'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
+          trivyignores: '.trivyignore.yaml'
+        env:
+          TRIVY_DB_REPOSITORY: 'mirror.gcr.io/aquasec/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2'
+          TRIVY_JAVA_DB_REPOSITORY: 'mirror.gcr.io/aquasec/trivy-java-db:1,ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1'

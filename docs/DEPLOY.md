@@ -26,6 +26,8 @@ Every Railway redeploy must come up without hand-holding. Below is how to verify
 
 **Never do:** weaken the 10-retry restart policy, add DB checks to liveness, or remove the 7s Redis hard-cap in `redis.service.ts`. Those three keep Railway from pod-thrashing.
 
+**Hosting the web app somewhere other than Vercel:** `docs/WEB-CONTAINER.md`.
+
 **Railway config-as-code is DEPRECATED (learned 2026-09-23).** New services cannot use a
 `railway.json`, and existing files stop being read on **2026-12-01** (hard cutoff). The root
 `railway.json` keeps ONLY its `deploy` section for the API; its `build` section was removed because

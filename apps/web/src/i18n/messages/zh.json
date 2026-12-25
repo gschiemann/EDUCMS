@@ -4838,7 +4838,10 @@
     "templateSlideHelp": "此模板显示设定的秒数后，播放列表继续播放下一项。对模板的修改会在屏幕下次检查时生效。",
     "templateSlideTouchHelp": "触摸模板：有人使用时，播放列表会停留在这张幻灯片上；在模板的空闲时间内无人触摸后才继续。已同步的屏幕从不等待，以保持同步。",
     "switchOnUncheckedTitle": "暂时无法在{name}上开始播放",
-    "switchOnUncheckedMessage": "无法检查该屏幕当前播放的内容，因此没有开启任何内容。请稍后重试。"
+    "switchOnUncheckedMessage": "无法检查该屏幕当前播放的内容，因此没有开启任何内容。请稍后重试。",
+    "startUncheckedTitle": "暂时无法开始播放“{name}”",
+    "startUncheckedMessage": "无法检查其屏幕当前播放的内容，因此没有开启任何内容。请稍后重试。",
+    "startOtherStillOnTitle": "已开始播放，但无法在所有屏幕上关闭“{other}”"
   },
   "brandingCard": {
     "loading": "加载中…",

@@ -12,7 +12,7 @@ UptimeRobot's free tier provides everything we need today: 50 monitors at 5-minu
 
 ## Monitors to Configure
 
-Configure these four monitors in UptimeRobot. Replace `<api-host>` and `<web-host>` with your actual deployed hostnames.
+Configure these five monitors in UptimeRobot. Replace `<api-host>` and `<web-host>` with your actual deployed hostnames.
 
 | Name | URL | Expected Response | Monitor Type | Alert Threshold | Purpose |
 |------|-----|-------------------|--------------|-----------------|---------|
@@ -20,6 +20,7 @@ Configure these four monitors in UptimeRobot. Replace `<api-host>` and `<web-hos
 | API Readiness | `https://<api-host>/api/v1/health/ready` | HTTP 200, keyword: `"status":"ok"` | Keyword | 1 failure | Is the database reachable? |
 | Emergency Path | `https://<api-host>/api/v1/health/emergency-path` | HTTP 200, keyword: `"status":"ok"` | Keyword | 1 failure | **CRITICAL:** Is the emergency broadcast chain ready? |
 | Web App Home | `https://<web-host>/` | HTTP 200 | HTTP(S) | 2 failures in a row | Does the dashboard load? |
+| Panic Page | `https://<web-host>/panic` | HTTP 200 | HTTP(S) | 1 failure | Is the mobile panic page being served? (It does not sign in or trigger anything, so it does not prove an alert can be sent.) |
 
 ---
 
@@ -62,7 +63,7 @@ If your team has a Slack workspace, use UptimeRobot's built-in Slack integration
 UptimeRobot's free tier includes one public status page. After creating your monitors:
 1. Go to **Status Page** in the UptimeRobot dashboard
 2. Create a new page
-3. Add your four monitors to the page
+3. Add your five monitors to the page
 4. Publish at a custom subdomain (e.g., `status.educms.example`)
 
 Share this link with stakeholders. It updates every 60 seconds and requires no authentication.
@@ -92,10 +93,10 @@ Share this link with stakeholders. It updates every 60 seconds and requires no a
 Once you have a deployed API hostname and web host:
 
 1. **Create UptimeRobot account** — Go to [uptimerobot.com](https://uptimerobot.com), sign up (free), verify email.
-2. **Add four monitors** — Use the table above. Set monitor interval to 5 minutes (UptimeRobot free default). Test each URL in your browser first to confirm it's reachable.
+2. **Add five monitors** — Use the table above. Set monitor interval to 5 minutes (UptimeRobot free default). Test each URL in your browser first to confirm it's reachable.
 3. **Add alert contacts** — Email address + SMS gateway (if you want SMS). Test by triggering a monitor alert (manually pause a monitor to verify the alert fires).
 4. **Set keyword monitors** — For Readiness and Emergency Path, switch from HTTP(S) type to Keyword type and add `"status":"ok"` as the search term.
-5. **Create status page** — Go to Status Page, add all four monitors, publish at a custom subdomain.
+5. **Create status page** — Go to Status Page, add all five monitors, publish at a custom subdomain.
 6. **Document endpoint contracts** — Pin the health endpoint URLs and response schemas (from your API docs) in your runbook or wiki. Alert routing is useless if on-call doesn't know what each endpoint measures.
 
 ---
@@ -115,6 +116,6 @@ GET /api/v1/health/emergency-path -> 200 unless the database check or the WS sig
 {"status":"ok","checks":{"db":"ok","redis":"ok"|"fallback"|"fail","ws_signer":"ok"},...}
 ```
 
-Redis `fallback` (not connected) does not fail the emergency-path probe: HTTP polling covers realtime. `GET /api/v1/health/storage` is a fourth probe (a tiny real upload and read, single-flight and cached 30 s); it is not in the four-monitor set above.
+Redis `fallback` (not connected) does not fail the emergency-path probe: HTTP polling covers realtime. `GET /api/v1/health/storage` is a fourth probe (a tiny real upload and read, single-flight and cached 30 s); it is not in the five-monitor set above.
 
 None of these endpoints broadcasts anything or changes state beyond the storage probe's test object.
