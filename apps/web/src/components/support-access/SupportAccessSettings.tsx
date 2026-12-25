@@ -19,7 +19,7 @@ import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Check, Loader2, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { appConfirm } from '@/components/ui/app-dialog';
-import { settingsButtonClass, settingsCheckRowClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
+import { SelectInput, settingsButtonClass, settingsCheckRowClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
 import { StatusPill } from '@/components/settings/shell/primitives';
 import { useDecideSupport, useEndSupport, useInviteSupport, useMySupportAccess } from '@/hooks/use-support-access';
 import { useAppStore } from '@/lib/store';
@@ -126,11 +126,11 @@ function PendingRequest({ grant, canDecide, full, locations }: { grant: SupportG
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label>
             <span className={LABEL}>{t('approveFor')}</span>
-            <select className={INPUT} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+            <SelectInput value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
               {options.map((o) => (
                 <option key={o.minutes} value={o.minutes}>{o.key === 'asRequested' ? t('asRequested', { duration: durationLabel(t, o.minutes) }) : durationLabel(t, o.minutes)}</option>
               ))}
-            </select>
+            </SelectInput>
           </label>
           <label>
             <span className={LABEL}>{t('noteOptional')}</span>
@@ -218,9 +218,9 @@ function InviteForm({ locations }: { locations: SupportAccessLocation[] }) {
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label>
           <span className={LABEL}>{t('duration')}</span>
-          <select className={INPUT} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} data-testid="invite-duration">
+          <SelectInput value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} data-testid="invite-duration">
             {DURATION_PRESETS.map((p) => <option key={p.minutes} value={p.minutes}>{t(`durations.${p.key}`)}</option>)}
-          </select>
+          </SelectInput>
         </label>
         <label>
           <span className={LABEL}>{t('noteOptional')}</span>
