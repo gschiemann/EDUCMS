@@ -1350,7 +1350,7 @@ window.VET = {
     { pet: "Daisy", species: "dog", status: "Waiting · ~15 min", state: "wait" },
     { pet: "Smokey", species: "cat", status: "Waiting · ~20 min", state: "wait" }
   ],
-  waitNote: "Running on time · avg wait under 14 min",
+  waitNote: "Sample wait times",
 
   services: [
     { id: "well", icon: "heart", t: "Wellness & Vaccines", d: "Annual exams, shots, parasite prevention.", price: "from $55" },
@@ -1535,10 +1535,10 @@ window.VET = {
     var a = ci.appt;
     var sympLine = ci.symptoms.length ? ci.symptoms.join(' · ') : 'No new symptoms noted';
     return '<div class="vt-done"><div class="vt-done__ic">' + icon('check', { sw: 2.6 }) + '</div>' +
-      '<div class="eyebrow" style="color:var(--accent)">Checked in · ' + a.time + '</div>' +
-      '<h1 class="t-mega" style="margin:var(--s-2) 0">' + a.pet + ' is all set!</h1>' +
-      '<p class="t-h3 dim" style="font-weight:500;max-width:40ch">Have a seat — ' + a.provider + ' will be with you shortly. Watch the board for ' + a.pet + '\u2019s name.</p>' +
-      '<div class="vt-ticket"><div class="vt-ticket__pet">' + petAvatar(a.species, true) + '<div><div class="t-sm dim">Now checked in</div><div class="t-h1">' + a.pet + '</div></div></div>' +
+      '<div class="eyebrow" style="color:var(--accent)">Sample check-in · ' + a.time + '</div>' +
+      '<h1 class="t-mega" style="margin:var(--s-2) 0">Please see the front desk</h1>' +
+      '<p class="t-h3 dim" style="font-weight:500;max-width:40ch">This screen did not check ' + a.pet + ' in. Tell the front desk you have arrived.</p>' +
+      '<div class="vt-ticket"><div class="vt-ticket__pet">' + petAvatar(a.species, true) + '<div><div class="t-sm dim">Sample ticket</div><div class="t-h1">' + a.pet + '</div></div></div>' +
         '<div class="vt-ticket__div"></div>' +
         '<div class="vt-ticket__cols"><div><div class="t-sm dim">Number</div><div class="vt-ticket__no">' + queueNo + '</div></div>' +
         '<div><div class="t-sm dim">Please go to</div><div class="t-h2">' + a.room + '</div><div class="t-body dim">Est. wait ~10 min</div></div></div></div>' +
@@ -1548,7 +1548,7 @@ window.VET = {
   // ── WAIT BOARD ────────────────────────────────────────────────────────────
   function wait() {
     return bar(true) + '<div class="scroll"><div class="vt-list">' +
-      '<div class="vt-head"><div><div class="eyebrow">Live · updates automatically</div><h1 class="t-xl" data-field="wait.title">Waiting Room</h1></div>' +
+      '<div class="vt-head"><div><div class="eyebrow">Sample board</div><h1 class="t-xl" data-field="wait.title">Waiting Room</h1></div>' +
         '<span class="badge badge--good" style="font-size:var(--t-sm)"><span class="dot"></span><span data-field="wait.note">' + D.waitNote + '</span></span></div>' +
       '<div class="vt-board">' + D.waitboard.map(function (w) {
         return '<div class="vt-boardrow vt-wait--' + w.state + '">' + petAvatar(w.species, true) +
@@ -1591,9 +1591,9 @@ window.VET = {
   function refillTotal() { return D.refills.filter(function (r) { return refillCart.indexOf(r.id) > -1; }).reduce(function (s, r) { return s + r.priceCents; }, 0); }
   function refillDone() {
     return '<div class="vt-done"><div class="vt-done__ic">' + icon('check', { sw: 2.6 }) + '</div>' +
-      '<div class="eyebrow" style="color:var(--accent)">Sent to the pharmacy</div>' +
-      '<h1 class="t-mega" style="margin:var(--s-2) 0">Refills on the way</h1>' +
-      '<p class="t-h3 dim" style="font-weight:500;max-width:38ch">We\u2019ll text you when everything\u2019s bagged and ready at the pickup counter by reception.</p>' +
+      '<div class="eyebrow" style="color:var(--accent)">Sample refill request</div>' +
+      '<h1 class="t-mega" style="margin:var(--s-2) 0">Ask at the front desk</h1>' +
+      '<p class="t-h3 dim" style="font-weight:500;max-width:38ch">Nothing was sent to the pharmacy. Ask the front desk to order your refills.</p>' +
       '<div class="feat" style="max-width:calc(var(--u)*64);margin:var(--s-4) auto"><span class="feat__ic">' + icon('bone') + '</span><div><div class="feat__t">' + refillCart.length + ' items · ' + money(refillTotal()) + '</div><div class="feat__d">Pay at pickup or on your account</div></div></div>' +
       '<button class="btn btn--primary btn--lg" data-act="reset">' + icon('paw', { sw: 1.8 }) + ' Done</button></div>';
   }
@@ -1634,7 +1634,7 @@ window.VET = {
     screens: { home: home, checkin: checkinScreen, wait: wait, services: services, refills: refills, providers: providers, departments: departments },
     attract: attract,
     onAction: function (name, el, data) {
-      if (name === 'help') { Kiosk.toast('A team member has been notified — someone will be right with you.', { icon: 'heart', ms: 3000 }); }
+      if (name === 'help') { Kiosk.toast('Please ask at the front desk for help.', { icon: 'heart', ms: 3000 }); }
       else if (name === 'pickPet') {
         ci = { appt: apptById(data.id), reason: null, symptoms: [] };
         Kiosk.stack.push({ name: '_reason', params: null }); Kiosk.cfg.screens._reason = reasonScreen; Kiosk.refresh();
@@ -1694,7 +1694,7 @@ window.VET = {
   <!-- wait board -->
   <span data-field="wait.title">Waiting Room</span>
   <span data-field="wait.status.label">On time</span>
-  <span data-field="wait.note">Running on time &middot; avg wait under 14 min</span>
+  <span data-field="wait.note">Sample wait times</span>
   <!-- services screen -->
   <span data-field="services.eyebrow">How we care</span>
   <span data-field="services.title">Our Services</span>

@@ -1387,7 +1387,7 @@ window.OFFICE = {
     }).join('');
     return bar(true) + '<div class="scroll"><div class="of-list">' +
       '<div class="of-head"><div><div class="eyebrow" data-field="desks.eyebrow">Need a spot to work?</div><h1 class="t-xl" data-field="desks.heading">Desks &amp; Focus Spaces</h1></div>' +
-      '<div class="t-body dim">' + desksFree() + ' of ' + D.desks.length + ' open right now</div></div>' +
+      '<div class="t-body dim">' + desksFree() + ' of ' + D.desks.length + ' open in this sample</div></div>' +
       '<div class="of-desks">' + cards + '</div></div></div>';
   }
 
@@ -1419,8 +1419,8 @@ window.OFFICE = {
     return '<div class="of-done">' +
       '<div class="of-done__ic">' + icon('check', { sw: 2.6 }) + '</div>' +
       '<div class="eyebrow" style="color:var(--accent)">' + visit.purpose + ' · ' + D.company + '</div>' +
-      '<h1 class="t-mega" style="margin:var(--s-2) 0">You\u2019re checked in</h1>' +
-      '<p class="t-h3 dim" style="font-weight:400;max-width:36ch">' + h.name + ' has been notified and is on the way. Grab your badge from the printer below.</p>' +
+      '<h1 class="t-mega" style="margin:var(--s-2) 0">Please see the front desk</h1>' +
+      '<p class="t-h3 dim" style="font-weight:400;max-width:36ch">To finish checking in, tell the front desk you\u2019re here to see ' + h.name + '. No message was sent from this screen.</p>' +
       '<div class="of-badge"><div class="of-badge__top">VISITOR</div>' +
         '<div class="of-badge__name">Guest</div>' +
         '<div class="of-badge__host">Visiting ' + h.name + ' · ' + h.title + '</div>' +
@@ -1445,8 +1445,8 @@ window.OFFICE = {
       '</div>';
     }).join('');
     return bar(true) + '<div class="scroll"><div class="of-list">' +
-      '<div class="of-head"><div><div class="eyebrow" data-field="rooms.eyebrow">Spaces · Live availability</div><h1 class="t-xl" data-field="rooms.heading">Meeting Rooms</h1></div>' +
-      '<div class="t-body dim">' + roomsFree() + ' of ' + D.rooms.length + ' free right now</div></div>' +
+      '<div class="of-head"><div><div class="eyebrow" data-field="rooms.eyebrow">Spaces · Sample availability</div><h1 class="t-xl" data-field="rooms.heading">Meeting Rooms</h1></div>' +
+      '<div class="t-body dim">' + roomsFree() + ' of ' + D.rooms.length + ' free in this sample</div></div>' +
       '<div class="of-rooms">' + cards + '</div></div></div>';
   }
   function bookSheet(r) {
@@ -1549,7 +1549,7 @@ window.OFFICE = {
       } else if (name === 'confirmRoom') {
         var r = roomById(data.id);
         Kiosk.closeSheet();
-        Kiosk.toast(r.name + ' booked · check your calendar', { icon: 'check' });
+        Kiosk.toast('Sample only. ' + r.name + ' was not booked.', { icon: 'check' });
       } else if (name === 'locatep') {
         Kiosk.go('wayfinding');
         setTimeout(function () { Kiosk.toast('Floor ' + data.floor + ' · take the elevator bank to your right', { icon: 'pin' }); }, 500);
@@ -1557,10 +1557,10 @@ window.OFFICE = {
         Kiosk.toast('Wi-Fi: ' + D.wifi.network + ' · code ' + D.wifi.code, { icon: 'wifi', ms: 3200 });
       } else if (name === 'pickup') {
         var pk = D.packages.filter(function (x) { return x.id === data.id; })[0];
-        Kiosk.toast('Released ' + pk.shelf + ' for ' + pk.who + ' — sign at the desk', { icon: 'check' });
+        Kiosk.toast('Sample only. Ask the front desk for the package on ' + pk.shelf + '.', { icon: 'check' });
       } else if (name === 'bookdesk') {
         var dk = D.desks.filter(function (x) { return x.id === data.id; })[0];
-        Kiosk.toast(dk.name + ' reserved · unlock with your badge', { icon: 'check' });
+        Kiosk.toast('Sample only. ' + dk.name + ' was not reserved.', { icon: 'check' });
       }
     }
   });
@@ -1646,7 +1646,7 @@ window.OFFICE = {
   <span data-field="dir.jon.floor">11</span>
   <span data-field="dir.jon.email">jon@northwind.co</span>
   <!-- meeting rooms — 6 rooms -->
-  <span data-field="rooms.eyebrow">Spaces &middot; Live availability</span>
+  <span data-field="rooms.eyebrow">Spaces &middot; Sample availability</span>
   <span data-field="rooms.heading">Meeting Rooms</span>
   <span data-field="room.summit.name">Summit</span>
   <span data-field="room.summit.floor">12</span>
