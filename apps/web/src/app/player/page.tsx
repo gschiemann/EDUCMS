@@ -454,6 +454,7 @@ import {
 // 2026-09-01 — LED poster canvas rule (NovaStar TB posters). See posterCanvas.ts.
 import { derivePosterCanvas, isPosterClassUserAgent, offersLedResize } from './posterCanvas';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
+import { cssStringValue } from '@/components/template-builder/css-string-value';
 import { StillThereNotice, TOUCH_NOTICE_SIZES, alertTakesScreen, useEndVisitOnAlert } from './touchVisitNotices';
 import { PAGE_ROTATION_MS, nextRotationPage, reconcilePageNav, reconcileRequestedPage, resolveActivePage, rotationKey } from './pageRotation';
 import { EMPTY_PAGE_NAV, PREVIOUS_PAGE, analyticsTargetFor, navigatePage, startPage, pointerDownHidesStillThere, resetPageNav, stillThereLeadMs, tapTargetForZone, type PageNav } from './touchPageHistory';
@@ -11270,7 +11271,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
                     // the same helper the stale-bundle auto-reload uses.
                     void reloadUnderCover('refresh-ws');
                   } catch (e) {
-                    console.warn(`[REFRESH_WEB ${corrId}] reload threw:`, (e as Error)?.message);
+                    console.warn(`[REFRESH_WEB ${corrId}] reload threw: ${(e as Error)?.message}`);
                   }
                 };
                 setTimeout(() => fireRefresh(0), delay);
@@ -14709,7 +14710,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             const r = _buildPlayerRules(fieldStyle);
             const fieldOnly = _buildPlayerFieldOnlyRules(fieldStyle);
             if (!r.length && !fieldOnly.length) continue;
-            const sel = `${_zoneSel} [data-field="${(fieldKey as string).replace(/"/g, '\\"')}"]`;
+            const sel = `${_zoneSel} [data-field="${cssStringValue(fieldKey as string)}"]`;
             if (r.length) _cssChunks.push(`${sel}, ${sel} *:not(svg):not(svg *) { ${r.join('; ')} }`);
             if (fieldOnly.length) _cssChunks.push(`${sel} { ${fieldOnly.join('; ')} }`);
           }
