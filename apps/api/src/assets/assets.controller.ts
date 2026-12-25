@@ -13,7 +13,7 @@ import { RequireRoles } from '../auth/roles.decorator';
 import { AppRole } from '@cms/database';
 import { extname } from 'path';
 import { randomUUID, createHash } from 'crypto';
-import { SupabaseStorageService, RESUMABLE_CHUNK_BYTES } from '../storage/supabase-storage.service';
+import { SupabaseStorageService, RESUMABLE_CHUNK_BYTES, UploadAlreadyStoredError } from '../storage/supabase-storage.service';
 import {
   MediaOptimizationService,
   VIDEO_WARN_SIZE_BYTES,
@@ -1300,6 +1300,13 @@ export class AssetsController {
     try {
       signed = await this.storage.createSignedUploadUrl(storagePath);
     } catch (err: any) {
+      if (err instanceof UploadAlreadyStoredError) {
+        // The whole file arrived and only storage's answer was lost: on to complete-upload.
+        throw new HttpException(
+          { code: 'ASSET_UPLOAD_ALREADY_STORED', message: 'The file is already in storage.' },
+          HttpStatus.CONFLICT,
+        );
+      }
       throw new HttpException(
         { code: 'ASSET_PRESIGN_FAILED', message: `Unable to continue the upload: ${err?.message ?? err}` },
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -1324,6 +1331,8 @@ export class AssetsController {
       size?: number;
       folderId?: string | null;
       fileHash?: string | null;
+      /** The browser never got storage's answer: what is stored must be exactly `size` bytes. */
+      unconfirmed?: boolean;
     } = {},
   ) {
     const mimeType = this.assertUploadIntent(body.filename, body.contentType, Number(body.size));
@@ -1473,6 +1482,17 @@ export class AssetsController {
     // claimed values only if the info endpoint is unavailable.
     const info = await this.storage.getObjectInfo(storagePath);
     const storedMime = (info?.contentType || '').split(';')[0].trim().toLowerCase();
+
+    // An upload that lost storage's answer cannot know what arrived, and storage keeps
+    // the first file of an address: only the whole file counts. A part of it is removed and
+    // the browser, told so by this code, starts once more at a new address.
+    if (body.unconfirmed === true && typeof info?.size === 'number' && info.size !== Number(body.size)) {
+      await this.storage.delete(storagePath).catch(() => undefined);
+      throw new HttpException(
+        { code: 'ASSET_UPLOAD_PARTIAL', message: 'Only part of the file is in storage.' },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
 
     // 2026-09-23 — the STORED content type must be one we accept. The single
     // signed PUT could never land anything else (the bucket's allowedMimeTypes

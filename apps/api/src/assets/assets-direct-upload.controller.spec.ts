@@ -26,6 +26,7 @@ import {
   mintUploadRenewTicket,
   UPLOAD_RENEW_TICKET_TTL_MS,
 } from './upload-renew-ticket';
+import { UploadAlreadyStoredError } from '../storage/supabase-storage.service';
 
 const MB = 1024 * 1024;
 const TENANT = 'tenant-1';
@@ -390,6 +391,108 @@ describe('presign/renew — a fresh token for the caller’s OWN in-flight path,
       'ASSET_UPLOAD_PATH_INVALID',
     );
     expect(storage.createSignedUploadUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('presign/renew — the file arrived and only the answer was lost', () => {
+  const renew = (storage: any) =>
+    makeController(storage).controller.renewPresign(req() as any, {
+      storagePath: PATH,
+      renewTicket: mintUploadRenewTicket({
+        tenantId: TENANT,
+        userId: 'user-1',
+        storagePath: PATH,
+      }).ticket,
+    });
+
+  it('says the file is already stored, so the browser goes on to complete-upload', async () => {
+    const storage = makeStorage({
+      createSignedUploadUrl: jest.fn(async () => {
+        throw new UploadAlreadyStoredError('The resource already exists');
+      }),
+    });
+    await expectHttp(
+      () => renew(storage),
+      HttpStatus.CONFLICT,
+      'ASSET_UPLOAD_ALREADY_STORED',
+    );
+  });
+
+  it('any other storage failure is still ASSET_PRESIGN_FAILED', async () => {
+    const storage = makeStorage({
+      createSignedUploadUrl: jest.fn(async () => {
+        throw new Error('fetch failed');
+      }),
+    });
+    await expectHttp(
+      () => renew(storage),
+      HttpStatus.INTERNAL_SERVER_ERROR,
+      'ASSET_PRESIGN_FAILED',
+    );
+  });
+});
+
+describe('complete-upload — an upload that lost storage’s answer (`unconfirmed`)', () => {
+  const PICTURE = `${TENANT}/0f6b1c2d-3e4f-4a5b-8c9d-0e1f2a3b4c5d.jpg`;
+  const body = {
+    storagePath: PICTURE,
+    filename: 'wall.jpg',
+    contentType: 'image/jpeg',
+    size: 2 * MB,
+  };
+  const stored = (size: number | null) =>
+    makeStorage({
+      getObjectInfo: jest.fn(async () =>
+        size === null ? null : { size, contentType: 'image/jpeg' },
+      ),
+    });
+
+  it('registers the file when exactly the whole file is stored', async () => {
+    const storage = stored(2 * MB);
+    const { controller, prisma } = makeController(storage);
+    const res: any = await controller.completeUpload(req() as any, {
+      ...body,
+      unconfirmed: true,
+    });
+    expect(res.id).toBe('asset-new');
+    expect(prisma.client.asset.create).toHaveBeenCalledTimes(1);
+    expect(storage.delete).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 700_000, 2 * MB + 1])(
+    'a stored file of %s bytes is not the whole file: removed, no asset, ASSET_UPLOAD_PARTIAL',
+    async (size) => {
+      const storage = stored(size);
+      const { controller, prisma } = makeController(storage);
+      await expectHttp(
+        () =>
+          controller.completeUpload(req() as any, {
+            ...body,
+            unconfirmed: true,
+          }),
+        HttpStatus.BAD_REQUEST,
+        'ASSET_UPLOAD_PARTIAL',
+      );
+      expect(storage.deleted).toEqual([PICTURE]);
+      expect(prisma.client.asset.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a size storage cannot tell is no reason to refuse, as for every upload', async () => {
+    const { controller, prisma } = makeController(stored(null));
+    await controller.completeUpload(req() as any, {
+      ...body,
+      unconfirmed: true,
+    });
+    expect(prisma.client.asset.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('an upload storage confirmed is not held to the declared size', async () => {
+    const storage = stored(700_000);
+    const { controller, prisma } = makeController(storage);
+    await controller.completeUpload(req() as any, { ...body });
+    expect(prisma.client.asset.create).toHaveBeenCalledTimes(1);
+    expect(storage.delete).not.toHaveBeenCalled();
   });
 });
 
