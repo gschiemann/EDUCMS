@@ -45,6 +45,12 @@ export interface DesignerGenerationHooks {
    * images, the cache-friendly prompt order) run on every path regardless.
    */
   allowReview?: boolean;
+  /**
+   * The caller is the job queue, which limits itself (two active jobs per
+   * location, three running per process): its boards take no place among the
+   * calls an organisation runs at once (ai-call-limits.ts).
+   */
+  queued?: boolean;
 }
 
 /** Thrown by the pipeline when the runner's signal is aborted between stages. */

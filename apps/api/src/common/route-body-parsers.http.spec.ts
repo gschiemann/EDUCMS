@@ -56,6 +56,11 @@ import { TELEMETRY_MAX_BODY_BYTES } from '../telemetry/telemetry.schema';
 import { PLAY_LOG_MAX_BODY_BYTES } from '../play-log/play-log.policy';
 import { GAME_STATE_MAX_BODY_BYTES } from '../screens/game-state';
 import {
+  REGISTER_MAX_BODY_BYTES,
+  SCREEN_REGISTER_ROUTE,
+  mountScreenRegisterBodyParser,
+} from '../screens/registration-limits';
+import {
   isPatternArgument,
   readMainBootstrap,
 } from '../../test/main-bootstrap';
@@ -89,6 +94,10 @@ class ScreensStandIn {
   @Post(':id/game-state')
   gameState(@Body() body: unknown) {
     return record('game-state', body);
+  }
+  @Post('register')
+  register(@Body() body: unknown) {
+    return record('register', body);
   }
 }
 
@@ -174,6 +183,22 @@ const ROUTES: RouteCase[] = [
       file: 'screens/screens.controller.ts',
       controller: "@Controller('api/v1/screens')",
       method: "@Post(':id/game-state')",
+    },
+  },
+  {
+    // No id in this path: the spellings of an id segment leave it as it is.
+    name: 'register',
+    template: '/api/v1/screens/register',
+    limit: REGISTER_MAX_BODY_BYTES,
+    contentType: 'application/json',
+    tooLargeCode: 'SCREEN_REGISTER_BODY_TOO_LARGE',
+    body: jsonBody,
+    parsedBodyType: 'object',
+    pattern: SCREEN_REGISTER_ROUTE,
+    source: {
+      file: 'screens/screens.controller.ts',
+      controller: "@Controller('api/v1/screens')",
+      method: "@Post('register')",
     },
   },
   {
@@ -277,6 +302,7 @@ beforeAll(async () => {
   mountPlayLogBodyParser(app);
   mountGameStateBodyParser(app);
   mountUpdateCheckBodyParser(app);
+  mountScreenRegisterBodyParser(app);
   mountPlayerLogsBodyParser(app);
   app.use(json({ limit: '5mb' }));
   app.use(urlencoded({ limit: '5mb', extended: true }));
@@ -688,6 +714,7 @@ describe('main.ts', () => {
     'mountPlayLogBodyParser',
     'mountGameStateBodyParser',
     'mountUpdateCheckBodyParser',
+    'mountScreenRegisterBodyParser',
     'mountPlayerLogsBodyParser',
   ];
   /** A call that puts a body parser on the app. */
@@ -766,6 +793,7 @@ describe('reading main.ts from its syntax tree', () => {
     'mountPlayLogBodyParser(app);',
     'mountGameStateBodyParser(app);',
     'mountUpdateCheckBodyParser(app);',
+    'mountScreenRegisterBodyParser(app);',
     'mountPlayerLogsBodyParser(app);',
     'app.use(bodyParserErrorHandler);',
   ])('does not find `%s` once it is commented out', (call) => {
@@ -819,6 +847,7 @@ describe('every route pattern', () => {
     ['play-log', PLAY_LOG_ROUTE],
     ['game-state', GAME_STATE_ROUTE],
     ['update-check', UPDATE_CHECK_ROUTE],
+    ['register', SCREEN_REGISTER_ROUTE],
     ['player-logs', PLAYER_LOGS_ROUTE],
   ])('%s ignores case, as the router does', (_name, pattern) => {
     expect(pattern.flags).toContain('i');

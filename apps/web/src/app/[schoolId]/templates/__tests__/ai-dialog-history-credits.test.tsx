@@ -617,6 +617,24 @@ describe('A generation refused for want of boards (the 402)', () => {
     expect(within(screen.getByTestId('ai-cap-actions')).getByRole('button', { name: 'Buy more boards' })).toBeInTheDocument();
   });
 
+  it('an edit with words that was not started says why, and offers nothing to buy', async () => {
+    refine.reject = apiFetchError({ code: 'AI_CALLS_BUSY', status: 429, message: 'the API’s own words' });
+    await openHistory();
+    fireEvent.click(rows()[0]);
+    await tick();
+    await tick();
+    fireEvent.click(screen.getAllByRole('button', { name: /tweak/i })[0]);
+    fireEvent.change(screen.getByPlaceholderText(/darker theme/), { target: { value: 'bigger prices' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await tick();
+    await tick();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Other AI requests are still running for this account, so this one didn’t start. Nothing was used. Try again when one finishes.',
+    );
+    expect(screen.queryByTestId('ai-cap-actions')).toBeNull();
+    expect(screen.getByPlaceholderText(/darker theme/)).toHaveValue('bigger prices'); // kept for the next try
+  });
+
   it('any other failure offers nothing of the sort', async () => {
     failWith(menuBindingIncompleteError(21, [18, 19, 20]));
     await openDialog();

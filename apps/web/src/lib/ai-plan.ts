@@ -99,9 +99,21 @@ export function imagesLine(t: Translate, locale: string, a: AiAllowance | null |
 }
 
 /**
- * A refused generation, in the operator's language (namespace: aiPlan): the AI plan upsell, or the
- * limit reached on our key ("add your own AI key or contact us for more"). Null = not one of ours —
- * the caller keeps its own mapping.
+ * A request the API did not start, so nothing was used: other AI requests are still running for the
+ * account, or this person asked for more than ten in a minute (429s from
+ * apps/api/src/ai/ai-call-limits.ts; namespace: aiPlan). Null = any other error.
+ */
+export function aiNotStartedText(t: Translate, e: unknown): string | null {
+  const code = (e as { code?: unknown } | null | undefined)?.code;
+  if (code === 'AI_CALLS_BUSY') return t('limit.busy');
+  if (code === 'AI_CALLS_TOO_FAST') return t('limit.tooFast');
+  return null;
+}
+
+/**
+ * A refused generation, in the operator's language (namespace: aiPlan): the AI plan upsell, the
+ * limit reached on our key ("add your own AI key or contact us for more"), or a request that was
+ * not started. Null = not one of ours — the caller keeps its own mapping.
  */
 export function aiPaywallText(t: Translate, e: unknown): string | null {
   const x = e as { code?: unknown; body?: { unit?: unknown; plan?: unknown; aiAddonMonthlyCents?: unknown } } | null | undefined;
@@ -109,7 +121,7 @@ export function aiPaywallText(t: Translate, e: unknown): string | null {
     const cents = typeof x?.body?.aiAddonMonthlyCents === 'number' ? x.body.aiAddonMonthlyCents : DEFAULT_AI_ADDON_CENTS;
     return t('upsell.body', { price: formatCents(cents) });
   }
-  if (x?.code !== 'AI_CAP_REACHED') return null;
+  if (x?.code !== 'AI_CAP_REACHED') return aiNotStartedText(t, e);
   const unit = x?.body?.unit;
   const trial = x?.body?.plan === 'trial';
   if (unit === 'images') return t(trial ? 'limit.imagesTrial' : 'limit.images');

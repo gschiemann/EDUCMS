@@ -56,7 +56,7 @@ import { DesignerHistory } from '@/components/templates/DesignerHistory';
 import { AiBoardsLeft, AiCapActions } from '@/components/ai/AiBoardsLeft';
 import { BuyBoardsSheet } from '@/components/ai/BuyBoardsSheet';
 import { isAiCapError } from '@/lib/ai-boards';
-import { isAiPlanRequired } from '@/lib/ai-plan';
+import { aiNotStartedText, isAiPlanRequired } from '@/lib/ai-plan';
 import { AiPlanUpsell } from '@/components/ai/AiPlanUpsell';
 import { toast } from 'sonner';
 import { ERROR_TOAST_DURATION_MS, MUTATION_ERROR_TOAST_ID, humanizeMutationError } from '@/lib/mutation-error-toast';
@@ -2021,7 +2021,7 @@ export default function TemplatesPage() {
         setAiError('That change produced nothing usable. Try rephrasing it.');
       }
     } catch (e: any) {
-      const message = friendlyAiError(e);
+      const message = aiNotStartedText(tPlan, e) ?? friendlyAiError(e);
       setAiError(message);
       // A Designer edit refused for want of a board (the 402): Buy more / Add your own key under it.
       if (candidate._designerHtml && isAiCapError(e)) {
@@ -2032,7 +2032,7 @@ export default function TemplatesPage() {
     } finally {
       setAiRefiningIdx(null);
     }
-  }, [aiCandidates, refineSignage, refineDesignerBoard, tenantCopy.vertical, refreshAiBoards]);
+  }, [aiCandidates, refineSignage, refineDesignerBoard, tenantCopy.vertical, refreshAiBoards, tPlan]);
 
   // Human label for a category key — reads the vertical-aware tab set
   // (same source the filter buttons render from) so the empty-state copy
@@ -5525,6 +5525,7 @@ function TemplateBuilder({ template, onBack, onSaved }: {
   const updateZonesApi = useUpdateTemplateZones();
   // IMAGERY wave (2026-06-28) — the one-tap "Make it an AI photo" upgrade.
   const regenerateImage = useRegenerateBoardImage();
+  const tPlan = useTranslations('aiPlan');
   const [aiPhotoError, setAiPhotoError] = useState<string | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
 
@@ -5551,7 +5552,7 @@ function TemplateBuilder({ template, onBack, onSaved }: {
       setAiPhotoError(
         code === 'AI_IMAGE_UNAVAILABLE'
           ? 'AI photos need an OpenAI or Google key — add one in Settings → Connections → AI.'
-          : (e?.message || 'Could not generate a photo. Try again.'),
+          : (aiNotStartedText(tPlan, e) || e?.message || 'Could not generate a photo. Try again.'),
       );
     }
   }

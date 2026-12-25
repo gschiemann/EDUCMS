@@ -7377,7 +7377,9 @@
       "images": "You've used all your AI images this month. Add your own AI key in Settings → Connections → AI to keep going, or contact us for more.",
       "imagesTrial": "You've used all the AI images in your free trial. Add your own AI key in Settings → Connections → AI, or choose VenueOS + AI in Settings → Plan & billing.",
       "boardsTrial": "You've used all the AI board designs in your free trial. Add your own AI key in Settings → Connections → AI, or choose VenueOS + AI in Settings → Plan & billing.",
-      "month": "This month’s included AI is used up. Add your own AI key in Settings → Connections → AI to keep going, or wait for it to reset next month."
+      "month": "This month’s included AI is used up. Add your own AI key in Settings → Connections → AI to keep going, or wait for it to reset next month.",
+      "busy": "Other AI requests are still running for this account, so this one didn’t start. Nothing was used. Try again when one finishes.",
+      "tooFast": "That is more than 10 AI requests in a minute, so this one didn’t start. Nothing was used. Wait a minute, then try again."
     },
     "dialog": {
       "close": "Close"
@@ -8543,6 +8545,8 @@
     "bindFailed": "Uploaded, but it could not be added to this alert. Try again.",
     "badResponse": "The server sent an answer we could not read. Try again.",
     "uploadFailed": "Upload failed ({status}).",
+    "waiting": "Waiting for another upload to finish…",
+    "busy": "Other files are still being saved, so this one was not added. Try again in a minute.",
     "networkError": "No connection. Check the network and try again.",
     "removeTitle": "Remove from {label}?",
     "removeMessage": "Remove “{name}” from {label}? The file stays in your Media Library.",

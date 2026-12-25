@@ -24,6 +24,7 @@ import { SYSTEM_TEMPLATE_PRESETS } from './system-presets';
 import { FITNESS_TEMPLATE_PRESETS } from './fitness-presets';
 import { verticalMatchOr, QUARANTINED_PRESET_IDS } from './ensure-system-presets';
 import { AiService, sanitizeTouchTemplate } from '../ai/ai.service';
+import { AiPersonLimitGuard } from '../ai/ai-call-limits';
 import { parseGuidedIntake } from '../ai/guided-intake';
 import { sanitizeDesignerHtml, designerKillSwitchOn, designerPaletteFromBrand } from '../ai/designer-prompt';
 import { injectDesignerEditShim, injectDesignerLayoutEngine } from '../ai/designer-edit-shim';
@@ -1865,6 +1866,7 @@ export class TemplatesController {
   }
 
   @Post('generate-designer/candidates')
+  @UseGuards(AiPersonLimitGuard)
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
   async generateDesignerCandidates(
     @Request() req: any,
@@ -2052,6 +2054,7 @@ export class TemplatesController {
   }
 
   @Post('refine-designer')
+  @UseGuards(AiPersonLimitGuard)
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
   async refineDesigner(
     @Request() req: any,
@@ -2798,6 +2801,7 @@ export class TemplatesController {
   // no-image-provider tenants get a friendly AI_IMAGE_UNAVAILABLE (the FE then
   // tells them to add an OpenAI/Google key) — the board keeps its current bg.
   @Post(':id/regenerate-image')
+  @UseGuards(AiPersonLimitGuard)
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
   async regenerateImage(
     @Request() req: any,
