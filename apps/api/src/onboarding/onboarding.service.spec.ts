@@ -301,6 +301,13 @@ describe('OnboardingService', () => {
     return hit.token;
   }
 
+  /** Ask for a reset link. The link is made and mailed after the answer; this waits for that too. */
+  async function requestReset(email: string) {
+    const answer = await service.requestPasswordReset(email);
+    await new Promise((done) => setImmediate(done));
+    return answer;
+  }
+
   describe('signup — self-serve trial (2026-10-11)', () => {
     const KEYS = ['STRIPE_SECRET_KEY', 'STRIPE_PRICE_MONTHLY', 'STRIPE_PRICE_ANNUAL'] as const;
     afterEach(() => KEYS.forEach((k) => delete process.env[k]));
@@ -449,7 +456,7 @@ describe('OnboardingService', () => {
         password: 'original-password-1',
       });
 
-      const result = await service.requestPasswordReset('admin@acme.edu');
+      const result = await requestReset('admin@acme.edu');
       expect(result.ok).toBe(true);
       expect(state.resets).toHaveLength(1);
 
@@ -481,7 +488,7 @@ describe('OnboardingService', () => {
           adminEmail: 'revoke@acme.edu',
           password: 'original-password-1',
         });
-        await service.requestPasswordReset('revoke@acme.edu');
+        await requestReset('revoke@acme.edu');
         const email = state.emailLogs.find((e) => e.kind === 'PASSWORD_RESET');
         const token = sentToken('reset', email!.toEmail);
         const userId = state.users.find((u: any) => u.email === 'revoke@acme.edu')!.id;
@@ -523,7 +530,7 @@ describe('OnboardingService', () => {
         const limiter = new LoginAttemptLimiter(() => redisMock.publisher);
         for (let i = 0; i < LOGIN_LOCK_AFTER; i++) await limiter.recordFailure(email);
         await expect(limiter.check(email)).rejects.toBeInstanceOf(HttpException);
-        await service.requestPasswordReset(email);
+        await requestReset(email);
         if (opts.complete) {
           await service.completePasswordReset({ token: sentToken('reset', email), newPassword: 'brand-new-password-7' });
         }
@@ -555,7 +562,7 @@ describe('OnboardingService', () => {
           set: async () => { throw down; }, pttl: async () => { throw down; }, del: async () => { throw down; },
         };
         await service.signup({ districtName: 'Acme', slug: 'acme-lock-down', adminEmail: 'd@acme-lock-down.edu', password: 'original-password-1' });
-        await service.requestPasswordReset('d@acme-lock-down.edu');
+        await requestReset('d@acme-lock-down.edu');
         const res = await service.completePasswordReset({ token: sentToken('reset', 'd@acme-lock-down.edu'), newPassword: 'brand-new-password-8' });
         expect(res.ok).toBe(true);
       });
@@ -571,7 +578,7 @@ describe('OnboardingService', () => {
 
       it('a token another request already spent is refused, and the password is not written twice', async () => {
         const email = await seed('acme-once');
-        await service.requestPasswordReset(email);
+        await requestReset(email);
         const token = sentToken('reset', email);
         // A concurrent completion spends the token between this request's
         // read and its write.
@@ -594,9 +601,9 @@ describe('OnboardingService', () => {
 
       it('a successful reset retires every other outstanding reset link for the account', async () => {
         const email = await seed('acme-siblings');
-        await service.requestPasswordReset(email);
+        await requestReset(email);
         const first = sentToken('reset', email);
-        await service.requestPasswordReset(email);
+        await requestReset(email);
         const second = sentToken('reset', email);
         expect(first).not.toBe(second);
         expect(state.resets).toHaveLength(2);
@@ -616,7 +623,7 @@ describe('OnboardingService', () => {
         adminEmail: 'x@acme.edu',
         password: 'original-password',
       });
-      await service.requestPasswordReset('x@acme.edu');
+      await requestReset('x@acme.edu');
       // Force-expire the token in place.
       state.resets[0].expiresAt = new Date(Date.now() - 1_000);
       const email = state.emailLogs.find((e) => e.kind === 'PASSWORD_RESET')!;
@@ -628,9 +635,63 @@ describe('OnboardingService', () => {
     });
 
     it('silently accepts requests for unknown emails (no enumeration)', async () => {
-      const result = await service.requestPasswordReset('nobody@nowhere.com');
+      const result = await requestReset('nobody@nowhere.com');
       expect(result.ok).toBe(true);
       expect(state.resets).toHaveLength(0);
+    });
+
+    // 2026-12-25 — an account must not be told apart by how long the answer takes, or by what a
+    // failing mail provider or database does to it.
+    describe('one answer, at one moment, whatever the address is', () => {
+      const ADDRESSES = ['known@acme-same.edu', 'sso@acme-same.edu', 'waiting@acme-same.edu', 'nobody@acme-same.edu'];
+      const soon = <T,>(p: Promise<T>) => Promise.race([p, new Promise((r) => setTimeout(r, 500, 'still waiting'))]);
+
+      beforeEach(async () => {
+        await service.signup({ districtName: 'Acme', slug: 'acme-same', adminEmail: ADDRESSES[0], password: 'original-password-1' });
+        const { tenantId, passwordHash } = state.users[0];
+        state.users.push({ id: 'u-sso', tenantId, email: ADDRESSES[1], passwordHash: SSO_PROVISIONED_NO_PASSWORD_HASH, role: 'CONTRIBUTOR', status: 'ACTIVE' });
+        state.users.push({ id: 'u-waiting', tenantId, email: ADDRESSES[2], passwordHash, role: 'CONTRIBUTOR', status: 'INVITED' });
+      });
+
+      it('nothing an account adds has begun when the answer is given', async () => {
+        const log = jest.spyOn((service as any).logger, 'warn');
+        const send = jest.spyOn(emailService, 'sendPasswordReset');
+        const answers = [];
+        for (const address of ADDRESSES) {
+          answers.push(await service.requestPasswordReset(address));
+          expect({ address, links: state.resets.length, mails: send.mock.calls.length, lines: log.mock.calls.length })
+            .toEqual({ address, links: 0, mails: 0, lines: 0 });
+          await new Promise((done) => setImmediate(done)); // now it does
+          state.resets.length = 0;
+          send.mockClear();
+          log.mockClear();
+        }
+        for (const a of answers) expect(a).toEqual(answers[0]);
+      });
+
+      it('a mail provider that never answers keeps nobody waiting', async () => {
+        jest.spyOn(emailService, 'sendPasswordReset').mockReturnValue(new Promise(() => undefined));
+        for (const address of ADDRESSES) {
+          expect(await soon(service.requestPasswordReset(address))).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
+        }
+      });
+
+      it('a link that cannot be stored changes nothing in the answer, and is on the log without the address', async () => {
+        const warn = jest.spyOn((service as any).logger, 'warn');
+        const create = jest.spyOn((prisma as any).client.passwordResetToken, 'create').mockRejectedValue(new Error('no connection'));
+        const answers = [];
+        for (const address of ADDRESSES) answers.push(await requestReset(address));
+        for (const a of answers) expect(a).toEqual(answers[0]);
+        expect(create).toHaveBeenCalledTimes(2); // the account with a password and the one that waits
+        const lines = warn.mock.calls.map((c) => String(c[0]));
+        expect(lines.filter((l) => l.includes('no connection'))).toHaveLength(2);
+        for (const address of ADDRESSES) expect(lines.join('\n')).not.toContain(address);
+      });
+
+      it('a database that cannot be read is told to everybody alike', async () => {
+        jest.spyOn((prisma as any).client.user, 'findUnique').mockRejectedValue(new Error('database down'));
+        for (const address of ADDRESSES) await expect(service.requestPasswordReset(address)).rejects.toThrow('database down');
+      });
     });
 
     it('ttl is one hour', () => {
@@ -819,7 +880,7 @@ describe('OnboardingService', () => {
 
       jest.spyOn(emailService, 'sendPasswordReset').mockRejectedValueOnce(new Error('Resend 500'));
 
-      const result = await service.requestPasswordReset('reset-me@acme.edu');
+      const result = await requestReset('reset-me@acme.edu');
       expect(result).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
       // The token row is still durable even though the send failed.
       expect(state.resets).toHaveLength(1);
@@ -852,7 +913,7 @@ describe('OnboardingService', () => {
       });
       const sendSpy = jest.spyOn(emailService, 'sendPasswordReset');
 
-      const result = await service.requestPasswordReset('roster@acme-clever.edu');
+      const result = await requestReset('roster@acme-clever.edu');
 
       // Same shape as every other branch — no enumeration signal.
       expect(result).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
@@ -877,7 +938,7 @@ describe('OnboardingService', () => {
       });
       const sendSpy = jest.spyOn(emailService, 'sendPasswordReset');
 
-      const result = await service.requestPasswordReset('idp@acme-oidc.edu');
+      const result = await requestReset('idp@acme-oidc.edu');
 
       expect(result).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
       expect(state.resets).toHaveLength(0);
@@ -918,7 +979,7 @@ describe('OnboardingService', () => {
         adminEmail: 'normal@acme-normal.edu',
         password: 'original-password-1',
       });
-      const result = await service.requestPasswordReset('normal@acme-normal.edu');
+      const result = await requestReset('normal@acme-normal.edu');
       expect(result).toEqual({ ok: true, emailConfigured: expect.any(Boolean) });
       expect(state.resets).toHaveLength(1);
     });
