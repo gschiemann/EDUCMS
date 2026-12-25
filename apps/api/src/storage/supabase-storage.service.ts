@@ -137,6 +137,9 @@ export const DEVICE_LOGS_SIZE_LIMIT = 4 * 1024 * 1024;
 // callsite for why this can't just special-case the `assets` BUCKET anymore.
 const PUBLIC_BUCKETS = new Set([BUCKET, LOGO_BUCKET]);
 
+/** The address was asked for again and its file is already in storage: nothing is left to upload. */
+export class UploadAlreadyStoredError extends Error {}
+
 @Injectable()
 export class SupabaseStorageService implements OnModuleInit {
   private client: SupabaseClient;
@@ -999,6 +1002,11 @@ export class SupabaseStorageService implements OnModuleInit {
     }
   }
 
+  /**
+   * An address the browser uploads ONE file to. `upsert: false` travels inside the
+   * token: storage keeps the first whole file it gets there and answers "already
+   * exists" to a later one, on the single PUT and at the end of a resumable upload.
+   */
   async createSignedUploadUrl(filePath: string): Promise<{
     path: string;
     token: string;
@@ -1007,10 +1015,11 @@ export class SupabaseStorageService implements OnModuleInit {
   }> {
     const { url } = this.supabaseConfig();
     const storage = this.ensureClient().storage.from(BUCKET) as any;
-    const { data, error } = await storage.createSignedUploadUrl(filePath, { upsert: true });
+    const { data, error } = await storage.createSignedUploadUrl(filePath, { upsert: false });
 
     if (error) {
-      throw new Error(`Signed upload URL failed: ${error.message}`);
+      const message = `Signed upload URL failed: ${error.message}`;
+      throw error.message?.includes('already exists') ? new UploadAlreadyStoredError(message) : new Error(message);
     }
 
     const rawUrl = data?.signedUrl || data?.signedURL || data?.url;
