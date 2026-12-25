@@ -100,6 +100,7 @@ function setup(
       auditLog: { create: auditCreate },
       tenant: { findUnique: jest.fn().mockResolvedValue({ slug: 'riot-jax', vertical: 'RETAIL', name: 'Riot Jacksonville' }), upsert: jest.fn() },
       user: { findUnique: userFindUnique, update: userUpdate },
+      passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       $transaction: jest.fn(async (fn: any) => fn(prisma.client)),
     },
   };

@@ -49,6 +49,7 @@ import { Logger } from '@nestjs/common';
 import { AiAltTextService, AiAltTextQuotaError, isAutoAltTextDisabled } from '../ai/ai-alt-text.service';
 import { isEligibleNow } from '../common/schedule-eligibility';
 import { isMintedUploadPath } from './upload-path';
+import { UploadSlotInterceptor, uploadLaneOf } from './upload-slots';
 import { reactivateFallbackIfDark } from '../schedules/go-dark-fallback';
 import { RedisService } from '../realtime/redis.service';
 import { WebsocketSignerService } from '../security/websocket-signer.service';
@@ -132,8 +133,8 @@ export function acceptMultipartFile(file: { originalname?: string; mimetype: str
 //
 //   • MULTIPART (`POST /assets/upload`, `/assets/emergency-upload`): multer's
 //     memoryStorage() holds the WHOLE file in the API container's RAM — the
-//     same process that delivers lockdown alerts — and the page allows three
-//     uploads in parallel. 500 MB is as far as that goes safely.
+//     same process that delivers lockdown alerts — so 500 MB is the ceiling
+//     and upload-slots.ts limits how many are held at once.
 //   • DIRECT (`/assets/presign` → browser PUT/TUS straight to Supabase →
 //     `/assets/complete-upload`): the API never touches the bytes. The ceiling
 //     is storage's: 2 GiB minus one byte — the largest size `Asset.fileSize`
@@ -142,6 +143,12 @@ export function acceptMultipartFile(file: { originalname?: string; mimetype: str
 //     (storage/video-transcode) then shrinks what screens actually download.
 export const MAX_MULTIPART_FILE_SIZE = 500 * 1024 * 1024;
 export const MAX_DIRECT_FILE_SIZE = 2 * 1024 * 1024 * 1024 - 1;
+/**
+ * The text fields beside the file (`folderId` is the only one read). They are held
+ * in memory too and have no limit unless one is given, so the file ceiling above is
+ * only the whole ceiling with this next to it.
+ */
+const MULTIPART_TEXT_LIMITS = { fields: 20, fieldSize: 64 * 1024 };
 /** Kept for callers of the old name: the multipart (RAM-bound) ceiling. */
 /** What an operator reads when storage refuses a save. The raw storage error goes to the log only. */
 export const UPLOAD_SAVE_FAILED_MESSAGE =
@@ -1070,9 +1077,10 @@ export class AssetsController {
 
   @Post('emergency-upload')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
-  @UseInterceptors(FileInterceptor('file', {
+  // The slot first: it decides before the file parser reads a byte (upload-slots.ts).
+  @UseInterceptors(new UploadSlotInterceptor(() => 'alert'), FileInterceptor('file', {
     storage: memoryStorage(),
-    limits: { fileSize: 500 * 1024 * 1024 },
+    limits: { fileSize: MAX_MULTIPART_FILE_SIZE, ...MULTIPART_TEXT_LIMITS },
     // Exactly the list it took before 2026-10-05 (now read from the table): this
     // endpoint stores what it is sent and converts nothing.
     fileFilter: (_req, file, cb) => {
@@ -1880,19 +1888,20 @@ export class AssetsController {
    */
   @Post('upload')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR)
-  @UseInterceptors(FileInterceptor('file', {
+  // The slot first: it decides before the file parser reads a byte (upload-slots.ts).
+  @UseInterceptors(new UploadSlotInterceptor(uploadLaneOf), FileInterceptor('file', {
     storage: memoryStorage(),
     // 500MB. Bumped from 50MB after partner reported "tried to upload
     // an 86mb video and it said file too large." Multer reads the
     // file into memory (we use memoryStorage), so very large videos
-    // can pressure the Railway pod's RAM during simultaneous uploads
-    // — but a 500MB cap is still safe for 1-2 concurrent uploads on
-    // a typical Railway-Standard plan, and most signage video clips
-    // are under 200MB. 2026-09-23: the 1 GB+ case now goes browser →
+    // can pressure the Railway pod's RAM during simultaneous uploads;
+    // upload-slots.ts limits how many are held at once, and most
+    // signage video clips are under 200MB.
+    // 2026-09-23: the 1 GB+ case now goes browser →
     // Supabase directly (presign → TUS/PUT → complete-upload, up to
     // 2 GB); every dashboard picker uses that path, so this one only
     // serves callers that still post multipart. It stays RAM-bound.
-    limits: { fileSize: MAX_MULTIPART_FILE_SIZE }, // 500MB
+    limits: { fileSize: MAX_MULTIPART_FILE_SIZE, ...MULTIPART_TEXT_LIMITS }, // 500MB
     // The upload-formats table's MULTIPART list (2026-10-05): the old list plus
     // HEIC (converted below, before it is stored) — never a video that is only
     // converted after upload (see acceptMultipartFile).
@@ -2076,12 +2085,15 @@ export class AssetsController {
     // above: we already hold the bytes, so no download; 0 ms added to this
     // response; ANY failure leaves `posterUrl` / the dimensions NULL and the
     // upload completely intact (the service swallows everything — see
-    // video-poster.service.ts).
+    // video-poster.service.ts). A LARGE video is read back from storage
+    // instead, as every direct upload is: this job can outlive the answer by
+    // half a minute, and would keep the whole file in memory after the
+    // request's upload slot has been handed to somebody else.
     this.kickOffVideoPoster({
       assetId: asset.id,
       tenantId: req.user.tenantId,
       mimeType: uploadMime,
-      buffer: uploadBuf,
+      ...(uploadBuf.length > VIDEO_WARN_SIZE_BYTES ? { storagePath } : { buffer: uploadBuf }),
       ext: uploadExt || null,
     });
     this.kickOffVideoTranscode({

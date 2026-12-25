@@ -181,6 +181,78 @@ it('never states a version it cannot evidence', async () => {
   ).toBeInTheDocument();
 });
 
+// 2026-12-25 — the server could not read the release list. An API that says so
+// sends `couldNotCheck`; to a super admin also why and since when.
+describe('the update list could not be read', () => {
+  const unread = (over: any = {}) => ({
+    versionName: null, versionCode: null, source: 'unknown', managerVersionName: null, managerVersionCode: null,
+    couldNotCheck: true,
+    updateList: { problem: 'no-access', since: iso(3 * 60 * MIN), lastKnownVersion: '1.1.68', lastKnownAt: iso(DAY) },
+    ...over,
+  });
+
+  it('says so plainly, with since when, why and the last known version, and does not blame the screens', async () => {
+    serve({ latest: unread(), screens: [online()] });
+    renderPage(PlayerSettingsPage);
+    const detail = await screen.findByTestId('update-list-detail');
+    expect(detail).toHaveTextContent(`Checks for the newest version have been failing since ${new Date(iso(3 * 60 * MIN)).toLocaleString()}.`);
+    expect(detail).toHaveTextContent("GitHub refused the request or did not find the repository. Check the server's GitHub token.");
+    expect(detail).toHaveTextContent('The last version the server could name was v1.1.68');
+    expect(screen.getAllByText("Couldn't check for updates").length).toBeGreaterThan(0); // the pill
+    // The version itself stays "Unknown"; nothing reads as up to date or as a silent fleet.
+    expect(screen.getAllByText('Unknown').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Current')).not.toBeInTheDocument();
+    expect(screen.queryByText(/stale reporting/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Can't check the rollout yet/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['rate-limited', 'GitHub is limiting how often this server may ask.'],
+    ['unreachable', 'GitHub did not answer, or answered with an error.'],
+    ['no-release', 'The release list names no Player release with an app file.'],
+  ])('%s has its own words', async (problem, words) => {
+    serve({ latest: unread({ updateList: { problem, since: iso(MIN), lastKnownVersion: null, lastKnownAt: null } }) });
+    renderPage(PlayerSettingsPage);
+    const detail = await screen.findByTestId('update-list-detail');
+    expect(detail).toHaveTextContent(words);
+    expect(detail).not.toHaveTextContent('The last version');
+  });
+
+  it('a cause this page does not know yet shows no raw key', async () => {
+    serve({ latest: unread({ updateList: { problem: 'something-new', since: iso(MIN), lastKnownVersion: null, lastKnownAt: null } }) });
+    renderPage(PlayerSettingsPage);
+    expect(await screen.findByTestId('update-list-detail')).toHaveTextContent(/^Checks for the newest version have been failing since [^.]+\.$/);
+  });
+
+  it('while the last good list still names the version, the page stays as it is and the owner sees the cause', async () => {
+    serve({
+      latest: {
+        versionName: '1.1.68', versionCode: 10168, source: 'github', managerVersionName: null, managerVersionCode: null,
+        updateList: { problem: 'rate-limited', since: iso(20 * MIN), lastKnownVersion: '1.1.68', lastKnownAt: iso(25 * MIN) },
+      },
+      screens: [online()],
+    });
+    renderPage(PlayerSettingsPage);
+    expect(await screen.findByTestId('update-list-detail')).toHaveTextContent('GitHub is limiting how often this server may ask.');
+    expect(screen.queryByText("Couldn't check for updates")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't check for the newest version/)).not.toBeInTheDocument();
+  });
+
+  it('without the cause (not a super admin) only the neutral sentence is shown', async () => {
+    serve({ latest: unread({ updateList: undefined }), screens: [online()] });
+    renderPage(PlayerSettingsPage);
+    expect((await screen.findAllByText(/Couldn't check for the newest version/)).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('update-list-detail')).not.toBeInTheDocument();
+    expect(screen.queryByText(/GitHub/)).not.toBeInTheDocument();
+  });
+
+  it('a failed install still leads', async () => {
+    serve({ latest: unread(), screens: [online({ lastOtaErrorAt: iso(MIN) })] });
+    renderPage(PlayerSettingsPage);
+    expect((await screen.findAllByText('Failed on one or more devices')).length).toBeGreaterThan(0);
+  });
+});
+
 it('separates rollout verification from any policy result', async () => {
   serve({ screens: [online(), online({ id: 's2', playerVersion: '1.1.9' })] });
   renderPage(PlayerSettingsPage);

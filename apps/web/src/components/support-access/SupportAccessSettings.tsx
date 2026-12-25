@@ -10,8 +10,10 @@
  *     note, whole organisation or specific locations;
  *   • history: every grant, request, approval, denial, revocation, expiry.
  *
- * Only the organisation's admins (`canDecide` from the API) see the actions;
- * everyone else sees the state. The API enforces the same rule.
+ * Only the organisation's admins (`canDecide` from the API) see the actions.
+ * A location admin sees that VenueOS has or asked for access, how and until
+ * when; the reasons, the locations and the history are not in the answer they
+ * get, so this page leaves those rows out instead of showing them empty.
  */
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -20,6 +22,7 @@ import { appConfirm } from '@/components/ui/app-dialog';
 import { settingsButtonClass, settingsCheckRowClass, settingsControlClass, settingsLabelClass } from '@/components/settings/shell/kit';
 import { StatusPill } from '@/components/settings/shell/primitives';
 import { useDecideSupport, useEndSupport, useInviteSupport, useMySupportAccess } from '@/hooks/use-support-access';
+import { useAppStore } from '@/lib/store';
 import {
   DURATION_PRESETS,
   MAX_REASON,
@@ -56,21 +59,24 @@ const errMessage = (e: unknown, fallback: string) => (e instanceof Error && e.me
 
 export function SupportAccessSettings() {
   const t = useTranslations('supportAccess');
+  const role = useAppStore((s) => s.user?.role);
   const { data, isLoading, isError } = useMySupportAccess();
   if (isLoading) return <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> {t('loading')}</div>;
   if (isError || !data) return <p role="alert" className="text-sm text-rose-700">{t('loadFailed')}</p>;
   const canDecide = !!data.canDecide;
+  // Who gets the full answer from the API: those who decide, and VenueOS itself.
+  const full = canDecide || role === 'SUPER_ADMIN';
   const pending = Array.isArray(data.pending) ? data.pending : [];
   const history = Array.isArray(data.history) ? data.history : [];
   const locations = Array.isArray(data.locations) ? data.locations : [];
   return (
     <div className="space-y-4">
       {pending.map((g) => (
-        <PendingRequest key={g.id} grant={g} canDecide={canDecide} locations={locations} />
+        <PendingRequest key={g.id} grant={g} canDecide={canDecide} full={full} locations={locations} />
       ))}
       {/* The action leads: with nothing active, the form to give access comes
           first and "nobody has access" is said under it. */}
-      {data.active && <ActiveGrant grant={data.active} canDecide={canDecide} locations={locations} />}
+      {data.active && <ActiveGrant grant={data.active} canDecide={canDecide} full={full} locations={locations} />}
       {canDecide && !data.active && <InviteForm locations={locations} />}
       {!data.active && (
         <section className={CARD} aria-labelledby="sa-none">
@@ -78,7 +84,7 @@ export function SupportAccessSettings() {
           <p className="text-sm text-slate-600 mt-1">{t('noneBody')}</p>
         </section>
       )}
-      <History rows={history} locations={locations} />
+      {full && <History rows={history} locations={locations} />}
     </div>
   );
 }
@@ -88,7 +94,7 @@ function scopeLabel(g: SupportGrant, locations: SupportAccessLocation[], whole: 
   return g.scopeTenantIds.map((id) => locations.find((l) => l.id === id)?.name ?? id).join(', ');
 }
 
-function PendingRequest({ grant, canDecide, locations }: { grant: SupportGrant; canDecide: boolean; locations: SupportAccessLocation[] }) {
+function PendingRequest({ grant, canDecide, full, locations }: { grant: SupportGrant; canDecide: boolean; full: boolean; locations: SupportAccessLocation[] }) {
   const t = useTranslations('supportAccess');
   const locale = useLocale();
   const decide = useDecideSupport();
@@ -107,12 +113,14 @@ function PendingRequest({ grant, canDecide, locations }: { grant: SupportGrant; 
   return (
     <section className={`${PANEL} border-indigo-300 bg-indigo-50/40`} aria-labelledby={`sa-req-${grant.id}`} data-testid="support-access-pending">
       <h3 id={`sa-req-${grant.id}`} className="font-semibold text-slate-900">{t('pendingTitle', { by: grant.requestedByEmail ?? 'VenueOS' })}</h3>
-      <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-        <div><dt className="text-slate-500">{t('reason')}</dt><dd className="text-slate-900 break-words">{grant.reason}</dd></div>
-        <div><dt className="text-slate-500">{t('requestedFor')}</dt><dd className="text-slate-900">{durationLabel(t, grant.requestedDurationMinutes)}</dd></div>
-        <div><dt className="text-slate-500">{t('scope')}</dt><dd className="text-slate-900">{scopeLabel(grant, locations, t('wholeOrg'))}</dd></div>
-        <div><dt className="text-slate-500">{t('askedOn')}</dt><dd className="text-slate-900">{formatWhen(grant.createdAt, locale)}</dd></div>
-      </dl>
+      {full && (
+        <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+          <div><dt className="text-slate-500">{t('reason')}</dt><dd className="text-slate-900 break-words">{grant.reason}</dd></div>
+          <div><dt className="text-slate-500">{t('requestedFor')}</dt><dd className="text-slate-900">{durationLabel(t, grant.requestedDurationMinutes)}</dd></div>
+          <div><dt className="text-slate-500">{t('scope')}</dt><dd className="text-slate-900">{scopeLabel(grant, locations, t('wholeOrg'))}</dd></div>
+          <div><dt className="text-slate-500">{t('askedOn')}</dt><dd className="text-slate-900">{formatWhen(grant.createdAt, locale)}</dd></div>
+        </dl>
+      )}
       <p className="text-xs text-slate-600 mt-2">{t('pendingExplain')}</p>
       {canDecide ? (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -145,7 +153,7 @@ function PendingRequest({ grant, canDecide, locations }: { grant: SupportGrant; 
   );
 }
 
-function ActiveGrant({ grant, canDecide, locations }: { grant: SupportGrant; canDecide: boolean; locations: SupportAccessLocation[] }) {
+function ActiveGrant({ grant, canDecide, full, locations }: { grant: SupportGrant; canDecide: boolean; full: boolean; locations: SupportAccessLocation[] }) {
   const t = useTranslations('supportAccess');
   const locale = useLocale();
   const end = useEndSupport();
@@ -168,7 +176,7 @@ function ActiveGrant({ grant, canDecide, locations }: { grant: SupportGrant; can
       </h3>
       <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
         <div><dt className="text-slate-500">{t('until')}</dt><dd className="text-slate-900 font-semibold">{formatWhen(grant.expiresAt, locale)}</dd></div>
-        <div><dt className="text-slate-500">{t('scope')}</dt><dd className="text-slate-900">{scopeLabel(grant, locations, t('wholeOrg'))}</dd></div>
+        {full && <div><dt className="text-slate-500">{t('scope')}</dt><dd className="text-slate-900">{scopeLabel(grant, locations, t('wholeOrg'))}</dd></div>}
         <div><dt className="text-slate-500">{t('how')}</dt><dd className="text-slate-900">{grantKindLabel(t as unknown as KindTranslator, grant.kind)}{grant.decidedByEmail ? ` · ${grant.decidedByEmail}` : ''}</dd></div>
         {(grant.reason || grant.note) && <div><dt className="text-slate-500">{grant.reason ? t('reason') : t('note')}</dt><dd className="text-slate-900 break-words">{grant.reason ?? grant.note}</dd></div>}
       </dl>

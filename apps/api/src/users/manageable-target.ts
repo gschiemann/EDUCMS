@@ -84,6 +84,71 @@ export async function loadManageableTarget(
   return target as any;
 }
 
+/** The machine code of the refusal below. The People page words it (en/es/zh). */
+export const USER_HAS_OTHER_LOCATIONS = 'USER_HAS_OTHER_LOCATIONS';
+
+/** The caller of an account action: the role and tenant the session is working under. */
+export interface LocationCaller {
+  role?: string | null;
+  tenantId?: string | null;
+}
+
+/**
+ * Which of these people can also use a location other than the one the caller
+ * works in? Always empty unless the caller is a location admin.
+ *
+ * A person has ONE account: one sign-in, one role and one alert permission,
+ * and they apply in every location the person can use (`UserLocationAccess`,
+ * user-scope). A location admin answers for one location, so a change that
+ * widens such an account, or that hands out a way to sign in as it, belongs to
+ * an organisation admin, who answers for all of them.
+ *
+ * "Another location" is an access row for any tenant but the caller's own:
+ *   - no rows (every single-location customer, whether its admin sits on the
+ *     root organisation or on a location) means nothing changes;
+ *   - a row that points at the caller's own location is not another location;
+ *   - a location admin on a ROOT organisation does not manage its child
+ *     locations (`loadManageableTarget` rule 3), so a child location counts;
+ *   - an ARCHIVED location counts: archiving is reversible and the row stays.
+ */
+export async function peopleWithOtherLocations(
+  client: any,
+  caller: LocationCaller | null | undefined,
+  userIds: string[],
+): Promise<Set<string>> {
+  if (caller?.role !== AppRole.SCHOOL_ADMIN || userIds.length === 0) return new Set();
+  // Rows OUTSIDE the caller's tenant are the question itself; the ids were
+  // resolved in the caller's own tenant first.
+  const rows = await client.userLocationAccess.findMany({
+    where: { userId: { in: userIds }, tenantId: { not: caller.tenantId ?? '' } },
+    select: { userId: true },
+  });
+  return new Set<string>((rows as Array<{ userId: string }>).map((r) => r.userId));
+}
+
+/**
+ * THE ONE GATE for a change that WIDENS an account or hands out a way to sign
+ * in as it: changing the email, resetting two-step sign-in or no longer
+ * requiring it, a setup link, a higher role, alert permission ON, and a new
+ * invitation or temporary password for someone who has not signed in yet. Called after the target is resolved
+ * (`loadManageableTarget` or the route's own tenant + rank checks).
+ *
+ * Never called for what takes access AWAY (a lower role, alert permission off,
+ * turning the account off, removing it): a location can always let someone go
+ * without waiting for the organisation.
+ */
+export async function assertNoOtherLocations(
+  client: any,
+  caller: LocationCaller | null | undefined,
+  userId: string,
+): Promise<void> {
+  if (!(await peopleWithOtherLocations(client, caller, [userId])).has(userId)) return;
+  throw new ForbiddenException({
+    code: USER_HAS_OTHER_LOCATIONS,
+    message: 'This person also has access to another location. Ask an organization admin to do this.',
+  });
+}
+
 /**
  * The tenants an admin may administer accounts in, for LIST/BULK routes that
  * have no single target id: SUPER_ADMIN and DISTRICT_ADMIN reach the tenant

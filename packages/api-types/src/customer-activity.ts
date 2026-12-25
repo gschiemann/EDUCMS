@@ -157,11 +157,15 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   USER_ROLE_CHANGED: person('team'),
   USER_DISABLED: person('team'),
   USER_ENABLED: person('team'),
-  USER_DELETED: person('team'),
+  /** Also written with no actor: an invitation that ran out lets go of its address (lapsed-invitation.ts). */
+  USER_DELETED: any('team'),
   USER_ACCESS_UPDATED: person('team'),
   USER_MFA_REQUIRED_CHANGED: person('team'),
   USER_MFA_RESET: person('team'),
   USER_EMAIL_CHANGED: person('team'),
+  /** A person changed their own name, or their own alert-email setting. */
+  USER_NAME_CHANGED: person('team'),
+  USER_ALERT_EMAILS_CHANGED: person('team'),
 
   // ── Sign-in and account security ────────────────────────────────────
   /** A sign-in finished with an emailed code — the "New sign-in … on <device>" moment. */
@@ -179,6 +183,8 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   'mfa.enabled': person('security'),
   'mfa.disabled': person('security'),
   TENANT_MFA_POLICY_CHANGED: person('security'),
+  /** Someone took a copy of this log (the CSV export). */
+  AUDIT_LOG_EXPORTED: person('security'),
   SUPPORT_ACCESS_INVITED: person('security'),
   SUPPORT_ACCESS_REQUESTED: any('security'),
   SUPPORT_ACCESS_APPROVED: person('security'),

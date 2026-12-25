@@ -241,6 +241,8 @@ function factsFor(action: string, targetType: string, d: Details): ActivityFacts
       return { on: bool(d.enabled) ?? bool(d.to) };
     case 'USB_INGEST_TOGGLED':
       return { on: bool(d.enabled) ?? bool(d.to) };
+    case 'USER_ALERT_EMAILS_CHANGED':
+      return { on: bool(d.enabled) };
     case 'USER_ROLE_CHANGED':
       return { role: str(d.toRole) };
     case 'USER_INVITED':

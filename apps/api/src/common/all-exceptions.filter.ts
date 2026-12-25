@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import * as Sentry from '@sentry/nestjs';
 import { classifyBodyParserError } from './body-parser-errors';
+import { ServiceBusyException } from './service-busy.exception';
 
 /**
  * Stable machine-readable code per HTTP status. Used as the DEFAULT `code`
@@ -67,7 +68,8 @@ const PAYMENT_REQUIRED_FIELDS = [
  *  - Normalize every response to `{ error, code, message, traceId, requestId }`.
  *  - Map Prisma known errors to meaningful HTTP statuses.
  *  - Never leak stack traces to clients (especially in prod).
- *  - Capture 5xx to Sentry with route/method/user tags. Skip 4xx.
+ *  - Capture 5xx to Sentry with route/method/user tags. Skip 4xx, and skip a
+ *    ServiceBusyException: a limit that answers "try again shortly" is not a fault.
  */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -180,8 +182,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ridTag = requestId ? ` [rid=${requestId}]` : '';
 
     // ── Sentry capture for 5xx only ──
+    const busy = exception instanceof ServiceBusyException ? exception : null;
     let traceId: string | undefined;
-    if (status >= 500) {
+    if (status >= 500 && !busy) {
       // SDE-05 (2026-08-04) — path only, never the query string.
       //
       // This is the more durable of the two URL sinks: it writes to the log
@@ -231,6 +234,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     Object.assign(body, paymentFacts);
 
     if (res && !res.headersSent) {
+      if (busy) res.setHeader('Retry-After', String(busy.retryAfterSeconds));
       res.status(status).json(body);
     }
   }

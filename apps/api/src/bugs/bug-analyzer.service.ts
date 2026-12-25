@@ -34,8 +34,14 @@
  * budget anyway. The real per-bug cost is stored on the row.
  * When the cap is reached the analyzer writes
  * `{ error: 'daily cap reached' }` to aiAnalysis and SKIPS the API
- * call entirely. The review page surfaces it; admin can re-trigger
- * the next day via POST /bugs/:id/iterate.
+ * call entirely. The review page surfaces it; a SUPER_ADMIN can
+ * re-trigger the next day via POST /bugs/:id/iterate.
+ *
+ * Inside that cap every organisation (its root and all its locations)
+ * has a daily share: the first 5 reports it files in 24 hours are
+ * analysed. A report past the share is stored like any other, says why
+ * it was not analysed, and can be re-run by a SUPER_ADMIN. Reports the
+ * platform owner files are held to the global cap only.
  *
  * ── Idempotency ────────────────────────────────────────────────
  *
@@ -69,11 +75,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import type {
   BugAiAnalysis,
   BugAiFileChange,
+  BugAuditSnapshot,
   BugCapturedContext,
   BugServerContext,
 } from '@cms/api-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
+import { collectOrganisationTenantIds, type TenantHierarchyDelegate } from '../emergency/tenant-hierarchy';
 import { notifyBugFixProposed } from './bug-notify';
 import { modelForTier, requestParamsFor } from '../ai/ai-providers';
 import { costMicros, getCatalog } from '../ai/ai-model-catalog';
@@ -98,6 +106,12 @@ const FETCH_TIMEOUT_MS = 180_000;
 
 // Cost cap: max successful BUG_ANALYZED rows per rolling 24h window.
 const DAILY_CAP_PER_24H = 20;
+
+// One organisation's share of that cap: how many of the reports it files in a
+// rolling 24h window are analysed on arrival.
+const ORGANISATION_SHARE_PER_24H = 5;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Hard ceiling on output tokens. A 6-file diff ≈ 2500 tokens; 4000
 // gives breathing room without blowing the cost cap above. Pinning
@@ -291,12 +305,18 @@ export class BugAnalyzerService {
    *
    * `iterateNotes` (optional) is prepended to the user prompt by the
    * /iterate path so the model can rethink with the admin's hint.
+   * `organisationShare` holds the run to the reporting organisation's daily
+   * share: set for a customer's new report, not for a SUPER_ADMIN's own run.
    */
-  async analyze(bugId: string, iterateNotes?: string): Promise<void> {
+  async analyze(
+    bugId: string,
+    iterateNotes?: string,
+    opts: { organisationShare?: boolean } = {},
+  ): Promise<void> {
     // 1. Load the row + check idempotency.
     // ten-ok: background analyzer — no request actor and therefore no caller tenant.
     // `bugId` is dispatched by the bug controller (which has already applied its
-    // tenant RBAC in loadBugWithRbac) or by create() for the row it just wrote. The
+    // role check in loadBugWithRbac) or by create() for the row it just wrote. The
     // row's own tenantId is what every downstream audit + notification is scoped to.
     const bug = await this.prisma.client.bug.findUnique({
       where: { id: bugId },
@@ -328,9 +348,23 @@ export class BugAnalyzerService {
       );
     }
 
-    // 3. Cost-cap gate. Count successful BUG_ANALYZED rows in the
-    //    last 24h GLOBALLY. Refuse if over cap; write a structured
-    //    error so the review UI can surface it.
+    // 3. Cost gates. First the organisation's own daily share, then
+    //    successful BUG_ANALYZED rows in the last 24h GLOBALLY. Refuse
+    //    if over either; write a structured error so the review UI can
+    //    surface it.
+    if (opts.organisationShare && (await this.isOverOrganisationShare(bug))) {
+      this.logger.warn(
+        `analyze(${bugId}): organisation's daily share used (${ORGANISATION_SHARE_PER_24H}/24h); skipping API call`,
+      );
+      await this.persistAnalysisError(
+        bugId,
+        priorStatus,
+        bug.tenantId,
+        `not analysed: this organisation's ${ORGANISATION_SHARE_PER_24H} automatic analyses a day are used, or could not be counted`,
+        'org_share_reached',
+      );
+      return;
+    }
     const overCap = await this.isOverDailyCap();
     if (overCap) {
       this.logger.warn(
@@ -649,9 +683,7 @@ export class BugAnalyzerService {
         parts.push('');
         parts.push("### Reporter's recent audit-log actions");
         for (const a of serverCtx.reporterAuditLog.slice(0, 20)) {
-          parts.push(
-            `- ${a.ts} ${a.action} ${a.targetType ?? ''}${a.targetId ? `:${a.targetId}` : ''}${a.details ? ` — ${a.details}` : ''}`,
-          );
+          parts.push(this.auditLine(a));
         }
       }
 
@@ -662,9 +694,7 @@ export class BugAnalyzerService {
         parts.push('');
         parts.push("### Other tenant audit-log activity (recent)");
         for (const a of serverCtx.tenantAuditLog.slice(0, 20)) {
-          parts.push(
-            `- ${a.ts} ${a.action} ${a.targetType ?? ''}${a.targetId ? `:${a.targetId}` : ''}${a.details ? ` — ${a.details}` : ''}`,
-          );
+          parts.push(this.auditLine(a));
         }
       }
       parts.push('');
@@ -676,6 +706,15 @@ export class BugAnalyzerService {
       'Remember: smallest-possible diff. If you do not know exactly which file is at fault, name a candidate file and lower your confidence accordingly.',
     );
     return parts.join('\n');
+  }
+
+  /**
+   * An audit row as the AI vendor may read it: when, what, on which record.
+   * Its details stay with us. They hold people's names and addresses (an
+   * invitation, a removed user), and the analysis does not need them.
+   */
+  private auditLine(a: BugAuditSnapshot): string {
+    return `- ${a.ts} ${a.action} ${a.targetType ?? ''}${a.targetId ? `:${a.targetId}` : ''}`;
   }
 
   /**
@@ -802,8 +841,8 @@ export class BugAnalyzerService {
 
   /**
    * Persist an error state into the row + write an audit row. Used by
-   * every failure branch (unconfigured, cap reached, provider error,
-   * no tool_use block). Keeps the FE story consistent: aiAnalysis is
+   * every failure branch (unconfigured, share or cap reached, provider
+   * error, no tool_use block). Keeps the FE story consistent: aiAnalysis is
    * always SOMETHING after an analysis attempt, never silently null,
    * so the review page can branch on `aiAnalysis?.error`.
    *
@@ -817,6 +856,7 @@ export class BugAnalyzerService {
     errorText: string,
     errorKind:
       | 'unconfigured'
+      | 'org_share_reached'
       | 'cap_reached'
       | 'provider_error'
       | 'no_tool_use',
@@ -893,12 +933,42 @@ export class BugAnalyzerService {
   }
 
   /**
+   * Is this report past its organisation's share (the root and all its
+   * locations together)? The first ORGANISATION_SHARE_PER_24H reports of any
+   * 24 hours are inside it.
+   *
+   * Counts the STORED reports up to and including this one, so the answer for a
+   * report is the same whenever it is asked and however many arrive at once.
+   */
+  private async isOverOrganisationShare(bug: { tenantId: string | null; createdAt: Date }): Promise<boolean> {
+    if (!bug.tenantId) return false; // no organisation to share out to; the global cap applies
+    try {
+      const organisation = await collectOrganisationTenantIds(
+        this.prisma.client.tenant as unknown as TenantHierarchyDelegate,
+        bug.tenantId,
+      );
+      const filed = await this.prisma.client.bug.count({
+        where: {
+          tenantId: { in: organisation },
+          createdAt: { gt: new Date(bug.createdAt.getTime() - DAY_MS), lte: bug.createdAt },
+        },
+      });
+      return filed > ORGANISATION_SHARE_PER_24H;
+    } catch (e: any) {
+      // Same direction as the cap below: when it cannot be checked, the
+      // report waits for a person instead of spending.
+      this.logger.warn(`isOverOrganisationShare check failed: ${e?.message ?? e}`);
+      return true;
+    }
+  }
+
+  /**
    * Count successful BUG_ANALYZED rows in the last 24h. Bounded at
    * DAILY_CAP_PER_24H + 1 so we don't scan past the cap.
    */
   private async isOverDailyCap(): Promise<boolean> {
     try {
-      const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const since = new Date(Date.now() - DAY_MS);
       const c = await this.prisma.client.auditLog.count({
         where: {
           action: 'BUG_ANALYZED',

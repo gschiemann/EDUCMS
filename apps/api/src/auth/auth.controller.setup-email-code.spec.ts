@@ -74,6 +74,7 @@ function setup(
         findUnique: jest.fn(async ({ where }: any) => (where?.id ? dbUser : opts.emailTaken ? { id: 'someone-else' } : null)),
         update: userUpdate,
       },
+      passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       $transaction: jest.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma.client) : Promise.all(arg))),
     },
   };

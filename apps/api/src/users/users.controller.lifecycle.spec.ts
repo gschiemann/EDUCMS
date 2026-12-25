@@ -18,10 +18,13 @@
  *   - self is refused everywhere EXCEPT role change, where self-demote is a
  *     legitimate consented action;
  *   - every tightening (demote-downgrade, disable, delete) burns the target's
- *     live sessions, and every action writes an immutable audit row.
+ *     live sessions, and every action writes an immutable audit row;
+ *   - a person with access to another location: a location admin may take
+ *     access away, an organisation admin may also widen it (2026-12-25).
  */
 import { ForbiddenException, BadRequestException, HttpException } from '@nestjs/common';
-import { AppRole } from '@cms/database';
+import { AppRole, Prisma } from '@cms/database';
+import { isSsoProvisionedNoPassword } from '../auth/sso-provisioned-account';
 import { UsersController } from './users.controller';
 
 type Row = {
@@ -31,6 +34,8 @@ type Row = {
   tenantId: string;
   status?: string;
   deletedAt?: Date | null;
+  canTriggerPanic?: boolean;
+  [column: string]: unknown;
 };
 
 /** Tenants: `district` (root), `school` (child of district), `other` (unrelated root). */
@@ -40,7 +45,8 @@ const TENANTS: Record<string, { id: string; parentId: string | null }> = {
   other: { id: 'other', parentId: null },
 };
 
-function makeDeps(rows: Row[]) {
+/** `grants` = rows of `user_location_access` (a person's OTHER locations). */
+function makeDeps(rows: Row[], grants: Array<{ userId: string; tenantId: string }> = []) {
   const audits: any[] = [];
   const updates: any[] = [];
   const tx = {
@@ -60,6 +66,8 @@ function makeDeps(rows: Row[]) {
       }),
     },
     auditLog: { create: jest.fn(async ({ data }: any) => { audits.push(data); return data; }) },
+    passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+    passwordResetToken: { updateMany: jest.fn(async () => ({ count: 0 })) },
   };
   const prisma: any = {
     client: {
@@ -80,6 +88,11 @@ function makeDeps(rows: Row[]) {
       },
       tenant: {
         findUnique: jest.fn(async ({ where }: any) => TENANTS[where.id] ?? null),
+      },
+      userLocationAccess: {
+        findMany: jest.fn(async ({ where }: any) =>
+          grants.filter((g) => where.userId.in.includes(g.userId) && g.tenantId !== where.tenantId.not),
+        ),
       },
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     },
@@ -364,6 +377,24 @@ describe('DELETE /users/:id — customers can remove their own staff', () => {
     expect(d.redis.markUserTokensInvalid).toHaveBeenCalledWith('u-target');
   });
 
+  // 2026-12-25 — the same list is in docs/spec/DATA_RETENTION.md.
+  it('keeps the name, the role and the record of it, and nothing the person signed in with', async () => {
+    const d = makeDeps([target({
+      firstName: 'Pat', lastName: 'Lee', phone: '+15555550100', passwordHash: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA',
+      mfaTotpSecret: 'sealed', mfaTotpVerifiedAt: new Date(), mfaBackupCodes: ['h1', 'h2'],
+    })]);
+    const c = new UsersController(d.prisma, d.redis, d.sessions, d.email);
+    await c.remove(caller(AppRole.DISTRICT_ADMIN, 'district'), 'u-target');
+
+    const kept = d.rows[0];
+    expect(kept).toMatchObject({ id: 'u-target', tenantId: 'district', firstName: 'Pat', lastName: 'Lee', role: AppRole.CONTRIBUTOR });
+    expect(kept).toMatchObject({ phone: null, mfaTotpSecret: null, mfaTotpVerifiedAt: null, mfaBackupCodes: Prisma.DbNull });
+    expect(isSsoProvisionedNoPassword(kept.passwordHash as string)).toBe(true); // no password, and no reset gives it one
+    expect(d.tx.passkey.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u-target' } });
+    expect(d.audits).toHaveLength(1);
+    expect(JSON.parse(d.audits[0].details)).toEqual({ email: 'staffer@school.test', role: AppRole.CONTRIBUTOR });
+  });
+
   it('SCHOOL_ADMIN can remove a CONTRIBUTOR in their own tenant', async () => {
     const d = makeDeps([target({ tenantId: 'school' })]);
     const c = new UsersController(d.prisma, d.redis, d.sessions, d.email);
@@ -408,5 +439,74 @@ describe('DELETE /users/:id — customers can remove their own staff', () => {
     await expect(
       c.remove(caller(AppRole.DISTRICT_ADMIN, 'district'), 'u-target'),
     ).rejects.toMatchObject({ response: { code: 'USER_NOT_FOUND' } });
+  });
+});
+
+// ───────────────────── a person with more than one location ─────────────────────
+
+// 2026-12-25 — one role and one alert permission apply in every location a
+// person can use. A location admin may always take access away; widening it is
+// for whoever answers for the whole organisation.
+describe('a person with access to another location', () => {
+  const alsoElsewhere = [{ userId: 'u-target', tenantId: 'other-school' }];
+  const refused = { status: 403, response: { code: 'USER_HAS_OTHER_LOCATIONS' } };
+  const setup = (over: Partial<Row>, grants = alsoElsewhere) => {
+    const d = makeDeps([target({ tenantId: 'school', ...over })], grants);
+    return { d, c: new UsersController(d.prisma, d.redis, d.sessions, d.email) };
+  };
+  const locationAdmin = caller(AppRole.SCHOOL_ADMIN, 'school');
+
+  it('a location admin cannot raise the role: 403, nothing written', async () => {
+    const { d, c } = setup({ role: AppRole.RESTRICTED_VIEWER });
+    await expect(c.updateRole(locationAdmin, 'u-target', { role: AppRole.CONTRIBUTOR })).rejects.toMatchObject(refused);
+    expect(d.rows[0].role).toBe(AppRole.RESTRICTED_VIEWER);
+    expect(d.audits).toHaveLength(0);
+  });
+
+  it('a location admin cannot turn alert permission ON: 403, nothing written', async () => {
+    const { d, c } = setup({ canTriggerPanic: false });
+    await expect(c.setCanTriggerPanic(locationAdmin, 'u-target', { canTriggerPanic: true })).rejects.toMatchObject(refused);
+    expect(d.rows[0].canTriggerPanic).toBe(false);
+    expect(d.audits).toHaveLength(0);
+  });
+
+  it('a location admin CAN lower the role, turn alert permission off, disable and remove (off-boarding never waits)', async () => {
+    const lower = setup({ role: AppRole.CONTRIBUTOR });
+    await expect(lower.c.updateRole(locationAdmin, 'u-target', { role: AppRole.RESTRICTED_VIEWER })).resolves.toMatchObject({ role: AppRole.RESTRICTED_VIEWER });
+    const off = setup({ canTriggerPanic: true });
+    await expect(off.c.setCanTriggerPanic(locationAdmin, 'u-target', { canTriggerPanic: false })).resolves.toMatchObject({ canTriggerPanic: false });
+    const disable = setup({});
+    await expect(disable.c.setDisabled(locationAdmin, 'u-target', { disabled: true })).resolves.toMatchObject({ status: 'DISABLED' });
+    const remove = setup({});
+    await expect(remove.c.remove(locationAdmin, 'u-target')).resolves.toEqual({ deleted: true });
+    for (const { d } of [lower, off, disable, remove]) expect(d.redis.markUserTokensInvalid).toHaveBeenCalledWith('u-target');
+  });
+
+  // Alert permission is set by an admin working IN the person's location (the
+  // route's own rule since it shipped); the role is set from the organisation too.
+  it('an organisation admin and VenueOS staff do both for the same person', async () => {
+    for (const role of [AppRole.DISTRICT_ADMIN, AppRole.SUPER_ADMIN]) {
+      const raise = setup({ role: AppRole.RESTRICTED_VIEWER });
+      await expect(raise.c.updateRole(caller(role, 'district'), 'u-target', { role: AppRole.CONTRIBUTOR })).resolves.toMatchObject({ role: AppRole.CONTRIBUTOR });
+      const on = setup({});
+      await expect(on.c.setCanTriggerPanic(caller(role, 'school'), 'u-target', { canTriggerPanic: true })).resolves.toMatchObject({ canTriggerPanic: true });
+    }
+  });
+
+  it('nothing changes for a person with one location, or whose only extra row is the admin\'s own location', async () => {
+    for (const grants of [[], [{ userId: 'u-target', tenantId: 'school' }], [{ userId: 'someone-else', tenantId: 'other-school' }]]) {
+      const raise = setup({ role: AppRole.RESTRICTED_VIEWER }, grants);
+      await expect(raise.c.updateRole(locationAdmin, 'u-target', { role: AppRole.CONTRIBUTOR })).resolves.toMatchObject({ role: AppRole.CONTRIBUTOR });
+      const on = setup({}, grants);
+      await expect(on.c.setCanTriggerPanic(locationAdmin, 'u-target', { canTriggerPanic: true })).resolves.toMatchObject({ canTriggerPanic: true });
+    }
+  });
+
+  it('a location admin on the ROOT organisation: own people as before, not one who was also given a location below it', async () => {
+    const rootAdmin = caller(AppRole.SCHOOL_ADMIN, 'district');
+    const alone = setup({ tenantId: 'district', role: AppRole.RESTRICTED_VIEWER }, []);
+    await expect(alone.c.updateRole(rootAdmin, 'u-target', { role: AppRole.CONTRIBUTOR })).resolves.toMatchObject({ role: AppRole.CONTRIBUTOR });
+    const shared = setup({ tenantId: 'district', role: AppRole.RESTRICTED_VIEWER }, [{ userId: 'u-target', tenantId: 'school' }]);
+    await expect(shared.c.updateRole(rootAdmin, 'u-target', { role: AppRole.CONTRIBUTOR })).rejects.toMatchObject(refused);
   });
 });

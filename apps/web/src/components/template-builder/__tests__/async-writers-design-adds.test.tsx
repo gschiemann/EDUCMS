@@ -200,6 +200,18 @@ describe('Apps ▸ Design one with AI', () => {
     expect((st().zones.find((z) => z.id === 'zt')!.defaultConfig as Record<string, unknown>).content).toBe('Edited');
   });
 
+  it('a request that was not started says why, and the design stays as it was', async () => {
+    open('t1');
+    const before = snapshot();
+    generateDesigner.mockRejectedValueOnce(Object.assign(new Error('the API’s own words'), { status: 429, code: 'AI_CALLS_TOO_FAST' }));
+    render(<AppConfigForm app={getApp('web-url')!} onBack={jest.fn()} onDone={jest.fn()} initialValues={{ url: 'https://example.com' }} />);
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByTitle('Design a bespoke on-brand board with AI')); });
+    await settle();
+    expect(screen.getByText(/more than 10 AI requests in a minute, so this one didn’t start/)).toBeInTheDocument();
+    expect(snapshot()).toBe(before);
+  });
+
   it('another design opened while the AI works: the board is not added to it', async () => {
     open('t1');
     const made = await startDesign();

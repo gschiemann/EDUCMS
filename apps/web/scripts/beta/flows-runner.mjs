@@ -3,6 +3,9 @@
  * beyond page-render, on an ISOLATED self-provisioned tenant. SAFE: the throwaway
  * tenant has NO paired screens, so an emergency trigger reaches no physical display.
  *
+ * Needs an API where sign-up is open (`SIGNUP_OPEN=1`). It is closed by default, on the live site
+ * too; the run then ends with the API's reason and exit code 1.
+ *
  * Usage: node flows-runner.mjs <flow> [api]
  *   flow: emergency
  * Prints structured JSON. A follow-up DB check (postgres MCP) confirms side effects.

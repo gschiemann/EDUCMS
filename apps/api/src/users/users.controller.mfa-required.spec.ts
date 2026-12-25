@@ -10,7 +10,7 @@
 import { ForbiddenException, BadRequestException, HttpException } from '@nestjs/common';
 import { UsersController } from './users.controller';
 
-function makeDeps(target: any) {
+function makeDeps(target: any, otherLocations: Array<{ userId: string }> = []) {
   const auditCreate = jest.fn().mockResolvedValue({});
   const update = jest.fn().mockImplementation(async ({ data }: any) => ({
     id: target?.id,
@@ -21,6 +21,7 @@ function makeDeps(target: any) {
   const prisma: any = {
     client: {
       user: { findUnique: jest.fn().mockResolvedValue(target) },
+      userLocationAccess: { findMany: jest.fn().mockResolvedValue(otherLocations) },
       $transaction: (fn: any) => fn({ user: { update }, auditLog: { create: auditCreate } }),
     },
   };
@@ -81,6 +82,29 @@ describe('PUT /users/:id/mfa-required', () => {
     const c = new UsersController(d.prisma, d.redis, d.sessions, d.email);
     await c.setMfaRequired({ user: CALLER }, 'u-target', { mfaRequired: false });
     expect(d.redis.markUserTokensInvalid).not.toHaveBeenCalled();
+  });
+
+  it('for a person with another location, only an organisation admin turns it off; a location admin may still turn it on', async () => {
+    const locationAdmin = { id: 'u-loc', role: 'SCHOOL_ADMIN', tenantId: 'tenant-1' };
+    const set = (caller: any, before: boolean, rows: Array<{ userId: string }>) => {
+      const d = makeDeps({ ...TARGET, mfaRequired: before }, rows);
+      const c = new UsersController(d.prisma, d.redis, d.sessions, d.email);
+      return { d, result: c.setMfaRequired({ user: caller }, 'u-target', { mfaRequired: !before }) };
+    };
+    const elsewhere = [{ userId: 'u-target' }];
+
+    const refused = set(locationAdmin, true, elsewhere);
+    await expect(refused.result).rejects.toMatchObject({ status: 403, response: { code: 'USER_HAS_OTHER_LOCATIONS' } });
+    expect(refused.d.update).not.toHaveBeenCalled();
+    expect(refused.d.auditCreate).not.toHaveBeenCalled();
+    // Asked about every tenant but the caller's own.
+    expect(refused.d.prisma.client.userLocationAccess.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: { in: ['u-target'] }, tenantId: { not: 'tenant-1' } } }),
+    );
+
+    await expect(set(locationAdmin, false, elsewhere).result).resolves.toMatchObject({ mfaRequired: true });
+    await expect(set(locationAdmin, true, []).result).resolves.toMatchObject({ mfaRequired: false });
+    await expect(set(CALLER, true, elsewhere).result).resolves.toMatchObject({ mfaRequired: false });
   });
 
   it('refuses a PEER — forcing a login policy is a privilege action over the account', async () => {

@@ -17,6 +17,7 @@ import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
 import { AppRole } from '@cms/database';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
+import { AiPersonLimitGuard } from './ai-call-limits';
 import { AiService } from './ai.service';
 import type { AiGenerateRequest } from './ai.service';
 
@@ -215,6 +216,7 @@ export class AiController {
   // AI_IMAGE_UNAVAILABLE, not a 500). We pass the caller's role so the
   // created asset honors the same review gate as a manual upload.
   @Post('image')
+  @UseGuards(AiPersonLimitGuard)
   @RequireRoles(
     AppRole.SUPER_ADMIN,
     AppRole.DISTRICT_ADMIN,

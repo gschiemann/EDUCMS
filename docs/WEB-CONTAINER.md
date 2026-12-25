@@ -44,7 +44,7 @@ It says the web server is up, not that the API is reachable.
 | `NEXT_PUBLIC_API_ROOT_ALLOWLIST` | optional | the player accepts only the built-in API hosts and the build's own. |
 | `NEXT_PUBLIC_ASSET_CDN` | optional | media is loaded from the storage addresses as they are. |
 | `NEXT_PUBLIC_SENTRY_DSN` | optional | no browser error reporting. |
-| `NEXT_PUBLIC_SIGNUP_OPEN` | optional | the public sign-up page stays closed (`1` opens it). |
+| `NEXT_PUBLIC_SIGNUP_OPEN` | optional | the public sign-up page stays closed (`1` opens it; the API has its own switch, `SIGNUP_OPEN`). |
 | `NEXT_PUBLIC_CMS_BRAND` | optional | the built-in brand rules decide. |
 | `NEXT_PUBLIC_FF_AUTO_BRANDING` | optional | on (`false` turns it off). |
 | `NEXT_PUBLIC_FF_SPORTS_PLAYER_STATS` | optional | off (`true` turns it on). |

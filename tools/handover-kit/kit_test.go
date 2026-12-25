@@ -208,6 +208,8 @@ func TestCheckEnvCatchesWhatBreaksAMove(t *testing.T) {
 		{"no pool size", replace("DATABASE_URL=", "DATABASE_URL=postgresql://u:p@h.pooler.supabase.com:5432/postgres"), "env.db_pool", Warn},
 		{"sslmode Prisma ignores", replace("DATABASE_URL=", "DATABASE_URL=postgresql://u:p@h.pooler.supabase.com:5432/postgres?connection_limit=10&sslmode=verify-full"), "env.db_tls", Warn},
 		{"old CA pinned for a new database host", replace("DATABASE_URL=", "DATABASE_URL=postgresql://u:p@db.newhost.example.org:5432/postgres?connection_limit=10&sslaccept=strict&sslcert=/etc/ssl/venueos/supabase-prod-ca-2021.crt"), "env.db_tls", Fail},
+		{"CA file named but nothing writes it", replace("DATABASE_URL=", "DATABASE_URL=postgresql://u:p@db.newhost.example.org:5432/postgres?connection_limit=10&sslaccept=strict&sslcert=/tmp/venueos/database-ca.pem"), "env.db_ca", Fail},
+		{"CA given but not used by the address", append(goodEnv(), "DATABASE_CA_PEM=LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0t"), "env.db_ca", Warn},
 		{"migrations aimed at another database", replace("DIRECT_URL=", "DIRECT_URL=postgresql://u:p@aws-1-us-east-1.pooler.supabase.com:5432/other"), "env.direct_url", Fail},
 		{"origin with a trailing slash", replace("ALLOWED_ORIGINS=", "ALLOWED_ORIGINS=https://venue-os.app/"), "env.origins", Fail},
 		{"wildcard origin", replace("ALLOWED_ORIGINS=", "ALLOWED_ORIGINS=https://*.venue-os.app"), "env.origins", Fail},

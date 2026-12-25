@@ -852,6 +852,24 @@ export class SupabaseStorageService implements OnModuleInit {
   }
 
   /**
+   * True when `objectUrl` is a file in one of OUR public buckets, under
+   * `pathPrefix`. Unlike `parseObjectUrl`, the host counts: the same path on
+   * another server is not ours.
+   */
+  isOwnPublicUrl(objectUrl: unknown, pathPrefix = ''): boolean {
+    if (typeof objectUrl !== 'string' || !objectUrl) return false;
+    try {
+      const u = new URL(objectUrl);
+      if (u.origin !== new URL(this.supabaseConfig().url).origin || u.username || u.password) return false;
+      return [...PUBLIC_BUCKETS].some((bucket) =>
+        u.pathname.startsWith(`/storage/v1/object/public/${bucket}/${pathPrefix}`),
+      );
+    } catch {
+      return false; // not an address, or storage is not configured
+    }
+  }
+
+  /**
    * Recover the bucket-relative storage PATH from a stored Supabase object URL.
    * Bucket-agnostic now (old floor plans live in `assets`, new in `floor-plans`).
    * Returns null if the URL isn't a recognizable Supabase object URL — caller

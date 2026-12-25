@@ -278,7 +278,7 @@ test.describe('the code on the glass belongs to this screen’s credential', () 
 
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('edu-show-stop-overlay')));
     await expect(page.getByRole('heading', { name: 'Playback Paused' })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Re-pair required').first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Needs verifying').first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('player-restore-code').first(), 'the code the operator types into Restore trust').toHaveText('Restore code: K7QP2M');
 
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -310,7 +310,7 @@ test.describe('the code on the glass belongs to this screen’s credential', () 
     await push(page, 'TEXT_BROADCAST', { messageId: 'holder-banner-1', severity: 'WARN', text: 'Parent pickup moves to the gym doors.' });
     await expect(alertRoot(page, 'banner'), 'the banner is on the glass').toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('player-restore-code'), 'no operator chip while an alert is up').toHaveCount(0);
-    await expect(page.getByText('Re-pair required')).toHaveCount(0);
+    await expect(page.getByText('Needs verifying')).toHaveCount(0);
     await expect(alertRoot(page, 'banner')).toBeVisible();
 
     await push(page, 'ALL_CLEAR_MESSAGE', { messageId: 'holder-banner-1', clearedBy: 'u1' });
@@ -329,7 +329,7 @@ test.describe('the code on the glass belongs to this screen’s credential', () 
     }];
     await expect(alertRoot(page, 'banner'), 'the polled banner is on the glass').toBeVisible({ timeout: 45_000 });
     await expect(page.getByTestId('player-restore-code'), 'no operator chip while an alert is up').toHaveCount(0);
-    await expect(page.getByText('Re-pair required')).toHaveCount(0);
+    await expect(page.getByText('Needs verifying')).toHaveCount(0);
     await expect(alertRoot(page, 'banner')).toBeVisible();
 
     state.polledMessages = [];
@@ -344,7 +344,7 @@ test.describe('the code on the glass belongs to this screen’s credential', () 
     await push(page, 'TEXT_BROADCAST', { messageId: 'holder-full-1', severity: 'CRITICAL', text: 'Shelter in place.' });
     await expect(alertRoot(page, 'full'), 'the full-screen alert is on the glass').toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('player-restore-code'), 'no operator chip while an alert is up').toHaveCount(0);
-    await expect(page.getByText('Re-pair required')).toHaveCount(0);
+    await expect(page.getByText('Needs verifying')).toHaveCount(0);
     await expect(alertRoot(page, 'full')).toBeVisible();
 
     await push(page, 'ALL_CLEAR_MESSAGE', { messageId: 'holder-full-1', clearedBy: 'u1' });

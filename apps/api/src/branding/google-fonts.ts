@@ -67,3 +67,25 @@ export function buildGoogleFontsUrl(families: Array<{ name: string; weights?: nu
   });
   return `https://fonts.googleapis.com/css2?${parts.join('&')}&display=swap`;
 }
+
+/**
+ * The web-font stylesheet of a brand, built from the NAMES of its two fonts.
+ *
+ * Every stylesheet address we store comes from here: the website scan, the
+ * organisation's brand and a template's own brand kit. No route accepts an
+ * address from its caller, so a stored one is always fonts.googleapis.com. A
+ * font outside the catalog has no stylesheet (the page uses its system stack),
+ * and a brand with neither font in it has none at all (null).
+ */
+export function brandFontsCssUrl(
+  heading: string | null | undefined,
+  body: string | null | undefined,
+): string | null {
+  const headingFont = matchGoogleFont(heading);
+  const bodyFont = matchGoogleFont(body);
+  const families = [
+    ...(headingFont ? [{ name: headingFont, weights: [400, 600, 700] }] : []),
+    ...(bodyFont && bodyFont !== headingFont ? [{ name: bodyFont, weights: [400, 500, 600] }] : []),
+  ];
+  return families.length > 0 ? buildGoogleFontsUrl(families) : null;
+}

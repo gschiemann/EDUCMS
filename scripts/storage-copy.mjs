@@ -299,9 +299,17 @@ function chooseBuckets(ctx, opts, existing, failures) {
   });
 }
 
-/** One folder, every page. Stops on an empty page, so a lower server page cap is safe. */
+/** A server that ignores the page asked for would be read for ever; this many repeated pages say so. */
+const MAX_REPEATED_PAGES = 20;
+
+/**
+ * One folder, every page. Stops on an empty page, so a lower server page cap is
+ * safe. Files that arrive while the folder is read (this copy writes several at
+ * once) push the rest along, so a page may hold only names already seen: read on.
+ */
 async function listFolder(ctx, conn, bucket, prefix) {
   const seen = new Map();
+  let repeated = 0;
   for (let offset = 0; ; ) {
     const page = await jsonCall(
       ctx, conn, 'POST', `/object/list/${encodeURIComponent(bucket)}`,
@@ -316,7 +324,8 @@ async function listFolder(ctx, conn, bucket, prefix) {
       if (!seen.has(id)) fresh++;
       seen.set(id, row);
     }
-    if (fresh === 0) throw new TransferError(`listing ${bucket}: the server keeps returning the same page`);
+    repeated = fresh === 0 ? repeated + 1 : 0;
+    if (repeated > MAX_REPEATED_PAGES) throw new TransferError(`listing ${bucket}: the server keeps returning the same page`);
     offset += page.length;
   }
   return [...seen.values()];

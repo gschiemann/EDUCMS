@@ -1,6 +1,7 @@
 # RBAC Matrix & Permission Boundaries
 
-> **Status: current / living. Last verified against code: 2026-05-30.** This is
+> **Status: current / living. Last verified against code: 2026-05-30** (the rows
+> below "View Player Status": 2026-12-25). This is
 > the one 2026-04 design doc that still matches what shipped — verified, not
 > assumed. Anchor cites:
 > - The 5 roles are `AppRole` in `packages/database/index.ts:5-13`
@@ -37,6 +38,12 @@
 | **Manage Playlists/Schedules**| Yes | Yes | Yes | Yes (Draft/Request) | No |
 | **View Audit Logs** | Yes | Yes | Yes (School only)| No | No |
 | **View Player Status** | Yes | Yes | Yes | Yes (Read-Only) | No |
+| **Export the Audit Log** (each export is itself recorded) | Yes | Yes | Yes (School only)| No | No |
+| **Report a Problem (file a bug report)** | Yes | Yes | Yes | No | No |
+| **Read or Decide on Bug Reports** | Yes | No | No | No | No |
+| **See That VenueOS Support Has or Asked for Access** | Yes | Yes | Yes | Yes | Yes |
+| **Decide on Support Access; Read Its Reasons, Scope and History** | Read only (cannot approve its own request) | Yes | Only an admin of the organization itself, not of one location | No | No |
+| **Read or Add to a Screen's USB Import History** (a screen reports its own, without a role) | Yes | Yes | Yes (School only) | No | No |
 
 ## Role Definitions
 

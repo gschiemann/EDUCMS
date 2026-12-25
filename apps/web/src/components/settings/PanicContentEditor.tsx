@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePanicContent, useAddPanicAsset, useRemovePanicAsset, type PanicKind, type PanicMode, type PanicOrientation } from '@/hooks/use-api';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { ALERT_CONTENT_ACCEPT, uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
+import { ALERT_UPLOAD_QUERY, isUploadBusy, sendAlertUpload, type AlertUploadAnswer } from '@/lib/alert-upload';
 
 const apiBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1').replace('/api/v1', '');
 
@@ -85,7 +86,7 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const problemText = useUploadProblemText();
-  const [uploads, setUploads] = useState<Array<{ id: string; name: string; progress: number; phase: 'uploading' | 'error'; error?: string }>>([]);
+  const [uploads, setUploads] = useState<Array<{ id: string; name: string; progress: number; phase: 'uploading' | 'error'; error?: string; waiting?: boolean }>>([]);
 
   const items = data?.items ?? [];
   const landscapeCount = landscapeQ.data?.items?.length ?? 0;
@@ -94,7 +95,6 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
   const handleFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
-    const token = useUIStore.getState().token;
     const genId = () => { try { return crypto.randomUUID(); } catch { return Math.random().toString(36).substring(2, 10); } };
 
     Array.from(files).forEach(file => {
@@ -112,45 +112,50 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
         setUploads(prev => [{ id, name: file.name, progress: 0, phase: 'error', error: t('tooLarge', { size: Math.round(file.size / (1024 * 1024)) }) }, ...prev]);
         return;
       }
-      setUploads(prev => [{ id, name: file.name, progress: 0, phase: 'uploading' }, ...prev]);
-      const fd = new FormData();
-      fd.append('file', file);
-      const xhr = new XMLHttpRequest();
-      xhr.upload.onprogress = e => {
-        if (!e.lengthComputable) return;
-        setUploads(prev => prev.map(u => (u.id === id ? { ...u, progress: Math.round((e.loaded * 100) / e.total) } : u)));
-      };
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          // Asset uploaded → bind it to this panic bucket → drop the upload row.
-          try {
-            const resp = JSON.parse(xhr.responseText);
-            if (resp?.id) {
-              addAsset.mutate({ assetId: resp.id }, {
-                onSuccess: () => {
-                  setUploads(prev => prev.filter(u => u.id !== id));
-                  queryClient.invalidateQueries({ queryKey: ['assets'] });
-                },
-                onError: () => {
-                  setUploads(prev => prev.map(u => (u.id === id ? { ...u, phase: 'error', error: t('bindFailed') } : u)));
-                },
-              });
-            }
-          } catch {
-            setUploads(prev => prev.map(u => (u.id === id ? { ...u, phase: 'error', error: t('badResponse') } : u)));
+      setUploads(prev => [{ id, name: file.name, progress: 0, phase: 'uploading', waiting: true }, ...prev]);
+      const update = (patch: Partial<(typeof uploads)[number]>) =>
+        setUploads(prev => prev.map(u => (u.id === id ? { ...u, ...patch } : u)));
+      const fail = (error: string) => update({ phase: 'error', error });
+
+      const send = () => new Promise<AlertUploadAnswer>((resolve, reject) => {
+        update({ waiting: false });
+        const fd = new FormData();
+        fd.append('file', file);
+        const xhr = new XMLHttpRequest();
+        xhr.upload.onprogress = e => {
+          if (e.lengthComputable) update({ progress: Math.round((e.loaded * 100) / e.total) });
+        };
+        xhr.onload = () => {
+          let body = null;
+          try { body = JSON.parse(xhr.responseText); } catch {}
+          resolve({ status: xhr.status, body });
+        };
+        xhr.onerror = () => reject(new Error('network'));
+        xhr.open('POST', `${apiUrl}/assets/upload` + ALERT_UPLOAD_QUERY);
+        // Read now, not when the files were picked: a file can wait its turn for minutes.
+        const token = useUIStore.getState().token;
+        if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        xhr.send(fd);
+      });
+
+      sendAlertUpload(send, () => update({ progress: 0, waiting: true })).then(
+        answer => {
+          if (isUploadBusy(answer)) return fail(t('busy'));
+          if (answer.status < 200 || answer.status >= 300) {
+            return fail(answer.body?.message || t('uploadFailed', { status: answer.status }));
           }
-        } else {
-          let msg = t('uploadFailed', { status: xhr.status });
-          try { const r = JSON.parse(xhr.responseText); msg = r.message || msg; } catch {}
-          setUploads(prev => prev.map(u => (u.id === id ? { ...u, phase: 'error', error: msg } : u)));
-        }
-      };
-      xhr.onerror = () => {
-        setUploads(prev => prev.map(u => (u.id === id ? { ...u, phase: 'error', error: t('networkError') } : u)));
-      };
-      xhr.open('POST', `${apiUrl}/assets/upload`);
-      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-      xhr.send(fd);
+          if (!answer.body?.id) return fail(t('badResponse'));
+          // Asset uploaded → bind it to this panic bucket → drop the upload row.
+          addAsset.mutate({ assetId: answer.body.id }, {
+            onSuccess: () => {
+              setUploads(prev => prev.filter(u => u.id !== id));
+              queryClient.invalidateQueries({ queryKey: ['assets'] });
+            },
+            onError: () => fail(t('bindFailed')),
+          });
+        },
+        () => fail(t('networkError')),
+      );
     });
   };
 
@@ -303,6 +308,7 @@ export function PanicContentEditor({ kind, label, accent, hint, mode = 'live' }:
                     <div className="h-full bg-indigo-500 transition-all" style={{ width: `${u.progress}%` }} />
                   </div>
                 )}
+                {u.phase === 'uploading' && u.waiting && <div className="text-[10px] text-slate-500 font-medium">{t('waiting')}</div>}
                 {u.phase === 'error' && <div className="text-[10px] text-rose-600 font-medium">{u.error}</div>}
               </div>
               {u.phase === 'error' && (

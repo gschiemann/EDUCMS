@@ -110,10 +110,6 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           says "Connection trouble — reconnecting…" instead of letting an API
           outage read as "every click is broken." Renders null when idle. */}
       <ApiStatusBanner />
-      {/* 2026-10-11 — "VenueOS support has access until …, End now". Renders
-          null unless VenueOS currently has (or is asking for) access to this
-          organisation; never for a SUPER_ADMIN. */}
-      <SupportAccessBanner />
       {/* 2026-05-12 — operator hit "still shows gschiemann" because
           their tab was on a pre-deploy bundle. StaleBundleWatcher
           checks /api/build-info while the tab is visible (at most every
@@ -194,6 +190,11 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             left under the username"). The role indicator lives in the Sidebar
             user card; that badge now links to the Owner Console. */}
         <TopToolbar />
+        {/* 2026-10-11 — "VenueOS support has access until …, End now". Renders
+            null unless VenueOS currently has (or is asking for) access to this
+            organisation; never for a SUPER_ADMIN. A line across the page, so it
+            belongs in this column: the wrapper outside it is a row. */}
+        <SupportAccessBanner />
         {/* 2026-10-11 — self-serve trial / billing line ("12 days left in your
             free trial · Add payment"). Renders nothing for paying, invoice,
             comp and legacy-pilot customers. One cached read, never polled. */}

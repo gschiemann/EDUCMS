@@ -1,13 +1,16 @@
 /**
  * SELF-SERVE SIGN-UP SWITCH (server side).
  *
+ * CLOSED unless this deploy opens it: customers are set up by VenueOS (owner, 2026-12-24).
+ * `SIGNUP_OPEN=1` opens it; `SIGNUP_DISABLED=1` closes it whatever `SIGNUP_OPEN` says. While it is
+ * closed, every self-serve route that creates an organisation, its first owner or a trial answers
+ * 403 `SIGNUP_DISABLED` before it reads the request body.
+ *
  * The web app has its own switch (`NEXT_PUBLIC_SIGNUP_OPEN`, apps/web/src/lib/signup-gate.ts) that
  * decides whether the public site shows the sign-up form. That switch is a page setting; this one
- * is the API's. With `SIGNUP_DISABLED=1` every self-serve route that creates an organisation, its
- * first owner or a trial answers 403 `SIGNUP_DISABLED` before it reads the request body.
+ * is the API's. Opening sign-up takes both.
  *
- * Subtractive: unset (or any value but `1`) = the route behaves exactly as before.
- * Failure direction: closed while set — a new customer is then created from the owner console
+ * Failure direction: closed. A new customer is created from the owner console
  * (`/api/v1/super/customers`), which this switch never touches. Invitations, claim links, password
  * resets, SSO and every existing account keep working.
  *
@@ -21,25 +24,24 @@ import { CanActivate, ForbiddenException, Injectable, Logger } from '@nestjs/com
 
 export const SIGNUP_DISABLED_CODE = 'SIGNUP_DISABLED';
 
-/** True when the API refuses self-serve sign-up on this deploy. */
-export function signupDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.SIGNUP_DISABLED === '1';
+/** True when this deploy accepts self-serve sign-up: opened, and not closed again. */
+export function signupOpen(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.SIGNUP_OPEN === '1' && env.SIGNUP_DISABLED !== '1';
 }
 
 /**
- * The switch follows the repository's convention: only `1` turns it on. A value that is set but
- * is not `1` (`true`, `yes`, …) therefore leaves sign-up OPEN; this returns the sentence to log
- * for that case, or `null`. It names the variable, never the value.
+ * Both variables follow the repository's convention: only `1` counts. A `SIGNUP_DISABLED` that is
+ * set but is not `1` (`true`, `yes`, …) therefore leaves an opened sign-up OPEN; this returns the
+ * sentence to log for that case, or `null`. It names the variable, never the value.
  */
 export function signupSwitchWarning(env: NodeJS.ProcessEnv = process.env): string | null {
-  const raw = env.SIGNUP_DISABLED;
-  if (raw === undefined || raw === '' || raw === '1') return null;
+  if (!signupOpen(env) || !env.SIGNUP_DISABLED) return null;
   return 'SIGNUP_DISABLED is set to a value other than "1", so it is ignored and self-serve sign-up is OPEN. Set it to exactly 1 to close sign-up.';
 }
 
-/** Throws the one stable refusal when sign-up is switched off; otherwise does nothing. */
+/** Throws the one stable refusal while sign-up is closed; otherwise does nothing. */
 export function assertSignupOpen(env: NodeJS.ProcessEnv = process.env): void {
-  if (!signupDisabled(env)) return;
+  if (signupOpen(env)) return;
   throw new ForbiddenException({
     code: SIGNUP_DISABLED_CODE,
     message: 'Sign-up is not open right now. Contact us to get started.',

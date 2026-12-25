@@ -21,7 +21,12 @@ import { accountHasNoOwnPassword, verifyReauthPassword } from '../auth/password-
 import { SessionRefreshService } from '../auth/session-refresh.service';
 import { EmailService } from '../email/email.service';
 import { clientIpFromRequest } from '../security/client-ip';
-import { loadManageableTarget as loadManageableTargetShared } from './manageable-target';
+import {
+  USER_HAS_OTHER_LOCATIONS,
+  assertNoOtherLocations,
+  loadManageableTarget as loadManageableTargetShared,
+} from './manageable-target';
+import { retireAccount } from './retire-account';
 import { workspaceConfigVersion } from './workspace-config-version';
 import { assertSupportReach } from '../support-access/support-access.context';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
@@ -421,17 +426,40 @@ export class UsersController {
     if (Object.keys(data).length === 0) {
       throw new BadRequestException({ code: 'USER_NOTHING_TO_UPDATE', message: 'Nothing to update' });
     }
-    // ten-ok: identity SELF-update — only touches the authenticated JWT principal's own row
-    const updated = await this.prisma.client.user.update({
-      where: { id: req.user.id },
-      data,
-      select: {
-        id: true, email: true, role: true,
-        firstName: true, lastName: true,
-        canTriggerPanic: true, tenantId: true,
-      } as any,
+    // The new name and its audit row land together, or neither does.
+    return this.prisma.client.$transaction(async (tx) => {
+      // ten-ok: identity SELF-lookup — id IS the authenticated JWT principal
+      const before = await tx.user.findUnique({
+        where: { id: req.user.id },
+        select: { tenantId: true, firstName: true, lastName: true },
+      });
+      if (!before) throw new HttpException({ code: 'USER_NOT_FOUND', message: 'User not found' }, HttpStatus.NOT_FOUND);
+      // The profile form also saves a name nobody changed: that is not an event.
+      const changed = (['firstName', 'lastName'] as const).some((k) => data[k] !== undefined && data[k] !== before[k]);
+      if (changed) {
+        await tx.auditLog.create({
+          data: {
+            // The person's own organisation, as with TERMS_ACCEPTED above.
+            tenantId: before.tenantId,
+            userId: req.user.id,
+            action: 'USER_NAME_CHANGED',
+            targetType: 'User',
+            targetId: req.user.id,
+            details: JSON.stringify({ ...data, previousFirstName: before.firstName, previousLastName: before.lastName }),
+          },
+        });
+      }
+      // ten-ok: identity SELF-update — only touches the authenticated JWT principal's own row
+      return tx.user.update({
+        where: { id: req.user.id },
+        data,
+        select: {
+          id: true, email: true, role: true,
+          firstName: true, lastName: true,
+          canTriggerPanic: true, tenantId: true,
+        } as any,
+      });
     });
-    return updated;
   }
 
   @Post()
@@ -520,6 +548,10 @@ export class UsersController {
    *     also be strictly below the caller's rank, so this cannot be used to
    *     escalate (a DISTRICT_ADMIN posting role:'SUPER_ADMIN' is refused, on
    *     themselves as well as on anyone else).
+   *
+   * One role applies in every location a person can use, so RAISING it for
+   * someone who also has another location is an organisation admin's to do
+   * (`assertNoOtherLocations`). Lowering it never waits for anyone.
    */
   @Put(':id/role')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
@@ -545,6 +577,10 @@ export class UsersController {
     // downgrade-detection below both mean, and reading it after the write has
     // run is how a "revoke on tightening" check silently stops firing.
     const fromRole = user.role;
+    // A raise: the reverse move would be a downgrade.
+    if (isRoleDowngrade(body.role, fromRole)) {
+      await assertNoOtherLocations(this.prisma.client, req.user, id);
+    }
 
     // Role change + audit row atomically. "Who made this account an admin?"
     // must always be answerable; a privilege escalation with no record is
@@ -613,6 +649,10 @@ export class UsersController {
    *     defense-in-depth invariant from RbacGuard intact.
    *   - SUPER_ADMIN can act cross-tenant; everyone else is tenant-
    *     scoped via the user lookup.
+   *   - The permission applies in every location the person can use,
+   *     so turning it ON for someone who also has another location is
+   *     an organisation admin's to do (`assertNoOtherLocations`).
+   *     Turning it OFF never waits for anyone.
    *   - Every flip writes an immutable AuditLog row with
    *     before/after so privilege creep is detectable post-hoc.
    *   - P1-1 (2026-05-28) — TIGHTENING now revokes immediately. When
@@ -676,6 +716,10 @@ export class UsersController {
       (target as any).role === AppRole.RESTRICTED_VIEWER
     ) {
       throw new ForbiddenException({ code: 'USER_RESTRICTED_VIEWER_PANIC_FORBIDDEN', message: 'RESTRICTED_VIEWER cannot receive panic-trigger capability.' });
+    }
+    // This route has its own lookup (above), so it makes its own call.
+    if (body.canTriggerPanic) {
+      await assertNoOtherLocations(this.prisma.client, req.user, (target as any).id);
     }
 
     const auditTenantId = (target as any).tenantId || callerTenantId;
@@ -745,6 +789,8 @@ export class UsersController {
    *     which needs no privilege at all;
    *   - target must be in the caller's tenant (SUPER_ADMIN is cross-tenant,
    *     matching /:id/can-trigger-panic);
+   *   - for a person who also has another location, turning it OFF is an
+   *     organisation admin's to do (`assertNoOtherLocations`);
    *   - every flip writes an immutable AuditLog row with before/after.
    *
    * TURNING IT ON REVOKES the target's live sessions. That is deliberate: a
@@ -789,6 +835,8 @@ export class UsersController {
 
     const fromValue = !!(target as any).mfaRequired;
     const toValue = body.mfaRequired;
+    // Turning it OFF weakens the account everywhere the person works.
+    if (!toValue) await assertNoOtherLocations(this.prisma.client, req.user, id);
 
     const updated = await this.prisma.client.$transaction(async (tx: any) => {
       // ten-ok: write follows the resolve-then-verify above (403 on tenant mismatch); SUPER_ADMIN cross-tenant by design
@@ -840,11 +888,12 @@ export class UsersController {
    *  - AUTHORITY IS NOT A NEW HIERARCHY. The target is resolved through
    *    `loadManageableTarget`, the same gate `PUT :id/disabled` uses, so "who
    *    may reset this person's 2FA" is by construction the same set as "who
-   *    may cut this person off". That gate already refuses a PEER or a
-   *    SUPERIOR for every role — including one SUPER_ADMIN against another,
-   *    because SUPER_ADMIN is absent from its own assignable list — so the
-   *    rank rule needs no code here, only this note. SELF is refused with its
-   *    own code: an admin resetting themselves wants Settings → Security,
+   *    may cut this person off", less the rule below about another location.
+   *    That gate already refuses a PEER or a SUPERIOR for every role —
+   *    including one SUPER_ADMIN against another, because SUPER_ADMIN is
+   *    absent from its own assignable list — so the rank rule needs no code
+   *    here, only this note. SELF is refused with its own code: an admin
+   *    resetting themselves wants Settings → Security,
    *    which needs no privilege and no second person.
    *
    *  - OUT OF SCOPE ANSWERS 404, NEVER 403. This is the one lifecycle route
@@ -859,6 +908,10 @@ export class UsersController {
    *    would hand a session thief a free enumeration primitive. Self is
    *    checked first only because it leaks nothing (the actor knows their own
    *    id) and failing fast there is kinder.
+   *
+   *  - SOMEONE WITH ANOTHER LOCATION is an organisation admin's to reset, not
+   *    a location admin's (`assertNoOtherLocations`): the factor protects the
+   *    person's sign-in in every location they can use.
    *
    *  - A WRONG PASSWORD IS 403, NOT 401. `apps/web/src/lib/api-client.ts`
    *    treats any 401 on an authenticated request as "session expired" and
@@ -954,18 +1007,24 @@ export class UsersController {
       });
     }
 
-    // 3. AUTHORITY — identical to "may this actor disable this user", with the
-    // scope miss answering 404 instead of 403 (see the docblock).
+    // 3. AUTHORITY — "may this actor disable this user", with the scope miss
+    // answering 404 instead of 403, plus the other-location rule (see the
+    // docblock for both).
     let target: { id: string; email: string; role: string; tenantId: string; status: string };
     try {
       target = await this.loadManageableTarget(req, id, { notFoundOnScopeMiss: true });
+      await assertNoOtherLocations(this.prisma.client, req.user, target.id);
     } catch (e: any) {
       const status = typeof e?.getStatus === 'function' ? e.getStatus() : 0;
       await this.auditMfaResetDenied(
         actorTenantId,
         actorId,
         id,
-        status === HttpStatus.NOT_FOUND ? 'not_found_or_out_of_scope' : 'rank_or_scope',
+        status === HttpStatus.NOT_FOUND
+          ? 'not_found_or_out_of_scope'
+          : e?.response?.code === USER_HAS_OTHER_LOCATIONS
+            ? 'has_other_locations'
+            : 'rank_or_scope',
         reason,
         ip,
       );
@@ -1303,14 +1362,7 @@ export class UsersController {
       });
       // Tenant-scoped soft-delete (defense-in-depth; the audit row above
       // rolls back if the verified row vanished between check and write).
-      const cnt = await tx.user.updateMany({
-        where: { id, tenantId },
-        data: {
-          deletedAt: new Date(),
-          email: `deleted+${id}@deleted.local`,
-        } as any,
-      });
-      if (cnt.count !== 1) {
+      if (!(await retireAccount(tx, { id, tenantId }))) {
         throw new HttpException({ code: 'USER_NOT_FOUND', message: 'User not found' }, HttpStatus.NOT_FOUND);
       }
     });

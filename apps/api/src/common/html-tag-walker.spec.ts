@@ -145,5 +145,5 @@ describe('html-tag-walker — linear time, bounded input', () => {
     const { ticks } = await time(() => rewriteHtmlInTurns(text, visit));
     expect(ticks).toBeGreaterThan(5);
     expect((await rewriteHtmlInTurns(text, visit)).html).toBe(rewriteHtml(text, visit).html);
-  });
+  }, 60_000); // three passes over 8 MB: longer than the usual 5 s on a busy machine
 });

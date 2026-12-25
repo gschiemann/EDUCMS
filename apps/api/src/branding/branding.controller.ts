@@ -40,8 +40,9 @@ import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { BrandingScraperService, BrandingPreview, sanitizeFontFamilyName } from './branding-scraper.service';
 import { BrandingRateLimiter } from './branding-rate-limiter';
 import { clientIpFromRequest } from '../security/client-ip';
-import { safeFetch, SsrfError } from './safe-fetch';
+import { FetchTooLargeError, safeFetch, SsrfError } from './safe-fetch';
 import { derivePalette, parseColor, ensureContrast, contrastRatio, bestTextOn, deriveReadableShades, readableShadeAdjustments, ContrastReport } from './color-utils';
+import { brandFontsCssUrl } from './google-fonts';
 import { sanitizeLogoSvg } from './sanitize-svg';
 import { selectVectorLogo } from './select-vector-logo';
 import { isSvgDocument, normalizeLogoImage, svgForStorage } from './logo-image';
@@ -65,6 +66,41 @@ import { createHash } from 'crypto';
 /** Closed set for TenantBranding.appearanceMode. NULL/absent reads as 'branded'. */
 function isAppearanceMode(v: unknown): v is 'branded' | 'neutral' {
   return v === 'branded' || v === 'neutral';
+}
+
+/**
+ * What the public by-slug answer holds: how a sign-in page or a player frame
+ * should look, and nothing else. A fixed list, so a column added to
+ * TenantBranding later is private until someone adds it here.
+ */
+const PUBLIC_BRANDING_FIELDS = {
+  displayName: true,
+  tagline: true,
+  logoUrl: true,
+  logoSvgInline: true,
+  faviconUrl: true,
+  ogImageUrl: true,
+  palette: true,
+  fontHeading: true,
+  fontBody: true,
+  fontHeadingUrl: true,
+  fontBodyUrl: true,
+  appearanceMode: true,
+} as const satisfies Prisma.TenantBrandingSelect;
+
+/** A reason written for the person who pasted a logo address; shown to them as it is. */
+class PastedLogoError extends Error {}
+
+/**
+ * Why a pasted logo address was not used, in the words its sender may read: a
+ * sentence of ours, or the one public text every SsrfError carries. Any other
+ * failure gets a fixed sentence. The detail belongs in the server log.
+ */
+function pastedLogoReason(e: unknown): string {
+  if (e instanceof PastedLogoError) return e.message;
+  if (e instanceof SsrfError) return e.publicMessage;
+  if (e instanceof FetchTooLargeError) return 'that image is larger than 2 MB';
+  return 'we could not use that image. Upload the image file instead';
 }
 
 @Controller('api/v1/branding')
@@ -118,8 +154,9 @@ export class BrandingController {
     // Re-host the logo + favicon to Supabase so we never hotlink.
     let logoUrl: string | null = null;
     let logoSvgInline: string | null = null;
-    let faviconUrl: string | null = null;
-    let ogImageUrl: string | null = null;
+    // undefined = not part of this adopt (the stored value stays).
+    let faviconUrl: string | null | undefined;
+    let ogImageUrl: string | null | undefined;
     /** Operator-facing reason the logo is not what they picked. Null = it is. */
     let logoWarning: string | null = null;
 
@@ -368,21 +405,8 @@ export class BrandingController {
       }
     }
 
-    if (body.favicon) {
-      try {
-        faviconUrl = await this.rehostUrl(body.favicon, `branding/${tenantId}/favicon`);
-      } catch {
-        faviconUrl = body.favicon;
-      }
-    }
-
-    if (body.ogImage) {
-      try {
-        ogImageUrl = await this.rehostUrl(body.ogImage, `branding/${tenantId}/og-image`);
-      } catch {
-        ogImageUrl = body.ogImage;
-      }
-    }
+    if (body.favicon) faviconUrl = await this.rehostOrNull(body.favicon, `branding/${tenantId}`, 'favicon');
+    if (body.ogImage) ogImageUrl = await this.rehostOrNull(body.ogImage, `branding/${tenantId}`, 'og-image');
 
     // Derive the final palette from whatever primary the user settled on,
     // in case they tweaked it after the scrape. The WCAG nudge in
@@ -421,6 +445,9 @@ export class BrandingController {
     // boundary — not only at scrape time.
     const fontHeading = sanitizeFontFamilyName(body.fonts?.heading?.googleFont ?? body.fonts?.heading?.family ?? null);
     const fontBody = sanitizeFontFamilyName(body.fonts?.body?.googleFont ?? body.fonts?.body?.family ?? null);
+    // The stylesheet address follows from those two names; `body.fontsCssUrl`
+    // is the preview's own copy and is not read.
+    const fontsCssUrl = brandFontsCssUrl(fontHeading, fontBody);
 
     const record = await this.prisma.client.tenantBranding.upsert({
       where: { tenantId },
@@ -430,13 +457,13 @@ export class BrandingController {
         tagline: identityText(body.tagline),
         logoUrl,
         logoSvgInline,
-        faviconUrl,
-        ogImageUrl,
+        faviconUrl: faviconUrl ?? null,
+        ogImageUrl: ogImageUrl ?? null,
         palette: palette as any,
         fontHeading,
         fontBody,
-        fontHeadingUrl: body.fontsCssUrl ?? null,
-        fontBodyUrl: body.fontsCssUrl ?? null,
+        fontHeadingUrl: fontsCssUrl,
+        fontBodyUrl: fontsCssUrl,
         heroImages: (body.heroImages ?? []) as any,
         sourceUrl: body.sourceUrl ?? null,
         scrapedAt: body.scrapedAt ? new Date(body.scrapedAt) : new Date(),
@@ -452,13 +479,13 @@ export class BrandingController {
         // for every surface that prefers inline markup. Untouched only when no
         // logo was produced at all.
         logoSvgInline: logoUrl ? logoSvgInline : undefined,
-        faviconUrl: faviconUrl ?? undefined,
-        ogImageUrl: ogImageUrl ?? undefined,
+        faviconUrl,
+        ogImageUrl,
         palette: palette as any,
         fontHeading,
         fontBody,
-        fontHeadingUrl: body.fontsCssUrl ?? null,
-        fontBodyUrl: body.fontsCssUrl ?? null,
+        fontHeadingUrl: fontsCssUrl,
+        fontBodyUrl: fontsCssUrl,
         heroImages: (body.heroImages ?? []) as any,
         sourceUrl: body.sourceUrl ?? undefined,
         scrapedAt: body.scrapedAt ? new Date(body.scrapedAt) : new Date(),
@@ -545,17 +572,21 @@ export class BrandingController {
       tpl.brandKit as any,
     );
 
+    // Never persist a mangled family name (")", "var(--hover-font") — the body
+    // is a client round-trip.
+    const fontHeading = sanitizeFontFamilyName(body.fonts?.heading?.googleFont ?? body.fonts?.heading?.family ?? null);
+    const fontBody = sanitizeFontFamilyName(body.fonts?.body?.googleFont ?? body.fonts?.body?.family ?? null);
+    // Built from those names, as in adopt; `body.fontsCssUrl` is not read.
+    const fontsCssUrl = brandFontsCssUrl(fontHeading, fontBody);
     const brandKit = {
       palette: assets.palette,
       logoUrl: assets.logoUrl,
       logoSvgInline: assets.logoSvgInline,
       faviconUrl: assets.faviconUrl,
-      // VisionCore hardening: never persist a mangled family name (")",
-      // "var(--hover-font") — the body is a client round-trip.
-      fontHeading: sanitizeFontFamilyName(body.fonts?.heading?.googleFont ?? body.fonts?.heading?.family ?? null),
-      fontBody: sanitizeFontFamilyName(body.fonts?.body?.googleFont ?? body.fonts?.body?.family ?? null),
-      fontHeadingUrl: body.fontsCssUrl ?? null,
-      fontBodyUrl: body.fontsCssUrl ?? null,
+      fontHeading,
+      fontBody,
+      fontHeadingUrl: fontsCssUrl,
+      fontBodyUrl: fontsCssUrl,
       displayName: identityText(body.displayName),
       // The detected tagline: the editor stamps it onto the canvas, so the
       // snapshot must carry it or the next rebrand reads it as hand-typed.
@@ -838,10 +869,10 @@ export class BrandingController {
       try {
         const r = await safeFetch(body.logoUrl, { maxBytes: 2 * 1024 * 1024, timeoutMs: 8000 });
         if (r.status < 200 || r.status >= 300) {
-          throw new Error(`image URL returned HTTP ${r.status}`);
+          throw new PastedLogoError(`image URL returned HTTP ${r.status}`);
         }
         if (!looksLikeImage(r.body, r.contentType)) {
-          throw new Error('that URL did not return an image — paste a direct link to a PNG/JPG/SVG');
+          throw new PastedLogoError('that URL did not return an image — paste a direct link to a PNG/JPG/SVG');
         }
         // Whatever the operator pastes is what they get: icons are converted to
         // PNG (a favicon URL used to be refused here while the wizard offered
@@ -855,7 +886,7 @@ export class BrandingController {
         logoUrl = await this.storage.uploadLogo(path, img.body, img.contentType);
       } catch (e: any) {
         this.logger.warn(`Manual logo URL rehost failed for tenant ${tenantId}: ${e?.message}`);
-        throw new HttpException({ code: 'BRANDING_LOGO_URL_FETCH_FAILED', message: `Logo URL fetch failed: ${e?.message}` }, HttpStatus.BAD_REQUEST);
+        throw new HttpException({ code: 'BRANDING_LOGO_URL_FETCH_FAILED', message: `Logo URL fetch failed: ${pastedLogoReason(e)}` }, HttpStatus.BAD_REQUEST);
       }
     }
 
@@ -1225,9 +1256,9 @@ export class BrandingController {
   }
 
   // ── Public unauthenticated "current branding by slug" for SSR of
-  // the login page + public player chrome. We only expose safe fields
-  // (no rawSnapshot, no confidenceScores). Useful when the Next.js
-  // server needs to paint themed login pages before auth.
+  // the login page + public player chrome. The answer is exactly
+  // PUBLIC_BRANDING_FIELDS. Useful when the Next.js server needs to
+  // paint themed login pages before auth.
   @Get('public/by-slug/:slug')
   async publicBySlug(@Request() req: any) {
     const slug = (req.params?.slug || '').toLowerCase().trim();
@@ -1236,11 +1267,11 @@ export class BrandingController {
     }
     const t = await this.prisma.client.tenant.findUnique({
       where: { slug },
-      include: { branding: true },
+      select: { branding: { select: PUBLIC_BRANDING_FIELDS } },
     });
     if (!t?.branding) return null;
-    const { rawSnapshot, confidenceScores, ...safe } = t.branding as any;
-    return safe;
+    const row = t.branding as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(PUBLIC_BRANDING_FIELDS).map((field) => [field, row[field] ?? null]));
   }
 
   // ──────────────────────────────────────────────────────────────
@@ -1340,6 +1371,22 @@ export class BrandingController {
     const hash = createHash('sha256').update(img.body).digest('hex').slice(0, 12);
     const path = `${keyPrefix}-${hash}.${img.ext}`;
     return this.storage.uploadLogo(path, img.body, img.contentType);
+  }
+
+  /**
+   * A favicon or og:image as it is stored: a copy in our own storage, or null
+   * when it could not be copied. An address on someone else's server is never
+   * kept in its place. The one address that may stay is a copy we already host
+   * for this brand: Settings > Brand sends the stored one back on every
+   * re-adopt, and one slow fetch must not cost the organisation its icon.
+   */
+  private async rehostOrNull(source: string, brandPrefix: string, name: string): Promise<string | null> {
+    try {
+      return await this.rehostUrl(source, `${brandPrefix}/${name}`);
+    } catch (e: any) {
+      this.logger.warn(`[branding] ${name} could not be copied for ${brandPrefix}: ${e?.message}`);
+      return this.storage.isOwnPublicUrl(source, `${brandPrefix}/`) ? source : null;
+    }
   }
 
   /** Decode a `data:image/...;base64,...` logo (the wizard's "upload your own
@@ -1527,13 +1574,7 @@ export class BrandingController {
       }
     }
 
-    if (body.favicon) {
-      try {
-        faviconUrl = await this.rehostUrl(body.favicon, `${keyPrefix}/favicon`);
-      } catch {
-        faviconUrl = body.favicon;
-      }
-    }
+    if (body.favicon) faviconUrl = await this.rehostOrNull(body.favicon, keyPrefix, 'favicon');
 
     const finalPrimary = body.palette?.primary ?? '#4f46e5';
     const finalAccent = body.palette?.accent;

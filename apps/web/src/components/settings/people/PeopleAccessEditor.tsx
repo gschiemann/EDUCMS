@@ -48,7 +48,7 @@ import {
 import { setupLinksCsv, setupLinksCsvFilename } from '@/lib/setup-links-csv';
 import { useUIStore } from '@/store/ui-store';
 import { canAssignRole } from '@/lib/role-assignment';
-import { inviteRoleOptions, isRoleRankRefusal, listedRoles, rowRoleOptions } from './people-roles';
+import { inviteRoleOptions, listedRoles, refusalKey, rowRoleOptions } from './people-roles';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { EditorHead, EditorSection, StatusPill, ErrorSummary, HelpText } from '@/components/settings/shell/primitives';
@@ -147,6 +147,12 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
     return t('settings.cc.people.mfaMethodNone');
   };
 
+  /** The page's own sentence for a refusal the server names with a code (people-roles.ts). */
+  const refusalText = (err: unknown): string | null => {
+    const key = refusalKey(err);
+    return key ? t(`settings.cc.people.${key}`) : null;
+  };
+
   const handleResetSubmit = async (user: TeamUser) => {
     setResetError(null);
     setRowError(null);
@@ -172,7 +178,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
       } else if (e?.status === 429) {
         setResetError(t('settings.cc.people.resetMfaTooMany'));
       } else {
-        setResetError(e?.message || t('settings.cc.people.resetMfaFailed'));
+        setResetError(refusalText(err) || e?.message || t('settings.cc.people.resetMfaFailed'));
       }
     }
   };
@@ -246,6 +252,8 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
       SETUP_LINK_ACCOUNT_INACTIVE: 'setupLinkInactive',
     };
     if (e?.code && byCode[e.code]) return t(`settings.cc.people.${byCode[e.code]}`);
+    const refused = refusalText(err);
+    if (refused) return refused;
     if (e?.status === 404) return t('settings.cc.people.adminGone');
     if (e?.status === 429) return t('settings.cc.people.adminTooMany');
     return t('settings.cc.people.adminFailed');
@@ -404,9 +412,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
     } catch (err) {
       setInviteStatus({
         kind: 'err',
-        message: isRoleRankRefusal(err)
-          ? t('settings.cc.people.roleRankRefused')
-          : (err as Error)?.message || t('settings.cc.people.inviteFailed'),
+        message: refusalText(err) || (err as Error)?.message || t('settings.cc.people.inviteFailed'),
       });
     }
   };
@@ -467,8 +473,9 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
         acceptUrl: res?.acceptUrl,
       });
     } catch (err) {
-      // Same wording rule as the invite form above: the server's own sentence, else the generic one.
-      setResent({ userId: u.id, message: (err as Error)?.message || t('settings.cc.people.inviteFailed'), error: true });
+      // Same wording rule as the invite form above: the page's sentence for a refusal it knows,
+      // else the server's own sentence, else the generic one.
+      setResent({ userId: u.id, message: refusalText(err) || (err as Error)?.message || t('settings.cc.people.inviteFailed'), error: true });
     } finally {
       setResendingId(null);
     }
@@ -765,9 +772,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                             setRowError(null);
                             updateRole.mutate({ id: user.id, role: e.target.value }, {
                               onError: (err: Error) => setRowError(
-                                isRoleRankRefusal(err)
-                                  ? t('settings.cc.people.roleRankRefused')
-                                  : err?.message || t('settings.cc.people.roleChangeFailed'),
+                                refusalText(err) || err?.message || t('settings.cc.people.roleChangeFailed'),
                               ),
                             });
                           }}
@@ -870,7 +875,9 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                               if (!ok) return;
                               setRowError(null);
                               setCanTriggerPanic.mutate({ id: user.id, canTriggerPanic: turningOn }, {
-                                onError: (err: Error) => setRowError(err?.message || t('settings.cc.people.panicFailed')),
+                                onError: (err: Error) => setRowError(
+                                  refusalText(err) || err?.message || t('settings.cc.people.panicFailed'),
+                                ),
                               });
                             }}
                             disabled={setCanTriggerPanic.isPending}
@@ -926,7 +933,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
                               if (!ok) return;
                               setRowError(null);
                               setMfaRequired.mutate({ id: user.id, mfaRequired: turningOn }, {
-                                onError: (err: Error) => setRowError(err?.message || t('settings.team.mfaChangeFailed')),
+                                onError: (err: Error) => setRowError(refusalText(err) || err?.message || t('settings.team.mfaChangeFailed')),
                               });
                             }}
                             disabled={setMfaRequired.isPending}

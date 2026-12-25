@@ -1,9 +1,12 @@
 /**
  * The VenueOS + AI plan as the dashboard words it (2026-10-12) — pure helpers, real en messages.
  */
+import fs from 'fs';
+import path from 'path';
 import en from '@/i18n/messages/en.json';
 import {
   aiAddonPrice,
+  aiNotStartedText,
   aiPaywallText,
   billingPlansHref,
   formatCents,
@@ -99,5 +102,21 @@ describe('limits reached, in the operator\'s words', () => {
     // the AI plan's monthly boards keep the server's own numbered message
     expect(aiPaywallText(tPlan, { code: 'AI_CAP_REACHED', body: { unit: 'boards', plan: 'ai' } })).toBeNull();
     expect(aiPaywallText(tPlan, { code: 'SOMETHING_ELSE' })).toBeNull();
+  });
+
+  it('a request that was not started: others are running, or too many in a minute', () => {
+    const api = fs.readFileSync(path.join(__dirname, '../../../../api/src/ai/ai-call-limits.ts'), 'utf8');
+    for (const [code, words] of [
+      ['AI_CALLS_BUSY', 'still running for this account'],
+      ['AI_CALLS_TOO_FAST', 'more than 10 AI requests in a minute'],
+    ]) {
+      expect(api).toContain(`code: '${code}'`); // the API still answers with it
+      const text = aiNotStartedText(tPlan, { code, status: 429 });
+      expect(text).toContain(words);
+      expect(text).toContain('Nothing was used.');
+      expect(aiPaywallText(tPlan, { code, status: 429 })).toBe(text);
+    }
+    expect(aiNotStartedText(tPlan, { code: 'AI_IMAGE_CAP_REACHED', status: 429 })).toBeNull();
+    expect(aiNotStartedText(tPlan, null)).toBeNull();
   });
 });

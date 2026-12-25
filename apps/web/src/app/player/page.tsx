@@ -4265,6 +4265,18 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
   // frozen-countdown bug. This ref holds a stop() callback so we can
   // tear down the chain on success / explicit reset.
   const registrationLoopRef = useRef<{ stop: () => void } | null>(null);
+  // 2026-12-25 — how a retry button starts that loop again. A press comes while
+  // the phase is ALREADY 'registering', and setting the same phase is no change
+  // for React: the effect that owns the loop never re-ran, so a button that
+  // stopped the loop first ended registration until the app was restarted. This
+  // counter is the effect's second dependency; a bump always starts a new run.
+  const [registrationRun, setRegistrationRun] = useState(0);
+  const restartRegistration = () => {
+    registrationLoopRef.current?.stop();
+    registrationLoopRef.current = null;
+    setPhase('registering');
+    setRegistrationRun((n) => n + 1);
+  };
   const tickToastRef = useRef<NodeJS.Timeout | null>(null);
   // ── 2026-08-30 player reliability program ─────────────────────────────
   // wsPolicyRef replaces the old `wsFailCountRef` whose counter was reset
@@ -7546,7 +7558,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
       // Only stop if this run is the active loop (avoid clobbering
       // a fresh loop that started after a reset).
     };
-  }, [phase]);
+  }, [phase, registrationRun]);
 
   // ─── Phase 2: Poll while showing pairing code (with backoff on errors) ───
   //
@@ -8957,7 +8969,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           outcome === 'renewed'
             ? 'Auth expired — credential renewed, retrying'
             : outcome === 'repair-required'
-              ? 'Credential unproven — re-pair required (content continues from last sync)'
+              ? 'Credential unproven — needs verifying (content continues from last sync)'
               : `Auth expired — recovery ${outcome}`,
         );
       }
@@ -13505,15 +13517,10 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               fetchFailStreakStartedAtRef.current = null;
               if (registerRetryTimerRef.current) clearTimeout(registerRetryTimerRef.current);
               if (tickToastRef.current) clearInterval(tickToastRef.current);
-              // For unpaired devices, re-fire registration; for paired, re-fire fetchContent.
-              if (screenId) {
-                fetchContent();
-              } else {
-                // Pulse phase to retrigger the registration effect cleanly.
-                registrationLoopRef.current?.stop();
-                registrationLoopRef.current = null;
-                setPhase('registering');
-              }
+              // Still registering (an unpair in place keeps the old screen id, so
+              // the phase decides, not the id): register now. Otherwise fetch now.
+              if (screenId && phase !== 'registering') fetchContent();
+              else restartRegistration();
             }}
             className="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white"
           >
@@ -13532,9 +13539,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               fetchFailCountRef.current = 0;
               setError(null);
               setConnectivity({ kind: 'connected' });
-              registrationLoopRef.current?.stop();
-              registrationLoopRef.current = null;
-              setPhase('registering');
+              restartRegistration();
             }}
             className="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white"
           >
@@ -13658,7 +13663,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
           className="text-sm font-bold"
           style={{ fontSize: 'calc(14px * var(--splash-k, 1))', lineHeight: 1.4285714 }}
         >
-          Re-pair required
+          Needs verifying
         </div>
         <div
           className="text-[11px] mt-0.5 leading-relaxed"
@@ -13956,13 +13961,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     fetchFailStreakStartedAtRef.current = null;
     if (registerRetryTimerRef.current) clearTimeout(registerRetryTimerRef.current);
     if (tickToastRef.current) clearInterval(tickToastRef.current);
-    if (screenId) {
-      fetchContent();
-    } else {
-      registrationLoopRef.current?.stop();
-      registrationLoopRef.current = null;
-      setPhase('registering');
-    }
+    if (screenId && phase !== 'registering') fetchContent();
+    else restartRegistration();
   };
   const escapeButtonCls =
     'px-6 py-3 text-sm font-bold rounded-2xl transition-all shadow-sm focus:outline-none focus:ring-4 focus:ring-indigo-300 focus:scale-95';

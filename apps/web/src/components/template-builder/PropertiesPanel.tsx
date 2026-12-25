@@ -6212,7 +6212,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<TextField key="subhead" label="Subhead" value={cfg.subhead || ''} placeholder="Free to join · Members-only events · Birthday gift" onChange={(v) => setField({ subhead: v })} />);
       fields.push(<TextField key="ctaText" label="CTA above QR" value={cfg.ctaText || ''} placeholder="Scan to join" onChange={(v) => setField({ ctaText: v })} />);
       fields.push(<TextField key="qrFootnote" label="Footnote below QR" value={cfg.qrFootnote || ''} placeholder="or visit yourstore.com/rewards" onChange={(v) => setField({ qrFootnote: v })} />);
-      fields.push(<AssetPickerField key="qrImageUrl" label="QR image (operator-generated, optional)" value={cfg.qrImageUrl || ''} kind="image" onChange={(v) => setField({ qrImageUrl: v })} />);
+      fields.push(<TextField key="qrUrl" label="Link the QR code opens" value={cfg.qrUrl || ''} placeholder="yourstore.com/rewards" onChange={(v) => setField({ qrUrl: v })} />);
+      fields.push(<AssetPickerField key="qrImageUrl" label="QR image (optional, replaces the generated code)" value={cfg.qrImageUrl || ''} kind="image" onChange={(v) => setField({ qrImageUrl: v })} />);
       fields.push(<ColorPickerField key="bgColor" label="Background color" value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
       fields.push(<ColorPickerField key="inkColor" label="Body ink color" value={cfg.inkColor || '#1a1411'} onChange={(v) => setField({ inkColor: v })} />);
       fields.push(<ColorPickerField key="accentColor" label="Eyebrow + perks accent" value={cfg.accentColor || '#9a2d2d'} onChange={(v) => setField({ accentColor: v })} />);

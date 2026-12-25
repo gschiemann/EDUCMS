@@ -1886,7 +1886,10 @@
         },
         "ssoPillStored": "Guardado",
         "rowTwoStepMissingHint": "Esta persona debe usar el inicio de sesión en dos pasos y aún no lo ha configurado.",
-        "roleRankRefused": "Solo puedes asignar un rol inferior al tuyo. Elige otro rol."
+        "roleRankRefused": "Solo puedes asignar un rol inferior al tuyo. Elige otro rol.",
+        "hasOtherLocations": "Esta persona también tiene acceso a otra ubicación. Pide a un Superadministrador de tu organización que lo haga.",
+        "inviteAddressLimit": "En la última hora se enviaron varias invitaciones a esta dirección. Pide que usen la más reciente o inténtalo de nuevo en una hora.",
+        "inviteDailyLimit": "Tu organización ya envió todas las invitaciones que puede enviar en un día. Inténtalo de nuevo mañana o contacta con el soporte de VenueOS."
       },
       "overview": {
         "readinessTitle": "Preparación de la configuración",
@@ -2136,7 +2139,8 @@
           "paused": "En pausa",
           "partiallyDeployed": "Desplegado parcialmente",
           "failed": "Falló en uno o más dispositivos",
-          "unknownStale": "Desconocido — reportes obsoletos"
+          "unknownStale": "Desconocido — reportes obsoletos",
+          "listUnread": "No se pudieron comprobar las actualizaciones"
         },
         "verified": "Despliegue verificado en {verified}/{of} pantallas.",
         "verifiedUnknown": "Aún no se puede comprobar el despliegue: ninguna pantalla ha informado su versión recientemente.",
@@ -2153,6 +2157,14 @@
         "loading": "Cargando…",
         "releaseMetadataAbsent": "Solo se muestran los números de versión.",
         "releaseFeedUnavailable": "No se pudo comprobar la versión más reciente. Las pantallas conservan la versión que tienen.",
+        "listUnreadSince": "Las comprobaciones de la versión más reciente fallan desde {time}.",
+        "listLastKnown": "La última versión que el servidor pudo identificar fue la v{version} ({time}).",
+        "listProblem": {
+          "noAccess": "GitHub rechazó la solicitud o no encontró el repositorio. Revisa el token de GitHub del servidor.",
+          "rateLimited": "GitHub limita la frecuencia con la que este servidor puede consultar.",
+          "unreachable": "GitHub no respondió o respondió con un error.",
+          "noRelease": "La lista de versiones no incluye ninguna versión de Player con su archivo de instalación."
+        },
         "turnAutoUpdateOn": "Activar la actualización automática",
         "turnAutoUpdateOff": "Desactivar la actualización automática",
         "autoUpdatePerScreenNote": "Cada pantalla puede cambiar esto en su propia configuración. «Enviar actualización» por pantalla funciona igual.",
@@ -3023,7 +3035,7 @@
       "trustBody": "Hay que restablecer la confianza de esta pantalla.",
       "trustButtonSub": "Necesita el código de restablecimiento que muestra la pantalla.",
       "trustCodeLabel": "Código de restablecimiento",
-      "trustCodeHelp": "Aparece en el aviso “Re-pair required” de la pantalla. Pulsa Mostrar código en la pantalla (o Atrás en el mando de la pantalla) y escríbelo tal como aparece.",
+      "trustCodeHelp": "Aparece en el aviso “Needs verifying” de la pantalla. Pulsa Mostrar código en la pantalla (o Atrás en el mando de la pantalla) y escríbelo tal como aparece.",
       "trustRequested": "Solicitado. El aviso desaparece cuando la pantalla se conecte, normalmente en unos diez minutos.",
       "trustAlready": "Esta pantalla ya es de confianza. El aviso desaparece en su próxima conexión.",
       "offlineResyncNote": "Esta pantalla no responde. Revisa su alimentación y su red; se pondrá al día al reconectarse.",
@@ -3253,6 +3265,9 @@
       "checking": "Iniciando la actualización…",
       "pending": "Actualización solicitada hace {elapsed}; esperando a la pantalla",
       "sublineUpToDate": "Comprobado a las {time}: no hay nada más nuevo que instalar",
+      "couldNotCheck": "No se pudo comprobar si hay una versión más reciente",
+      "sublineCouldNotCheck": "La pantalla conserva la versión que tiene. Inténtalo de nuevo más tarde.",
+      "nothingOffered": "No se ofreció ninguna actualización",
       "sublineRelaunch": "Abre Player una vez en la pantalla para terminar.",
       "sublineLastHeard": "Última respuesta de la pantalla: {time}",
       "sublineWaiting": "Puede tardar hasta 30 minutos.",
@@ -3302,7 +3317,7 @@
       "alertShowingOn": "Alerta visible en {confirmed} de {total} pantallas",
       "alertWaitingFor": "Esperando a que {count, plural, one {# pantalla confirme} other {# pantallas confirmen}}",
       "alertNotConfirmed": "{count, plural, one {# pantalla no confirmó — revísala} other {# pantallas no confirmaron — revísalas}}: {names}",
-      "repairTitle": "Es necesario reparar la confianza del dispositivo. Restablece la confianza desde la configuración de esta pantalla.",
+      "repairTitle": "Necesita verificación. Verifique esta pantalla desde su configuración.",
       "stalledTitle": "El video se detuvo. La pantalla lo está corrigiendo por su cuenta; si sigue pasando, revisa el archivo.",
       "paintingTitleAt": "Esta pantalla informó una imagen; última comprobación: {time}",
       "paintingTitle": "Esta pantalla está informando una imagen",
@@ -6482,6 +6497,8 @@
     "fieldsLabel": "Campos",
     "anySubset": "cualquier subconjunto",
     "testPacket": "Paquete de prueba:",
+    "showToken": "Mostrar token",
+    "hideToken": "Ocultar token",
     "tokenExpires": "El token vence el {date}; vuelve a abrir esta tarjeta cuando quieras para obtener uno vigente.",
     "copied": "Datos de configuración copiados",
     "copy": "Copiar URL y token",
@@ -7362,7 +7379,9 @@
       "images": "Usaste todas tus imágenes con IA de este mes. Agrega tu propia clave de IA en Ajustes → Conexiones → IA para continuar, o contáctanos para obtener más.",
       "imagesTrial": "Usaste todas las imágenes con IA de tu prueba gratuita. Agrega tu propia clave de IA en Ajustes → Conexiones → IA, o elige VenueOS + IA en Ajustes → Plan y facturación.",
       "boardsTrial": "Usaste todos los diseños con IA de tu prueba gratuita. Agrega tu propia clave de IA en Ajustes → Conexiones → IA, o elige VenueOS + IA en Ajustes → Plan y facturación.",
-      "month": "Ya se usó la IA incluida de este mes. Agrega tu propia clave de IA en Ajustes → Conexiones → IA para seguir, o espera a que se renueve el próximo mes."
+      "month": "Ya se usó la IA incluida de este mes. Agrega tu propia clave de IA en Ajustes → Conexiones → IA para seguir, o espera a que se renueve el próximo mes.",
+      "busy": "Todavía hay otras solicitudes de IA en curso en esta cuenta, así que esta no se inició. No se usó nada. Inténtalo de nuevo cuando termine una.",
+      "tooFast": "Son más de 10 solicitudes de IA en un minuto, así que esta no se inició. No se usó nada. Espera un minuto e inténtalo de nuevo."
     },
     "dialog": {
       "close": "Cerrar"
@@ -8528,6 +8547,8 @@
     "bindFailed": "Se subió, pero no se pudo agregar a esta alerta. Inténtalo de nuevo.",
     "badResponse": "El servidor envió una respuesta que no pudimos leer. Inténtalo de nuevo.",
     "uploadFailed": "La subida falló ({status}).",
+    "waiting": "Esperando a que termine otra subida…",
+    "busy": "Todavía se están guardando otros archivos, así que este no se agregó. Inténtalo de nuevo en un minuto.",
     "networkError": "Sin conexión. Revisa la red e inténtalo de nuevo.",
     "removeTitle": "¿Quitar de {label}?",
     "removeMessage": "¿Quitar «{name}» de {label}? El archivo se queda en tu biblioteca de medios.",
@@ -9174,6 +9195,12 @@
       "USER_MFA_REQUIRED_CHANGED": "{actor} cambió el inicio de sesión en dos pasos de {subject}",
       "USER_MFA_RESET": "{actor} restableció el inicio de sesión en dos pasos de {subject}",
       "USER_EMAIL_CHANGED": "{actor} cambió una dirección de correo",
+      "USER_NAME_CHANGED": "{actor} cambió el nombre de su perfil",
+      "USER_ALERT_EMAILS_CHANGED": {
+        "on": "{actor} activó sus correos de alerta",
+        "off": "{actor} desactivó sus correos de alerta",
+        "changed": "{actor} cambió el idioma de sus correos de alerta"
+      },
       "MFA_EMAIL_CODE_SUCCESS": {
         "device": "Nuevo inicio de sesión: {actor} en {device}",
         "plain": "Nuevo inicio de sesión: {actor}"
@@ -9193,6 +9220,7 @@
         "disabled": "{actor} desactivó el inicio de sesión en dos pasos"
       },
       "TENANT_MFA_POLICY_CHANGED": "{actor} cambió la regla de inicio de sesión en dos pasos del equipo",
+      "AUDIT_LOG_EXPORTED": "{actor} exportó el registro de actividad",
       "SUPPORT_ACCESS_INVITED": "{actor} dio acceso al soporte de VenueOS",
       "SUPPORT_ACCESS_REQUESTED": "El soporte de VenueOS solicitó acceso",
       "SUPPORT_ACCESS_APPROVED": "{actor} aprobó el acceso del soporte de VenueOS",

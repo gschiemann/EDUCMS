@@ -31,7 +31,6 @@
  */
 
 import type { IncomingHttpHeaders } from 'node:http';
-import * as cheerio from 'cheerio';
 import {
   safeFetch,
   SsrfError,
@@ -39,6 +38,7 @@ import {
   type SafeFetchResult,
 } from '../branding/safe-fetch';
 import { pickBrandSegment } from '../branding/branding-scraper.service';
+import { loadPage } from '../common/page-dom';
 
 export type EmbedVerdict = 'ok' | 'blocked' | 'unreachable';
 
@@ -257,7 +257,7 @@ function absoluteHttpUrl(
 
 /** Largest edge of a `sizes` attribute (`"32x32 64x64"` → 64; `"any"` → 64). */
 function sizeScore(sizes: string | undefined, href: string): number {
-  const s = (sizes || '').toLowerCase().trim();
+  const s = (sizes || '').slice(0, 200).toLowerCase().trim();
   if (s === 'any' || /\.svg(\?|$)/i.test(href)) return 64;
   let best = 0;
   for (const m of s.matchAll(/(\d+)x(\d+)/g)) {
@@ -274,9 +274,7 @@ export function extractSiteMeta(
   html: string,
   finalUrl: string,
 ): { name: string | null; iconUrl: string | null } {
-  const $ = cheerio.load(
-    html.length > HTML_PARSE_CAP ? html.slice(0, HTML_PARSE_CAP) : html,
-  );
+  const $ = loadPage(html.slice(0, HTML_PARSE_CAP));
   const meta = (sel: string) => ($(sel).first().attr('content') || '').trim();
 
   const ogSite =

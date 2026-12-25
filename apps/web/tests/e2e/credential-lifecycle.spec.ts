@@ -344,7 +344,7 @@ test.describe('credential lifecycle — the G43 stories, pinned live', () => {
     await pressBack();
     await expect(page.getByRole('heading', { name: 'Playback Paused' })).toBeVisible({ timeout: 5_000 });
     await expect(
-      page.getByText('Re-pair required').first(),
+      page.getByText('Needs verifying').first(),
       'the operator surface states the unproven credential',
     ).toBeVisible({ timeout: 20_000 });
     // Back again resumes: content returns and the chip steps off the glass.
@@ -354,7 +354,7 @@ test.describe('credential lifecycle — the G43 stories, pinned live', () => {
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await pressBack();
     await expect(contentImg(page), 'playback resumes after the operator surface').toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Re-pair required'), 'no admin chip over live content').toHaveCount(0);
+    await expect(page.getByText('Needs verifying'), 'no admin chip over live content').toHaveCount(0);
   });
 
   test('2. a stale native ?token= no longer clobbers the stored credential, and is scrubbed', async ({ page }) => {
@@ -555,6 +555,6 @@ test.describe('credential lifecycle — the G43 stories, pinned live', () => {
     // And the truth is told on the operator surface, never over the content.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('edu-show-stop-overlay')));
     await expect(page.getByRole('heading', { name: 'Playback Paused' })).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByText('Re-pair required').first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Needs verifying').first()).toBeVisible({ timeout: 20_000 });
   });
 });

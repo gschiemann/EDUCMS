@@ -71,7 +71,7 @@ export class BugEnrichmentService {
     // delay an audit query that doesn't need it. Promise.allSettled
     // so one failure can't drop the whole enrichment.
     const [reporterLog, tenantLog, infra, license] = await Promise.all([
-      this.fetchAuditFor(opts.reporterUserId),
+      this.fetchAuditFor(opts.reporterUserId, opts.tenantId),
       this.fetchTenantAuditExcluding(opts.tenantId, opts.reporterUserId),
       this.checkInfra(),
       this.fetchLicense(opts.tenantId),
@@ -90,14 +90,19 @@ export class BugEnrichmentService {
     return ctx;
   }
 
-  /** Last N AuditLog rows where userId = reporter. */
+  /**
+   * The reporter's last N AuditLog rows IN THE TENANT the report is filed in.
+   * People work in several locations and staff in several organisations; what
+   * they did elsewhere is not part of this report. No tenant, no rows.
+   */
   private async fetchAuditFor(
     userId: string | null,
+    tenantId: string | null,
   ): Promise<BugAuditSnapshot[]> {
-    if (!userId) return [];
+    if (!userId || !tenantId) return [];
     try {
       const rows = await this.prisma.client.auditLog.findMany({
-        where: { userId },
+        where: { userId, tenantId },
         orderBy: { createdAt: 'desc' },
         take: AUDIT_HISTORY_LIMIT,
         select: {

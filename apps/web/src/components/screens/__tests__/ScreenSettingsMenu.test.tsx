@@ -25,6 +25,7 @@ import { compareInstalledVersion, ScreenSettingsSections } from '../ScreenSettin
 let latestVersionPayload: {
   versionName: string | null;
   managerVersionName?: string | null;
+  couldNotCheck?: boolean;
 } = { versionName: '1.1.11', managerVersionName: '1.0.24' };
 
 /** The tenant's standard LED poster size (2026-09-01) — swapped per test. */
@@ -326,6 +327,46 @@ describe('player app row', () => {
     expect(within(row).queryByText(/Updating/)).not.toBeInTheDocument();
     expect(rtl.queryByTestId('apk-push')).not.toBeInTheDocument();
     expect(within(row).queryByText(/not offered yet/)).not.toBeInTheDocument();
+  });
+
+  it('a push answered while the server could not check: neutral, can be retried, and still pending (2026-12-25)', () => {
+    latestVersionPayload = { versionName: null, couldNotCheck: true };
+    render(
+      <ScreenSettingsSections
+        {...contentProps({
+          playerVersion: '1.1.47',
+          forceApkUpdatePendingAt: new Date(Date.now() - 60_000).toISOString(), forceApkUpdateOfferCount: 0,
+          lastOtaState: 'UP_TO_DATE', lastOtaAt: new Date(Date.now() - 1_000).toISOString(),
+        })}
+        pushState={{ at: Date.now() - 60_000, priorVersion: '1.1.47' }}
+      />,
+    );
+    const row = rtl.getByTestId('apk-update-status');
+    expect(within(row).getByText("Couldn't check for a newer version")).toBeInTheDocument();
+    expect(within(row).getByText('The screen keeps the version it has. Try again later.')).toBeInTheDocument();
+    expect(within(row).queryByText(/Already on|nothing newer|Updating/)).not.toBeInTheDocument();
+    expect(rtl.getByTestId('apk-push')).toHaveTextContent('Retry update');
+    expect(rtl.getByTestId('apk-push')).toBeEnabled();
+    // The server still holds the push, so its line and Cancel stay.
+    expect(rtl.getByTestId('apk-push-cancel')).toBeInTheDocument();
+  });
+
+  it('Device details → Last OTA: "Up to date" only when the server could check (2026-12-25)', () => {
+    const checked = {
+      playerVersion: '1.1.47', lastOtaState: 'UP_TO_DATE', lastOtaAt: new Date(Date.now() - 60_000).toISOString(),
+    };
+    const open = () =>
+      fireEvent.click(within(rtl.getByTestId('support-device-details')).getByRole('button', { name: /Device details and measurements/ }));
+    latestVersionPayload = { versionName: null, couldNotCheck: true };
+    const { unmount } = renderPopover(checked);
+    open();
+    expect(rtl.getByText('No update offered')).toBeInTheDocument();
+    expect(rtl.queryByText('Up to date')).not.toBeInTheDocument();
+    unmount();
+    latestVersionPayload = { versionName: '1.1.47' };
+    renderPopover(checked);
+    open();
+    expect(rtl.getByText('Up to date')).toBeInTheDocument();
   });
 
   it('FAILED_<CODE> after the push → the install failed, named, with Retry', () => {

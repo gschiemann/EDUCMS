@@ -41,22 +41,19 @@
  * never borrows one. Keep and "Edit with words" build their plan from the
  * catalog alone, so they leave images exactly as they are.
  *
- * PURE — string in, string out; the parser is fact-guard's (one walker, one set
- * of rules about what counts as a row). Unit-tested in menu-binding.spec.ts.
+ * PURE — string in, string out; the parser is fact-guard's (one reading of the
+ * board, one set of rules about what counts as a row). Unit-tested in
+ * menu-binding.spec.ts; its cost follows the size of the board
+ * (fact-guard.linear.spec.ts).
  */
+import { applyTextEdits, type TextEdit } from '../common/html-scan';
 import {
-  collectKeySites,
-  enclosingNode,
+  Board,
+  BoardKeys,
   itemFieldOfKey,
   itemNumberOfKey,
-  itemRowRoot,
   ITEM_TEXT_MAX,
-  nodeAttr,
-  nodeFullText,
   normalizeAmount,
-  parseHtmlNodes,
-  sitesWithin,
-  stageIndex,
   tagAttr,
   type HtmlNode,
   type KeySite,
@@ -130,56 +127,89 @@ function escapeAttr(s: string): string {
   return escapeText(s).replace(/"/g, '&quot;');
 }
 
+/** An opening tag without the attribute `name` (one of ours), nor the white space before it. */
+function withoutTagAttr(tagText: string, name: string): string {
+  const re = new RegExp(`\\s${name}(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'>]+))?(?=[\\s/>])`, 'gi');
+  let out = '';
+  let from = 0;
+  for (let m = re.exec(tagText); m; m = re.exec(tagText)) {
+    out += tagText.slice(from, m.index).trimEnd();
+    from = re.lastIndex;
+  }
+  return out + tagText.slice(from);
+}
+
 /** Rewrite an opening tag: remove each named attribute, then append the non-null ones. */
 export function setTagAttrs(tagText: string, attrs: Record<string, string | null>): string {
   let out = tagText;
-  for (const name of Object.keys(attrs)) {
-    const re = new RegExp(`\\s+${name}(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'>]+))?(?=[\\s/>])`, 'gi');
-    out = out.replace(re, '');
-  }
+  for (const name of Object.keys(attrs)) out = withoutTagAttr(out, name);
   const add = Object.entries(attrs)
     .filter(([, v]) => v !== null)
     .map(([k, v]) => ` ${k}="${escapeAttr(String(v))}"`)
     .join('');
   if (!add) return out;
-  const selfClose = /\s*\/>$/.exec(out);
-  if (selfClose) return out.slice(0, selfClose.index) + add + out.slice(selfClose.index);
-  return out.slice(0, -1) + add + '>';
+  if (!out.endsWith('/>')) return out.slice(0, -1) + add + '>';
+  const body = out.slice(0, -2).trimEnd();
+  return body + add + out.slice(body.length);
 }
 
-interface Edit { start: number; end: number; text: string }
-
 /** Replace the text an element shows. Nested editable fields (a desc inside the name) are kept. */
-function replaceTextEdits(html: string, nodes: HtmlNode[], sites: KeySite[], idx: number, value: string): Edit[] {
-  const node = nodes[idx];
-  if (!node.closed) return [];
-  const esc = escapeText(value);
-  const nested = sitesWithin(sites, node).some((s) => s.node !== idx);
-  if (!nested) return [{ start: node.openEnd, end: node.closeStart, text: esc }];
-  // Keep the children (a nested `item.N.desc`), rewrite only the element's OWN text runs.
-  const segments: Array<[number, number]> = [];
-  let cursor = node.openEnd;
-  for (const c of node.children) {
-    segments.push([cursor, nodes[c].openStart]);
-    cursor = nodes[c].closed ? nodes[c].closeEnd : nodes[c].openEnd;
+class RowText {
+  /**
+   * What follows an element that is never closed belongs to every element around
+   * it. That is looked at again for each of them, up to this many characters in all.
+   */
+  private left: number;
+
+  constructor(
+    private readonly board: Board,
+    private readonly keys: BoardKeys,
+  ) {
+    this.left = 4 * board.html.length;
   }
-  segments.push([cursor, node.closeStart]);
-  const edits: Edit[] = [];
-  let placed = false;
-  for (const [s, e] of segments) {
-    const chunk = html.slice(s, e);
-    const re = /<[^>]*>|[^<]+/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(chunk)) !== null) {
-      if (m[0].startsWith('<') || !m[0].trim()) continue;
-      const lead = /^\s*/.exec(m[0])![0];
-      const trail = /\s*$/.exec(m[0])![0];
-      edits.push({ start: s + m.index, end: s + m.index + m[0].length, text: placed ? '' : `${lead}${esc}${trail}` });
-      placed = true;
+
+  edits(idx: number, value: string): TextEdit[] {
+    const { nodes } = this.board;
+    const node = nodes[idx];
+    if (!node.closed) return [];
+    const esc = escapeText(value);
+    if (!this.keys.nested(idx)) return [{ start: node.openEnd, end: node.closeStart, text: esc }];
+    // Keep the children (a nested `item.N.desc`), rewrite only the element's OWN text runs.
+    const runs: Array<[number, number]> = [];
+    let cursor = node.openEnd;
+    let toTheEnd = true;
+    for (const c of node.children) {
+      const child = nodes[c];
+      this.addRuns(runs, cursor, child.openStart);
+      cursor = child.closed ? child.closeEnd : child.openEnd;
+      if (!child.closed) toTheEnd = (this.left -= node.closeStart - cursor) >= 0;
+    }
+    if (toTheEnd) this.addRuns(runs, cursor, node.closeStart);
+    const edits = runs.map(([start, end], i): TextEdit => {
+      if (i > 0) return { start, end, text: '' };
+      const run = this.board.html.slice(start, end);
+      const lead = run.slice(0, run.length - run.trimStart().length);
+      return { start, end, text: lead + esc + run.slice(run.trimEnd().length) };
+    });
+    return edits.length ? edits : [{ start: node.openEnd, end: node.openEnd, text: esc }];
+  }
+
+  /** Where text (not only white space) stands between the tags of [from, to). */
+  private addRuns(runs: Array<[number, number]>, from: number, to: number): void {
+    const { html } = this.board;
+    let gt = -1;
+    for (let at = from; at < to; ) {
+      if (html[at] === '<') {
+        if (gt < at) gt = html.indexOf('>', at);
+        at = gt >= 0 && gt < to ? gt + 1 : at + 1;
+        continue;
+      }
+      const lt = html.indexOf('<', at);
+      const end = lt < 0 || lt > to ? to : lt;
+      if (html.slice(at, end).trim()) runs.push([at, end]);
+      at = end;
     }
   }
-  if (!placed) edits.push({ start: node.openEnd, end: node.openEnd, text: esc });
-  return edits;
 }
 
 /** A row-number attribute value as an integer, or null. */
@@ -208,28 +238,6 @@ interface Instance {
 }
 
 /**
- * Apply edits back-to-front. An edit that starts inside one already kept (a tag
- * rewrite inside a removed row, or inside a price whose text was replaced
- * wholesale) is dropped — the outer edit already decided that span.
- */
-function applyEdits(html: string, edits: Edit[]): string {
-  const ordered = [...edits].sort((a, b) => a.start - b.start || b.end - a.end);
-  const kept: Edit[] = [];
-  let lastEnd = -1;
-  for (const e of ordered) {
-    if (e.start < lastEnd) continue;
-    kept.push(e);
-    lastEnd = Math.max(lastEnd, e.end);
-  }
-  let out = html;
-  for (let i = kept.length - 1; i >= 0; i--) {
-    const e = kept[i];
-    out = out.slice(0, e.start) + e.text + out.slice(e.end);
-  }
-  return out;
-}
-
-/**
  * Stamp the plan onto a sanitized board. See the file header for the rules.
  * `removeStrays` (default true) takes unknown / repeated rows off the board;
  * false only unbinds them ("Edit with words").
@@ -242,15 +250,15 @@ export function bindMenuRows(
   const removeStrays = opts.removeStrays !== false;
   const empty: BindResult = { html, bound: [], missing: plan.items.map((i) => i.n), removedStrays: 0 };
   if (typeof html !== 'string' || !html) return empty;
-  const nodes = parseHtmlNodes(html);
+  const board = new Board(html);
+  const { nodes, stage, sites: allSites } = board;
   if (!nodes.length) return empty;
 
-  const stage = stageIndex(nodes);
-  const allSites = collectKeySites(html, nodes);
   // With a photo plan, a photo slot never decides WHICH row an element is: a
   // model that copied row 5's photo key into row 3's card must not split row 3
   // (the photo pass below re-keys it to row 3).
   const rowSites = plan.itemPhotos ? allSites.filter((s) => itemPhotoNumber(s.key) == null) : allSites;
+  const rowKeys = new BoardKeys(board, rowSites);
   const itemSites = rowSites.filter((s) => itemNumberOfKey(s.key) != null);
   const planByN = new Map(plan.items.map((i) => [i.n, i]));
   const attrChanges = new Map<number, Record<string, string | null>>();
@@ -263,64 +271,57 @@ export function bindMenuRows(
   const instances: Instance[] = [];
   const explicitOf = new Map<number, Instance>();
   const claimed = new Set<KeySite>();
-  const acceptedExplicit: number[] = [];
+  /** Where the last accepted row ends: a marked element that ends no later is inside it. */
+  let acceptedEnd = -1;
   for (let i = 0; i < nodes.length; i++) {
-    const attr = nodeAttr(html, nodes[i], 'data-menu-row');
+    const attr = board.attr(i, 'data-menu-row');
     if (attr == null) continue;
     const node = nodes[i];
-    const nestedInAccepted = acceptedExplicit.some(
-      (a) => nodes[a].openStart < node.openStart && nodes[a].closeEnd >= node.closeEnd,
-    );
+    const nestedInAccepted = node.closeEnd <= acceptedEnd;
     if (!node.closed || STRUCTURAL.has(node.tag) || i === stage || nestedInAccepted) { unbind(i); continue; }
-    const within = sitesWithin(rowSites, node);
-    const nums = new Set(within.map((s) => itemNumberOfKey(s.key)));
-    const names = within.filter((s) => itemFieldOfKey(s.key) === 'name').length;
-    const prices = within.filter((s) => itemFieldOfKey(s.key) === 'price').length;
     // Spans several rows, holds a board field (headline, section title), or two
     // copies of one row: not a row — its fields are found by the V14 rule below.
-    if (nums.has(null) || nums.size > 1 || names > 1 || prices > 1) { unbind(i); continue; }
-    const n = nums.size === 1 ? ([...nums][0] as number) : rowNumber(attr);
+    const shown = rowKeys.rowOf(i);
+    const n = shown === undefined ? rowNumber(attr) : shown;
     if (n == null) { unbind(i); continue; }
+    const within = rowKeys.within(i);
     within.forEach((s) => claimed.add(s));
-    acceptedExplicit.push(i);
+    acceptedEnd = node.closeEnd;
     const inst: Instance = { n, row: i, fragments: [], sites: within, explicit: true, start: node.openStart };
     instances.push(inst);
     if (!explicitOf.has(n)) explicitOf.set(n, inst);
   }
 
   // 2. Everything else: group each row's fields under their V14 row element.
-  const byN = new Map<number, Array<{ site: KeySite; root: number }>>();
+  const byN = new Map<number, Map<number, KeySite[]>>();
   for (const site of itemSites) {
     if (claimed.has(site)) continue;
     const n = itemNumberOfKey(site.key)!;
-    const from = site.node >= 0 ? site.node : enclosingNode(nodes, site.start, site.end);
-    const root = from >= 0 ? itemRowRoot(html, nodes, rowSites, from, n) : -1;
-    const list = byN.get(n) || [];
-    list.push({ site, root });
-    byN.set(n, list);
+    const root = rowKeys.itemRowRoot(site.around, n);
+    const byRoot = byN.get(n) ?? new Map<number, KeySite[]>();
+    byN.set(n, byRoot);
+    const rootSites = byRoot.get(root);
+    if (rootSites) rootSites.push(site);
+    else byRoot.set(root, [site]);
   }
-  for (const [n, list] of byN) {
+  for (const [n, byRoot] of byN) {
     // One instance per row element that shows a NAME; name-less fragments (a
     // price split into its own column) belong to the row before them — or to
     // the row the model marked explicitly.
-    const roots: number[] = [];
-    for (const { root } of list) if (!roots.includes(root)) roots.push(root);
-    const ofN: Instance[] = explicitOf.has(n) ? [explicitOf.get(n)!] : [];
-    for (const root of roots) {
-      const rootSites = list.filter((x) => x.root === root).map((x) => x.site);
+    let last: Instance | undefined = explicitOf.get(n);
+    for (const [root, rootSites] of byRoot) {
       const hasName = rootSites.some((s) => itemFieldOfKey(s.key) === 'name');
       const start = root >= 0 ? nodes[root].openStart : rootSites[0].start;
-      if (hasName || !ofN.length) {
+      if (hasName || !last) {
         const nameSite = rootSites.find((s) => itemFieldOfKey(s.key) === 'name' && s.node >= 0);
         const row = root >= 0 ? root : nameSite ? nameSite.node : rootSites.find((s) => s.node >= 0)?.node ?? -1;
-        const inst: Instance = { n, row, fragments: [], sites: rootSites, explicit: false, start };
-        ofN.push(inst);
-        instances.push(inst);
+        last = { n, row, fragments: [], sites: rootSites, explicit: false, start };
+        instances.push(last);
       } else {
-        const last = ofN[ofN.length - 1];
+        // Each root comes once, so no fragment is listed twice.
         const frag = root >= 0 ? root : rootSites.find((s) => s.node >= 0)?.node ?? -1;
-        if (frag >= 0 && frag !== last.row && !last.fragments.includes(frag)) last.fragments.push(frag);
-        last.sites.push(...rootSites);
+        if (frag >= 0 && frag !== last.row) last.fragments.push(frag);
+        for (const s of rootSites) last.sites.push(s);
       }
     }
   }
@@ -331,7 +332,8 @@ export function bindMenuRows(
   for (const inst of instances) if (inst.explicit && !rowOf.has(inst.n)) rowOf.set(inst.n, inst);
   for (const inst of instances) if (!rowOf.has(inst.n)) rowOf.set(inst.n, inst);
 
-  const edits: Edit[] = [];
+  const edits: TextEdit[] = [];
+  const rowText = new RowText(board, rowSites === allSites ? rowKeys : new BoardKeys(board));
   const removals: number[] = [];
   const stamped = new Set<number>();
   const bound: number[] = [];
@@ -350,8 +352,8 @@ export function bindMenuRows(
     for (const s of inst.sites) {
       if (s.node < 0) continue;
       const field = itemFieldOfKey(s.key);
-      if (field === 'name') edits.push(...replaceTextEdits(html, nodes, allSites, s.node, item.name));
-      else if (field === 'price') edits.push(...replaceTextEdits(html, nodes, allSites, s.node, item.priceText));
+      const words = field === 'name' ? item.name : field === 'price' ? item.priceText : null;
+      if (words !== null) for (const e of rowText.edits(s.node, words)) edits.push(e);
     }
     bound.push(item.n);
   }
@@ -365,10 +367,9 @@ export function bindMenuRows(
       elements.length > 0 &&
       elements.every((r) => {
         const node = nodes[r];
-        return node.closed && !STRUCTURAL.has(node.tag) && r !== stage && nodeFullText(html, node).length <= ITEM_TEXT_MAX;
+        return node.closed && !STRUCTURAL.has(node.tag) && r !== stage && board.text(r).length <= ITEM_TEXT_MAX;
       });
-    if (canRemove) removals.push(...elements);
-    else elements.forEach((r) => unbind(r));
+    elements.forEach((r) => (canRemove ? void removals.push(r) : unbind(r)));
   }
 
   // 5. Ids are never taken from the page: any binding attribute we did not
@@ -376,10 +377,10 @@ export function bindMenuRows(
   for (let i = 0; i < nodes.length; i++) {
     if (stamped.has(i)) continue;
     for (const a of BINDING_ATTRS) {
-      if (nodeAttr(html, nodes[i], a) != null) { unbind(i); break; }
+      if (board.attr(i, a) != null) { unbind(i); break; }
     }
     for (const a of ROOT_ATTRS) {
-      if (nodeAttr(html, nodes[i], a) != null) setAttrs(i, { [a]: null });
+      if (board.attr(i, a) != null) setAttrs(i, { [a]: null });
     }
   }
   const root = rootIndex(nodes);
@@ -388,28 +389,30 @@ export function bindMenuRows(
   }
 
   // 5b. Item photos — each row shows its own photo from the plan, or none.
-  const photoTagEdits: Edit[] = [];
+  let photoTagEdits: TextEdit[] = [];
   if (plan.itemPhotos) {
     const rows = new Map<number, Instance>();
     for (const item of plan.items) {
       const inst = rowOf.get(item.n);
       if (inst && inst.row >= 0) rows.set(item.n, inst);
     }
-    photoTagEdits.push(...itemPhotoEdits(html, nodes, planByN, rows, setAttrs));
+    photoTagEdits = itemPhotoEdits(board, planByN, rows, setAttrs);
   }
 
   // 6. Apply. A removed row swallows every edit inside it.
-  const finalRemovals = removals.filter(
-    (r) => !removals.some((o) => o !== r && nodes[o].openStart <= nodes[r].openStart && nodes[o].closeEnd >= nodes[r].closeEnd),
-  );
-  const all: Edit[] = finalRemovals.map((r) => ({ start: nodes[r].openStart, end: nodes[r].closeEnd, text: '' }));
+  const finalRemovals = board.outermost(removals);
+  const all: TextEdit[] = finalRemovals.map((r) => ({ start: nodes[r].openStart, end: nodes[r].closeEnd, text: '' }));
   for (const [idx, attrs] of attrChanges) {
     const n = nodes[idx];
     all.push({ start: n.openStart, end: n.openEnd, text: setTagAttrs(html.slice(n.openStart, n.openEnd), attrs) });
   }
-  all.push(...edits, ...photoTagEdits);
 
-  return { html: applyEdits(html, all), bound, missing, removedStrays: finalRemovals.length };
+  return {
+    html: applyTextEdits(html, all.concat(edits, photoTagEdits)),
+    bound,
+    missing,
+    removedStrays: finalRemovals.length,
+  };
 }
 
 /** `item.N.photo` / `item.N.image` — a menu item's photo slot. */
@@ -460,11 +463,30 @@ function styleDeclarations(style: string): string[] {
 /** Every url(…) a declaration names, unquoted. `url(#gradient)` references are not images and are skipped. */
 function declarationUrls(decl: string): string[] {
   const urls: string[] = [];
-  const re = /url\(\s*(['"]?)(.*?)\1\s*\)/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(decl)) !== null) {
-    const u = m[2].trim();
+  const opening = /url\(\s*(["']?)/gi;
+  /** Per quote, the last place its `")` was found (-1: there is none any more). */
+  const closing: Record<string, number> = {};
+  const endOf = (quote: string, from: number): number => {
+    let at = closing[quote] ?? 0;
+    if (at < 0 || at >= from) return at;
+    for (at = decl.indexOf(quote, from); at >= 0; at = decl.indexOf(quote, at + 1)) {
+      if (/^\s*\)/.test(decl.slice(at + 1, at + 200))) break;
+    }
+    return (closing[quote] = at);
+  };
+  for (let m = opening.exec(decl); m; m = opening.exec(decl)) {
+    const from = opening.lastIndex;
+    let end = m[1] ? endOf(m[1], from) : -1;
+    let start = from;
+    if (end < 0) {
+      // Not quoted, or a quote that is never closed: up to the next ")".
+      start = from - m[1].length;
+      end = decl.indexOf(')', from);
+      if (end < 0) break;
+    }
+    const u = decl.slice(start, end).trim();
     if (u && !u.startsWith('#')) urls.push(u);
+    opening.lastIndex = end + 1;
   }
   return urls;
 }
@@ -489,54 +511,44 @@ function declarationUrls(decl: string): string[] {
  * decoration — is not a menu photo and is never touched.
  */
 function itemPhotoEdits(
-  html: string,
-  nodes: HtmlNode[],
+  board: Board,
   planByN: Map<number, BindingPlanItem>,
   rows: Map<number, Instance>,
   setAttrs: (idx: number, attrs: Record<string, string | null>) => void,
-): Edit[] {
-  const spans: Array<{ n: number; start: number; end: number }> = [];
+): TextEdit[] {
+  const { html, nodes } = board;
+  const rowOfElement = new Map<number, number>();
   for (const [n, inst] of rows) {
-    for (const r of [inst.row, ...inst.fragments]) {
-      if (r < 0) continue;
-      const node = nodes[r];
-      spans.push({ n, start: node.openStart, end: node.closed ? node.closeEnd : node.openEnd });
-    }
+    for (const r of [inst.row, ...inst.fragments]) if (r >= 0 && !rowOfElement.has(r)) rowOfElement.set(r, n);
   }
-  const ownerAt = (start: number, end: number): number | null => {
-    let owner: number | null = null;
-    let size = Infinity;
-    for (const s of spans) {
-      if (s.start <= start && s.end >= end && s.end - s.start < size) {
-        owner = s.n;
-        size = s.end - s.start;
-      }
-    }
-    return owner;
-  };
+  /** Per element, the row it is or is in; and the row of what stands inside it (an element that is never closed holds nothing). */
+  const owners: Array<number | null> = [];
+  const inside: Array<number | null> = [];
+  nodes.forEach((node, i) => {
+    const outer = node.parent >= 0 ? inside[node.parent] : null;
+    owners.push(rowOfElement.get(i) ?? outer);
+    inside.push(node.closed ? owners[i] : outer);
+  });
   const photoOf = (n: number): string | null => planByN.get(n)?.imageUrl || null;
   const isLogo = (slot: string | null) => (slot || '').trim().toLowerCase() === 'logo';
 
-  // Void image tags. Comments and <style>/<script> bodies are masked so text
-  // that merely looks like a tag is never rewritten.
-  const edits: Edit[] = [];
-  const masked = html.replace(/<!--[\s\S]*?-->|<(style|script)\b[\s\S]*?<\/\1\s*>/gi, (m) => ' '.repeat(m.length));
-  const voidRe = /<(img|source)\b[^>]*>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = voidRe.exec(masked)) !== null) {
-    const start = m.index;
-    const end = start + m[0].length;
+  // Void image tags. Text that merely looks like a tag (in a comment, a <style>
+  // or a <script>) is not one of the board's elements, so it is never rewritten.
+  const edits: TextEdit[] = [];
+  for (const image of board.voids) {
+    if (image.tag !== 'img' && image.tag !== 'source') continue;
+    const { openStart: start, openEnd: end } = image;
     const tagText = html.slice(start, end);
     const slot = tagAttr(tagText, 'data-imgslot');
     if (isLogo(slot)) continue;
     const keyed = itemPhotoNumber(slot);
-    const owner = ownerAt(start, end) ?? keyed;
+    const owner = (image.inside >= 0 ? inside[image.inside] : null) ?? keyed;
     if (owner == null) continue;
     const photo = photoOf(owner);
     const src = tagAttr(tagText, 'src');
     const want: Record<string, string | null> = {};
     if (tagAttr(tagText, 'srcset') != null) want.srcset = null;
-    if (m[1].toLowerCase() === 'img' && photo) {
+    if (image.tag === 'img' && photo) {
       if (src == null || decodeAttr(src) !== photo) want.src = photo;
       if (slot !== `item.${owner}.photo`) want['data-imgslot'] = `item.${owner}.photo`;
     } else {
@@ -549,15 +561,14 @@ function itemPhotoEdits(
 
   // Everything else: item-keyed frames and inline url() backgrounds.
   for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    const slot = nodeAttr(html, node, 'data-imgslot');
+    const slot = board.attr(i, 'data-imgslot');
     if (isLogo(slot)) continue;
     const keyed = itemPhotoNumber(slot);
-    const rawStyle = nodeAttr(html, node, 'style');
+    const rawStyle = board.attr(i, 'style');
     const style = rawStyle == null ? null : decodeAttr(rawStyle);
     const hasUrl = !!style && /url\(/i.test(style);
     if (keyed == null && !hasUrl) continue;
-    const owner = ownerAt(node.openStart, node.closed ? node.closeEnd : node.openEnd) ?? keyed;
+    const owner = owners[i] ?? keyed;
     if (owner == null) continue;
     const photo = photoOf(owner);
     const decls = style == null ? [] : styleDeclarations(style);
@@ -569,7 +580,7 @@ function itemPhotoEdits(
     const nextStyle = kept.join(';');
     if (style != null ? nextStyle !== decls.join(';') : !!nextStyle) want.style = nextStyle || null;
     if (keyed != null && slot !== `item.${owner}.photo`) want['data-imgslot'] = `item.${owner}.photo`;
-    const dataImg = nodeAttr(html, node, 'data-img');
+    const dataImg = board.attr(i, 'data-img');
     if (keyed != null && itemPhotoNumber(dataImg) != null && dataImg !== `item.${owner}.photo`) {
       want['data-img'] = `item.${owner}.photo`;
     }
@@ -578,7 +589,7 @@ function itemPhotoEdits(
       // a board's fallback glyph (`.dish-photo[data-has-image="true"] .glyph
       // {display:none}` — the reference boards' card frame) steps aside for the
       // photo; a frame whose row has none never claims one.
-      const has = nodeAttr(html, node, 'data-has-image');
+      const has = board.attr(i, 'data-has-image');
       if (photo && has !== 'true') want['data-has-image'] = 'true';
       else if (!photo && has != null) want['data-has-image'] = null;
     }
@@ -589,25 +600,25 @@ function itemPhotoEdits(
 
 /** Read the bindings a board carries (keep / "Edit with words"). Never trusts them — callers verify. */
 export function readMenuBindings(html: string): ReadBindings {
+  return typeof html === 'string' && html
+    ? bindingsOf(new Board(html))
+    : { connectionId: null, providerId: null, slots: {} };
+}
+
+function bindingsOf(board: Board): ReadBindings {
   const out: ReadBindings = { connectionId: null, providerId: null, slots: {} };
-  if (typeof html !== 'string' || !html) return out;
-  const nodes = parseHtmlNodes(html);
+  const { nodes } = board;
   if (!nodes.length) return out;
   const root = rootIndex(nodes);
   if (root >= 0) {
-    out.connectionId = nodeAttr(html, nodes[root], 'data-pos-connection') || null;
-    out.providerId = nodeAttr(html, nodes[root], 'data-pos-provider') || null;
+    out.connectionId = board.attr(root, 'data-pos-connection') || null;
+    out.providerId = board.attr(root, 'data-pos-provider') || null;
   }
-  const sites = collectKeySites(html, nodes);
+  const itemKeys = new BoardKeys(board, board.sites.filter((s) => itemNumberOfKey(s.key) != null));
   for (let i = 0; i < nodes.length; i++) {
-    const id = nodeAttr(html, nodes[i], 'data-pos-item');
+    const id = board.attr(i, 'data-pos-item');
     if (!id || id.length > 200) continue;
-    let n = rowNumber(nodeAttr(html, nodes[i], 'data-menu-row'));
-    if (n == null) n = itemNumberOfKey(nodeAttr(html, nodes[i], 'data-field'));
-    if (n == null) {
-      const nums = new Set(sitesWithin(sites, nodes[i]).map((s) => itemNumberOfKey(s.key)).filter((x): x is number => x != null));
-      if (nums.size === 1) n = [...nums][0];
-    }
+    const n = rowNumber(board.attr(i, 'data-menu-row')) ?? itemNumberOfKey(board.attr(i, 'data-field')) ?? itemKeys.onlyRow(i);
     if (n == null) continue;
     const key = `item.${n}`;
     if (!(key in out.slots)) out.slots[key] = id;
@@ -621,19 +632,23 @@ export function readMenuBindings(html: string): ReadBindings {
  * do not.
  */
 export function validateBoundBoard(html: string, plan: BindingPlan): { ok: boolean; missing: number[] } {
+  const board = new Board(typeof html === 'string' ? html : '');
+  const shown = new Map<string, string[]>();
+  for (const s of board.sites) {
+    if (s.node < 0) continue;
+    const key = s.key.toLowerCase();
+    const texts = shown.get(key);
+    const text = board.text(s.node, ITEM_TEXT_MAX);
+    if (texts) texts.push(text);
+    else shown.set(key, [text]);
+  }
+  const read = bindingsOf(board);
   const missing: number[] = [];
-  const nodes = typeof html === 'string' && html ? parseHtmlNodes(html) : [];
-  const sites = nodes.length ? collectKeySites(html, nodes) : [];
-  const read = readMenuBindings(html);
   for (const item of plan.items) {
     if (read.slots[`item.${item.n}`] !== item.externalId) { missing.push(item.n); continue; }
-    const text = (field: string) =>
-      sites
-        .filter((s) => s.node >= 0 && s.key.toLowerCase() === `item.${item.n}.${field}`)
-        .map((s) => nodeFullText(html, nodes[s.node]));
-    const nameOk = text('name').some((t) => t.length > 0);
+    const nameOk = shown.get(`item.${item.n}.name`)?.some((t) => t.length > 0);
     const want = normalizeAmount(item.priceText);
-    const priceOk = text('price').some((t) => normalizeAmount(t) === want);
+    const priceOk = shown.get(`item.${item.n}.price`)?.some((t) => normalizeAmount(t) === want);
     if (!nameOk || !priceOk) missing.push(item.n);
   }
   return { ok: missing.length === 0, missing };

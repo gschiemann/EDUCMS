@@ -86,6 +86,7 @@ import {
   aiImageRecordEvent,
   imageHourlyCap,
 } from './ai-image-cap';
+import { AiCallsBusyException, UNCOUNTED_PLACE, takeAiCallPlace, type AiCallKind, type AiCallPlace } from './ai-call-limits';
 import { openAiKey } from './ai-key-cipher';
 // Wave 2 — the signage-design ENGINE. The LLM emits ONLY an ArtDirectorSpec
 // (archetype + theme + copy + image plan + accentSlot); the mapper runs the
@@ -630,6 +631,17 @@ export class AiService {
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
+    }
+  }
+
+  /** This call's place among the ones its organisation has running (ai-call-limits.ts). Never throws. */
+  private async takeCallPlace(kind: AiCallKind, tenantId: string, units = 1): Promise<AiCallPlace> {
+    try {
+      const org = (await this.allowance?.orgTenantIdFor(tenantId)) ?? tenantId;
+      return await takeAiCallPlace(this.redis.publisher, kind, org, units);
+    } catch (e: any) {
+      this.logger.warn(`AI calls running for ${tenantId} not counted: ${e?.message}`);
+      return UNCOUNTED_PLACE;
     }
   }
 
@@ -3636,6 +3648,23 @@ export class AiService {
     /** Set when the boards are bound to a POS menu. */
     boundTo?: { providerId: string; providerName: string; itemCount: number };
   }> {
+    // 2026-09-23 — two boards by default (Greg: "only 1 or 2 samples to start with, not 3 from the
+    // start"); an explicit count still reaches 3, never more. Each one is a board credit on our key.
+    const count = Math.min(Math.max(opts.count ?? 2, 1), 3);
+    const place = hooks?.queued ? UNCOUNTED_PLACE : await this.takeCallPlace('board', opts.tenantId, count);
+    try {
+      return await this.drawDesignerBoardCandidates(opts, hooks, count, place);
+    } finally {
+      place.release();
+    }
+  }
+
+  private async drawDesignerBoardCandidates(
+    opts: Parameters<AiService['generateDesignerBoardCandidates']>[0],
+    hooks: DesignerGenerationHooks | undefined,
+    count: number,
+    place: AiCallPlace,
+  ): ReturnType<AiService['generateDesignerBoardCandidates']> {
     if (designerKillSwitchOn()) {
       throw new ServiceUnavailableException({
         code: 'AI_DESIGNER_DISABLED',
@@ -3655,9 +3684,6 @@ export class AiService {
     const prompt = (opts.prompt || '').trim();
     if (!prompt) throw new BadRequestException('Tell the AI what board to design.');
     if (prompt.length > 4000) throw new BadRequestException('Prompt too long. Keep it under 4000 characters.');
-    // 2026-09-23 — two boards by default (Greg: "only 1 or 2 samples to start with, not 3 from the
-    // start"); an explicit count still reaches 3, never more. Each one is a board credit on our key.
-    const count = Math.min(Math.max(opts.count ?? 2, 1), 3);
     throwIfCancelled(hooks);
     hooks?.onProgress?.({ stage: 'drawing', of: count });
     const sw = opts.screenWidth || 1920;
@@ -3686,7 +3712,9 @@ export class AiService {
       // 2026-09-23 — the Designer on our key is capped in BOARDS, not dollars: one credit per board
       // drawn, included per paired screen plus any packs bought (ai-board-credits.ts). The WHOLE
       // batch must fit, or the one AI_CAP_REACHED 402 names the numbers — before anything is spent.
-      await this.allowance?.assertBoardsAvailable(opts.tenantId, count, 'batch');
+      place.assertRoom((await this.allowance?.assertBoardsAvailable(opts.tenantId, count, 'batch'))?.left);
+    } else {
+      place.assertRoom();
     }
 
     // ITEM PHOTOS (2026-09-23): the POS's own photo of up to 12 rows is checked
@@ -4319,6 +4347,18 @@ export class AiService {
     vertical?: string;
     palette?: string[];
   }): Promise<{ html: string; source: 'tenant' | 'platform'; usage: { used: number; cap: number; resetAt: string } | null }> {
+    const place = await this.takeCallPlace('board', opts.tenantId);
+    try {
+      return await this.reviseDesignerBoard(opts, place);
+    } finally {
+      place.release();
+    }
+  }
+
+  private async reviseDesignerBoard(
+    opts: Parameters<AiService['refineDesignerBoard']>[0],
+    place: AiCallPlace,
+  ): ReturnType<AiService['refineDesignerBoard']> {
     if (designerKillSwitchOn()) {
       throw new ServiceUnavailableException({
         code: 'AI_DESIGNER_DISABLED',
@@ -4347,7 +4387,9 @@ export class AiService {
     }
     if (resolved.source === 'platform') {
       // 2026-09-23 — an "edit with words" refine redraws the board: one board credit on our key.
-      await this.allowance?.assertBoardsAvailable(opts.tenantId, 1, 'refine');
+      place.assertRoom((await this.allowance?.assertBoardsAvailable(opts.tenantId, 1, 'refine'))?.left);
+    } else {
+      place.assertRoom();
     }
 
     // THE BOARD'S OWN VENUE TYPE (2026-09-22) — read off the board itself (its
@@ -5060,11 +5102,15 @@ export class AiService {
     // failures from one tenant are blocked at the door, and any throw
     // out of the inner method counts against the per-tenant failure cap.
     await this.checkFailureCap(opts.tenantId);
+    const place = await this.takeCallPlace('image', opts.tenantId);
     try {
-      return await this.generateImageInner(opts);
+      return await this.generateImageInner(opts, place);
     } catch (e) {
-      await this.recordFailure(opts.tenantId);
+      // A call that did not start is not a failed one.
+      if (!(e instanceof AiCallsBusyException)) await this.recordFailure(opts.tenantId);
       throw e;
+    } finally {
+      place.release();
     }
   }
 
@@ -5074,7 +5120,7 @@ export class AiService {
     role?: string;
     prompt: string;
     size?: '1024x1024' | '1792x1024' | '1024x1792';
-  }): Promise<{ id: string; fileUrl: string; name: string; status: string; provider: AiProvider }> {
+  }, place: AiCallPlace): Promise<{ id: string; fileUrl: string; name: string; status: string; provider: AiProvider }> {
     const resolved = await this.resolveProviderKey(opts.tenantId);
     if (!resolved) {
       throw new ServiceUnavailableException(
@@ -5099,6 +5145,7 @@ export class AiService {
     // Counted (AI_IMAGES_PER_SCREEN / AI_TRIAL_IMAGES) and metered in dollars against the
     // included allowance, both checked BEFORE anything is spent.
     let platformImageKey: string | null = null;
+    let imagesLeft: number | undefined;
     if (resolved.source === 'platform') {
       platformImageKey = platformKeyFor('openai');
       if (!platformImageKey) {
@@ -5112,7 +5159,7 @@ export class AiService {
         );
       }
       if (this.allowance) {
-        await this.allowance.assertImagesAvailable(opts.tenantId);
+        imagesLeft = (await this.allowance.assertImagesAvailable(opts.tenantId)).left;
         const u = await this.readPlatformUsage(opts.tenantId);
         if (u.used >= u.cap) throw this.capReachedError(u);
       }
@@ -5145,7 +5192,7 @@ export class AiService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-
+    place.assertRoom(imagesLeft);
 
     // Brand-aware prompt — a light touch. Weave the venue name, up to two
     // brand hexes, and the brand voice (if any) so the output matches the

@@ -167,7 +167,8 @@ already in compose). Postgres needs no work beyond `DATABASE_URL`.
 **Phase 3 — the box.** One `docker-compose.yml` that is actually correct: postgres, redis,
 storage-api, api, web, and Caddy for TLS + the `/realtime` upgrade rules. Plus first-run:
 migrate → seed → **create the first admin** (a path that does not exist today outside the
-cloud signup flow) → pair the first screen.
+cloud signup flow, which the API accepts only while `SIGNUP_OPEN=1` is set) → pair the first
+screen.
 
 **Phase 4 — the fleet.** A self-hosted OTA catalogue so screens update without GitHub, and a
 documented CA-trust step for kiosks before pairing.

@@ -47,7 +47,7 @@ export interface SignupErrorBody {
   issues?: Array<{ path?: unknown }> | unknown;
 }
 
-/** The code the API answers (with 403) when sign-up is switched off on the server (`SIGNUP_DISABLED=1`). */
+/** The code the API answers (with 403) while sign-up is closed on the server (it opens with `SIGNUP_OPEN=1`). */
 export const SIGNUP_DISABLED_CODE = 'SIGNUP_DISABLED';
 
 /**

@@ -779,10 +779,10 @@ export function buildFleetCommand(input: {
     repairRequiredScreens,
     () => null,
     (s) => ({
-      headline: `${screenName(s)} · Needs re-pairing`,
+      headline: `${screenName(s)} · Needs verifying`,
       detail: 'Needs its trust restored before it can report a picture.',
     }),
-    'Also needs re-pairing.',
+    'Also needs verifying.',
   );
   for (const sc of locations) {
     if (sc.pendingApprovals > 0) {
@@ -857,7 +857,7 @@ export const INBOX_GROUP_LABEL: Record<ExceptionRow['kind'], string> = {
   offline: 'Offline',
   'content-behind': 'Behind on content',
   'push-stale': 'Push disconnected',
-  'repair-required': 'Needs re-pairing',
+  'repair-required': 'Needs verifying',
   approvals: 'Waiting on review',
   setup: 'Needs setup',
 };
@@ -886,7 +886,7 @@ const INBOX_SHORT_DETAIL: Record<ExceptionRow['kind'], string> = {
   offline: 'Offline',
   'content-behind': 'Behind on content',
   'push-stale': 'Push disconnected',
-  'repair-required': 'Needs re-pairing',
+  'repair-required': 'Needs verifying',
   approvals: 'Waiting on review',
   setup: 'No screens set up yet',
 };

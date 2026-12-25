@@ -7,6 +7,9 @@
  * to the dashboard — bypassing any UI-redirect flakiness — and exercises each surface,
  * capturing a screenshot + console errors + failed/5xx network at every step.
  *
+ * Needs an API where sign-up is open (`SIGNUP_OPEN=1`). It is closed by default, on the live site
+ * too; the run then ends with the API's reason and exit code 1.
+ *
  * Usage: node authed-runner.mjs <surface|all|comma,list> <browser> [web] [api]
  *   surface: dashboard|screens|assets|playlists|templates|sports|settings|ai|all
  *   browser: chromium | webkit | firefox
@@ -90,7 +93,7 @@ const run = async () => {
     writeFileSync(`${outDir}/report.json`, JSON.stringify({ surface: surfaceArg, browser: browserName, provisioned: false, provErr }, null, 2));
     console.log(JSON.stringify({ surface: surfaceArg, browser: browserName, provisioned: false, provErr }));
     await browser.close();
-    return;
+    process.exit(1); // nothing was looked at, so this is not a pass
   }
 
   // ---- seed web auth state BEFORE any page load (ui-store reads these on boot) ----

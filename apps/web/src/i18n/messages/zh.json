@@ -1886,7 +1886,10 @@
         },
         "ssoPillStored": "已保存",
         "rowTwoStepMissingHint": "此人必须使用两步登录，但尚未设置。",
-        "roleRankRefused": "你只能分配低于自己的角色。请选择其他角色。"
+        "roleRankRefused": "你只能分配低于自己的角色。请选择其他角色。",
+        "hasOtherLocations": "此人还可使用其他地点。请让你所在组织的超级管理员来操作。",
+        "inviteAddressLimit": "过去一小时内已向此邮箱发送多封邀请。请让对方使用最新的一封，或一小时后再试。",
+        "inviteDailyLimit": "你的组织一天内可发送的邀请已用完。请明天再试，或联系 VenueOS 支持团队。"
       },
       "overview": {
         "readinessTitle": "配置就绪情况",
@@ -2136,7 +2139,8 @@
           "paused": "已暂停",
           "partiallyDeployed": "部分已部署",
           "failed": "一台或多台设备安装失败",
-          "unknownStale": "未知 — 上报数据过期"
+          "unknownStale": "未知 — 上报数据过期",
+          "listUnread": "无法检查更新"
         },
         "verified": "已在 {verified}/{of} 台屏幕上验证发布结果。",
         "verifiedUnknown": "暂时无法检查发布情况——近期没有屏幕上报其版本。",
@@ -2153,6 +2157,14 @@
         "loading": "加载中…",
         "releaseMetadataAbsent": "仅显示版本号。",
         "releaseFeedUnavailable": "无法检查最新版本。屏幕保持现有版本。",
+        "listUnreadSince": "自 {time} 起，最新版本检查一直失败。",
+        "listLastKnown": "服务器最后得知的版本是 v{version}（{time}）。",
+        "listProblem": {
+          "noAccess": "GitHub 拒绝了请求，或找不到该仓库。请检查服务器的 GitHub 令牌。",
+          "rateLimited": "GitHub 正在限制此服务器的查询频率。",
+          "unreachable": "GitHub 没有响应，或返回了错误。",
+          "noRelease": "发布列表中没有包含安装文件的播放器版本。"
+        },
         "turnAutoUpdateOn": "开启自动更新",
         "turnAutoUpdateOff": "关闭自动更新",
         "autoUpdatePerScreenNote": "每台屏幕都可以在自己的设置中覆盖此项。单屏“推送更新”始终可用。",
@@ -3023,7 +3035,7 @@
       "trustBody": "需要恢复此屏幕的信任。",
       "trustButtonSub": "需要屏幕上显示的恢复码。",
       "trustCodeLabel": "恢复码",
-      "trustCodeHelp": "显示在屏幕的“Re-pair required”提示中。点击下方的“在屏幕上显示恢复码”（或按屏幕遥控器上的返回键），然后按显示内容原样输入。",
+      "trustCodeHelp": "显示在屏幕的“Needs verifying”提示中。点击下方的“在屏幕上显示恢复码”（或按屏幕遥控器上的返回键），然后按显示内容原样输入。",
       "trustRequested": "已请求。屏幕连接后此标记会消失，通常在十分钟内。",
       "trustAlready": "此屏幕已受信任。此标记会在下次连接时消失。",
       "offlineResyncNote": "此屏幕没有响应。请检查其电源和网络；重新连接后会自动更新。",
@@ -3253,6 +3265,9 @@
       "checking": "正在开始更新…",
       "pending": "{elapsed}前已请求更新 — 正在等待屏幕",
       "sublineUpToDate": "已于 {time} 检查 — 没有更新的版本可安装",
+      "couldNotCheck": "无法检查是否有更新的版本",
+      "sublineCouldNotCheck": "屏幕保持现有版本。请稍后再试。",
+      "nothingOffered": "未提供更新",
       "sublineRelaunch": "请在屏幕上打开一次 Player 以完成。",
       "sublineLastHeard": "最后一次收到屏幕回应：{time}",
       "sublineWaiting": "最多可能需要 30 分钟。",
@@ -3302,7 +3317,7 @@
       "alertShowingOn": "警报已在 {total} 块屏幕中的 {confirmed} 块上显示",
       "alertWaitingFor": "等待 {count} 块屏幕确认",
       "alertNotConfirmed": "{count} 块屏幕未确认 — 请查看：{names}",
-      "repairTitle": "设备信任需要修复。请在此屏幕的设置中恢复信任。",
+      "repairTitle": "需要验证。请在此屏幕的设置中验证此屏幕。",
       "stalledTitle": "视频停止播放了。屏幕正在自行修复；如果反复出现，请检查该文件。",
       "paintingTitleAt": "此屏幕已上报画面——最近一次检查：{time}",
       "paintingTitle": "此屏幕正在上报画面",
@@ -6482,6 +6497,8 @@
     "fieldsLabel": "字段",
     "anySubset": "可任选其中部分",
     "testPacket": "测试数据包：",
+    "showToken": "显示令牌",
+    "hideToken": "隐藏令牌",
     "tokenExpires": "令牌于 {date} 过期——随时重新打开此卡片即可获取有效令牌。",
     "copied": "已复制设置信息",
     "copy": "复制网址和令牌",
@@ -7362,7 +7379,9 @@
       "images": "本月的 AI 图片已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥继续使用，或联系我们获取更多额度。",
       "imagesTrial": "免费试用中的 AI 图片已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥，或在“设置 → 套餐与账单”中选择 VenueOS + AI。",
       "boardsTrial": "免费试用中的 AI 设计已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥，或在“设置 → 套餐与账单”中选择 VenueOS + AI。",
-      "month": "本月包含的 AI 额度已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥以继续使用，或等待下月重置。"
+      "month": "本月包含的 AI 额度已用完。请在“设置 → 连接 → AI”中添加您自己的 AI 密钥以继续使用，或等待下月重置。",
+      "busy": "此账户还有其他 AI 请求正在进行，因此这次请求没有开始，也没有消耗任何额度。请等其中一个完成后再试。",
+      "tooFast": "一分钟内的 AI 请求超过了 10 个，因此这次请求没有开始，也没有消耗任何额度。请等一分钟后再试。"
     },
     "dialog": {
       "close": "关闭"
@@ -8528,6 +8547,8 @@
     "bindFailed": "已上传，但无法添加到此警报。请重试。",
     "badResponse": "服务器返回了无法读取的响应。请重试。",
     "uploadFailed": "上传失败（{status}）。",
+    "waiting": "正在等待另一个上传完成…",
+    "busy": "其他文件仍在保存，因此未添加此文件。请一分钟后重试。",
     "networkError": "没有网络连接。请检查网络后重试。",
     "removeTitle": "要从{label}中移除吗？",
     "removeMessage": "要从{label}中移除“{name}”吗？该文件仍会保留在您的媒体库中。",
@@ -9174,6 +9195,12 @@
       "USER_MFA_REQUIRED_CHANGED": "{actor}更改了{subject}的两步登录设置",
       "USER_MFA_RESET": "{actor}重置了{subject}的两步登录",
       "USER_EMAIL_CHANGED": "{actor}更改了一个邮箱地址",
+      "USER_NAME_CHANGED": "{actor}更改了个人资料中的姓名",
+      "USER_ALERT_EMAILS_CHANGED": {
+        "on": "{actor}开启了自己的提醒邮件",
+        "off": "{actor}关闭了自己的提醒邮件",
+        "changed": "{actor}更改了自己提醒邮件的语言"
+      },
       "MFA_EMAIL_CODE_SUCCESS": {
         "device": "新登录：{actor}（{device}）",
         "plain": "新登录：{actor}"
@@ -9193,6 +9220,7 @@
         "disabled": "{actor}关闭了两步登录"
       },
       "TENANT_MFA_POLICY_CHANGED": "{actor}更改了团队的两步登录规则",
+      "AUDIT_LOG_EXPORTED": "{actor}导出了活动记录",
       "SUPPORT_ACCESS_INVITED": "{actor}向 VenueOS 支持团队授予了访问权限",
       "SUPPORT_ACCESS_REQUESTED": "VenueOS 支持团队申请了访问权限",
       "SUPPORT_ACCESS_APPROVED": "{actor}批准了 VenueOS 支持团队的访问",

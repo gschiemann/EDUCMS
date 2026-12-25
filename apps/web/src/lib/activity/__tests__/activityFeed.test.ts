@@ -195,6 +195,33 @@ describe('the sentences the owner should have seen', () => {
     ]);
   });
 
+  it('a copy of the log, and a person’s own name and alert emails, read right for "You" and for a colleague', () => {
+    const own = (action: string, facts = {}) => [item({ action, facts, targetType: 'User', targetId: 'greg' })];
+    const all = [
+      ...own('AUDIT_LOG_EXPORTED'),
+      ...own('USER_NAME_CHANGED'),
+      ...own('USER_ALERT_EMAILS_CHANGED', { on: false }),
+      ...own('USER_ALERT_EMAILS_CHANGED', { on: true }),
+      ...own('USER_ALERT_EMAILS_CHANGED', { on: null }),
+    ].map((row, i) => ({ ...row, createdAt: at(i * 30) }));
+    expect(say(all)).toEqual([
+      'Greg exported the activity log',
+      'Greg changed a profile name',
+      'Greg turned off personal alert emails',
+      'Greg turned on personal alert emails',
+      'Greg changed the language of personal alert emails',
+    ]);
+    expect(say(all, 'greg')[2]).toBe('You turned off personal alert emails');
+    expect(say(all, 'greg', translator(es))).toEqual([
+      'Usted exportó el registro de actividad',
+      'Usted cambió el nombre de su perfil',
+      'Usted desactivó sus correos de alerta',
+      'Usted activó sus correos de alerta',
+      'Usted cambió el idioma de sus correos de alerta',
+    ]);
+    expect(say(all, 'greg', translator(zh))[2]).toBe('你关闭了自己的提醒邮件');
+  });
+
   it('Spanish and Chinese read naturally', () => {
     const rows = [item({ action: 'SCHEDULE_CREATED', subject: 'Lobby loop', target: 'Recepción', targetKey: 'r' })];
     expect(say(rows, null, translator(es))).toEqual(['Greg publicó «Lobby loop» en «Recepción»']);

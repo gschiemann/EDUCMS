@@ -1,14 +1,17 @@
 /**
- * The server-side sign-up switch (signup-switch.ts): with `SIGNUP_DISABLED=1` the self-serve
- * sign-up route answers 403 `SIGNUP_DISABLED` and writes nothing; unset, nothing changes; and the
- * routes that add people to an EXISTING organisation never read the switch.
+ * The server-side sign-up switch (signup-switch.ts): the self-serve sign-up route answers 403
+ * `SIGNUP_DISABLED` and writes nothing, unless this deploy opens it with `SIGNUP_OPEN=1`;
+ * `SIGNUP_DISABLED=1` closes it whatever else is set; and the routes that add people to an EXISTING
+ * organisation never read the switch.
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { OnboardingController } from './onboarding.controller';
 import { OnboardingService } from './onboarding.service';
-import { SIGNUP_DISABLED_CODE, SignupOpenGuard, assertSignupOpen, signupDisabled, signupSwitchWarning } from './signup-switch';
+import { SIGNUP_DISABLED_CODE, SignupOpenGuard, assertSignupOpen, signupOpen, signupSwitchWarning } from './signup-switch';
 import { AllExceptionsFilter } from '../common/all-exceptions.filter';
 
 const SRC = path.resolve(__dirname, '..');
@@ -22,12 +25,13 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-describe('SIGNUP_DISABLED — the API sign-up switch', () => {
-  const saved = process.env.SIGNUP_DISABLED;
-  afterEach(() => {
-    if (saved === undefined) delete process.env.SIGNUP_DISABLED;
-    else process.env.SIGNUP_DISABLED = saved;
-  });
+describe('SIGNUP_OPEN / SIGNUP_DISABLED — the API sign-up switch', () => {
+  const NAMES = ['SIGNUP_OPEN', 'SIGNUP_DISABLED'] as const;
+  const saved = NAMES.map((n) => process.env[n]);
+  const set = (values: Partial<Record<(typeof NAMES)[number], string>>) =>
+    NAMES.forEach((n) => { if (values[n] === undefined) delete process.env[n]; else process.env[n] = values[n]; });
+  beforeEach(() => set({}));
+  afterAll(() => set({ SIGNUP_OPEN: saved[0], SIGNUP_DISABLED: saved[1] }));
 
   /** A service whose every collaborator records a call, so "wrote nothing" is provable. */
   function service() {
@@ -53,37 +57,43 @@ describe('SIGNUP_DISABLED — the API sign-up switch', () => {
 
   const body = { districtName: 'Lincoln Schools', adminEmail: 'owner@lincoln.example', password: 'correct horse battery', vertical: 'K12' };
 
-  it('is on only for exactly "1"', () => {
-    expect(signupDisabled({})).toBe(false);
-    expect(signupDisabled({ SIGNUP_DISABLED: '' })).toBe(false);
-    expect(signupDisabled({ SIGNUP_DISABLED: '0' })).toBe(false);
-    expect(signupDisabled({ SIGNUP_DISABLED: 'true' })).toBe(false);
-    expect(signupDisabled({ SIGNUP_DISABLED: '1' })).toBe(true);
-    expect(() => assertSignupOpen({})).not.toThrow();
+  it('is closed unless it is opened with exactly "1"', () => {
+    for (const v of [undefined, '', '0', 'false', 'true', 'yes', ' 1']) {
+      expect(signupOpen({ SIGNUP_OPEN: v })).toBe(false);
+      expect(() => assertSignupOpen({ SIGNUP_OPEN: v })).toThrow('Sign-up is not open right now.');
+    }
+    expect(signupOpen({ SIGNUP_OPEN: '1' })).toBe(true);
+    expect(() => assertSignupOpen({ SIGNUP_OPEN: '1' })).not.toThrow();
   });
 
-  // The value convention is the repository's ("1"). A value that looks like "on" but is not "1"
-  // leaves sign-up open, so it is said out loud once instead of passing silently.
-  it('a set value other than "1" yields a warning that names the variable and never the value', () => {
-    expect(signupSwitchWarning({})).toBeNull();
-    expect(signupSwitchWarning({ SIGNUP_DISABLED: '' })).toBeNull();
-    expect(signupSwitchWarning({ SIGNUP_DISABLED: '1' })).toBeNull();
+  it('SIGNUP_DISABLED=1 closes it again, whatever SIGNUP_OPEN says', () => {
+    for (const v of [undefined, '', '0', '1']) expect(signupOpen({ SIGNUP_OPEN: v, SIGNUP_DISABLED: '1' })).toBe(false);
+    for (const v of ['', '0', 'true']) expect(signupOpen({ SIGNUP_OPEN: '1', SIGNUP_DISABLED: v })).toBe(true);
+  });
+
+  // The value convention is the repository's ("1"). A closing value that is not "1" leaves an
+  // opened sign-up open, so it is said out loud once instead of passing silently.
+  it('while open, a SIGNUP_DISABLED other than "1" yields a warning that names the variable and never the value', () => {
+    expect(signupSwitchWarning({ SIGNUP_OPEN: '1' })).toBeNull();
+    expect(signupSwitchWarning({ SIGNUP_OPEN: '1', SIGNUP_DISABLED: '' })).toBeNull();
+    expect(signupSwitchWarning({ SIGNUP_OPEN: '1', SIGNUP_DISABLED: '1' })).toBeNull();
     for (const v of ['true', 'TRUE', 'yes', 'on', ' 1', '0', 'false']) {
-      const w = signupSwitchWarning({ SIGNUP_DISABLED: v });
+      const w = signupSwitchWarning({ SIGNUP_OPEN: '1', SIGNUP_DISABLED: v });
       expect(w).toEqual(expect.stringContaining('SIGNUP_DISABLED'));
       expect(w).toEqual(expect.stringContaining('OPEN'));
+      expect(signupSwitchWarning({ SIGNUP_DISABLED: v })).toBeNull(); // closed anyway: nothing to warn about
     }
   });
 
   it('the guard logs that warning once, and still lets the request through', () => {
-    process.env.SIGNUP_DISABLED = 'true';
+    set({ SIGNUP_OPEN: '1', SIGNUP_DISABLED: 'true' });
     const warn = jest.fn();
     const guard = new SignupOpenGuard();
     (guard as any).logger = { warn };
     expect(guard.canActivate()).toBe(true);
     expect(guard.canActivate()).toBe(true);
     expect(warn).toHaveBeenCalledTimes(1);
-    process.env.SIGNUP_DISABLED = '1';
+    set({ SIGNUP_OPEN: '1', SIGNUP_DISABLED: '1' });
     const quiet = new SignupOpenGuard();
     (quiet as any).logger = { warn };
     expect(() => quiet.canActivate()).toThrow();
@@ -93,7 +103,6 @@ describe('SIGNUP_DISABLED — the API sign-up switch', () => {
   // The web sign-up page reads `code` from the body the client receives, i.e. after the global
   // exception filter has rewritten it.
   it('on the wire: 403 with code SIGNUP_DISABLED at the top level of the body', () => {
-    process.env.SIGNUP_DISABLED = '1';
     let thrown: unknown = null;
     try {
       new SignupOpenGuard().canActivate();
@@ -117,29 +126,45 @@ describe('SIGNUP_DISABLED — the API sign-up switch', () => {
     expect(guards).toEqual([SignupOpenGuard]);
   });
 
-  it('the guard answers 403 SIGNUP_DISABLED when set and lets the request through when unset', () => {
-    delete process.env.SIGNUP_DISABLED;
-    expect(new SignupOpenGuard().canActivate()).toBe(true);
-    process.env.SIGNUP_DISABLED = '1';
-    let thrown: any = null;
+  // Over HTTP, because the order of guard and body check is the framework's.
+  it('a closed route says so to any request; an open one looks at what was sent', async () => {
+    const signup = jest.fn(async () => ({ access_token: 'session' }));
+    const module = await Test.createTestingModule({
+      imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }])],
+      controllers: [OnboardingController],
+      providers: [{ provide: OnboardingService, useValue: { signup } }],
+    }).useMocker(() => ({})).compile();
+    const app = module.createNestApplication();
+    app.useGlobalFilters(new AllExceptionsFilter());
+    await app.listen(0, '127.0.0.1');
     try {
-      new SignupOpenGuard().canActivate();
-    } catch (e) {
-      thrown = e;
+      const url = `${await app.getUrl()}/api/v1/signup`;
+      const post = async (payload: unknown) => {
+        const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+        return { status: res.status, code: (await res.json()).code };
+      };
+      for (const payload of [{}, body]) expect(await post(payload)).toEqual({ status: 403, code: SIGNUP_DISABLED_CODE });
+      expect(signup).not.toHaveBeenCalled();
+      set({ SIGNUP_OPEN: '1' });
+      expect((await post({})).status).toBe(400);
+      expect((await post(body)).status).toBe(200);
+      expect(signup).toHaveBeenCalledTimes(1);
+    } finally {
+      await app.close();
     }
-    expect(thrown?.getStatus?.()).toBe(403);
-    expect(thrown?.getResponse?.()).toMatchObject({ code: SIGNUP_DISABLED_CODE });
   });
 
   it('OnboardingService.signup refuses with 403 SIGNUP_DISABLED and touches nothing', async () => {
-    process.env.SIGNUP_DISABLED = '1';
-    const { svc, touched } = service();
-    await expect(svc.signup(body)).rejects.toMatchObject({ status: 403, response: { code: SIGNUP_DISABLED_CODE } });
-    expect(touched).toEqual([]);
+    for (const env of [{}, { SIGNUP_DISABLED: '1' }, { SIGNUP_OPEN: '1', SIGNUP_DISABLED: '1' }]) {
+      set(env);
+      const { svc, touched } = service();
+      await expect(svc.signup(body)).rejects.toMatchObject({ status: 403, response: { code: SIGNUP_DISABLED_CODE } });
+      expect(touched).toEqual([]);
+    }
   });
 
-  it('unset: sign-up goes on to its ordinary work', async () => {
-    delete process.env.SIGNUP_DISABLED;
+  it('opened: sign-up goes on to its ordinary work', async () => {
+    set({ SIGNUP_OPEN: '1' });
     const { svc, touched } = service();
     await expect(svc.signup(body)).rejects.toThrow(/unexpected call: prisma\.client\./);
     expect(touched.length).toBeGreaterThan(0);
@@ -147,7 +172,7 @@ describe('SIGNUP_DISABLED — the API sign-up switch', () => {
 
   it('only sign-up reads the switch: invitations, claim links, resets and sign-in never do', () => {
     const readers = walk(SRC)
-      .filter((f) => /signupDisabled\(|assertSignupOpen\(|SignupOpenGuard|SIGNUP_DISABLED/.test(fs.readFileSync(f, 'utf8')))
+      .filter((f) => /signupOpen\(|assertSignupOpen\(|SignupOpenGuard|SIGNUP_(OPEN|DISABLED)/.test(fs.readFileSync(f, 'utf8')))
       .map((f) => path.relative(SRC, f).replace(/\\/g, '/'))
       .sort();
     expect(readers).toEqual([

@@ -26,7 +26,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Check, Copy, RefreshCw } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, RefreshCw } from 'lucide-react';
+import { IconButton } from '@/components/settings/shell/kit';
 import { apiFetch } from '@/lib/api-client';
 import { Segmented } from '@/components/ui/segmented';
 import { computeFeedStatus, type FeedStatus } from '@/lib/cts-merge';
@@ -179,6 +180,11 @@ export function ConnectScoreboardFeed({
   const t = useTranslations('sportsFeed');
   const { locale } = useLocaleSwitch();
   const dateLocale = LOCALE_HTML_LANG[locale] ?? undefined;
+
+  // The token is hidden on screen until asked for; Copy always carries it.
+  const [showToken, setShowToken] = useState(false);
+  const onScreen = (text: string) =>
+    showToken || !creds?.token ? text : text.split(creds.token).join('••••••••');
 
   const mint = useCallback(async () => {
     setState('loading');
@@ -339,7 +345,13 @@ export function ConnectScoreboardFeed({
             </p>
             <p className="break-all">
               <span className="font-bold text-slate-700">{t('header')}</span>{' '}
-              <code className="font-mono">{creds.tokenHeader || 'x-feed-token'}: {creds.token}</code>
+              <code className="font-mono">{creds.tokenHeader || 'x-feed-token'}: {onScreen(creds.token)}</code>
+              <IconButton
+                icon={showToken ? EyeOff : Eye}
+                onClick={() => setShowToken((s) => !s)}
+                aria-pressed={showToken}
+                label={showToken ? t('hideToken') : t('showToken')}
+              />
             </p>
             <p>
               <span className="font-bold text-slate-700">{t('fieldsLabel')}</span>{' '}
@@ -348,7 +360,7 @@ export function ConnectScoreboardFeed({
             {creds.curlExample && (
               <>
                 <p className="font-bold text-slate-700">{t('testPacket')}</p>
-                <pre className="overflow-x-auto rounded-md border border-slate-200 bg-white p-2 text-[10px] leading-relaxed text-slate-700">{creds.curlExample}</pre>
+                <pre className="overflow-x-auto rounded-md border border-slate-200 bg-white p-2 text-[10px] leading-relaxed text-slate-700">{onScreen(creds.curlExample)}</pre>
               </>
             )}
             {creds.expiresAt && (

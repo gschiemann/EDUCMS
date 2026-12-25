@@ -8,6 +8,9 @@
  *   persona: signup
  *   browser: chromium | webkit | firefox
  *   baseUrl: https://venue-os.app
+ *
+ * The signup persona needs a deployment where sign-up is open: `NEXT_PUBLIC_SIGNUP_OPEN=1` in the
+ * web build and `SIGNUP_OPEN=1` on its API. Both are closed by default, on the live site too.
  */
 import { chromium, webkit, firefox } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -77,7 +80,12 @@ const run = async () => {
     }
     if (persona === 'signup') {
       await step('landing-loads', async () => { await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }); });
-      await step('goto-signup', async () => { await page.goto(`${baseUrl}/signup`, { waitUntil: 'networkidle', timeout: 30000 }); });
+      await step('goto-signup', async () => {
+        await page.goto(`${baseUrl}/signup`, { waitUntil: 'networkidle', timeout: 30000 });
+        if (await page.getByTestId('signup-closed').count()) {
+          throw new Error('sign-up is closed on this deployment (NEXT_PUBLIC_SIGNUP_OPEN and SIGNUP_OPEN open it)');
+        }
+      });
       // Dump the form fields a human would see, so we know what's required.
       const fields = await page.$$eval('input,select,textarea,button[type=submit]', (els) =>
         els.map((e) => ({ tag: e.tagName, type: e.getAttribute('type'), name: e.getAttribute('name'), ph: e.getAttribute('placeholder'), txt: (e.textContent || '').trim().slice(0, 40) })));
