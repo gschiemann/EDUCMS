@@ -6,10 +6,14 @@
  * in one pass. No dependencies.
  */
 
-/** `text` without the characters of `chars` at its end. */
-export function trimEndOf(text: string, chars: string): string {
+/**
+ * `text` without the characters at its end that are in `chars`, or that match it
+ * when it is a pattern (of one character).
+ */
+export function trimEndOf(text: string, chars: string | RegExp): string {
+  const isOne = (c: string) => (typeof chars === 'string' ? chars.includes(c) : chars.test(c));
   let end = text.length;
-  while (end > 0 && chars.includes(text[end - 1])) end--;
+  while (end > 0 && isOne(text[end - 1])) end--;
   return end === text.length ? text : text.slice(0, end);
 }
 
