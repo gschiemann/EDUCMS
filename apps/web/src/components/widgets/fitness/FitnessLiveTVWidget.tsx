@@ -52,6 +52,7 @@ import { useEffect, useRef, useState } from 'react';
 // `allow-same-origin` on these frames defensible.
 import { STREAMING_EMBED_HOSTS, safeEmbedSrc } from '../streaming-hosts';
 import { sceneCss } from '../scene-css';
+import { reconnectDelayMs } from '../streaming/stream-source';
 
 // ─── Provider type ────────────────────────────────────────────────────────────
 
@@ -157,6 +158,15 @@ export function FitnessLiveTVWidget({
   // Only runs when provider resolves to 'hls' and we have a real URL.
   // Only runs on `live` so the thumbnail render in /templates doesn't
   // trigger a stream fetch for every tile in the gallery.
+  // A dropped feed starts a new session after a growing wait (1 s → 30 s).
+  const [session, setSession] = useState(0);
+  const failuresRef = useRef(0);
+  useEffect(() => {
+    if (!isLive || !hasError || effectiveProvider !== 'hls' || !resolvedHlsUrl) return;
+    const id = setTimeout(() => { setHasError(false); setSession((n) => n + 1); }, reconnectDelayMs(failuresRef.current++));
+    return () => clearTimeout(id);
+  }, [isLive, hasError, effectiveProvider, resolvedHlsUrl]);
+
   useEffect(() => {
     if (!isLive) return;
     const isHlsMode = effectiveProvider === 'hls';
@@ -234,7 +244,7 @@ export function FitnessLiveTVWidget({
       try { (hlsRef.current as { destroy?: () => void } | null)?.destroy?.(); } catch {}
       hlsRef.current = null;
     };
-  }, [isLive, effectiveProvider, resolvedHlsUrl]);
+  }, [isLive, effectiveProvider, resolvedHlsUrl, session]);
 
   // ── Derived render flags ──────────────────────────────────────────────────
   const showHls =
@@ -298,7 +308,7 @@ export function FitnessLiveTVWidget({
             muted={c.muted !== false}
             playsInline
             controls={false}
-            onPlaying={() => setPlaybackState('playing')}
+            onPlaying={() => { failuresRef.current = 0; setPlaybackState('playing'); }}
             onWaiting={() => setPlaybackState('buffering')}
             onStalled={() => setPlaybackState('buffering')}
             onError={() => {
