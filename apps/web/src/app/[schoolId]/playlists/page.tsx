@@ -362,17 +362,20 @@ export default function PlaylistsPage() {
   const handleDuplicate = useCallback(async (id: string) => {
     const source = playlists.find((p) => p.id === id);
     if (!source) return;
+    let copyId: string | undefined;
     try {
       const created: any = await createPlaylist.mutateAsync({
         name: `${source.name} (copy)`,
         templateId: source.templateId ?? undefined,
       } as any);
+      copyId = created?.id;
       const items = (source.items as any[]) ?? [];
       if (created?.id && items.length > 0) {
         await saveItems.mutateAsync({
           playlistId: created.id,
           items: items.map((it, i) => ({
-            assetId: it.assetId || it.asset?.id,
+            // Exactly one of the two: a file, or a template slide.
+            ...(it.templateId ? { templateId: it.templateId } : { assetId: it.assetId || it.asset?.id }),
             durationMs: it.durationMs || 10_000,
             sequenceOrder: i,
             daysOfWeek: it.daysOfWeek || null,
@@ -385,13 +388,16 @@ export default function PlaylistsPage() {
       }
       if (created?.id) openWorkspace(created.id);
     } catch (err: any) {
+      // The playlist exists but its items did not save: take the empty copy
+      // back out (it is on no screen). If that fails too, it stays listed.
+      if (copyId) await deletePlaylist.mutateAsync({ id: copyId, confirmInUse: false }).catch(() => {});
       await appAlert({
         title: "Couldn't duplicate playlist",
         message: err?.message || 'The copy was not created. Try again.',
         tone: 'danger',
       });
     }
-  }, [playlists, createPlaylist, saveItems, openWorkspace]);
+  }, [playlists, createPlaylist, saveItems, deletePlaylist, openWorkspace]);
 
   // Hooks stay ABOVE the render below and never behind an early return.
   // (This page used to carry a skeleton + classic-view return gate, and a hook
