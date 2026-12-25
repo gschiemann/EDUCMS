@@ -310,7 +310,9 @@ Build it from a commit with `node tools/handover-kit/build.cjs` (needs Node 22, 
 and refuses to produce a binary if the kit's move catalogue names a variable the schema no
 longer declares, so a kit can not be built that disagrees with the API it describes. The
 binaries are not committed and not signed: Windows SmartScreen will ask before the first
-run ("More info" → "Run anyway"), or check the file against `SHA256SUMS`.
+run ("More info" → "Run anyway"), or check the file against `SHA256SUMS`. `.github/workflows/handover-kit.yml`
+tests the kit and builds every target when the kit or the settings list changes; run it by hand
+before a move.
 
 What the kit cannot see, and a person must check (§8.5): whether `TRUSTED_PROXY_HOPS` is
 right, outgoing mail, the payment webhook, third-party redirects, a customer's firewall,

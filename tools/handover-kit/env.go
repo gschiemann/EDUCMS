@@ -384,6 +384,8 @@ func checkDatabaseURLs(rep *Report, cat *Catalogue, env *EnvFile) {
 			"Across any network you do not fully control, add sslaccept=strict&sslcert=<CA file>.")
 	}
 
+	checkBootCA(rep, env, "DATABASE_URL", cert)
+
 	d, ok := env.get("DIRECT_URL")
 	if !ok || looksLikePlaceholder(d) {
 		return
@@ -393,12 +395,31 @@ func checkDatabaseURLs(rep *Report, cat *Catalogue, env *EnvFile) {
 		rep.fail("env.direct_url", "DIRECT_URL", "is not a postgresql:// address", "The boot-time migration step connects with it.")
 		return
 	}
+	checkBootCA(rep, env, "DIRECT_URL", du.Query().Get("sslcert"))
 	if strings.EqualFold(du.Query().Get("pgbouncer"), "true") || du.Port() == "6543" {
 		rep.fail("env.direct_url", "DIRECT_URL goes through a transaction pooler", "host "+du.Hostname()+":"+du.Port(), "Migrations need a real session: use the direct or session-mode address on port 5432.")
 	}
 	if !strings.EqualFold(strings.TrimPrefix(du.Path, "/"), strings.TrimPrefix(u.Path, "/")) {
 		rep.fail("env.direct_url", "DIRECT_URL and DATABASE_URL name different databases", strings.TrimPrefix(du.Path, "/")+" vs "+strings.TrimPrefix(u.Path, "/"),
 			"Migrations would be applied to one database while the API reads another.")
+	}
+}
+
+// bootCAPath is the file scripts/railway-start.sh writes DATABASE_CA_PEM to before the migrations.
+const bootCAPath = "/tmp/venueos/database-ca.pem"
+
+// checkBootCA compares the certificate file a database address names with the one the start script
+// writes: naming it while nothing writes it stops the boot, and writing it while nothing names it
+// leaves the certificate unused.
+func checkBootCA(rep *Report, env *EnvFile, name, cert string) {
+	pem, _ := env.get("DATABASE_CA_PEM")
+	set := strings.TrimSpace(pem) != ""
+	if cert == bootCAPath && !set {
+		rep.fail("env.db_ca", name+" names the certificate file the start script writes, but DATABASE_CA_PEM is unset", "sslcert="+cert,
+			"Set DATABASE_CA_PEM to the database's CA certificate (PEM text, or base64 of it), or point sslcert at a file that is mounted.")
+	} else if cert != bootCAPath && set {
+		rep.warn("env.db_ca", "DATABASE_CA_PEM is set but "+name+" does not use it", "sslcert="+orDash(cert),
+			"Add sslaccept=strict&sslcert="+bootCAPath+" to "+name+", or remove DATABASE_CA_PEM.")
 	}
 }
 

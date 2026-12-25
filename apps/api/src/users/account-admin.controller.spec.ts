@@ -32,12 +32,13 @@ import { requireSecret } from '../security/required-secret';
 import { hashSetupLinkToken } from '../auth/account-setup-link';
 
 const PW = 'actor-password-123';
+const STARTER_PW = 'starter-password-456';
 let ACTOR_HASH = '';
 let STARTER_HASH = '';
 beforeAll(async () => {
   const cheap = { type: cryptoPlatformConfig.type, memoryCost: 1024, timeCost: 1, parallelism: 1 };
   ACTOR_HASH = await argon2.hash(PW, cheap);
-  STARTER_HASH = await argon2.hash('riot@74103', cheap);
+  STARTER_HASH = await argon2.hash(STARTER_PW, cheap);
 }, 30_000);
 
 const secret = () => requireSecret('JWT_SECRET', { devFallback: 'dev_only_jwt_secret_CHANGE_ME' });
@@ -318,9 +319,9 @@ describe('POST /users/:id/setup-link — one-time setup links', () => {
     expect(JSON.stringify(h.links[0])).not.toContain(token);
     expect(JSON.stringify(h.audits)).not.toContain(token);
     expect(new Date(out.expiresAt).getTime() - Date.now()).toBeGreaterThan(6.9 * 24 * 3600_000);
-    // The starter password (riot@<zip>) no longer verifies.
+    // The starter password no longer verifies.
     expect(acct.passwordHash).toBe('$argon2id$retired-random');
-    expect(await argon2.verify(acct.passwordHash, 'riot@74103').catch(() => false)).toBe(false);
+    expect(await argon2.verify(acct.passwordHash, STARTER_PW).catch(() => false)).toBe(false);
     expect(h.redis.markUserTokensInvalid).toHaveBeenCalledWith('s-tulsa');
     expect(h.sessions.revokeAllForUser).toHaveBeenCalledWith('s-tulsa', 'setup-link-issued');
     expect(h.audits.find((a) => a.action === 'ACCOUNT_SETUP_LINK_CREATED')).toMatchObject({ userId: 'corp-admin', targetId: 's-tulsa', tenantId: 'tulsa' });
