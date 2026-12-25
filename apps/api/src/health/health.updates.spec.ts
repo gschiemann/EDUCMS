@@ -1,7 +1,7 @@
 /**
  * `checks.updates` in the /api/v1/health body. (2026-12-25)
  *
- * It tells a monitor whether this server can name the newest player release.
+ * It tells a monitor whether this server can read the list of player releases.
  * It informs the body and nothing else: the HTTP code, `status` and the fields
  * monitors match on stay exactly as they are, because a missing update list
  * stops neither a screen nor an alert. Answered from memory.
