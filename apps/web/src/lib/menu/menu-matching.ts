@@ -132,12 +132,13 @@ export function matchMenuToBoard(
  * sixteen `redesign-*` boards do not have one: they carry only the generic
  * shim, so a menu posted to them changes nothing. The builder still said
  * "LIVE FROM YOUR POS" over them and every screen polled the menu every 30 s
- * for them. `menu-runtime-boards.test.ts` reads every board under
- * public/templates and pins this rule to what the files actually contain.
+ * for them. The bar's hours board lists no items and has none either.
+ * `menu-runtime-boards.test.ts` reads every board under public/templates and
+ * pins this rule to what the files actually contain.
  */
 export function boardHasMenuRuntime(url: unknown): boolean {
   const path = typeof url === 'string' ? url.split('?')[0] : '';
-  return /\/signage\/(qsr|menus-pos|bar)\//.test(path) && !/\/redesign-[^/]*$/.test(path);
+  return /\/signage\/(qsr|menus-pos|bar)\//.test(path) && !/\/(redesign-[^/]*|bar\/09-hours-location\.html)$/.test(path);
 }
 
 /**

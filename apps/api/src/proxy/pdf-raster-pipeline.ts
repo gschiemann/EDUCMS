@@ -38,7 +38,7 @@
  */
 import { readFile, stat, unlink } from 'node:fs/promises';
 import type { Browser, HTTPRequest, Page, LaunchOptions } from 'puppeteer-core';
-import sharp from 'sharp';
+import sharp from '../common/sharp';
 import {
   buildChromiumLaunchArgs,
   type BrowserLauncher,

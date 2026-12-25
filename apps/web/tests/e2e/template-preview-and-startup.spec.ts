@@ -178,12 +178,12 @@ const recordFades = (card: Locator) => card.evaluate(root => {
   const w = window as unknown as { __fades: Fade[]; __entered: number | null };
   w.__fades = [];
   w.__entered = null;
-  root.addEventListener('mouseenter', event => { w.__entered = event.timeStamp; });
+  root.addEventListener('mouseenter', () => { w.__entered = performance.now(); });
   const stage = root.querySelector('[data-testid="card-crossfade"]') as HTMLElement;
   for (const type of ['transitionrun', 'transitionend']) {
     stage.addEventListener(type, event => {
       const e = event as TransitionEvent;
-      if (e.propertyName === 'opacity') w.__fades.push({ type, at: e.timeStamp, seconds: e.elapsedTime });
+      if (e.propertyName === 'opacity') w.__fades.push({ type, at: performance.now(), seconds: e.elapsedTime });
     });
   }
 });

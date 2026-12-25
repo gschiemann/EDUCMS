@@ -31,6 +31,7 @@
  * and an existing trial never escalates past `trial_ended`.
  */
 import { cardBillingReady as cardBillingReadyNow } from './billing-readiness';
+import { trimEndOf } from '../common/linear-text';
 
 export const TRIAL_DAYS = 14;
 /** The advertised trial screen count (FREE_TRIAL in @cms/api-types billing catalog). */
@@ -219,7 +220,7 @@ const BILLING_GATE_EXEMPT_PREFIXES = [
 const BILLING_GATE_EXEMPT_EXACT = ['/api/v1/users/me'];
 
 export function isBillingGateExemptPath(path: string): boolean {
-  const p = (path || '').split('?')[0].replace(/\/+$/, '') || '/';
+  const p = trimEndOf((path || '').split('?')[0], '/') || '/';
   if (BILLING_GATE_EXEMPT_EXACT.includes(p)) return true;
   return BILLING_GATE_EXEMPT_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`));
 }

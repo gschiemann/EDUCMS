@@ -9685,6 +9685,10 @@
       "adOverlayLabel": "Permitir superposición de anuncios"
     }
   },
+  "googleSlides": {
+    "title": "No se puede mostrar esta presentación de Google Slides",
+    "hint": "No está compartida ni publicada, o el enlace no es correcto. En Google Slides, elige Compartir y luego «Cualquier persona con el enlace»."
+  },
   "scheduledRestart": {
     "menuItem": "Reinicio programado…",
     "title": "Reinicio programado",

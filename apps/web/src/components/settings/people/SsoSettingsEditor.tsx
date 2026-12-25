@@ -40,7 +40,7 @@
  *     submit, with every typed value preserved
  */
 import { cn } from '@/lib/utils';
-import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton } from '@/components/settings/shell/kit';
+import { settingsButtonClass, settingsControlClass, settingsLabelClass, IconButton, SelectInput } from '@/components/settings/shell/kit';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
@@ -430,17 +430,16 @@ export function SsoSettingsEditor() {
                 <label htmlFor="sso-provider-select" className={settingsLabelClass}>
                   {t('streamingSso.providerType')}
                 </label>
-                <select
+                <SelectInput
                   id="sso-provider-select"
                   value={form.provider}
                   onChange={(e) => set('provider', e.target.value as Provider)}
-                  className={settingsControlClass}
                 >
                   <option value="OIDC">{t('settings.cc.people.ssoOidcOption')}</option>
                   {(SAML_AVAILABLE || config?.provider === 'SAML') && (
                     <option value="SAML">{t('streamingSso.samlOption')}</option>
                   )}
-                </select>
+                </SelectInput>
               </div>
               <div className="flex items-end">
                 <label className={`inline-flex items-center gap-2 min-h-[44px] md:min-h-[42px] text-[13px] font-medium ${form.provider === 'SAML' ? 'text-slate-400' : 'text-slate-700'}`}>
@@ -525,17 +524,16 @@ export function SsoSettingsEditor() {
                 <label htmlFor="sso-default-role" className={settingsLabelClass}>
                   {t('streamingSso.defaultRoleNewUsers')}
                 </label>
-                <select
+                <SelectInput
                   id="sso-default-role"
                   value={form.defaultRole}
                   onChange={(e) => set('defaultRole', e.target.value)}
                   aria-describedby="sso-default-role-help"
-                  className={settingsControlClass}
                 >
                   {roleOptions.map((r) => (
                     <option key={r} value={r}>{tenantCopy.roleLabel(r)}</option>
                   ))}
-                </select>
+                </SelectInput>
                 <p id="sso-default-role-help" className="mt-1 text-[12px] text-slate-500">
                   {t('streamingSso.defaultRoleRankNote')}
                 </p>

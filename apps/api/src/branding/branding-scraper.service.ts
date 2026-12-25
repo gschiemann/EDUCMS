@@ -13,14 +13,14 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import type * as cheerio from 'cheerio';
-import sharp from 'sharp';
+import sharp from '../common/sharp';
 import postcss from 'postcss';
 import valueParser from 'postcss-value-parser';
 
 import { tidyText } from '../common/linear-text';
 import { loadPageInTurns, nextTurn } from '../common/page-dom';
 import { safeFetch, SsrfError } from './safe-fetch';
-import { icoToPng, isIco } from './logo-image';
+import { icoToPng, isPicture, sniffLogoImageKind } from './logo-image';
 import { parseColor, derivePalette, contrastRatio, wcagGrade, relativeLuminance, DerivedPalette, ContrastReport } from './color-utils';
 import { brandFontsCssUrl, matchGoogleFont } from './google-fonts';
 import {
@@ -1618,12 +1618,13 @@ export class BrandingScraperService {
         accept: 'image/*',
       });
 
-      // A URL-referenced SVG is text, not a raster — parse the markup the
-      // same way we parse an inline one (sharp needs librsvg for SVG and
-      // that is not guaranteed in the Alpine image).
-      const isSvg =
+      // A URL-referenced SVG is text, not a raster, whatever name it is served
+      // under — parse the markup the same way we parse an inline one, and never
+      // have sharp render it.
+      const saysSvg =
         /image\/svg/i.test(res.contentType || '') || /\.svg(\?|#|$)/i.test(cand.url);
-      if (isSvg) {
+      const kind = saysSvg ? 'svg' : sniffLogoImageKind(res.body);
+      if (kind === 'svg') {
         const text = res.body.toString('utf-8');
         cand.brandColors = extractSvgColors(text).map((c) => c.hex);
         const lum = svgInkLuminance(text);
@@ -1645,10 +1646,12 @@ export class BrandingScraperService {
       // An .ico is decoded to its native-size PNG first (no upscaling: the real
       // pixel size is what the photo checks below should see).
       let bytes = res.body;
-      if (isIco(bytes)) {
+      if (kind === 'ico') {
         const png = await icoToPng(bytes, { minEdge: 0 });
         if (!png) return;
         bytes = png;
+      } else if (!isPicture(kind)) {
+        return;
       }
       const img = sharp(bytes, { failOn: 'none' });
       const meta = await img.metadata();

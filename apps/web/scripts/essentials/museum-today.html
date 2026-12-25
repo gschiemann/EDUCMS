@@ -1,0 +1,140 @@
+<!--board {
+  "name": "Museum Today",
+  "fonts": ["Fraunces", "Fraunces Italic", "Manrope"],
+  "theme": { "bg": "#120f1a", "ink": "#f5f1ea", "brand": "#d9b06a", "brand2": "#241d34", "accent": "#a84468", "accent2": "#c4bbd2", "fDisplay": "Fraunces" },
+  "logo": "Museum logo",
+  "photos": { "feat.photo": { "src": "/templates/signage/refresh-assets/museum-light-time-v1.jpg", "alt": "Gallery with landscape paintings in afternoon light" } }
+} -->
+<style>
+/* Museum Today: the exhibition hangs on the wall, in a gilt frame with its mat
+   and a picture light; the card in front of it is the label every gallery has. */
+.stage:before{content:"";position:absolute;left:-552px;top:-900px;width:3200px;height:2600px;background:radial-gradient(ellipse closest-side,rgba(255,238,208,.3),rgba(255,238,208,.12) 48%,rgba(255,238,208,0))}
+.mast{position:absolute;top:0;left:128px;right:128px;height:262px;display:flex;align-items:center;justify-content:space-between}
+.id{--logo:140px;flex:1 1 auto}
+.logo{border:0;border-radius:0;background-color:var(--brand);color:var(--on-brand,var(--bg))}
+.logo.has-img{background-color:transparent}
+.logo svg{width:92px;height:92px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.logo.has-img svg{display:none}
+.name{font-family:var(--f-display),Georgia,serif;font-style:italic;font-size:116px;font-weight:600;line-height:1.04;letter-spacing:-.03em}
+.role{margin-top:4px;font-size:50px;font-weight:600;color:var(--accent2-on-bg,var(--accent2));text-transform:uppercase}
+.when{flex:none;max-width:1500px;margin-left:80px;text-align:right}
+.date{font-family:var(--f-mono),Arial,sans-serif;font-size:56px;font-weight:700;line-height:1.3;letter-spacing:.09em;text-transform:uppercase;color:var(--brand-on-bg,var(--brand))}
+.hours{font-family:var(--f-head),Georgia,serif;font-size:92px;font-weight:550;line-height:1.14;letter-spacing:-.02em}
+
+.frame{position:absolute;left:128px;top:300px;width:1840px;height:1070px;padding:38px;background-color:var(--brand);background-image:linear-gradient(135deg,rgba(255,255,255,.42),rgba(255,255,255,0) 26%,rgba(0,0,0,.3) 52%,rgba(255,255,255,.18) 76%,rgba(0,0,0,.26));box-shadow:0 12px 0 rgba(0,0,0,.45),0 50px 90px rgba(0,0,0,.6)}
+.mat{position:relative;width:100%;height:100%;padding:44px;background:#f4eee1;box-shadow:inset 0 0 0 7px rgba(0,0,0,.5),inset 0 20px 26px rgba(0,0,0,.3)}
+.photo{width:100%;height:100%;background-color:var(--brand2);background-position:50% 40%}
+.mat:after{content:"";position:absolute;top:44px;left:44px;right:44px;bottom:44px;box-shadow:inset 0 0 0 5px rgba(0,0,0,.28)}
+
+.card{position:absolute;left:188px;top:1290px;width:1780px;height:500px;padding:66px 72px 40px;background:var(--ink);color:var(--bg);box-shadow:0 14px 0 rgba(0,0,0,.5),0 40px 70px rgba(0,0,0,.4)}
+.card-row{display:flex;align-items:center;margin-top:6px}
+.pill{position:absolute;left:72px;top:-50px;padding:16px 38px 18px;background:var(--accent);color:var(--on-accent,var(--ink));box-shadow:0 8px 0 rgba(0,0,0,.35)}
+.pill p{font-family:var(--f-mono),Arial,sans-serif;font-size:52px;font-weight:750;line-height:1.24;letter-spacing:.1em;text-transform:uppercase}
+.card-main{flex:1 1 0;min-width:0}
+.kicker{font-family:var(--f-mono),Arial,sans-serif;font-size:50px;font-weight:700;line-height:1.3;letter-spacing:.09em;text-transform:uppercase}
+.title{margin:0 0 10px;font-family:var(--f-display),Georgia,serif;font-style:italic;font-size:196px;font-weight:600;line-height:1.02;letter-spacing:-.04em}
+.where{font-size:60px;font-weight:700;line-height:1.3}
+.meta{flex:none;width:700px;margin-left:44px;padding-left:52px;border-left:4px solid currentColor;font-size:64px;font-weight:520;line-height:1.36}
+
+.program{position:absolute;left:2112px;right:128px;top:322px;bottom:402px;display:flex;flex-direction:column}
+.program-head{flex:none;display:flex;align-items:baseline;justify-content:space-between;padding-bottom:26px;border-bottom:5px solid var(--brand-on-bg,var(--brand))}
+.program-title{flex:1 1 0;font-family:var(--f-head),Georgia,serif;font-style:italic;font-size:128px;font-weight:600;line-height:1.08;letter-spacing:-.035em}
+.program-note{flex:none;font-family:var(--f-mono),Arial,sans-serif;max-width:760px;margin-left:50px;font-size:50px;font-weight:700;line-height:1.3;letter-spacing:.09em;text-transform:uppercase;text-align:right;color:var(--brand-on-bg,var(--brand))}
+.events{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.event{position:relative;flex:1 1 0;min-height:0;display:flex;align-items:center}
+.event+.event:before{content:"";position:absolute;top:0;left:0;width:100%;border-top:3px solid var(--accent2-on-bg,var(--accent2));opacity:.34}
+.time{flex:none;width:388px;display:flex;align-items:baseline;color:var(--brand-on-bg,var(--brand))}
+.time .hour{flex:0 1 auto;font-family:var(--f-head),Georgia,serif;font-size:122px;font-weight:600;line-height:1;letter-spacing:-.035em;font-variant-numeric:lining-nums tabular-nums}
+.time .half{margin-left:14px;font-family:var(--f-mono),Arial,sans-serif;font-size:50px;font-weight:700;line-height:1.2;letter-spacing:.04em}
+.what{flex:1 1 0;min-width:0}
+.what .act{font-size:76px;font-weight:750;line-height:1.18;letter-spacing:-.02em}
+.what .by{margin-top:8px;font-size:62px;font-weight:500;line-height:1.3;color:var(--accent2-on-bg,var(--accent2))}
+.room{flex:none;max-width:400px;margin-left:44px;padding:14px 32px 16px;border:4px solid var(--accent2-on-bg,var(--accent2));font-size:58px;font-weight:700;line-height:1.24;letter-spacing:-.01em;text-align:center}
+
+.strip{position:absolute;left:0;bottom:0;width:100%;height:316px;background:var(--brand2);display:flex}
+.cell{flex:1 1 0;min-width:0;padding:66px 60px 24px 84px;color:var(--on-brand2,var(--ink))}
+.cell:first-child{flex:none;width:1968px;padding-left:128px;background:var(--accent);color:var(--on-accent,var(--ink))}
+.cell:nth-child(3){position:relative}
+.cell:nth-child(3):before{content:"";position:absolute;left:0;top:62px;bottom:62px;border-left:4px solid var(--brand)}
+.cell .cap{font-family:var(--f-mono),Arial,sans-serif;font-size:50px;font-weight:750;line-height:1.3;letter-spacing:.1em;text-transform:uppercase}
+.cell+.cell .cap{color:var(--brand-on-brand2,var(--brand))}
+.cell .say{margin-top:10px;font-family:var(--f-head),Georgia,serif;font-size:78px;font-weight:550;line-height:1.2;letter-spacing:-.02em}
+.cell:first-child .say{font-style:italic}
+
+[data-orient=portrait].stage:before{left:-520px;top:-700px;width:3200px;height:2700px}
+[data-orient=portrait] .mast{left:108px;right:108px;height:438px;display:block;padding-top:74px}
+[data-orient=portrait] .name{font-size:120px}
+[data-orient=portrait] .when{max-width:none;height:120px;margin:34px 0 0;padding-top:20px;border-top:4px solid var(--brand-on-bg,var(--brand));display:flex;align-items:baseline;justify-content:space-between}
+[data-orient=portrait] .date{flex:none;max-width:1120px;text-align:left}
+[data-orient=portrait] .hours{margin-left:40px;font-size:78px}
+[data-orient=portrait] .frame{left:108px;top:474px;width:1944px;height:1130px}
+[data-orient=portrait] .card{left:228px;top:1520px;width:1824px;height:508px}
+[data-orient=portrait] .program{left:108px;right:108px;top:2108px;bottom:470px}
+[data-orient=portrait] .time{width:430px}
+[data-orient=portrait] .time .hour{font-size:134px}
+[data-orient=portrait] .what .act{font-size:82px}
+[data-orient=portrait] .what .by{font-size:66px}
+[data-orient=portrait] .room{font-size:62px}
+[data-orient=portrait] .strip{height:400px}
+[data-orient=portrait] .cell{padding:60px 44px 24px 56px}
+[data-orient=portrait] .cell:first-child{width:980px;padding-left:108px}
+[data-orient=portrait] .cell .say{font-size:74px}
+</style>
+<div class="stage museum">
+  <header class="mast">
+    <div class="id">
+      <div class="logo" data-logo data-imgslot="brand.logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.4 12 4l9 5.4zM5.4 9.6v7.2M9.8 9.6v7.2M14.2 9.6v7.2M18.6 9.6v7.2M4 17h16M3 20h18"/></svg></div>
+      <div class="id-text">
+        <p class="name" data-field="brand.name" data-fit data-fit-min="66" data-fit-lines="1">Hartley Museum of Art</p>
+        <p class="role" data-field="brand.tag" data-fit data-fit-min="50" data-fit-lines="1">Today at the museum</p>
+      </div>
+    </div>
+    <div class="when">
+      <p class="date" data-field="date.dow" data-live="today" data-fit data-fit-min="50" data-fit-lines="1">Saturday, June 7</p>
+      <p class="hours" data-field="date.hours" data-fit data-fit-min="60" data-fit-lines="1">Galleries 10 AM – 6 PM</p>
+    </div>
+  </header>
+  <div class="frame"><div class="mat"><div class="photo" data-imgslot="feat.photo"></div></div></div>
+  <section class="card" data-fit-box>
+    <div class="pill" data-with-text><p data-field="feat.pill" data-fit data-fit-min="50" data-fit-lines="1">Now showing</p></div>
+    <p class="kicker" data-field="feat.kicker" data-fit data-fit-min="50" data-fit-lines="1">Special exhibition · East Wing</p>
+    <div class="card-row"><div class="card-main">
+      <h1 class="title" data-field="feat.name" data-fit data-fit-min="96" data-fit-lines="1">Light &amp; Time</h1>
+      <p class="where" data-field="feat.where" data-fit data-fit-min="60" data-fit-lines="1">On view this season · Gallery 7</p>
+    </div>
+    <p class="meta" data-field="feat.meta" data-fit data-fit-min="60">Painters of the passing hour, one afternoon at~a~time.</p></div>
+  </section>
+  <main class="program">
+    <div class="program-head">
+      <h2 class="program-title" data-field="prog.title" data-fit data-fit-min="70" data-fit-lines="1">Today’s program</h2>
+      <p class="program-note" data-field="prog.note" data-fit data-fit-min="50" data-fit-lines="1">Free with admission</p>
+    </div>
+    <div class="events" data-repeat-max="5">
+      <article class="event" data-style="prog.0.card" data-fit-box>
+        <div class="time"><p class="hour" data-field="prog.0.time" data-fit data-fit-min="70" data-fit-lines="1" data-fit-set="hour">11:00</p><p class="half" data-field="prog.0.period" data-fit data-fit-min="50" data-fit-lines="1">AM</p></div>
+        <div class="what"><h3 class="act" data-field="prog.0.name" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="act">Guided tour: Light &amp; Time</h3><p class="by" data-field="prog.0.by" data-fit data-fit-min="60" data-fit-set="by">with a curator · 45 min</p></div>
+        <div class="room" data-with-text><p data-field="prog.0.loc" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="room">Gallery 7</p></div>
+      </article>
+      <article class="event" data-style="prog.1.card" data-fit-box>
+        <div class="time"><p class="hour" data-field="prog.1.time" data-fit data-fit-min="70" data-fit-lines="1" data-fit-set="hour">1:30</p><p class="half" data-field="prog.1.period" data-fit data-fit-min="50" data-fit-lines="1">PM</p></div>
+        <div class="what"><h3 class="act" data-field="prog.1.name" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="act">Family art lab: Make a sun print</h3><p class="by" data-field="prog.1.by" data-fit data-fit-min="60" data-fit-set="by">all ages · drop in</p></div>
+        <div class="room" data-with-text><p data-field="prog.1.loc" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="room">Studio</p></div>
+      </article>
+      <article class="event" data-style="prog.2.card" data-fit-box>
+        <div class="time"><p class="hour" data-field="prog.2.time" data-fit data-fit-min="70" data-fit-lines="1" data-fit-set="hour">3:00</p><p class="half" data-field="prog.2.period" data-fit data-fit-min="50" data-fit-lines="1">PM</p></div>
+        <div class="what"><h3 class="act" data-field="prog.2.name" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="act">Gallery talk: Color &amp; the eye</h3><p class="by" data-field="prog.2.by" data-fit data-fit-min="60" data-fit-set="by">with a conservator · 30 min</p></div>
+        <div class="room" data-with-text><p data-field="prog.2.loc" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="room">Gallery 3</p></div>
+      </article>
+      <article class="event" data-style="prog.3.card" data-fit-box>
+        <div class="time"><p class="hour" data-field="prog.3.time" data-fit data-fit-min="70" data-fit-lines="1" data-fit-set="hour">5:00</p><p class="half" data-field="prog.3.period" data-fit data-fit-min="50" data-fit-lines="1">PM</p></div>
+        <div class="what"><h3 class="act" data-field="prog.3.name" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="act">Sunset string quartet</h3><p class="by" data-field="prog.3.by" data-fit data-fit-min="60" data-fit-set="by">house ensemble · ticketed</p></div>
+        <div class="room" data-with-text><p data-field="prog.3.loc" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="room">Atrium</p></div>
+      </article>
+    </div>
+  </main>
+  <footer class="strip">
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="mem.label" data-fit data-fit-min="50" data-fit-lines="1">Members</h2><p class="say" data-field="mem.text" data-fit data-fit-min="60">Join at the front desk, and come back as often as the light changes.</p></section>
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="cafe.label" data-fit data-fit-min="50" data-fit-lines="1">Garden café</h2><p class="say" data-field="cafe.value" data-fit data-fit-min="60">Level~2, garden~side</p></section>
+    <section class="cell" data-fit-box data-with-text><h2 class="cap" data-field="wifi.label" data-fit data-fit-min="50" data-fit-lines="1">Free Wi-Fi</h2><p class="say" data-field="wifi.value" data-fit data-fit-min="60">Hartley-Guest</p></section>
+  </footer>
+</div>

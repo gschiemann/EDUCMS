@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { loadPage, loadPageInTurns, MAX_NODES, MAX_OPEN_ELEMENTS } from './page-dom';
+import { loadPage, loadPageInTurns, MAX_NODES, MAX_OPEN_ELEMENTS, staysWithin } from './page-dom';
 import { expectLinear, MB, repeatTo, time } from '../../test/linear-time';
 
 const count = ($: cheerio.CheerioAPI) => {
@@ -64,5 +64,23 @@ describe('page-dom', () => {
     const { gap, ticks } = await time(() => loadPageInTurns(repeatTo('<p>x</p>text ', 4 * MB)));
     expect(ticks).toBeGreaterThan(4);
     expect(gap).toBeLessThan(500);
+  });
+});
+
+describe('staysWithin', () => {
+  const roomy = { nodes: 100, open: 100, attributes: 100, attributesOfOne: 100 };
+  // <html>, <head> and <body> count as well.
+  it.each([
+    ['elements, texts and comments', '<b>x</b><!--y--><i></i>', { nodes: 7 }],
+    ['elements in one another', '<b><i><u></u></i></b>', { open: 5 }],
+    ['attributes', '<b x="" y=""></b><i z=""></i>', { attributes: 3 }],
+    ['the attributes of one element', '<b x="" y=""></b><i z=""></i>', { attributesOfOne: 2 }],
+    ['what a second <body> adds to the first', '<body><p></p><body b="" c="">', { attributesOfOne: 2 }],
+    ['each text moved out of a table', '<table>x<tr>y<tr>z</table>', { nodes: 10 }],
+    ['what <noscript> holds where no script runs', '<body><noscript><b></b><i></i></noscript>', { nodes: 6 }],
+  ])('counts %s as the parser makes them', (_what, html, exact) => {
+    const [[bound, most]] = Object.entries(exact);
+    expect(staysWithin(html, { ...roomy, [bound]: most })).toBe(true);
+    expect(staysWithin(html, { ...roomy, [bound]: most - 1 })).toBe(false);
   });
 });

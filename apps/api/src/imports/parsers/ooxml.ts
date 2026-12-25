@@ -129,11 +129,10 @@ export function orderedToMap(children: ReadonlyArray<OrderedNode>): any {
     } else {
       value = child.attrs ? { ...inner, ...child.attrs } : inner;
     }
-    if (child.tag in map) {
-      map[child.tag] = [...asArray(map[child.tag]), value];
-    } else {
-      map[child.tag] = value;
-    }
+    const before = map[child.tag];
+    if (!(child.tag in map)) map[child.tag] = value;
+    else if (Array.isArray(before)) before.push(value);
+    else map[child.tag] = [before, value];
   }
 
   if (sawText) map['#text'] = text;

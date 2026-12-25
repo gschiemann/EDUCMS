@@ -20,6 +20,7 @@
 import { useState } from 'react';
 import { Info, Mail } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { SelectInput } from '@/components/settings/shell/kit';
 import { useAlertEmailPrefs, useSetAlertEmailPrefs, type AlertEmailPrefs } from '@/hooks/use-api';
 import { LOCALES, LOCALE_LABELS } from '@/i18n/config';
 import { cn } from '@/lib/utils';
@@ -90,11 +91,11 @@ export function AlertEmailSettings() {
       {enabled && (
         <label className="flex items-center justify-between gap-3 pl-7 text-[12px] text-slate-600">
           <span>{t('language')}</span>
-          <select
+          <SelectInput
             value={data.locale ?? ''}
             disabled={save.isPending}
             onChange={(e) => submit({ locale: (e.target.value || null) as AlertEmailPrefs['locale'] })}
-            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[12px] text-slate-800"
+            className="w-auto"
           >
             <option value="">{t('languageDefault')}</option>
             {LOCALES.map((l) => (
@@ -102,7 +103,7 @@ export function AlertEmailSettings() {
                 {LOCALE_LABELS[l]}
               </option>
             ))}
-          </select>
+          </SelectInput>
         </label>
       )}
       {status !== 'idle' && (

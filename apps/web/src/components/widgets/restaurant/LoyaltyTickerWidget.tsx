@@ -95,8 +95,7 @@ export function LoyaltyTickerWidget({
   const qrPicture = PICTURE_ADDRESS.test(c.qrUrl || '') ? c.qrUrl : undefined;
   const generated = useLinkQrDataUrl(qrPicture ? undefined : c.qrUrl);
   const qrSrc = qrPicture || generated;
-  // Inline, so that the unit polyfill of older screens (lib/cq-unit-polyfill.ts) reads it.
-  const qrSize = c.qrCaption ? 'min(66cqh, 24cqw)' : 'min(84cqh, 24cqw)';
+  const qrSize = `min(${c.qrCaption ? 66 : 84}cqh, 24cqw)`;
 
   if (messages.length === 0) {
     return (
@@ -131,7 +130,7 @@ export function LoyaltyTickerWidget({
               className={`rlt-msg ${i === idx ? 'rlt-msg-on' : ''}`}
               aria-hidden={i !== idx}
             >
-              {m}
+              <span className="rlt-msg-text">{m}</span>
             </div>
           ))}
         </div>
@@ -154,6 +153,8 @@ export function LoyaltyTickerWidget({
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&display=swap');
 
+/* The strip is the container: 1cqh is a hundredth of its height, not of the screen's.
+   Engines without these units take the pixels in the line before. */
 .rlt-root {
   position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   overflow: hidden;
@@ -169,8 +170,10 @@ const CSS = `
 }
 
 .rlt-chip {
-  display: inline-flex; align-items: center; gap: clamp(4px, 0.8cqw, 8px);
-  padding: clamp(4px, 0.9cqh, 8px) clamp(9px, 1.6cqw, 16px);
+  display: inline-flex; align-items: center;
+  font-size: 18px;
+  font-size: clamp(10px, min(21cqh, 2cqw), 40px);
+  padding: 0.45em 0.95em;
   background: var(--rlt-accent, #e8b94a);
   border-radius: 99px;
   color: #1a1714;
@@ -178,13 +181,13 @@ const CSS = `
   box-shadow: 0 4px 14px rgba(232,185,74,0.3);
 }
 .rlt-chip-icon {
-  font-size: clamp(11px, 2cqh, 18px);
+  font-size: 1.1em;
   line-height: 1;
+  margin-right: 0.45em;
 }
 .rlt-chip-text {
   font-family: 'Bebas Neue', sans-serif;
   font-weight: 700;
-  font-size: clamp(10px, 1.7cqh, 16px);
   letter-spacing: 0.22em;
   text-transform: uppercase;
 }
@@ -211,14 +214,19 @@ const CSS = `
   display: flex; align-items: center;
   font-family: 'Inter', sans-serif;
   font-weight: 600;
-  font-size: clamp(13px, 2.4cqh, 28px);
+  font-size: 26px;
+  font-size: clamp(13px, min(30cqh, 3cqw), 64px);
+  line-height: 1.2;
   letter-spacing: 0;
   opacity: 0;
   transform: translateY(8px);
   transition: opacity 380ms ease, transform 380ms ease;
-  white-space: nowrap;
+}
+.rlt-msg-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .rlt-msg-on {
   opacity: 1;
@@ -228,19 +236,22 @@ const CSS = `
 .rlt-qr-block {
   flex-shrink: 0;
   display: flex; flex-direction: column; align-items: center;
-  gap: clamp(2px, 0.4cqh, 4px);
 }
 .rlt-qr-img {
+  width: 64px;
+  height: 64px;
   object-fit: contain;
-  border-radius: clamp(4px, 0.8cqh, 8px);
+  border-radius: 6px;
   background: #fff;
-  padding: clamp(2px, 0.4cqh, 4px);
+  padding: 3px;
 }
 .rlt-qr-caption {
   font-family: 'Inter', sans-serif;
   font-weight: 600;
-  font-size: clamp(9px, 9cqh, 22px);
+  font-size: 11px;
+  font-size: clamp(9px, 9cqh, 40px);
   line-height: 1.2;
+  margin-top: 2px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }

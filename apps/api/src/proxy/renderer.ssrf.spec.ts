@@ -170,6 +170,8 @@ describe('RendererService — SEC-006 SSRF guards', () => {
       tenantId: 'tenant-under-test',
       principal: 'user:tester',
     });
+    // The render opens its proxy first: a real socket, so a few turns of the event loop.
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
     for (let i = 0; i < 2500; i++) await Promise.resolve();
     jest.advanceTimersByTime(3_000);
     for (let i = 0; i < 500; i++) await Promise.resolve();
@@ -279,6 +281,35 @@ describe('RendererService — SEC-006 SSRF guards', () => {
     });
 
     expect(await renderNow(svc, 'https://good.example/')).toBeNull();
+  });
+
+  it('gives the browser one route, the proxy, and keeps the popup blocker on', async () => {
+    const { svc } = makeService({});
+    await renderNow(svc, 'https://good.example/');
+
+    const { args, ignoreDefaultArgs } = launch.mock.calls[0][0];
+    expect(args).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^--proxy-server=socks5:\/\/127\.0\.0\.1:\d+$/),
+        '--proxy-bypass-list=<-loopback>',
+        '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+      ]),
+    );
+    expect(ignoreDefaultArgs).toEqual(['--disable-popup-blocking']);
+  });
+
+  it('KEEPS a render whose peer is that proxy, and no other port on loopback', async () => {
+    const proxyPort = () => Number(/:(\d+)$/.exec(launch.mock.calls[0][0].args.find((a: string) => a.startsWith('--proxy-server')))?.[1]);
+    const from = (port: () => number) => ({
+      ...fakeResponse('https://good.example/', '127.0.0.1'),
+      remoteAddress: () => ({ ip: '127.0.0.1', port: port() }),
+    });
+
+    const viaProxy = makeService({ responses: [from(proxyPort)] });
+    expect(await renderNow(viaProxy.svc, 'https://good.example/')).not.toBeNull();
+
+    const around = makeService({ responses: [from(() => proxyPort() + 1)] });
+    expect(await renderNow(around.svc, 'https://good.example/')).toBeNull();
   });
 
   it('KEEPS a render whose peers are all public', async () => {

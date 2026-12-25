@@ -37,6 +37,7 @@ import {
 import { AddressAutocomplete } from '@/components/ui/AddressAutocomplete';
 import { describeTimeZone, localTimeIn, timeZoneOptions } from '@/lib/time-zone-label';
 import { isCcOrgAdmin, useLastChange, useTenantChildren } from '@/hooks/use-settings-cc';
+import { SelectInput } from '../shell/kit';
 import { SettingsPageFrame } from '../shell/SettingsPageFrame';
 import {
   ContextModule, EditorHead, EditorSection, EditorSkeleton, ErrorSummary, PermissionDenied,
@@ -350,11 +351,10 @@ export function SettingsOrganizationPage() {
                 <label htmlFor="cc-org-timezone" className="block text-[12px] font-medium text-slate-600 mb-1">
                   {t('settings.cc.organization.timeZoneLabel')}
                 </label>
-                <select
+                <SelectInput
                   id="cc-org-timezone"
                   value={timezoneValue}
                   onChange={(e) => setTimezone(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
                 >
                   <option value="">
                     {tenant?.timeZoneAuto
@@ -364,7 +364,7 @@ export function SettingsOrganizationPage() {
                   {timeZoneOptions().map((zone) => (
                     <option key={zone} value={zone}>{zone}</option>
                   ))}
-                </select>
+                </SelectInput>
                 <p className="mt-1 text-[12px] text-slate-500">
                   {(() => {
                     const effective = timezoneValue || tenant?.timeZoneAuto || null;
@@ -391,7 +391,7 @@ export function SettingsOrganizationPage() {
                 <label htmlFor="cc-org-vertical" className="block text-[12px] font-medium text-slate-600 mb-1">
                   {t('settings.cc.organization.industryLabel')}
                 </label>
-                <select
+                <SelectInput
                   id="cc-org-vertical"
                   value={vertical}
                   disabled={verticalBusy}
@@ -399,14 +399,13 @@ export function SettingsOrganizationPage() {
                     const next = e.target.value;
                     if (isVertical(next) && next !== vertical) setPendingVertical(next);
                   }}
-                  className="w-full min-h-[44px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
                 >
                   {/* QSR and RESTAURANT read identically in the picker; the
                       full-service entry stays hidden unless already selected. */}
                   {VERTICALS.filter((v) => v !== 'RESTAURANT' || vertical === 'RESTAURANT').map((v) => (
                     <option key={v} value={v}>{localizedVerticalIndustry(locale, v)}</option>
                   ))}
-                </select>
+                </SelectInput>
               </div>
             </div>
             {verticalError && (

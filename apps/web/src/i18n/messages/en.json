@@ -9685,6 +9685,10 @@
       "adOverlayLabel": "Allow ad overlay"
     }
   },
+  "googleSlides": {
+    "title": "This Google Slides deck can't be shown",
+    "hint": "It isn't shared or published, or the link is wrong. In Google Slides, choose Share, then “Anyone with the link”."
+  },
   "scheduledRestart": {
     "menuItem": "Scheduled restart…",
     "title": "Scheduled restart",

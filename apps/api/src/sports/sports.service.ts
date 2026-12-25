@@ -3890,6 +3890,8 @@ export class SportsService {
       'position', 'pos', 'photo', 'photourl', 'photo_url',
       'opt_out', 'optout', 'opt-out', 'directory_opt_out', 'directoryoptout',
     ]);
+    /** The name each column's stat is shown by; empty for a column that is not a stat. */
+    const statNames = header.map((h) => (h && !FIELD.has(h) ? h.toUpperCase() : ''));
 
     const [homeCount, awayCount] = await Promise.all([
       this.prisma.client.rosterPlayer.count({ where: { gameId, team: 'home' } }),
@@ -3903,11 +3905,10 @@ export class SportsService {
       const name = this.cleanText(cells[nameIdx], 80);
       if (!name) continue;
       const team = this.cleanTeam(teamIdx >= 0 ? cells[teamIdx] : 'home');
+      // The row's own cells, not every column: a short row costs what it is long.
       const stats: Record<string, string> = {};
-      header.forEach((h, i) => {
-        if (!h || FIELD.has(h)) return;
-        const val = String(cells[i] ?? '').trim();
-        if (val) stats[h.toUpperCase()] = val;
+      cells.forEach((cell, i) => {
+        if (cell && statNames[i]) stats[statNames[i]] = cell;
       });
       rows.push({
         tenantId,
@@ -3933,7 +3934,7 @@ export class SportsService {
         home: rows.filter((r) => r.team === 'home').length,
         away: rows.filter((r) => r.team === 'away').length,
         directoryOptOuts: rows.filter((r) => r.directoryOptOut === true).length,
-        statColumns: header.filter((h) => h && !FIELD.has(h)).map((h) => h.toUpperCase()),
+        statColumns: statNames.filter(Boolean),
       });
     });
 

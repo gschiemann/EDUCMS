@@ -16,6 +16,8 @@
  *                 by the owner's company, ARC — no card) | COMP (free).
  */
 
+import { trimEndOf } from '../common/linear-text';
+
 export const BILLING_MODES = ['CARD', 'INVOICE', 'PURCHASE_ORDER', 'COMP'] as const;
 export type BillingMode = (typeof BILLING_MODES)[number];
 
@@ -663,7 +665,7 @@ const SUSPENSION_EXEMPT_PREFIXES = [
 const SUSPENSION_EXEMPT_EXACT = ['/api/v1/users/me', '/api/v1/license/me', '/api/v1/license/current'];
 
 export function isSuspensionExemptPath(path: string): boolean {
-  const p = (path || '').split('?')[0].replace(/\/+$/, '') || '/';
+  const p = trimEndOf((path || '').split('?')[0], '/') || '/';
   if (SUSPENSION_EXEMPT_EXACT.includes(p)) return true;
   return SUSPENSION_EXEMPT_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`));
 }

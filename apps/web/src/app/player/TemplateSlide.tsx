@@ -24,6 +24,7 @@ import { withDefaultTimeZone } from './screenTimeZone';
 import { templateSlideZones } from './templateSlideRules';
 import { templateBackground } from '@/lib/template-background';
 import { templateBrandVars } from '@/lib/template-brand';
+import { OnGlassProvider } from '@/components/widgets/render-surface';
 import { buildTextStyleRules, buildFieldOnlyStyleRules, textBoxRadius } from '@/components/widgets/text-style-contract';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
 import { cssStringValue } from '@/components/template-builder/css-string-value';
@@ -167,13 +168,15 @@ export function TemplateSlide({
             >
               {css ? <style>{css}</style> : null}
               <Suspense fallback={null}>
-                <LazyPlayerZoneWidget
-                  zoneId={String(zone.id)}
-                  widgetType={String(zone.widgetType)}
-                  config={withDefaultTimeZone(cfg, screenTimeZone)}
-                  width={zone.width}
-                  height={zone.height}
-                />
+                <OnGlassProvider value={active}>
+                  <LazyPlayerZoneWidget
+                    zoneId={String(zone.id)}
+                    widgetType={String(zone.widgetType)}
+                    config={withDefaultTimeZone(cfg, screenTimeZone)}
+                    width={zone.width}
+                    height={zone.height}
+                  />
+                </OnGlassProvider>
               </Suspense>
             </div>
           );
