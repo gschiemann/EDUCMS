@@ -132,6 +132,9 @@ export const SUPERSEDED_PRESET_IDS: ReadonlySet<string> = new Set<string>([
   'qsr-brunch-spot',
   'qsr-food-truck',
   'qsr-fine-dining-wine',
+  // 2026-12-24 — a door panel that confirms bookings it never saves and runs
+  // a sped-up demo clock. Boards already made from it are unaffected.
+  'preset-kiosk-office-room',
   // The only Seasonal retail board; retired for the same reason. Restoring it
   // (or commissioning an HTML successor) is an open catalogue decision.
   'retail-holiday-seasonal',

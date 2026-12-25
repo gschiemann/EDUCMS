@@ -1345,7 +1345,7 @@ window.CLUB = {
       '<section class="gy-dash">' +
         '<div class="gy-occ">' +
           '<div class="gy-occ__ring" style="--p:' + pct + '"><div class="gy-occ__inner"><div class="gy-occ__pct">' + pct + '<span>%</span></div><div class="t-sm dim">full now</div></div></div>' +
-          '<div class="gy-occ__b"><div class="eyebrow" style="color:var(--accent)">Live club occupancy</div>' +
+          '<div class="gy-occ__b"><div class="eyebrow" style="color:var(--accent)">Club occupancy · sample</div>' +
             '<div class="t-h1" data-field="home.occ.label">' + occ.label + '</div><div class="t-body dim" data-field="home.occ.trend">' + occ.current + ' of ' + occ.capacity + ' in the building · ' + occ.trend + '</div>' +
             '<div class="gy-heatwrap">' + heat + '</div></div>' +
         '</div>' +
@@ -1388,15 +1388,15 @@ window.CLUB = {
       '<div class="gy-scan"><div class="gy-scan__ring"><div class="gy-scan__core">' + icon('touch') + '</div></div>' +
         '<div class="gy-scan__pulse"></div></div>' +
       '<h1 class="t-xl" style="margin-top:var(--s-5)">Scan your member band</h1>' +
-      '<p class="t-h3 dim" style="font-weight:400;max-width:34ch">Hold your wristband or phone to the reader below the screen, or tap to simulate.</p>' +
-      '<button class="btn btn--primary btn--lg" style="margin-top:var(--s-4)" data-act="simcheck">' + icon('check', { sw: 2.4 }) + ' Simulate check-in</button>' +
+      '<p class="t-h3 dim" style="font-weight:400;max-width:34ch">Check in at the front desk. This screen shows a sample welcome.</p>' +
+      '<button class="btn btn--primary btn--lg" style="margin-top:var(--s-4)" data-act="simcheck">' + icon('check', { sw: 2.4 }) + ' Preview welcome</button>' +
     '</div>';
   }
   function checkedIn() {
     var m = D.member;
     return '<div class="gy-checkin">' +
       '<div class="gy-done__ic">' + icon('check', { sw: 2.6 }) + '</div>' +
-      '<h1 class="t-mega" style="margin:var(--s-3) 0 0">You\u2019re in.</h1>' +
+      '<h1 class="t-mega" style="margin:var(--s-3) 0 0">Welcome.</h1>' +
       '<p class="t-h3 dim" style="font-weight:400">' + icon('flame') + ' ' + (m.streak + 1) + '-day streak · ' + m.nextReward + '</p>' +
       '<div class="gy-checkedrow">' +
         '<button class="btn btn--lg" data-go="classes">' + icon('calendar') + ' Book a class</button>' +
@@ -1553,10 +1553,10 @@ window.CLUB = {
         var g = Kiosk.$('#gy-classes'); if (g) g.innerHTML = classList();
       } else if (name === 'reserve') {
         var c = classById(data.id);
-        Kiosk.sheet(confirmSheet(c.spots === 0 ? 'Added to waitlist' : 'Spot reserved', c.name + ' · ' + c.time + ' with ' + c.coach, 'Scan your member band at the studio door to check in.'), { maxw: '100vmin' });
+        Kiosk.sheet(confirmSheet('Sample only', c.name + ' · ' + c.time + ' with ' + c.coach, 'Nothing was booked. Ask the front desk to reserve your spot.'), { maxw: '100vmin' });
       } else if (name === 'book') {
         var t = trainerById(data.id);
-        Kiosk.sheet(confirmSheet('Session requested', t.name + ' · ' + t.specialty, 'The front desk will confirm your 1:1 time by text shortly.'), { maxw: '100vmin' });
+        Kiosk.sheet(confirmSheet('Sample only', t.name + ' · ' + t.specialty, 'No request was sent. Ask the front desk for a 1:1 time.'), { maxw: '100vmin' });
       } else if (name === 'zone') {
         Kiosk.toast('Routing to ' + data.name, { icon: 'pin' });
       } else if (name === 'simcheck') {
@@ -1567,10 +1567,10 @@ window.CLUB = {
         Kiosk.home();
       } else if (name === 'bookrec') {
         var r = D.recovery.filter(function (x) { return x.id === data.id; })[0];
-        Kiosk.sheet(confirmSheet('Recovery reserved', r.name + ' · ' + r.len, r.slot + ' — head to the Recovery Suite and scan in at the door.'), { maxw: '100vmin' });
+        Kiosk.sheet(confirmSheet('Sample only', r.name + ' · ' + r.len, 'Nothing was reserved. Ask the front desk for a time.'), { maxw: '100vmin' });
       } else if (name === 'buypass') {
         var p = D.dayPasses.filter(function (x) { return x.id === data.id; })[0];
-        Kiosk.sheet(confirmSheet(p.name + ' · ' + p.price, 'Pay at the front desk or tap to add to your tab', 'Your locker code and guest QR will print at the desk.'), { maxw: '100vmin' });
+        Kiosk.sheet(confirmSheet(p.name + ' · ' + p.price, 'Pay at the front desk or tap to add to your tab', 'Nothing was bought on this screen. Ask the front desk for your pass.'), { maxw: '100vmin' });
       }
     }
   });

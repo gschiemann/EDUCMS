@@ -590,9 +590,10 @@ function liftBrandHide(styles: Record<string, unknown>, key: string): boolean {
 
 /**
  * The nested copy of a dotted key (`cfg.school.name` for 'school.name'), or
- * undefined. BuilderZone's inline edit (setByPath, 2026-05-03 to 2026-10-27)
- * saved MS dotted fields nested, where pick() — which reads the FLAT key —
- * never sees them; the shadow still records what the operator meant.
+ * undefined. BuilderZone's inline edit (setByPath, from 2026-05-03) saved MS
+ * dotted fields nested, while pick() reads the FLAT key. The web now draws the
+ * nested value when there is no flat one (widgets/scene-field-keys.ts), so it
+ * is what the operator wrote.
  */
 function nestedShadow(cfg: Record<string, unknown>, key: string): unknown {
   if (!key.includes('.')) return undefined;

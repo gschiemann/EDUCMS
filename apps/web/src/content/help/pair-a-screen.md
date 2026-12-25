@@ -1,7 +1,7 @@
 ---
 title: How to pair a new screen
 category: Screens
-updated: 2026-11-30
+updated: 2026-12-24
 excerpt: Turn a supported Android display, media player or LED controller, or a Chromebook or PC browser, into a VenueOS display in a few minutes.
 ---
 
@@ -49,7 +49,7 @@ A screen that stops checking in shows as **Offline** in the dashboard.
 
 ## Rotating displays (portrait mode)
 
-Some displays are mounted in portrait orientation. In the screen's detail page, set **Orientation** to `portrait` and pick a portrait-first template. The player rotates the viewport automatically — you don't need to change anything at the OS level.
+Some displays are mounted in portrait orientation. **Auto** is the default and is right for almost every screen: the player works out which way the panel faces. If it doesn't, open the screen on the **Screens** page and, under **Which way it faces**, choose **Portrait**. Pick a portrait-first template to match.
 
 ## Kiosk mode tips
 
@@ -78,4 +78,4 @@ Notes for IT:
 - **Code doesn't work**: Read the code that is on the screen right now and enter that one — the code can change when the player restarts or registers again.
 - **Treat a visible code like a key**: a pairing code does not expire on a timer; it stays valid until the screen is paired. Pair a new screen soon after you switch it on, and do not leave an unpaired screen showing its code in a public place.
 - **Screen shows "Unpaired" or sits on "Connecting…"**: a firewall or content filter is almost always blocking one of the hosts listed under [Network requirements for IT](#network-requirements-for-it). Allowing only `venue-os.app` is not enough.
-- **Screen is blank**: No schedule applies right now. Assign a default template from the screen's detail page.
+- **Screen is blank**: No schedule applies right now. Publish a playlist to the screen from the **Playlists** page, or check that playlist's days and times.
