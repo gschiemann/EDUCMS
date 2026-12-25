@@ -190,6 +190,58 @@ describe('SupportAccessSettings (customer Settings page)', () => {
   });
 });
 
+// 2026-12-25 — people who do not decide get the short answer: the same shape,
+// with the lists empty and a grant that says only its kind, who asked and until
+// when (`briefGrant`, apps/api/src/support-access/support-access.policy.ts).
+describe('SupportAccessSettings for a location admin', () => {
+  const brief = (over: Partial<SupportGrant> = {}): SupportGrant => grant({
+    reason: null, note: null, scopeTenantIds: [], requestedDurationMinutes: null, decidedByEmail: null, revokedByEmail: null,
+    createdAt: null, decidedAt: null, startsAt: null, revokedAt: null, ...over,
+  });
+  const short = (over: Partial<SupportAccessState> = {}): SupportAccessState => ({ ...empty(), locations: [], canDecide: false, ...over });
+  beforeEach(() => { role = 'SCHOOL_ADMIN'; });
+
+  it('an open access says how and until when, and shows no row it has no data for', async () => {
+    mine = short({ active: brief() });
+    wrap(<SupportAccessSettings />);
+    const card = await screen.findByTestId('support-access-active');
+    expect(card.textContent).toMatch(/Until/);
+    expect(card.textContent).toMatch(/Requested by VenueOS, approved by you/);
+    expect(card.textContent).not.toMatch(/Scope|Whole organization|Reason/);
+    expect(within(card).queryByRole('button')).toBeNull();
+  });
+
+  it('an open request says who asks and who decides, without empty rows', async () => {
+    mine = short({ pending: [brief({ status: 'REQUESTED', active: false, expiresAt: null })] });
+    wrap(<SupportAccessSettings />);
+    const card = await screen.findByTestId('support-access-pending');
+    expect(card.textContent).toMatch(/VenueOS \(greg@venueos\.test\) is asking for support access/);
+    expect(card.textContent).toMatch(/administrator of your organization/);
+    expect(card.textContent).not.toMatch(/Scope|Whole organization|Reason|Requested for|Asked on|—/);
+  });
+
+  it('does not say "never had access" when the history is simply not in the answer', async () => {
+    mine = short();
+    wrap(<SupportAccessSettings />);
+    await screen.findByText('VenueOS does not have access');
+    expect(screen.queryByText('History')).toBeNull();
+    expect(screen.queryByText(/has never had access/)).toBeNull();
+  });
+
+  it('those who decide, and VenueOS itself, keep the scope and the history', async () => {
+    for (const who of [{ as: 'DISTRICT_ADMIN', canDecide: true }, { as: 'SUPER_ADMIN', canDecide: false }]) {
+      role = who.as;
+      mine = { ...empty(), canDecide: who.canDecide, active: grant({ scopeTenantIds: ['loc-1'] }), history: [grant({ scopeTenantIds: ['loc-1'] })] };
+      wrap(<SupportAccessSettings />);
+      const card = await screen.findByTestId('support-access-active');
+      expect(card.textContent).toMatch(/Scope.*North/);
+      expect(card.textContent).toMatch(/Looping video/);
+      expect(screen.getByText('History')).toBeInTheDocument();
+      cleanup();
+    }
+  });
+});
+
 describe('SupportAccessCard (customer console)', () => {
   it('with no access: sends a request with reason, duration and scope; a reason is required', async () => {
     wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
