@@ -26,13 +26,13 @@ intended policy, not an automated job that exists today — those are tracked in
 
 | Data | Model / store | Retention | Deletion mechanism |
 |---|---|---|---|
-| Operator account (name/email/phone) | `User` (`schema.prisma:357`) | Life of the relationship | Operator-initiated delete via `users.controller.ts`; cascades to owned rows |
-| Password hash (Argon2id) | `User.passwordHash` | With the account | Deleted with the user row |
-| MFA TOTP secret (AES-encrypted) | `User.mfaTotpSecret` | With the account / until MFA disabled | Cleared on MFA disable; deleted with user |
-| MFA backup codes (Argon2id hashes) | `User.mfaBackupCodes` | Until consumed / re-generated | Single-use removal on consume |
-| Password-reset token | `PasswordResetToken` (`expiresAt` `schema.prisma:455`) | Short-lived | **(enforced)** auto-expires via `expiresAt`; single-use |
+| Operator account (name/email/phone) | `User` | Life of the relationship; the name stays after removal | Operator-initiated removal via `users.controller.ts`. The row is **kept** and marked `deletedAt`: the sign-in email is replaced and the phone number cleared; the name, role and organisation stay, so the audit log and the alert history still say who acted (§4) |
+| Password hash (Argon2id) | `User.passwordHash` | With the account | Replaced by an unusable value when the person is removed |
+| MFA TOTP secret (AES-encrypted) | `User.mfaTotpSecret` | With the account / until MFA disabled | Cleared on MFA disable and when the person is removed |
+| MFA backup codes (Argon2id hashes) | `User.mfaBackupCodes` | Until consumed / re-generated | Single-use removal on consume; cleared when the person is removed |
+| Password-reset token | `PasswordResetToken` (`expiresAt`) | Short-lived | **(enforced)** auto-expires via `expiresAt`; single-use; expired at once when the sign-in email or password changes and when the person is removed |
 | User-invite token | `UserInvite` (`expiresAt` `schema.prisma:503`) | Short-lived | **(enforced)** `expiresAt`; consumed on accept |
-| Passkey (WebAuthn) | `Passkey` (`schema.prisma:479`) | Until user removes it | User-initiated delete |
+| Passkey (WebAuthn) | `Passkey` | Until user removes it | User-initiated delete; deleted when the person is removed |
 | JWT (user, 1 h / 30 d remember-me) | stateless + Redis revocation set | TTL-bounded | **(enforced)** expiry; logout SADDs to `jwt_revoked_list` (`jwt-auth.guard.ts:100`) |
 | Tenant / org profile + branding | `Tenant`, `TenantBranding` | Life of the tenant | Tenant purge via `tenants.controller.ts` (cascades) |
 | Integration OAuth tokens (encrypted) | `*ProviderConnection`, `TenantSSOConfig` | Until disconnect | **(enforced)** disconnect purges the token; cascades on tenant delete |
@@ -63,10 +63,21 @@ intended policy, not an automated job that exists today — those are tracked in
 
 ## 4. Deletion & data-subject (DSAR) path
 
-**Operator account deletion (available today):**
-1. Admin deletes the user via the dashboard → `users.controller.ts` delete path.
-2. Owned/authored rows cascade or are reassigned per FK rules.
-3. The deletion itself is written to `AuditLog` (which remains immutable).
+**Operator account deletion (available today; checked against the code on 2026-12-25):**
+1. Admin removes the person via the dashboard → `users.controller.ts` delete path.
+2. One transaction writes the removal to `AuditLog` (which remains immutable) and
+   applies `apps/api/src/users/retire-account.ts`: the row is marked `deletedAt`,
+   the sign-in email replaced, the phone number, authenticator secret, backup codes
+   and passkeys cleared, the password hash replaced by an unusable value, and open
+   password-reset links expired. The account can no longer sign in.
+3. The row itself stays, with the person's **name**, role and organisation, because
+   the audit log and the alert history point at it. What the person made (assets,
+   templates, playlists, submissions) stays with the organisation.
+4. The email address also stays in the audit rows about the person, on the
+   invitation they were sent and in the email log (§2).
+
+An invitation that expired without being accepted is retired by the same function when
+another organisation invites that address (`onboarding/lapsed-invitation.ts`).
 
 **Full tenant purge (available today):**
 1. SUPER_ADMIN deletes the tenant via `tenants.controller.ts`.
@@ -76,8 +87,9 @@ intended policy, not an automated job that exists today — those are tracked in
 **DSAR request (operator personal data):**
 - A district can request export/deletion of a named operator's personal data.
   Today this is a **manual, support-assisted** flow (export the `User` row +
-  authored content references; then delete as above). **(policy target:** a
-  self-serve export + a documented SLA — §5.)
+  authored content references; then delete as above, which leaves the name and the
+  records listed there). **(policy target:** a self-serve export + a documented
+  SLA — §5.)
 
 **What CANNOT be deleted by design:** `AuditLog` rows. Forensic integrity
 outranks convenience; a legitimate retention purge must be a deliberate

@@ -44,6 +44,7 @@ import {
   emailOwnershipProofRequired,
 } from '../auth/setup-email-verification';
 import { claimEmailCodeAttempt, spendEmailCode } from '../auth/email-code-claim';
+import { expireResetLinks } from '../auth/password-reset-links';
 import {
   SETUP_LINK_TTL_MS,
   generateSetupLinkToken,
@@ -51,7 +52,14 @@ import {
   setupLinkState,
   setupLinkUrl,
 } from '../auth/account-setup-link';
-import { loadManageableTarget, manageableTenantIds, type ManageableTarget } from './manageable-target';
+import {
+  USER_HAS_OTHER_LOCATIONS,
+  assertNoOtherLocations,
+  loadManageableTarget,
+  manageableTenantIds,
+  peopleWithOtherLocations,
+  type ManageableTarget,
+} from './manageable-target';
 
 /** Same bounded shape every credential endpoint validates (EmailString). */
 function normalizeNewEmail(raw: unknown): string {
@@ -87,6 +95,9 @@ type Actor = { id: string; email: string; firstName: string | null; lastName: st
  * wrong password is 403, never 401 (the dashboard signs the operator out on
  * any 401). Separate from UsersController so that controller's constructor —
  * which a dozen specs build positionally — does not change.
+ *
+ * A person who can also use ANOTHER location is an organisation admin's to
+ * change here, not a location admin's (`assertNoOtherLocations`).
  */
 @Controller('api/v1/users')
 @UseGuards(JwtAuthGuard, RbacGuard)
@@ -140,12 +151,26 @@ export class AccountAdminController {
     return actor as Actor;
   }
 
+  /**
+   * The account this caller may act on here: in scope, below their rank and —
+   * for a location admin — with no access to another location. Every route in
+   * this controller either changes the sign-in address or hands out a way in,
+   * so all of them resolve their target through this. Refusals are audited.
+   */
   private async target(req: any, id: string, action: string): Promise<ManageableTarget> {
     try {
-      return await loadManageableTarget(this.prisma.client, req, id, { notFoundOnScopeMiss: true });
+      const target = await loadManageableTarget(this.prisma.client, req, id, { notFoundOnScopeMiss: true });
+      await assertNoOtherLocations(this.prisma.client, req?.user, target.id);
+      return target;
     } catch (e: any) {
       const status = typeof e?.getStatus === 'function' ? e.getStatus() : 0;
-      await this.auditDenied(req, action, id, status === HttpStatus.NOT_FOUND ? 'not_found_or_out_of_scope' : 'rank_or_self');
+      const reason =
+        status === HttpStatus.NOT_FOUND
+          ? 'not_found_or_out_of_scope'
+          : e?.response?.code === USER_HAS_OTHER_LOCATIONS
+            ? 'has_other_locations'
+            : 'rank_or_self';
+      await this.auditDenied(req, action, id, reason);
       throw e;
     }
   }
@@ -362,6 +387,7 @@ export class AccountAdminController {
         if (codeRowId && !(await spendEmailCode(tx, codeRowId))) {
           throw new BadRequestException({ code: 'USER_EMAIL_CODE_INVALID', message: "That code isn't right." });
         }
+        await expireResetLinks(tx, target.id); // they went to the old address
         // Compare-and-set on the OLD address: two admins changing the same
         // account at once cannot both "win" with different stories.
         const cnt = await tx.user.updateMany({
@@ -454,6 +480,7 @@ export class AccountAdminController {
           expiresAt,
         },
       });
+      await expireResetLinks(tx, target.id);
       const retired = await tx.user.updateMany({
         where: { id: target.id, tenantId: target.tenantId, mustSetupCredentials: true },
         data: { passwordHash: retiredHash },
@@ -504,8 +531,9 @@ export class AccountAdminController {
 
   /**
    * The accounts in scope that still owe first-login setup, newest link state
-   * included. Rank-filtered exactly like the per-account gate, so the list
-   * never offers an account the generate route would refuse.
+   * included. Filtered exactly like the per-account gate (rank, and for a
+   * location admin nobody with access to another location), so the list never
+   * offers an account the generate route would refuse.
    */
   private async pendingAccounts(req: any) {
     const tenantIds = await manageableTenantIds(this.prisma.client, req);
@@ -534,8 +562,12 @@ export class AccountAdminController {
     });
     const callerId: string = req?.user?.id;
     const callerRole: string = req?.user?.role;
-    return (rows as any[])
-      .filter((r) => r.id !== callerId && (ASSIGNABLE_ROLES_BY_CALLER[callerRole] ?? []).includes(r.role))
+    const belowMe = (rows as any[]).filter(
+      (r) => r.id !== callerId && (ASSIGNABLE_ROLES_BY_CALLER[callerRole] ?? []).includes(r.role),
+    );
+    const elsewhere = await peopleWithOtherLocations(this.prisma.client, req?.user, belowMe.map((r) => r.id));
+    return belowMe
+      .filter((r) => !elsewhere.has(r.id))
       .map((r) => {
         const newest = r.setupLinks?.[0] ?? null;
         return {
@@ -565,8 +597,8 @@ export class AccountAdminController {
    * POST /users/setup-links/bulk — a fresh link for EVERY account in scope
    * that still owes setup (this organisation and its locations), for the
    * dashboard's CSV download. Each account goes through the same per-account
-   * issue as the single route; one that cannot have a link is reported, not
-   * fatal. Every previous link for those accounts stops working.
+   * checks and issue as the single route; one that cannot have a link is
+   * reported, not fatal. Every previous link for those accounts stops working.
    */
   @Post('setup-links/bulk')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
@@ -580,6 +612,7 @@ export class AccountAdminController {
     for (const a of candidates) {
       try {
         const target = await loadManageableTarget(this.prisma.client, req, a.id, { notFoundOnScopeMiss: true });
+        await assertNoOtherLocations(this.prisma.client, req?.user, target.id);
         const link = await this.issueSetupLink(req, actor.id, target);
         links.push({
           userId: a.id,

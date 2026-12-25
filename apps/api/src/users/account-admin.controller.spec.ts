@@ -20,6 +20,10 @@
  *     moment a link exists; older links are revoked; sessions end; audited;
  *   - accounts that finished setup, hold a factor, or are out of scope refused;
  *   - the bulk export issues one per pending account in the org subtree.
+ *
+ *  BOTH
+ *   - a person with access to another location is an organisation admin's to
+ *     change, not a location admin's (last describe).
  */
 import { ConflictException } from '@nestjs/common';
 import * as argon2 from 'argon2';
@@ -64,12 +68,15 @@ function matches(row: Row, where: any): boolean {
       if (!(row[k] < (v as any).lt)) return false;
     } else if (typeof v === 'object' && v && 'gte' in (v as any)) {
       if (!(row[k] >= (v as any).gte)) return false;
+    } else if (typeof v === 'object' && v && 'not' in (v as any)) {
+      if (row[k] === (v as any).not) return false;
     } else if (row[k] !== v) return false;
   }
   return true;
 }
 
-function harness(opts: { users: Row[]; deliverable?: boolean; codes?: Row[] }) {
+/** `grants` = rows of `user_location_access` (a person's OTHER locations). */
+function harness(opts: { users: Row[]; deliverable?: boolean; codes?: Row[]; grants?: Row[] }) {
   const users = opts.users;
   const links: Row[] = [];
   const codes: Row[] = opts.codes ?? [];
@@ -140,13 +147,18 @@ function harness(opts: { users: Row[]; deliverable?: boolean; codes?: Row[] }) {
     }),
   };
   const auditStore = { create: jest.fn(async ({ data }: any) => { audits.push(data); return data; }) };
-  const tx = { user: userStore, accountSetupLink: linkStore, auditLog: auditStore, mfaEmailCode: codeStore };
+  // What happens to reset links is walked in onboarding/account-flows.spec.ts; nobody here has one.
+  const resetStore = { updateMany: jest.fn(async () => ({ count: 0 })) };
+  const tx = { user: userStore, accountSetupLink: linkStore, auditLog: auditStore, mfaEmailCode: codeStore, passwordResetToken: resetStore };
   const prisma: any = {
     client: {
       user: userStore,
       accountSetupLink: linkStore,
       mfaEmailCode: codeStore,
       auditLog: auditStore,
+      userLocationAccess: {
+        findMany: jest.fn(async ({ where }: any) => (opts.grants ?? []).filter((g) => matches(g, where))),
+      },
       tenant: {
         findUnique: jest.fn(async ({ where }: any) => TENANTS[where.id] ?? null),
         findMany: jest.fn(async ({ where }: any) => Object.values(TENANTS).filter((t) => t.parentId === where.parentId)),
@@ -164,7 +176,7 @@ function harness(opts: { users: Row[]; deliverable?: boolean; codes?: Row[] }) {
   };
   const auth: any = { hashPassword: jest.fn(async () => '$argon2id$retired-random') };
   const controller = new AccountAdminController(prisma, redis, sessions, email, auth);
-  return { controller, users, links, codes, audits, sent, redis, sessions, email };
+  return { controller, users, links, codes, audits, sent, redis, sessions, email, resetStore };
 }
 
 const superAdmin = (): Row => ({ id: 'sa', email: 'greg@venueos.test', role: AppRole.SUPER_ADMIN, tenantId: 'platform', status: 'ACTIVE', deletedAt: null, passwordHash: ACTOR_HASH, mustSetupCredentials: false });
@@ -380,5 +392,106 @@ describe('setup links — list and bulk CSV export for an organisation', () => {
     const h = harness({ users: [actor, starter('s-tulsa', 'tulsa')] });
     await expect(h.controller.bulkSetupLinks(reqAs(actor), { password: 'wrong' })).rejects.toMatchObject({ status: 403 });
     expect(h.links).toHaveLength(0);
+  });
+});
+
+// 2026-12-25 — one account, one sign-in and one role in EVERY location a person
+// can use. Whoever answers for one location does not change how such a person
+// signs in; whoever answers for the organisation does.
+describe('a person with access to another location is an organisation admin\'s to change', () => {
+  const tulsaAdmin = () => branchManager({ id: 'tulsa-admin', email: 'lead@riot.test', passwordHash: ACTOR_HASH });
+  const pat = (over: Row = {}) => branchManager({ id: 'pat', email: 'pat@riot.test', role: AppRole.CONTRIBUTOR, ...over });
+  const patWaiting = (over: Row = {}) => starter('pat', 'tulsa', { email: 'pat@riot.test', role: AppRole.CONTRIBUTOR, ...over });
+  const alsoInHouston = [{ userId: 'pat', tenantId: 'houston' }];
+  const refused = {
+    status: 403,
+    response: { code: 'USER_HAS_OTHER_LOCATIONS', message: expect.stringMatching(/another location.*Ask an organization admin/) },
+  };
+  const deniedReasons = (h: ReturnType<typeof harness>) => h.audits.filter((a) => a.action.endsWith('_DENIED')).map((a) => JSON.parse(a.details).reason);
+
+  it('a location admin is refused at both steps of an email change: no code is sent, nothing changes, the refusal is audited', async () => {
+    const actor = tulsaAdmin();
+    const h = harness({ users: [actor, pat()], grants: alsoInHouston });
+    const change = { email: 'new@riot.test', password: PW };
+    await expect(h.controller.sendEmailChangeCode(reqAs(actor), 'pat', change)).rejects.toMatchObject(refused);
+    await expect(h.controller.changeEmail(reqAs(actor), 'pat', { ...change, code: '123456' })).rejects.toMatchObject(refused);
+    expect(h.resetStore.updateMany).not.toHaveBeenCalled();
+    expect(h.sent).toHaveLength(0);
+    expect(h.codes).toHaveLength(0);
+    expect(h.users[1].email).toBe('pat@riot.test');
+    expect(h.redis.markUserTokensInvalid).not.toHaveBeenCalled();
+    expect(deniedReasons(h)).toEqual(['has_other_locations', 'has_other_locations']);
+  });
+
+  it('…and for a one-time setup link: no link exists afterwards and the password is untouched', async () => {
+    const actor = tulsaAdmin();
+    const h = harness({ users: [actor, patWaiting()], grants: alsoInHouston });
+    await expect(h.controller.createSetupLink(reqAs(actor), 'pat', { password: PW })).rejects.toMatchObject(refused);
+    expect(h.links).toHaveLength(0);
+    expect(h.users[1].passwordHash).toBe(STARTER_HASH);
+    expect(deniedReasons(h)).toEqual(['has_other_locations']);
+  });
+
+  it('…and in bulk: that person is not in the list and gets no link; everyone else does', async () => {
+    const actor = tulsaAdmin();
+    const h = harness({ users: [actor, patWaiting(), patWaiting({ id: 'sam', email: 'sam@riot.test' })], grants: alsoInHouston });
+    const list = await h.controller.listSetupLinks(reqAs(actor));
+    expect(list.accounts.map((a: any) => a.id)).toEqual(['sam']);
+    const out = await h.controller.bulkSetupLinks(reqAs(actor), { password: PW });
+    expect(out.links.map((l: any) => l.userId)).toEqual(['sam']);
+    expect(out.skipped).toEqual([]);
+    expect(h.links.map((l) => l.userId)).toEqual(['sam']);
+  });
+
+  it('access given between the list and the link is respected: the person is skipped, not fatal', async () => {
+    const actor = tulsaAdmin();
+    const grants: Row[] = [];
+    const h = harness({ users: [actor, patWaiting(), patWaiting({ id: 'sam', email: 'sam@riot.test' })], grants });
+    // The first read (the list) finds nothing; the organisation admin then adds Houston for Pat.
+    const store = (h.controller as any).prisma.client.userLocationAccess.findMany as jest.Mock;
+    store.mockImplementationOnce(async () => { grants.push(...alsoInHouston); return []; });
+    const out = await h.controller.bulkSetupLinks(reqAs(actor), { password: PW });
+    expect(out.links.map((l: any) => l.userId)).toEqual(['sam']);
+    expect(out.skipped).toEqual([{ email: 'pat@riot.test', code: 'USER_HAS_OTHER_LOCATIONS' }]);
+  });
+
+  it('an organisation admin and VenueOS staff do all of it for the same person', async () => {
+    for (const actor of [corpAdmin(), superAdmin()]) {
+      const direct = harness({ users: [actor, pat()], grants: alsoInHouston, deliverable: false });
+      await expect(direct.controller.changeEmail(reqAs(actor), 'pat', { email: 'new@riot.test', password: PW })).resolves.toMatchObject({ ok: true });
+      const code = harness({ users: [actor, pat()], grants: alsoInHouston });
+      await expect(code.controller.sendEmailChangeCode(reqAs(actor), 'pat', { email: 'new@riot.test', password: PW })).resolves.toMatchObject({ sent: true });
+      const link = harness({ users: [actor, patWaiting()], grants: alsoInHouston });
+      await expect(link.controller.createSetupLink(reqAs(actor), 'pat', { password: PW })).resolves.toMatchObject({ url: expect.any(String) });
+    }
+    const corp = corpAdmin();
+    const bulk = harness({ users: [corp, patWaiting()], grants: alsoInHouston });
+    expect((await bulk.controller.bulkSetupLinks(reqAs(corp), { password: PW })).links.map((l: any) => l.userId)).toEqual(['pat']);
+  });
+
+  it('nothing changes for a person with one location, or whose only extra row is the admin\'s own location', async () => {
+    for (const grants of [[], [{ userId: 'pat', tenantId: 'tulsa' }], [{ userId: 'someone-else', tenantId: 'houston' }]]) {
+      const actor = tulsaAdmin();
+      const h = harness({ users: [actor, pat()], grants, deliverable: false });
+      await expect(h.controller.changeEmail(reqAs(actor), 'pat', { email: 'new@riot.test', password: PW })).resolves.toMatchObject({ ok: true });
+      const l = harness({ users: [tulsaAdmin(), patWaiting()], grants });
+      await expect(l.controller.createSetupLink(reqAs(actor), 'pat', { password: PW })).resolves.toMatchObject({ url: expect.any(String) });
+    }
+  });
+
+  it('a location admin on the ROOT organisation manages its own people as before, but not one who was also given a location below it', async () => {
+    const actor = branchManager({ id: 'root-admin', email: 'front@riot.test', tenantId: 'corp', passwordHash: ACTOR_HASH });
+    const alone = harness({ users: [actor, pat({ tenantId: 'corp' })], deliverable: false });
+    await expect(alone.controller.changeEmail(reqAs(actor), 'pat', { email: 'new@riot.test', password: PW })).resolves.toMatchObject({ ok: true });
+    const shared = harness({ users: [actor, pat({ tenantId: 'corp' })], grants: [{ userId: 'pat', tenantId: 'tulsa' }], deliverable: false });
+    await expect(shared.controller.changeEmail(reqAs(actor), 'pat', { email: 'new@riot.test', password: PW })).rejects.toMatchObject(refused);
+  });
+
+  it('the password step-up still answers first', async () => {
+    const actor = tulsaAdmin();
+    const h = harness({ users: [actor, pat()], grants: alsoInHouston });
+    await expect(h.controller.changeEmail(reqAs(actor), 'pat', { email: 'new@riot.test', password: 'nope' }))
+      .rejects.toMatchObject({ response: { code: 'ACCOUNT_ADMIN_BAD_PASSWORD' } });
+    expect(deniedReasons(h)).toEqual(['bad_password']);
   });
 });

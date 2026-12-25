@@ -22,6 +22,8 @@
  *     for every role including SUPER_ADMIN against SUPER_ADMIN;
  *   - out of scope answers 404, never 403: this is the one lifecycle route
  *     whose target id gets GUESSED, so a 403 would be an existence oracle;
+ *   - a person with access to another location is an organisation admin's to
+ *     reset, not a location admin's;
  *   - the effect is ONE transaction — TOTP secret, verified stamp, backup
  *     codes and EVERY passkey — and it never touches the password;
  *   - both session stores are burned, so the device someone else is holding
@@ -112,6 +114,8 @@ function matches(row: UserRow, where: any): boolean {
 function makeDeps(
   rows: UserRow[],
   passkeys: Array<{ id: string; userId: string }> = [],
+  /** Rows of `user_location_access` (a person's OTHER locations). */
+  grants: Array<{ userId: string; tenantId: string }> = [],
 ) {
   const audits: any[] = [];
   const updates: any[] = [];
@@ -178,6 +182,15 @@ function makeDeps(
       tenant: {
         findUnique: jest.fn(
           async ({ where }: any) => TENANTS[where.id] ?? null,
+        ),
+      },
+      userLocationAccess: {
+        findMany: jest.fn(async ({ where }: any) =>
+          grants.filter(
+            (g) =>
+              where.userId.in.includes(g.userId) &&
+              g.tenantId !== where.tenantId.not,
+          ),
         ),
       },
       $transaction: jest.fn(async (cb: any) => cb(tx)),
@@ -729,6 +742,88 @@ describe('authority — the SAME gate PUT :id/disabled uses', () => {
       response: { code: 'USER_NOT_FOUND' },
     });
     expect(d.updates).toEqual([]);
+  });
+});
+
+// ───────────── a person with more than one location (2026-12-25) ─────────────
+
+// The factor protects the person's sign-in in EVERY location they can use, so
+// removing it is for whoever answers for the whole organisation.
+describe('a person with access to another location', () => {
+  const alsoElsewhere = [{ userId: 'u-target', tenantId: 'other-school' }];
+  const locationAdmin = () =>
+    actorRow({
+      id: 'a-school',
+      role: AppRole.SCHOOL_ADMIN,
+      tenantId: 'school',
+    });
+
+  it('a location admin is refused with a named 403: factors, passkeys and sessions untouched, and the refusal audited', async () => {
+    const actor = locationAdmin();
+    const target = targetRow({ tenantId: 'school' });
+    const d = makeDeps(
+      [actor, target],
+      [{ id: 'pk-1', userId: 'u-target' }],
+      alsoElsewhere,
+    );
+
+    await expect(
+      controllerFor(d).resetUserMfa(req(actor), 'u-target', body()),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'USER_HAS_OTHER_LOCATIONS' },
+    });
+    expect(d.updates).toEqual([]);
+    expect(d.deletedPasskeys).toEqual([]);
+    expect(target.mfaTotpSecret).toBe('sealed-secret-bytes');
+    expect(d.redis.markUserTokensInvalid).not.toHaveBeenCalled();
+    expect(
+      JSON.parse(
+        d.audits.find((a) => a.action === 'USER_MFA_RESET_DENIED')!.details,
+      ),
+    ).toMatchObject({ reasonClass: 'has_other_locations' });
+  });
+
+  it('a wrong password still answers first', async () => {
+    const actor = locationAdmin();
+    const d = makeDeps(
+      [actor, targetRow({ tenantId: 'school' })],
+      [],
+      alsoElsewhere,
+    );
+    await expect(
+      controllerFor(d).resetUserMfa(
+        req(actor),
+        'u-target',
+        body({ password: 'nope' }),
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'USER_MFA_RESET_BAD_PASSWORD' },
+    });
+  });
+
+  it('an organisation admin resets the same person, from their own organisation', async () => {
+    const actor = actorRow();
+    const target = targetRow({ tenantId: 'school' });
+    const d = makeDeps([actor, target], [], alsoElsewhere);
+    await expect(
+      controllerFor(d).resetUserMfa(req(actor), 'u-target', body()),
+    ).resolves.toMatchObject({ ok: true });
+    expect(target.mfaTotpSecret).toBeNull();
+  });
+
+  it('nothing changes for a location admin whose person has one location', async () => {
+    for (const grants of [[], [{ userId: 'u-target', tenantId: 'school' }]]) {
+      const actor = locationAdmin();
+      const d = makeDeps(
+        [actor, targetRow({ tenantId: 'school' })],
+        [],
+        grants,
+      );
+      await expect(
+        controllerFor(d).resetUserMfa(req(actor), 'u-target', body()),
+      ).resolves.toMatchObject({ ok: true });
+    }
   });
 });
 

@@ -134,6 +134,7 @@ describe('POST /auth/complete-setup — the two-step setup comes next, with no s
           ),
           update: jest.fn().mockResolvedValue({}),
         },
+        passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $transaction: jest.fn(async (fn: any) => fn(prisma.client)),
       },
     };

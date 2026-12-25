@@ -26,6 +26,7 @@ import { ZodValidationPipe } from '../security/zod-validation.pipe';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RedisService } from '../realtime/redis.service';
 import { LoginAttemptLimiter } from './login-attempt-limiter';
+import { expireResetLinks } from './password-reset-links';
 import { PrismaService } from '../prisma/prisma.service';
 import { SYSTEM_TENANT_ID, ensureSystemTenant } from '../security/system-tenant';
 import { clientIpFromRequest } from '../security/client-ip';
@@ -271,10 +272,13 @@ export class AuthController {
       });
     }
 
-    // 2. Rotate the hash.
+    // 2. Rotate the hash; reset links mailed before now stop working with it.
     const passwordHash = await this.authService.hashPassword(body.newPassword);
-    // ten-ok: identity SELF-update — only touches the authenticated principal's own row
-    await this.prisma.client.user.update({ where: { id: dbUser.id }, data: { passwordHash } });
+    await this.prisma.client.$transaction(async (tx) => {
+      await expireResetLinks(tx, dbUser.id);
+      // ten-ok: identity SELF-update — only touches the authenticated principal's own row
+      await tx.user.update({ where: { id: dbUser.id }, data: { passwordHash } });
+    });
 
     // 3. Kill every live session, then re-issue exactly one.
     //    `markUserTokensInvalid(userId, nowSec)` stores `nowSec + 1`; pinning
@@ -684,6 +688,7 @@ export class AuthController {
     try {
       await this.prisma.client.$transaction(async (tx: any) => {
         if (codeRowId && !(await spendEmailCode(tx, codeRowId))) throw setupCodeInvalid();
+        await expireResetLinks(tx, dbUser.id);
         // ten-ok: identity SELF-update — only touches the authenticated principal's own row
         await tx.user.update({
           where: { id: dbUser.id },
