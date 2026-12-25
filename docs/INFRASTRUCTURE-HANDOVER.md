@@ -419,8 +419,8 @@ intact for at least two weeks; after that, park it (§10, R1) — do not delete 
 
 ### 8.3 Move B — the web app (only if leaving Vercel)
 
-There is no web container today: no web Dockerfile, no `output: 'standalone'`. Leaving
-Vercel therefore starts with building one (§9, item 4). What the new home must reproduce:
+Build the web container as `docs/WEB-CONTAINER.md` describes (`apps/web/Dockerfile`); a host
+that runs Node 22 can also start it without a container. What the new home must reproduce:
 
 - the same hostname, `venue-os.app` — screens load `/player` from it, and passkeys and the
   service worker (`/sw-player.js`, scope `/player`) are bound to it;
@@ -503,7 +503,7 @@ operators are let back in, and keep the old database untouched and running until
 
 ## 9. Code changes a move needs first
 
-Items 3, 5 (the code), 6 and 9 (the tool) were done on 2026-12-24. The others are listed so
+Items 3, 4, 5 (the code), 6 and 9 (the tool) were done on 2026-12-24 and 25. The others are listed so
 they can be scoped: each touches a class of change that needs the owner's written go (and,
 for the player and the emergency path, a different vendor's review and an on-glass check).
 
@@ -512,7 +512,7 @@ for the player and the emergency path, a different vendor's review and an on-gla
 | 1 | Update the hardcoded production URLs in workflows and scripts (§5.4) to `api.venue-os.app`. | the old hostname stops answering | CI/CD definitions |
 | 2 | APK and web player: keep the Railway hostname in the allowlists for now; remove it only in a release that has reached the whole fleet, and only then let the name go (R1). | parking ends | player, release |
 | 3 | **Done.** Database TLS for a non-Supabase host: mount the CA file, or set `DATABASE_CA_PEM` (PEM or base64). The start script writes it to `/tmp/venueos/database-ca.pem`; name that path in `sslcert=`, with `sslaccept=strict`, in `DATABASE_URL` and `DIRECT_URL`. One CA, not a bundle. The connection still has to be proven on the new host's Linux. | move C | CI/CD, schema-adjacent |
-| 4 | A web container: `output: 'standalone'` and a Dockerfile, or a platform that runs `next start`; a build per environment. | move B | CI/CD |
+| 4 | **Done.** A web container: `apps/web/Dockerfile`, notes in `docs/WEB-CONTAINER.md`, one build per environment. GitHub Actions builds it, starts it and asks it for the main pages whenever the container changes (`.github/workflows/web-container.yml`). Not yet run behind a real proxy or in front of a real screen. | move B | CI/CD |
 | 5 | Storage. **If the new storage speaks the same REST dialect (§14.3 — the open-source storage server does; proven), the API needs no code change**: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are variables. What does need a release: the storage host is a constant in the APK (`SharedVideoPolicy.kt`) and in the web player (`nativeMediaHosts.ts`), and in the customer firewall page in three languages. **The code now accepts `storage.venue-os.app` beside today's host (PR #422); no player release carries it yet**, and the firewall page is still to do. Only if the receiving team insists on plain S3 with nothing in front: a storage interface (three clients, 28 importers), an S3 implementation and a replacement for the image transform (22 call sites) — weeks. | move D | player, release |
 | 6 | **Done.** `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `SKIP_MIGRATE`, the web app's and the renderer's settings are declared, and the check that catches an undeclared setting covers the API, the web app, the renderer and the start script. | any move (hygiene) | configuration |
 | 7 | The update check answers "up to date" when GitHub cannot be reached. Make it say "unknown". | a platform with restricted egress | fleet |
@@ -951,8 +951,9 @@ This is the whole list.
   override log, and the fix is a bench pass per hardware class.
 - **No backup of the files has been taken** (R7). The tool is ready; the first run and one
   test restore are still to do.
-- **The web app has no container image.** It runs on Vercel today and anywhere Node 22
-  runs `next start`; a team that deploys only containers needs a Dockerfile written (§9, item 4).
+- **The web app's container has not served a real screen.** It runs on Vercel today. The
+  image builds and starts in GitHub Actions; a real proxy, WebKit and a bench screen are
+  still to be checked (`docs/WEB-CONTAINER.md`).
 - **No first-administrator bootstrap** for an empty installation (§9, item 8) — irrelevant
   to this move, which carries the existing administrator.
 - Alert signing is symmetric; the next design (asymmetric, key held in a KMS) is written
