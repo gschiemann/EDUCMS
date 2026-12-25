@@ -33,6 +33,7 @@ import { cssStringValue } from './css-string-value';
 import { designSizeBodyStyle } from './canvas-scale';
 import { editorChromePx } from '@/components/widgets/editor-chrome';
 import { appZoneInfo } from '@/components/apps/app-zone';
+import { usesFlatFieldKeys } from '@/components/widgets/scene-field-keys';
 import { AppSetupCard } from '@/components/apps/AppSetupCard';
 import { zoneBackgroundFillsBox } from '@/components/widgets/zone-background';
 
@@ -310,15 +311,19 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
     // (./pending-field-commit.ts). The commit itself is still the one undo step.
     let commitNow: (() => void) | null = null;
     let unregisterPending: (() => void) | null = null;
+    // Scene widgets read the dotted key itself; everything else reads a
+    // nested path.
+    const patchFor = (root: Record<string, unknown>, value: string) =>
+      usesFlatFieldKeys(zone.widgetType) ? { [fieldKey]: value } : setByPath(root, fieldKey, value);
     beginInlineTextEdit(target, newValue => {
-      const patch = setByPath((zone.defaultConfig || {}) as Record<string, any>, fieldKey, newValue);
+      const patch = patchFor((zone.defaultConfig || {}) as Record<string, any>, newValue);
       onConfigChange(zone.id, patch);
     }, Infinity, {
       onStart: (commit) => { commitNow = commit; },
       onInput: (text) => {
-        // The whole config with the typed text in it (setByPath returns only the patch).
+        // The whole config with the typed text in it (patchFor returns only the patch).
         const config = (zone.defaultConfig || {}) as Record<string, unknown>;
-        useBuilderStore.getState().noteTextInProgress(zone.id, { ...config, ...setByPath(config, fieldKey, text) });
+        useBuilderStore.getState().noteTextInProgress(zone.id, { ...config, ...patchFor(config, text) });
         if (!unregisterPending && commitNow) unregisterPending = registerPendingFieldCommit(commitNow);
       },
       onFinish: (committed) => {
