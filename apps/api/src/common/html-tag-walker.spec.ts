@@ -104,6 +104,13 @@ describe('html-tag-walker — edits', () => {
     expect(rewrite(html, visit)).toBe(out);
   });
 
+  it('reads the name of a dropped element as plain text, whatever characters it holds', () => {
+    const dropAll: TagVisitor = (tag) => (tag.name === 'b' ? undefined : 'drop-element');
+    for (const name of ['a.c', 'a(c', 'a[c', 'a+', 'a|b', 'a\\\\c', 'a$&']) {
+      expect(rewrite(`1<${name}>x<b>y</abc></b></${name}>2`, dropAll)).toBe('12');
+    }
+  });
+
   it('cleans the tags inside values, comments and raw text too', () => {
     const visit = dropping('b');
     expect(rewrite('<a title="1<b>2">3</a>', visit)).toBe('<a title="12">3</a>');
