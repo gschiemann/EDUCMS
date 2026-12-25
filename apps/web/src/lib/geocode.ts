@@ -1,7 +1,7 @@
 import { apiFetch } from './api-client';
 
 /** A geocode hit in the same {display_name, lat, lon} shape the pickers
- *  already consume from Nominatim/Photon, so mapping is trivial. */
+ *  already consume from Nominatim, so mapping is trivial. */
 export interface GeoHit {
   display_name: string;
   lat: string;

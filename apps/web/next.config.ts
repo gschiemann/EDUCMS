@@ -265,10 +265,8 @@ function dashboardCspReportOnly(): string {
     // Weather goes through our API (/feeds), so no weather host belongs here.
     // The Google Geocoding key never reaches the client (server-side proxy at
     // `GET /api/v1/geocode`), so no Google host belongs here either.
-    'https://api.zippopotam.us',
-    // Address autocomplete (screen location + signup) queries both providers
-    // in parallel and merges.
-    'https://photon.komoot.io',
+    // Address fields (screen location + signup): the browser asks it only when
+    // our own lookup finds nothing.
     'https://nominatim.openstreetmap.org',
     ...assetCdn,
     ...growthbook,

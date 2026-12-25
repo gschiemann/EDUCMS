@@ -1,7 +1,7 @@
 /**
- * The network page and the list of outside services say what the code does:
- * weather goes through our API, and the address field asks Photon and Nominatim
- * from the browser when our own lookup finds nothing.
+ * The network page, the browser rule and the list of outside services say what
+ * the code does: weather and ZIP codes go through our API, and the address
+ * fields ask Nominatim from the browser when our own lookup finds nothing.
  */
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -16,23 +16,20 @@ const ADDRESS_FIELDS = [
 ];
 
 describe('outside hosts', () => {
-  it.each(['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'ipapi.co'])(
-    '%s is neither on the network page nor in the browser rule',
-    (host) => {
-      for (const text of [...PAGES, CONFIG]) expect(text).not.toContain(host);
-    },
-  );
+  it.each([
+    'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'ipapi.co', 'api.zippopotam.us', 'photon.komoot.io',
+  ])('no browser asks %s, so neither the network page nor the browser rule names it', (host) => {
+    for (const text of [...PAGES, CONFIG, ...ADDRESS_FIELDS]) expect(text).not.toContain(host);
+  });
 
-  it.each(['photon.komoot.io', 'nominatim.openstreetmap.org'])(
-    '%s: the address fields call it, so the page names it and the rule allows it',
-    (host) => {
-      for (const source of ADDRESS_FIELDS) expect(source).toContain(`https://${host}/`);
-      for (const page of PAGES) expect(page).toContain(`\`${host}\``);
-      expect(CONFIG).toContain(`'https://${host}'`);
-    },
-  );
-
-  it('Photon is on the list of outside services', () => {
-    expect(SUBPROCESSORS.find((s) => s.name.startsWith('Photon'))).toMatchObject({ location: 'Germany' });
+  it('the address fields call Nominatim and no other address service', () => {
+    const host = 'nominatim.openstreetmap.org';
+    for (const source of ADDRESS_FIELDS) {
+      const called = [...source.matchAll(/`https:\/\/([a-z0-9.-]+)\//g)].map((m) => m[1]);
+      expect(new Set(called)).toEqual(new Set([host]));
+    }
+    for (const page of PAGES) expect(page).toContain(`\`${host}\``);
+    expect(CONFIG).toContain(`'https://${host}'`);
+    expect(SUBPROCESSORS.some((s) => s.name.includes('Nominatim'))).toBe(true);
   });
 });

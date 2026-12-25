@@ -139,12 +139,6 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     when: 'When a weather location is resolved, or the primary address lookup is unavailable',
   },
   {
-    name: 'Photon (komoot GmbH)',
-    purpose: 'Address suggestions asked directly by the dashboard browser (the address text an admin types)',
-    location: 'Germany',
-    when: 'Only when our own address lookup finds nothing or cannot be reached',
-  },
-  {
     name: 'U.S. Census Bureau Geocoder',
     purpose: 'Fallback address lookup (the address being looked up only)',
     location: 'United States',

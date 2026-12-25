@@ -263,9 +263,9 @@ export async function installMocks(page: Page, p: Persona): Promise<MockLog> {
   });
   // The address autocomplete (Organization, Locations) asks two public geocoders as the page
   // opens; answer both with "no results" so the page behaves as offline-from-geocoder, not broken.
-  await page.route(/^https:\/\/(photon\.komoot\.io|nominatim\.openstreetmap\.org)\//, (route) =>
+  await page.route(/^https:\/\/nominatim\.openstreetmap\.org\//, (route) =>
     route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
-      body: /photon/.test(route.request().url()) ? '{"type":"FeatureCollection","features":[]}' : '[]' }));
+      body: '[]' }));
   await page.route('http://api.invalid/**', async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());

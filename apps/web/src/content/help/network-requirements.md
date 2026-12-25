@@ -44,7 +44,7 @@ Exempt the destinations above from SSL/TLS inspection. Screens verify server cer
 
 Staff who manage screens only need a modern web browser with HTTPS access to `venue-os.app` and the VenueOS service host above. Nothing is installed on their computers.
 
-The address field (for example when setting a screen's location) normally asks the VenueOS service. If that finds nothing, the browser asks `photon.komoot.io` and `nominatim.openstreetmap.org` directly; it also asks `nominatim.openstreetmap.org` when a screen location is saved without picking a suggestion. Only dashboard computers need these two; without them an address can still be typed by hand.
+The address field (for example when setting a screen's location) normally asks the VenueOS service. If that finds nothing, or a screen location is saved without picking a suggestion, the browser asks `nominatim.openstreetmap.org` directly. Only dashboard computers need it; without it an address can still be typed by hand.
 
 ## Integrations
 
