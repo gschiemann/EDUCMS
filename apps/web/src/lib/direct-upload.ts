@@ -13,6 +13,10 @@
  *      creates the Asset and queues the signage transcode for a video. Idempotent for
  *      this user's own retry, so a lost response is safe to re-send.
  *
+ * An address takes ONE file: storage keeps the first whole one and answers "already exists"
+ * to a later one. So when storage's answer is lost on the way back, a resend cannot tell
+ * whether the file arrived; step 3 can, and is asked (`Unconfirmed`).
+ *
  * The API never holds the bytes (it used to buffer every upload in its RAM — the same
  * process that delivers lockdown alerts), so the ceiling is storage's. For video the code
  * allows up to 2 GB, but the storage bucket takes 500 MB today (the Supabase project's
@@ -350,6 +354,21 @@ export function tusMetadata(meta: Record<string, string>): string {
 const isSignatureProblem = (r: XhrResult) =>
   (r.status === 400 || r.status === 401 || r.status === 403) && /signature|jwt|expired|jws|unauthori[sz]ed/i.test(r.body || '');
 
+/** This address has its file: storage keeps the first whole one. */
+const isAlreadyStored = (r: XhrResult) => (r.status === 400 || r.status === 409) && /already exists/i.test(r.body || '');
+
+/**
+ * Storage never told this browser that the file arrived, but it may be there: `stored` = storage
+ * says the address has its file; otherwise a first try got no answer and the resend failed. (A
+ * browser that is still sending when storage refuses may see only a dropped connection: Safari
+ * does.) complete-upload looks. `failure` is what the person is told when the file is not there.
+ */
+class Unconfirmed extends Error {
+  constructor(readonly failure: DirectUploadError, readonly stored: boolean) {
+    super(failure.message);
+  }
+}
+
 function mapApiError(e: unknown): DirectUploadError {
   if (e instanceof DirectUploadError) return e;
   const err = (e ?? {}) as { status?: unknown; message?: unknown; code?: unknown; body?: unknown };
@@ -383,7 +402,8 @@ export async function uploadAssetDirect(file: File, opts: DirectUploadOptions = 
   }
 }
 
-async function uploadOneFile(file: File, opts: DirectUploadOptions): Promise<CompletedAsset> {
+/** `again`: the second and last address for this file, after the first one was left with only part of it. */
+async function uploadOneFile(file: File, opts: DirectUploadOptions, again = false): Promise<CompletedAsset> {
   const deps: DirectUploadDeps = { ...realDeps,
     postJson: <T,>(path: string, body: Record<string, unknown>) => {
       if (opts.signal?.aborted) return Promise.reject(new DirectUploadError('aborted', 'Upload cancelled.'));
@@ -440,7 +460,12 @@ async function uploadOneFile(file: File, opts: DirectUploadOptions): Promise<Com
           tokenExpiry = jwtExpiryMs(token) ?? deps.now() + 50 * 60_000;
           return true;
         })
-        .catch(() => false)
+        .catch((e) => {
+          if ((e as { code?: unknown } | null)?.code === 'ASSET_UPLOAD_ALREADY_STORED') {
+            throw new Unconfirmed(new DirectUploadError('storage', 'The file is already in storage.', 409), true);
+          }
+          return false;
+        })
         .finally(() => {
           renewing = null;
         });
@@ -454,6 +479,7 @@ async function uploadOneFile(file: File, opts: DirectUploadOptions): Promise<Com
   // ── single signed PUT ─────────────────────────────────────────────────────
   const putOnce = async (): Promise<void> => {
     let attempt = 0;
+    let unanswered = false;
     for (;;) {
       aborted();
       report(0);
@@ -483,12 +509,15 @@ async function uploadOneFile(file: File, opts: DirectUploadOptions): Promise<Com
       }
       if (r.status === 0 && attempt < 1) {
         attempt += 1;
+        unanswered = true;
         opts.onPhase?.('reconnecting');
         await deps.sleep(2_000, opts.signal);
         opts.onPhase?.('uploading');
         continue;
       }
-      throw new DirectUploadError(r.status === 0 ? 'network' : 'storage', `Storage upload failed (${r.status}).`, r.status);
+      const failure = new DirectUploadError(r.status === 0 ? 'network' : 'storage', `Storage upload failed (${r.status}).`, r.status);
+      const stored = isAlreadyStored(r);
+      throw stored || unanswered ? new Unconfirmed(failure, stored) : failure;
     }
   };
 
@@ -634,6 +663,7 @@ async function uploadOneFile(file: File, opts: DirectUploadOptions): Promise<Com
       }
       if (res.status === 413) throw new DirectUploadError('too-large', 'Storage refused the file as too large.', 413);
       if (res.status === 404 || res.status === 410) throw new DirectUploadError('expired', 'The upload expired on the storage side.', res.status);
+      if (isAlreadyStored(res)) throw new Unconfirmed(new DirectUploadError('storage', `Storage upload failed (${res.status}).`, res.status), true);
       if (isSignatureProblem(res)) {
         // The token expired mid-upload: renew and resend this chunk at once.
         if (await renew()) continue;
@@ -666,25 +696,44 @@ async function uploadOneFile(file: File, opts: DirectUploadOptions): Promise<Com
 
   opts.onPhase?.('uploading');
   const useTus = !!presign.resumable?.endpoint && total > RESUMABLE_CHUNK_BYTES;
-  if (useTus) {
-    const how = await tus();
-    if (how === 'fallback') await putOnce();
-  } else {
-    await putOnce();
-  }
+  const send = async (): Promise<Unconfirmed | null> => {
+    try {
+      if (!useTus || (await tus()) === 'fallback') await putOnce();
+      return null;
+    } catch (e) {
+      if (e instanceof Unconfirmed) return e;
+      throw e;
+    }
+  };
+  const lost = await send();
   aborted();
 
   // ── register (idempotent for this user's own retry) ────────────────────────
-  opts.onPhase?.('finalizing');
+  const unsure = !!lost && !lost.stored;
+  opts.onPhase?.(unsure ? 'reconnecting' : 'finalizing');
   try {
-    return await deps.postJson<CompletedAsset>('/assets/complete-upload', {
+    const registered = deps.postJson<CompletedAsset>('/assets/complete-upload', {
       storagePath: presign.storagePath,
       filename: file.name,
       contentType: storedType,
       size: file.size,
       folderId: opts.folderId ?? null,
+      // Then the server takes the stored file only if it is exactly `size` bytes.
+      ...(lost ? { unconfirmed: true } : {}),
     });
+    // Both sends failed, so this call may meet the same dead line: its silence ends like theirs.
+    return await (unsure
+      ? Promise.race([registered, deps.sleep(UPLOAD_IDLE_TIMEOUT_MS, opts.signal).then(() => { throw lost.failure; })])
+      : registered);
   } catch (e) {
-    throw mapApiError(e);
+    const refused = mapApiError(e);
+    if (!lost) throw refused;
+    aborted();
+    const partial = refused.apiCode === 'ASSET_UPLOAD_PARTIAL';
+    const nothing = refused.apiCode === 'ASSET_UPLOAD_INCOMPLETE';
+    if (!again && (partial || (nothing && lost.stored))) return uploadOneFile(file, opts, true);
+    // What the server says about the file goes first; otherwise the person hears of the failed send.
+    const judged = refused.status !== undefined && refused.status < 500 && refused.status !== 429;
+    throw partial || nothing || (unsure && !judged) ? lost.failure : refused;
   }
 }

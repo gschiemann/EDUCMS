@@ -17,13 +17,16 @@
  *   • TUS unreachable before a single byte → the single signed PUT;
  *   • ≤ 6 MB → the single PUT;
  *   • a 413 is "too-large" (never retried), an abort stops everything, and a
- *     connection that never comes back fails after the bounded retries.
+ *     connection that never comes back fails after the bounded retries;
+ *   • an address takes one file (2026-12-25): an upload whose answer was lost
+ *     still ends as one asset, and a person is told of a failure as before.
  */
 import {
   uploadAssetDirect,
   DirectUploadError,
   RESUMABLE_CHUNK_BYTES,
   RESUME_DELAYS_MS,
+  UPLOAD_IDLE_TIMEOUT_MS,
   tusMetadata,
   jwtExpiryMs,
   maxUploadBytesFor,
@@ -41,6 +44,8 @@ import { hasUnsavedWork } from '../unsaved-work';
 
 const MB = 1024 * 1024;
 const PATH = 'tenant-1/0f6b1c2d-3e4f-4a5b-8c9d-0e1f2a3b4c5d.mp4';
+/** What the next presigns answer: every presign is a new address. */
+const pathOf = (n: number) => (n === 1 ? PATH : PATH.replace('0f6b1c2d', `0f6b1c2${n}`));
 const SUPA = 'https://proj.supabase.co';
 const ENDPOINT = `${SUPA}/storage/v1/upload/resumable/sign`;
 
@@ -60,7 +65,15 @@ const res = (status: number, headers: Record<string, string> = {}, body = ''): X
   body,
 });
 
+/** The storage server's two ways of saying that an address has its file: the ordinary routes, the resumable one. */
+const STORED_PUT = res(400, {}, '{"statusCode":"409","code":"KeyAlreadyExists","error":"Duplicate","message":"The resource already exists"}');
+const STORED_TUS = res(409, {}, 'The resource already exists');
+
 interface Server {
+  /** Bytes held, by address. Storage keeps the first whole file and refuses the next. */
+  stored: Map<string, number>;
+  /** The n-th PUT: the bytes storage keeps of it (null = none) and what the browser hears (0 = nothing). */
+  put?: (n: number, bytes: number) => { kept: number | null; answer: XhrResult } | null;
   offset: number;
   created: number;
   patches: Array<{ offset: number; bytes: number; token: string }>;
@@ -81,6 +94,7 @@ function harness(opts: { now?: () => number; server?: Partial<Server>; presignTo
   const now = opts.now ?? (() => clock);
   const firstToken = opts.presignToken ?? jwt(Math.floor(clock / 1000) + 7200, 'first');
   const server: Server = {
+    stored: new Map(),
     offset: 0,
     created: 0,
     patches: [],
@@ -90,39 +104,51 @@ function harness(opts: { now?: () => number; server?: Partial<Server>; presignTo
     ...opts.server,
   };
   const calls: string[] = [];
+  let presignN = 0;
   let renewN = 0;
+  const refuse = (status: number, code: string, message: string) => Object.assign(new Error(message), { status, code, body: { code, message } });
   const postJson = jest.fn(async (path: string, body: any) => {
     calls.push(`POST ${path}`);
     if (path === '/assets/presign') {
+      const storagePath = pathOf(++presignN);
       // Cut from AssetsController.presignUpload's return.
       return {
-        uploadUrl: `${SUPA}/storage/v1/object/upload/sign/assets/${PATH}?token=${firstToken}`,
-        signedUrl: `${SUPA}/storage/v1/object/upload/sign/assets/${PATH}?token=${firstToken}`,
+        uploadUrl: `${SUPA}/storage/v1/object/upload/sign/assets/${storagePath}?token=${firstToken}`,
+        signedUrl: `${SUPA}/storage/v1/object/upload/sign/assets/${storagePath}?token=${firstToken}`,
         token: firstToken,
-        storagePath: PATH,
-        fileUrl: `${SUPA}/storage/v1/object/public/assets/${PATH}`,
+        storagePath,
+        fileUrl: `${SUPA}/storage/v1/object/public/assets/${storagePath}`,
         mimeType: body.contentType,
         // What the API answers today for a video: the bucket's 500 MB (assets.controller.ts directCeiling).
         maxFileSize: DEFAULT_DIRECT_VIDEO_BYTES,
         resumable: opts.noResumable
           ? null
-          : { endpoint: ENDPOINT, bucketName: 'assets', objectName: PATH, chunkSize: 6 * MB, cacheControl: '31536000' },
+          : { endpoint: ENDPOINT, bucketName: 'assets', objectName: storagePath, chunkSize: 6 * MB, cacheControl: '31536000' },
         renewTicket: 'ur1.ticket',
         renewTicketExpiresAt: clock + 86_400_000,
       };
     }
     if (path === '/assets/presign/renew') {
       expect(body).toEqual({ storagePath: PATH, renewTicket: 'ur1.ticket' });
+      // Cut from AssetsController.renewPresign: storage has the file of this address.
+      if (server.stored.has(PATH)) throw refuse(409, 'ASSET_UPLOAD_ALREADY_STORED', 'The file is already in storage.');
       renewN += 1;
       const t = jwt(Math.floor(now() / 1000) + 7200, `renewed-${renewN}`);
       server.validTokens.add(t);
       return { token: t, signedUrl: `${SUPA}/sign?token=${t}`, uploadUrl: `${SUPA}/sign?token=${t}`, storagePath: PATH };
     }
     if (path === '/assets/complete-upload') {
-      // Cut from AssetsController.completeUpload's return.
+      // Cut from AssetsController.completeUpload: nothing there, or only part of an unconfirmed upload.
+      const kept = server.stored.get(body.storagePath);
+      if (kept === undefined) throw refuse(400, 'ASSET_UPLOAD_INCOMPLETE', 'Upload did not finish in storage.');
+      if (body.unconfirmed === true && kept !== body.size) {
+        server.stored.delete(body.storagePath);
+        throw refuse(400, 'ASSET_UPLOAD_PARTIAL', 'Only part of the file is in storage.');
+      }
+      // …and its return.
       return {
         id: 'asset-new',
-        fileUrl: `${SUPA}/storage/v1/object/public/assets/${PATH}`,
+        fileUrl: `${SUPA}/storage/v1/object/public/assets/${body.storagePath}`,
         mimeType: body.contentType,
         fileSize: body.size,
         fileHash: null,
@@ -136,14 +162,28 @@ function harness(opts: { now?: () => number; server?: Partial<Server>; presignTo
   });
 
   let patchN = 0;
+  let length = 0;
+  /** Bytes of the resumable upload that arrived; the last of them make the file. */
+  const take = (bytes: number) => {
+    server.offset += bytes;
+    if (server.offset === length) server.stored.set(PATH, length);
+  };
   const request = jest.fn(async (method: string, url: string, headers: Record<string, string>, body: Blob | ArrayBuffer | null, onUp?: (n: number) => void) => {
     const bytes = body instanceof ArrayBuffer ? body.byteLength : body?.size ?? 0;
     calls.push(`${method} ${url.replace(SUPA, '')}`);
     if (method === 'PUT') {
       server.puts += 1;
       if (server.putStatus) return res(server.putStatus);
+      const address = url.match(/tenant-1\/[^?]+/)?.[0] ?? PATH;
+      const said = server.put?.(server.puts, bytes);
+      if (said) {
+        if (said.kept !== null) server.stored.set(address, said.kept);
+        return said.answer;
+      }
+      if (server.stored.has(address)) return STORED_PUT;
       onUp?.(bytes);
       server.offset = bytes;
+      server.stored.set(address, bytes);
       return res(200, {}, '{"Key":"assets/x"}');
     }
     const token = headers['x-signature'];
@@ -152,6 +192,7 @@ function harness(opts: { now?: () => number; server?: Partial<Server>; presignTo
       if (server.createStatus !== undefined) return res(server.createStatus);
       if (!sigOk) return res(403, {}, '{"statusCode":"403","error":"Unauthorized","message":"jwt expired"}');
       server.created += 1;
+      length = Number(headers['Upload-Length']);
       server.metadata = headers['Upload-Metadata'];
       return res(201, { Location: `${ENDPOINT}/dXBsb2FkLWlk` });
     }
@@ -165,9 +206,7 @@ function harness(opts: { now?: () => number; server?: Partial<Server>; presignTo
       const forced = server.failPatch?.(patchN);
       if (forced !== null && forced !== undefined) {
         // A drop can happen AFTER the server accepted the bytes (response lost).
-        if (server.acceptedDespiteFailure?.(patchN) && Number(headers['Upload-Offset']) === server.offset) {
-          server.offset += bytes;
-        }
+        if (server.acceptedDespiteFailure?.(patchN) && Number(headers['Upload-Offset']) === server.offset) take(bytes);
         return res(forced);
       }
       if (!sigOk) return res(403, {}, '{"message":"jwt expired"}');
@@ -175,7 +214,7 @@ function harness(opts: { now?: () => number; server?: Partial<Server>; presignTo
       if (off !== server.offset) return res(409);
       onUp?.(Math.floor(bytes / 2));
       onUp?.(bytes);
-      server.offset += bytes;
+      take(bytes);
       server.patches.push({ offset: off, bytes, token });
       return res(204, { 'Upload-Offset': String(server.offset) });
     }
@@ -346,6 +385,8 @@ describe('uploadAssetDirect — small files and server refusals', () => {
     expect(h.server.created).toBe(0);
     const put = h.request.mock.calls.find(([m]) => m === 'PUT')!;
     expect(put[2]).toEqual({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable' });
+    const complete = h.postJson.mock.calls.find(([p]) => p === '/assets/complete-upload')![1];
+    expect(complete).toEqual({ storagePath: PATH, filename: 'a.jpg', contentType: 'image/jpeg', size: RESUMABLE_CHUNK_BYTES, folderId: null });
   });
 
   it('an API without the resumable descriptor still works (single PUT)', async () => {
@@ -395,6 +436,154 @@ describe('uploadAssetDirect — small files and server refusals', () => {
     expect(err.apiBody).toEqual(body);
     // Nothing was sent and nothing registered: the refusal came before a byte moved.
     expect(h.server.puts).toBe(0);
+  });
+});
+
+describe('uploadAssetDirect — an address takes one file, and a lost answer still ends well (2026-12-25)', () => {
+  const picture = () => file(2 * MB, 'image/jpeg', 'wall.jpg');
+  const LOST = res(0);
+  const completes = (h: ReturnType<typeof harness>) => h.postJson.mock.calls.filter(([p]) => p === '/assets/complete-upload');
+  const presigns = (h: ReturnType<typeof harness>) => h.postJson.mock.calls.filter(([p]) => p === '/assets/presign').length;
+
+  it('PUT: the file arrived, its answer did not — the resend is told so, and it is registered once', async () => {
+    const h = harness({ server: { put: (n, bytes) => (n === 1 ? { kept: bytes, answer: LOST } : null) } });
+    const phases: string[] = [];
+    const asset = await uploadAssetDirect(picture(), { deps: h.deps, onPhase: (p) => phases.push(p) });
+    expect(asset.id).toBe('asset-new');
+    expect(h.server.puts).toBe(2);
+    expect(phases).toEqual(['preparing', 'uploading', 'reconnecting', 'uploading', 'finalizing']);
+    expect(completes(h).map(([, body]) => body)).toEqual([
+      { storagePath: PATH, filename: 'wall.jpg', contentType: 'image/jpeg', size: 2 * MB, folderId: null, unconfirmed: true },
+    ]);
+    expect(presigns(h)).toBe(1);
+  });
+
+  it('PUT: the first answer already says so (the browser sent it again by itself)', async () => {
+    const h = harness({ server: { put: (_n, bytes) => ({ kept: bytes, answer: STORED_PUT }) } });
+    const asset = await uploadAssetDirect(picture(), { deps: h.deps });
+    expect(asset.id).toBe('asset-new');
+    expect(h.server.puts).toBe(1);
+    expect(presigns(h)).toBe(1);
+  });
+
+  it.each([0, 502])('PUT: the file arrived and the resend fails without a readable answer (%s) — the server finds it', async (status) => {
+    const h = harness({ server: { put: (n, bytes) => (n === 1 ? { kept: bytes, answer: LOST } : { kept: null, answer: res(status) }) } });
+    const asset = await uploadAssetDirect(picture(), { deps: h.deps });
+    expect(asset.id).toBe('asset-new');
+    expect(h.server.puts).toBe(2);
+    expect(completes(h)).toHaveLength(1);
+    expect(completes(h)[0][1]).toMatchObject({ unconfirmed: true });
+    expect(presigns(h)).toBe(1);
+  });
+
+  it.each([
+    [0, 'network'],
+    [502, 'storage'],
+  ])('PUT: nothing arrived and the resend fails too (%s) — the same "%s" as before, once the server has looked', async (status, code) => {
+    const h = harness({ server: { put: (n) => ({ kept: null, answer: res(n === 1 ? 0 : status) }) } });
+    const phases: string[] = [];
+    const err = await uploadAssetDirect(picture(), { deps: h.deps, onPhase: (p) => phases.push(p) }).catch((e) => e);
+    // `source: 'client'` is what gives the Media Library its Retry button (use-library-uploads).
+    expect(err).toMatchObject({ code, status, source: 'client', message: `Storage upload failed (${status}).` });
+    expect(phases).not.toContain('finalizing');
+    expect(completes(h)).toHaveLength(1);
+    expect(presigns(h)).toBe(1);
+  });
+
+  it('PUT: a server that stays silent as well is given up like any silent step, with the same message', async () => {
+    const h = harness({ server: { put: () => ({ kept: null, answer: LOST }) } });
+    const answers = h.postJson.getMockImplementation()!;
+    h.postJson.mockImplementation((path, body) => (path === '/assets/complete-upload' ? new Promise<never>(() => undefined) : answers(path, body)));
+    await expect(uploadAssetDirect(picture(), { deps: h.deps })).rejects.toMatchObject({ code: 'network', source: 'client' });
+    // Long enough for the server to read, check and convert the file.
+    expect(h.deps.sleep).toHaveBeenLastCalledWith(UPLOAD_IDLE_TIMEOUT_MS, undefined);
+  });
+
+  it.each([undefined, 429, 503])('PUT: a server that cannot look (%s) leaves the message and its Retry as they were', async (status) => {
+    const h = harness({ server: { put: () => ({ kept: null, answer: LOST }) } });
+    const answers = h.postJson.getMockImplementation()!;
+    h.postJson.mockImplementation(async (path, body) => {
+      if (path !== '/assets/complete-upload') return answers(path, body);
+      throw Object.assign(new Error('no'), { status, code: 'ANY' });
+    });
+    await expect(uploadAssetDirect(picture(), { deps: h.deps })).rejects.toMatchObject({ code: 'network', source: 'client' });
+  });
+
+  it('PUT: a refusal on the first try is told at once, without a question', async () => {
+    const h = harness({ server: { putStatus: 500 } });
+    await expect(uploadAssetDirect(picture(), { deps: h.deps })).rejects.toMatchObject({ code: 'storage', status: 500 });
+    expect(completes(h)).toHaveLength(0);
+  });
+
+  it.each([
+    ['is told that the address has its file', null],
+    ['is dropped before it can read that', { kept: null, answer: LOST }],
+  ])('PUT: storage kept only part of the file and the resend %s — it goes up whole at a new address, without a word to the person', async (_, resend) => {
+    const h = harness({ server: { put: (n, bytes) => (n === 1 ? { kept: bytes / 2, answer: LOST } : n === 2 ? resend : null) } });
+    const asset = await uploadAssetDirect(picture(), { deps: h.deps });
+    expect(asset.fileUrl).toContain(pathOf(2));
+    expect(h.server.stored).toEqual(new Map([[pathOf(2), 2 * MB]]));
+    expect(completes(h).map(([, body]) => [body.storagePath, body.unconfirmed])).toEqual([[PATH, true], [pathOf(2), undefined]]);
+  });
+
+  it('…once: when the second address goes the same way, the person is told and can retry', async () => {
+    const h = harness({ server: { put: (_n, bytes) => ({ kept: bytes / 2, answer: STORED_PUT }) } });
+    await expect(uploadAssetDirect(picture(), { deps: h.deps })).rejects.toMatchObject({ code: 'storage', source: 'client' });
+    expect(presigns(h)).toBe(2);
+  });
+
+  it.each([
+    ['said that the file is there', STORED_PUT],
+    ['never answered', LOST],
+  ])('PUT: storage %s — what the server refuses about the file is what the person reads', async (_, answer) => {
+    const h = harness({ server: { put: (_n, bytes) => ({ kept: bytes, answer }) } });
+    const answers = h.postJson.getMockImplementation()!;
+    h.postJson.mockImplementation(async (path, body) => {
+      if (path !== '/assets/complete-upload') return answers(path, body);
+      throw Object.assign(new Error('This picture cannot be read.'), { status: 422, code: 'ASSET_IMAGE_UNREADABLE' });
+    });
+    await expect(uploadAssetDirect(picture(), { deps: h.deps })).rejects.toMatchObject({ source: 'api', apiCode: 'ASSET_IMAGE_UNREADABLE' });
+    expect(presigns(h)).toBe(1);
+  });
+
+  it('a cancel while the server is asked is a cancel', async () => {
+    const ac = new AbortController();
+    const h = harness({ server: { put: () => ({ kept: null, answer: LOST }) } });
+    const answers = h.postJson.getMockImplementation()!;
+    h.postJson.mockImplementation((path, body) => {
+      if (path === '/assets/complete-upload') ac.abort();
+      return answers(path, body);
+    });
+    await expect(uploadAssetDirect(picture(), { deps: h.deps, signal: ac.signal })).rejects.toMatchObject({ code: 'aborted' });
+  });
+
+  it('resumable: the last chunk arrived, its answer did not, and the token is about to end — registered, nothing sent again', async () => {
+    // 8 MB = two chunks. The answer to the last one is lost while the token runs down to its last minute.
+    const h = harness({ server: { failPatch: (n) => (n === 2 ? 0 : null), acceptedDespiteFailure: () => true } });
+    const original = h.deps.request!;
+    h.deps.request = jest.fn(async (...args: Parameters<DirectUploadDeps['request']>) => {
+      const answer = await original(...args);
+      if (args[0] === 'PATCH' && answer.status === 0) h.advance(7200_000 - 60_000);
+      return answer;
+    });
+    const asset = await uploadAssetDirect(file(8 * MB), { deps: h.deps });
+    expect(asset.id).toBe('asset-new');
+    expect(h.calls.filter((c) => c.startsWith('PATCH'))).toHaveLength(2);
+    expect(completes(h).map(([, body]) => body.unconfirmed)).toEqual([true]);
+    expect(presigns(h)).toBe(1);
+  });
+
+  it('resumable: the last chunk is told that the file is there — registered', async () => {
+    const h = harness({ server: { acceptedDespiteFailure: () => true, failPatch: (n) => (n === 2 ? 0 : null) } });
+    const original = h.deps.request!;
+    h.deps.request = jest.fn(async (...args: Parameters<DirectUploadDeps['request']>) => {
+      const answer = await original(...args);
+      return args[0] === 'PATCH' && answer.status === 0 ? STORED_TUS : answer;
+    });
+    const asset = await uploadAssetDirect(file(8 * MB), { deps: h.deps });
+    expect(asset.id).toBe('asset-new');
+    expect(h.server.heads).toBe(0);
+    expect(completes(h).map(([, body]) => body.unconfirmed)).toEqual([true]);
   });
 });
 
