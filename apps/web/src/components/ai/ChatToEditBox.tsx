@@ -20,8 +20,10 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Sparkles, Loader2, Check, X, Wand2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
+import { aiNotStartedText } from '@/lib/ai-plan';
 import { useAiBillingMessages, type AiBillingMessages } from './useAiBillingMessages';
 import { getAiStatusSource } from '@/components/ai/AiGenerateButton';
 import { fetchExternalChatFields } from '@/components/ai/external-chat-fields';
@@ -85,6 +87,7 @@ export function ChatToEditBox({
   vertical?: string;
 }) {
   const billing = useAiBillingMessages();
+  const tPlan = useTranslations('aiPlan');
   const [aiSource, setAiSource] = useState<'platform' | 'tenant' | 'none' | null>(null);
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
@@ -197,7 +200,7 @@ export function ChatToEditBox({
       setReview({ diff: res?.diff || [], unresolved: res?.unresolved || [] });
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
-      setError(friendlyChatError(e, billing));
+      setError(aiNotStartedText(tPlan, e) ?? friendlyChatError(e, billing));
     } finally {
       setBusy(false);
     }

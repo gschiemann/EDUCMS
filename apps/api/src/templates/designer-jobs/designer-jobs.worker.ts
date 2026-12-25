@@ -265,6 +265,7 @@ export class DesignerJobsWorker implements OnModuleInit, OnModuleDestroy {
       const out = await this.ai.generateDesignerBoardCandidates(
         designerOptionsFromJobRequest(job.request, { tenantId: job.tenantId, userId: job.userId }),
         {
+          queued: true,
           signal: abort.signal,
           onProgress: (p) => {
             if (typeof p?.of === 'number') of = p.of;
