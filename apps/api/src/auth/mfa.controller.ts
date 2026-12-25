@@ -57,7 +57,7 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 import { cryptoPlatformConfig } from './crypto.config';
 import { requireSecret } from '../security/required-secret';
 import { generateTotpSecret, buildOtpauthUrl, matchTotpStep } from './totp';
-import { issueBackupCodes, type StoredBackupCode } from './mfa-backup-codes';
+import { BACKUP_CODE_COUNT, issueBackupCodes, type StoredBackupCode } from './mfa-backup-codes';
 import { sealMfaSecret, openMfaSecret } from './mfa-secret-cipher';
 import { MfaRateLimiter } from './mfa-rate-limiter';
 import { MFA_CHALLENGE_PURPOSE, mfaChallengeId } from './mfa-challenge-token';
@@ -649,10 +649,9 @@ export class MfaController {
       });
     }
 
-    // 3. Verify the code OR consume a backup code.
+    // 3. Verify the code OR spend a backup code.
     let success = false;
-    let usedBackup = false;
-    let updatedBackupCodes: StoredBackupCode[] | null = null;
+    let backupCodesLeft: number | null = null;
 
     if (body.code) {
       let secretBase32: string;
@@ -671,29 +670,8 @@ export class MfaController {
       }
       success = await this.acceptTotpCode(dbUser, secretBase32, body.code, 'mfa.challenge_failed');
     } else if (body.backupCode) {
-      const cleaned = body.backupCode.replace(/\s+/g, '').toUpperCase();
-      const stored = (dbUser.mfaBackupCodes as unknown as StoredBackupCode[] | null) || [];
-      // Try each hash. Argon2 verify is intentionally slow (~45ms), so
-      // 10 codes = ~450ms upper bound. Acceptable for a login flow.
-      const remaining: StoredBackupCode[] = [];
-      let matched = false;
-      for (const entry of stored) {
-        if (!matched) {
-          try {
-            const ok = await argon2.verify(entry.hash, cleaned, cryptoPlatformConfig);
-            if (ok) {
-              matched = true;
-              continue; // consume this entry — do NOT push it back
-            }
-          } catch {
-            // Skip malformed entries gracefully but keep the row.
-          }
-        }
-        remaining.push(entry);
-      }
-      success = matched;
-      usedBackup = matched;
-      if (matched) updatedBackupCodes = remaining;
+      backupCodesLeft = await this.spendBackupCode(dbUser, body.backupCode);
+      success = backupCodesLeft !== null;
     }
 
     this.rateLimiter.record(userId, success);
@@ -712,23 +690,12 @@ export class MfaController {
     }
     if (!(await this.rateLimiter.finishChallenge(challengeId))) throw challengeOver();
 
-    // 4. Persist backup-code consumption (atomic; we deliberately do
-    //    this AFTER rate-limiter record so a DB error here doesn't
-    //    burn a code without the user knowing).
-    if (usedBackup && updatedBackupCodes) {
-      // ten-ok: identity SELF-update — dbUser was loaded by the verified mfaToken principal's own id
-      await this.prisma.client.user.update({
-        where: { id: dbUser.id },
-        data: { mfaBackupCodes: updatedBackupCodes as any },
-      });
-    }
-
     await this.audit(dbUser.tenantId, dbUser.id, 'mfa.challenge_succeeded', {
-      usedBackupCode: usedBackup,
-      backupCodesRemaining: updatedBackupCodes?.length ?? null,
+      usedBackupCode: backupCodesLeft !== null,
+      backupCodesRemaining: backupCodesLeft,
     });
 
-    // 5. Finalize the login envelope using the same code path as a
+    // 4. Finalize the login envelope using the same code path as a
     //    normal password login.
     //
     //    `mfaAlreadySatisfied` (SEC-008): the second factor was just proven,
@@ -758,7 +725,7 @@ export class MfaController {
       { mfaAlreadySatisfied: true },
     );
 
-    // 6. THE POST-SIGN-IN PASSKEY OFFER (2026-09-22) — mint site 2 of exactly
+    // 5. THE POST-SIGN-IN PASSKEY OFFER (2026-09-22) — mint site 2 of exactly
     //    3 (the others are AuthController.login and MfaEmailCodeController
     //    .verify; `passkey-enrollment-grant.spec` pins the count). The password
     //    AND a second factor just proved out, so this is a real, complete
@@ -1031,6 +998,54 @@ export class MfaController {
       message: 'That code was already used. Wait for the next one.',
       code: 'MFA_CODE_ALREADY_USED',
     });
+  }
+
+  /**
+   * Spend one backup code. Returns how many are left, or `null` when it
+   * matches none of them.
+   *
+   * The list is replaced only while it is still the list that was read, so a
+   * code is spent by ONE request, also when two bring it at the same moment.
+   * When the list changed in between, the code is looked for in the new one:
+   * two different codes used at once are both spent.
+   */
+  private async spendBackupCode(
+    user: { id: string; mfaBackupCodes: unknown },
+    candidate: string,
+  ): Promise<number | null> {
+    const cleaned = candidate.replace(/\s+/g, '').toUpperCase();
+    let codes = (user.mfaBackupCodes as StoredBackupCode[] | null) || [];
+    // Try each hash. Argon2 verify is intentionally slow (~45ms), so
+    // 10 codes = ~450ms upper bound. Acceptable for a login flow.
+    let hash: string | null = null;
+    for (const entry of codes) {
+      try {
+        if (await argon2.verify(entry.hash, cleaned, cryptoPlatformConfig)) {
+          hash = entry.hash;
+          break;
+        }
+      } catch {
+        // Skip malformed entries gracefully but keep the row.
+      }
+    }
+    // One extra pass per code that can be spent in between, and no more.
+    for (let pass = 0; hash && pass <= BACKUP_CODE_COUNT; pass++) {
+      const rest = codes.filter((entry) => entry?.hash !== hash);
+      if (rest.length === codes.length) return null; // spent in between
+      // ten-ok: identity SELF-update — user was loaded by the verified mfaToken principal's own id
+      const { count } = await this.prisma.client.user.updateMany({
+        where: { id: user.id, mfaBackupCodes: { equals: codes as any } },
+        data: { mfaBackupCodes: rest as any },
+      });
+      if (count === 1) return rest.length;
+      // ten-ok: identity SELF-lookup — the same principal
+      const now = await this.prisma.client.user.findUnique({
+        where: { id: user.id },
+        select: { mfaBackupCodes: true },
+      });
+      codes = (now?.mfaBackupCodes as unknown as StoredBackupCode[] | null) || [];
+    }
+    return null;
   }
 
   private async checkPassword(hash: string, candidate: string): Promise<boolean> {

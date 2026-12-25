@@ -1,6 +1,6 @@
 /**
  * What the second sign-in step uses up ONCE (2026-12-25): a code from the
- * authenticator app, and a sign-in challenge.
+ * authenticator app, a backup code, and a sign-in challenge.
  *
  * The REAL MfaController and PasskeyController with the one real
  * MfaRateLimiter they share, and really signed partial tokens. The clock is
@@ -210,6 +210,42 @@ describe('a sign-in challenge is finished once', () => {
     await h.mfa.challenge({ mfaToken: old, code: codeAt(secret) });
     now += STEP_MS;
     expect(await refusal(h.mfa.challenge({ mfaToken: old, code: codeAt(secret) }))).toMatchObject(OVER);
+  });
+});
+
+describe('a backup code is spent once', () => {
+  async function withCodes() {
+    const codes = await issueBackupCodes(3);
+    const t = await build({ mfaBackupCodes: codes.stored });
+    return { ...t, plain: codes.plain, left: () => (t.h.users.get('user-1')!.mfaBackupCodes as unknown[]).length };
+  }
+
+  it('two requests with the same code at the same moment: one sign-in', async () => {
+    const { h, password, plain, left } = await withCodes();
+    const out = await settle([
+      h.mfa.challenge({ mfaToken: password(), backupCode: plain[0] }),
+      h.mfa.challenge({ mfaToken: password(), backupCode: plain[0] }),
+    ]);
+    expect(out).toEqual({ in: 1, refused: ['MFA_INVALID_CODE'] });
+    expect(h.auth.login).toHaveBeenCalledTimes(1);
+    expect(left()).toBe(2);
+  });
+
+  it('two different codes at the same moment: both sign in, and both are spent', async () => {
+    const { h, password, plain, left } = await withCodes();
+    const both = [plain[0], plain[2]];
+    expect(await settle(both.map((backupCode) => h.mfa.challenge({ mfaToken: password(), backupCode })))).toEqual({ in: 2, refused: [] });
+    expect(left()).toBe(1);
+    for (const backupCode of both) {
+      expect(await refusal(h.mfa.challenge({ mfaToken: password(), backupCode }))).toMatchObject({ code: 'MFA_INVALID_CODE' });
+    }
+  });
+
+  it('no sign-in when the code could not be taken off the list', async () => {
+    const { h, password, plain } = await withCodes();
+    (h as any).mfa.prisma.client.user.updateMany.mockResolvedValue({ count: 0 });
+    expect(await refusal(h.mfa.challenge({ mfaToken: password(), backupCode: plain[0] }))).toMatchObject({ code: 'MFA_INVALID_CODE' });
+    expect(h.auth.login).not.toHaveBeenCalled();
   });
 });
 

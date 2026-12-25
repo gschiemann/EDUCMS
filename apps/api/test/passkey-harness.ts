@@ -16,6 +16,7 @@
  * compile time, which is the better place for it.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
@@ -148,6 +149,15 @@ export async function buildHarness(seedUsers: FakeUser[]): Promise<Harness> {
           if (!u) throw new Error('user not found');
           Object.assign(u, data);
           return project(u);
+        }),
+        // One conditional write: matched and changed in the same step, JSON
+        // compared by value, as the database does it.
+        updateMany: jest.fn(async ({ where: { id, mfaBackupCodes }, data }: any) => {
+          const u = users.get(id);
+          if (!u || (mfaBackupCodes && !isDeepStrictEqual(u.mfaBackupCodes, mfaBackupCodes.equals)))
+            return { count: 0 };
+          Object.assign(u, data);
+          return { count: 1 };
         }),
       },
       passkey: {

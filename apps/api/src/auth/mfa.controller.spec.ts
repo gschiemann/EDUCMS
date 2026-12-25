@@ -94,6 +94,7 @@ describe('MfaController', () => {
       user: {
         findUnique: jest.Mock;
         update: jest.Mock;
+        updateMany: jest.Mock;
       };
       auditLog: {
         create: jest.Mock;
@@ -113,6 +114,7 @@ describe('MfaController', () => {
         user: {
           findUnique: jest.fn(),
           update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         auditLog: {
           create: jest.fn().mockResolvedValue({}),
@@ -448,7 +450,7 @@ describe('MfaController', () => {
       });
       expect(out).toEqual({ access_token: 'final-jwt', user: { id: 'user-1' } });
       // The consumed code should be REMOVED from the stored array.
-      const update = prisma.client.user.update.mock.calls[0][0];
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
       const remaining = update.data.mfaBackupCodes as Array<{ hash: string }>;
       expect(remaining).toHaveLength(1);
       expect(remaining[0].hash).toBe(otherHash);
@@ -478,7 +480,7 @@ describe('MfaController', () => {
 
       const out = await controller.challenge({ mfaToken: 't', backupCode: plainCode });
       expect(out).toEqual({ access_token: 'final-jwt', user: { id: 'user-1' } });
-      const update = prisma.client.user.update.mock.calls[0][0];
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
       const remaining = update.data.mfaBackupCodes as Array<{ hash: string }>;
       expect(remaining).toHaveLength(1);
       expect(remaining[0].hash).toBe(otherHash);
