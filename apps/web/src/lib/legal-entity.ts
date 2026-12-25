@@ -45,7 +45,9 @@ export const LEGAL_CONTACTS = {
   privacy: 'privacy@venue-os.app',
   security: 'security@venue-os.app',
   support: 'support@venue-os.app',
-  sales: 'sales@venue-os.app',
+  // sales@ and billing@ are not proven to be forwarded (2026-12-24), so quotes and
+  // renewals go to the address that reaches a person.
+  sales: 'support@venue-os.app',
 } as const;
 
 /** Shown as "Last updated" on /terms, /privacy, /dpa, /ferpa, /coppa and /terms/eula. */

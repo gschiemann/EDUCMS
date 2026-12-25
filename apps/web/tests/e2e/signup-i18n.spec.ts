@@ -59,7 +59,7 @@ const COPY: Record<Lang, {
     slugTaken: 'That workspace URL is already taken — try another one.',
     security: 'Security',
     securityTitle: 'Report a security issue',
-    securityAck: '2 business days',
+    securityAck: 'A person on our team replies to your report.',
     headerSignIn: 'Sign in',
   },
   es: {
@@ -76,7 +76,7 @@ const COPY: Record<Lang, {
     slugTaken: 'Esa URL de espacio de trabajo ya está en uso: prueba con otra.',
     security: 'Seguridad',
     securityTitle: 'Reportar un problema de seguridad',
-    securityAck: '2 días hábiles',
+    securityAck: 'Una persona de nuestro equipo responde a su reporte.',
     headerSignIn: 'Iniciar sesión',
   },
   zh: {
@@ -93,7 +93,7 @@ const COPY: Record<Lang, {
     slugTaken: '该工作区网址已被占用，请换一个。',
     security: '安全',
     securityTitle: '报告安全问题',
-    securityAck: '2 个工作日',
+    securityAck: '我们团队会有专人回复您的报告。',
     headerSignIn: '登录',
   },
 };
@@ -157,7 +157,7 @@ for (const lang of ['en', 'es', 'zh'] as const) {
     await mockApi(page);
     await page.goto('/signup', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(CLOSED[lang].title, { timeout: 30_000 });
-    await expect(page.getByRole('link', { name: CLOSED[lang].cta })).toHaveAttribute('href', /^mailto:sales@venue-os\.app/);
+    await expect(page.getByRole('link', { name: CLOSED[lang].cta })).toHaveAttribute('href', /^mailto:support@venue-os\.app/);
     await expect(page.locator('form')).toHaveCount(0);
   });
 }

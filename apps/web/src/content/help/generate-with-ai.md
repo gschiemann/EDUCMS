@@ -51,7 +51,7 @@ In **Assets**, click **Generate with AI**, describe the image, and choose square
 - Locations in the same organization draw from **one shared pool**. The dialog shows **how many you have left this month** and when they reset.
 - If you run out, add your own AI key (below), or contact us for more.
 
-**Without AI in your agreement**, use your own key (below) or ask us to add it: billing@venue-os.app.
+**Without AI in your agreement**, use your own key (below) or ask us to add it: support@venue-os.app.
 
 **Or bring your own key.** An Admin or Super Admin can add a key under **Settings → Connections → AI**:
 
