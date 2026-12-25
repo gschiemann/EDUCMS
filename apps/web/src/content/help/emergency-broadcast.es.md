@@ -1,7 +1,7 @@
 ---
 title: Transmisiones de emergencia y SOS del personal
 category: Emergency System
-updated: 2026-12-05
+updated: 2026-12-24
 excerpt: Ponga un mensaje urgente encima de lo que muestran sus pantallas — texto, o imágenes, video y sonido — y vea quién puede enviarlo y finalizarlo, qué muestran las pantallas y qué guarda el registro de auditoría.
 ---
 
@@ -15,14 +15,44 @@ Abra **Transmisión** en el menú lateral (en un teléfono, en **Más**); aparec
 
 ## Enviar una transmisión de texto
 
-1. Elija la **Gravedad**: **Aviso**, **Alerta** o **Crítico** (más abajo verá cómo se ve cada una).
-2. Escriba el **Mensaje**, de hasta 2.000 caracteres. La **Vista previa** lo muestra con los colores de esa gravedad.
-3. Indique la **Duración (min)**: cuánto tiempo lo muestran las pantallas, de 1 a 120 minutos. El valor predeterminado es 5.
-4. Mantenga pulsado **Mantenga 3 s para transmitir** hasta que se llene. Si suelta antes, se cancela y no se envía nada. Con el teclado, mantenga pulsada la barra espaciadora o Intro.
+1. Revise **Enviar a**. Empieza en **Todas las pantallas**; pulse **Elegir pantallas** para enviar a un grupo o a las pantallas que usted elija (más abajo).
+2. Elija la **Gravedad**: **Aviso**, **Alerta** (seleccionada al abrir la página) o **Crítico** (más abajo verá cómo se ve cada una).
+3. Escriba el **Mensaje**, de hasta 2.000 caracteres. La **Vista previa** muestra cómo se verá.
+4. En un texto de Aviso o Alerta, ajuste el **Estilo del banner** si lo desea (más abajo).
+5. Indique la **Duración**: cuánto tiempo lo muestran las pantallas (más abajo). El valor predeterminado es de 5 minutos.
+6. Mantenga pulsado **Mantenga 3 s para transmitir** hasta que se llene. Si suelta antes, se cancela y no se envía nada. Con el teclado, mantenga pulsada la barra espaciadora o Intro.
 
 **Transmisión enviada.** confirma que salió, y el mensaje aparece en **Transmisiones activas**. Si el envío falla, un mensaje en rojo lo indica: no salió nada, así que vuelva a intentarlo.
 
-Una transmisión llega a todas las pantallas de la ubicación en la que está trabajando y, si trabaja en una organización con ubicaciones dependientes, también a todas las pantallas de esas ubicaciones. Para llegar solo a las pantallas de una ubicación concreta, cámbiese primero a esa ubicación. Esta página no permite elegir pantallas ni grupos.
+## Elegir adónde va
+
+**Todas las pantallas** significa todas las pantallas de la ubicación en la que está trabajando y, si trabaja en una organización con ubicaciones dependientes, también todas las pantallas de esas ubicaciones.
+
+Para enviar a menos pantallas, pulse **Elegir pantallas** junto a **Enviar a**:
+
+- **Un grupo:** pulse el grupo.
+- **Una o varias pantallas:** márquelas y pulse **Hecho** para confirmar. Cada pantalla indica si está en línea y puede buscar en la lista.
+- Un grupo o un conjunto de pantallas sustituye la elección anterior: no se puede combinar un grupo con pantallas sueltas. Para volver atrás, pulse la **×** junto a **Enviar a** o elija **Todas las pantallas** en la lista.
+- Los administradores de la organización también ven los grupos y las pantallas de las ubicaciones dependientes.
+- Al elegir un lado de una pantalla de doble cara se envía a los dos lados.
+
+## Estilo del banner
+
+El **Estilo del banner** aparece en los mensajes de texto de Aviso y Alerta. No se aplica a los mensajes críticos ni a las alertas con multimedia, que mantienen el aspecto estándar a pantalla completa.
+
+- **Color del banner:** elija un color o pulse **Estándar** para volver al color propio de la gravedad. El color del texto se elige automáticamente, y la página le avisa si el color se lee mal.
+- **Texto del banner:** **Fijo** (centrado, hasta 2 líneas; los mensajes largos se reducen para caber) o **Desplazable** (una línea que se repite hasta que termina la transmisión).
+- **Tamaño del texto:** **Pequeño**, **Mediano** (predeterminado) o **Grande**.
+- **Velocidad de desplazamiento:** **Lenta**, **Normal** o **Rápida**; aparece cuando el texto es desplazable.
+
+## Cuánto tiempo se muestra
+
+En **Duración**, escriba un número de minutos de 1 a 120 o pulse uno de los botones:
+
+- **15 min**, **1 hora** o **4 horas**.
+- **Fin del día**: hasta la medianoche según el reloj del dispositivo desde el que envía.
+- **Hasta que yo la quite (máx. 24 h)**: permanece hasta que la finalice, y como máximo 24 horas.
+- **Personalizado**: el número de la casilla de minutos.
 
 ## Agregar imágenes, video o sonido
 
@@ -31,7 +61,7 @@ Marque **Añadir imágenes, vídeo o audio** para enviar una **alerta con multim
 1. Pulse **Añadir imagen**, **Añadir vídeo** o **Añadir audio**.
 2. Elija un archivo de la biblioteca o pulse **Subir nuevo** para subirlo desde su dispositivo. El selector muestra el progreso y los errores. Los vídeos terminan de convertirse antes de adjuntarse.
 3. Revise los archivos y la vista previa. Puede adjuntar hasta cuatro imágenes o vídeos y una pista de audio; use **×** para quitar un archivo.
-4. Configure la **Duración** (1–120 minutos), escriba su mensaje y mantenga pulsado el botón de envío durante tres segundos.
+4. Revise **Enviar a**, elija la gravedad, configure la **Duración** (las mismas opciones que para el texto), escriba su mensaje y mantenga pulsado el botón de envío durante tres segundos.
 
 La alerta ocupa toda la pantalla durante el tiempo elegido. Los archivos usan los mismos controles de carga y almacenamiento que la biblioteca multimedia.
 
@@ -39,8 +69,8 @@ La alerta ocupa toda la pantalla durante el tiempo elegido. Los archivos usan lo
 
 | Lo que envió | Lo que muestran las pantallas |
 |---|---|
-| Texto **Aviso** | Una franja amarilla en la parte superior con su mensaje. El contenido se ajusta debajo de la franja y continúa sin reiniciarse. |
-| Texto **Alerta** | La misma franja, en naranja. |
+| Texto **Aviso** | Una franja en la parte superior con su mensaje, amarilla salvo que haya elegido otro color. El contenido se ajusta debajo de la franja y continúa sin reiniciarse. |
+| Texto **Alerta** | La misma franja, naranja salvo que haya elegido otro color. |
 | Texto **Crítico** | Toda la pantalla se vuelve roja con un borde parpadeante, la palabra **Broadcast** y su mensaje. |
 | Una alerta con multimedia | Toda la pantalla, con el color de la gravedad: **Emergency Alert**, su mensaje, sus imágenes o videos (los videos se reproducen sin sonido y en bucle) y un reproductor de audio si agregó sonido. |
 | Un SOS del personal | Toda la pantalla: **Staff SOS**, el correo de quien lo envió y el lugar que indicó. |
@@ -57,8 +87,8 @@ El interruptor **Voz activada** / **Silencio** de la parte superior de `/panic` 
 
 | Mensaje | Se muestra durante |
 |---|---|
-| Transmisión de texto | La duración que eligió: de 1 a 120 minutos (5 si no la cambia) |
-| Alerta con multimedia | El tiempo elegido (1–120 minutos; 5 por defecto) |
+| Transmisión de texto | La duración que eligió: de 1 minuto a 24 horas (5 minutos si no la cambia) |
+| Alerta con multimedia | Las mismas opciones (de 1 minuto a 24 horas; 5 minutos por defecto) |
 | SOS del personal | 30 minutos |
 
 Las pantallas retiran el mensaje solas cuando se acaba su tiempo. Para finalizarlo antes, pulse **Finalizar transmisión** junto a él en **Transmisiones activas**: cualquier persona que pueda enviar puede finalizar. Finalizar una transmisión enviada desde una organización también la finaliza en todas sus ubicaciones dependientes. Si la página indica que la finalización falló, el mensaje puede seguir en las pantallas: pulse **Finalizar transmisión** otra vez.
