@@ -246,6 +246,39 @@ describe("an organisation's daily share of analyses", () => {
   });
 });
 
+describe('approving a fix', () => {
+  async function approved() {
+    const w = world();
+    await w.file('north');
+    await w.settled();
+    w.email.sendBugFiled.mockClear();
+    w.email.sendBugFiledOwnerAlert.mockClear();
+    const answer = await w.controller.approve(owner, w.bugs[0].id, {});
+    await new Promise((resolve) => setImmediate(resolve));
+    return { ...w, answer };
+  }
+
+  it('records the decision and mails nobody: the fix is not live yet', async () => {
+    const { bugs, email, audit, answer } = await approved();
+    expect(answer).toMatchObject({ status: 'APPROVED', prUrl: null });
+    expect(bugs[0]).toMatchObject({ status: 'APPROVED', approvedById: 'owner' });
+    expect(bugs[0].shippedAt).toBeUndefined();
+    expect(audit.some((a) => a.action === 'BUG_APPROVED' && a.userId === 'owner')).toBe(true);
+    for (const send of Object.values(email)) expect(send).not.toHaveBeenCalled();
+  });
+
+  it('mails nobody when a pull request was opened either', async () => {
+    process.env.GITHUB_REPO = 'owner/repo';
+    process.env.GH_TOKEN = 'not-a-token';
+    jest
+      .spyOn(BugsController.prototype as any, 'tryCreatePr')
+      .mockResolvedValue({ branchName: 'bot/bug-1', prUrl: 'https://example.test/pull/1', prNumber: 1 });
+    const { email, answer } = await approved();
+    expect(answer.prUrl).toBe('https://example.test/pull/1');
+    for (const send of Object.values(email)) expect(send).not.toHaveBeenCalled();
+  });
+});
+
 describe('the owner reads reports', () => {
   it('of every organisation, or of one', async () => {
     const { controller, file, settled } = world();

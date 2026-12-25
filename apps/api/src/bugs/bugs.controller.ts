@@ -18,6 +18,10 @@
  * (/super/bugs) is the one place that shows it. (Once we trust the operator
  * UX we'll widen POST to CONTRIBUTOR.)
  *
+ * Who is mailed: the reporter when the report arrives, and again when the fix
+ * is LIVE (scripts/auto-close-bug.ts). Approving is a decision, not a release,
+ * so it mails nobody.
+ *
  * GitHub PR creation: handled in-line via the `gh` CLI when
  * GITHUB_REPO + GH_TOKEN are present. When unset, the bug rows still
  * move to APPROVED but the diff is stored locally — the FE renders
@@ -624,32 +628,9 @@ export class BugsController {
       notesProvided: !!body?.notes,
     });
 
-    // 2026-05-27 — Fire-and-forget "fix is shipping" email to the
-    // original reporter. Includes the PR URL when GitHub creation
-    // succeeded, otherwise points them at /super/bugs/<id> for the
-    // manual-diff path.
-    if (updated.userId) {
-      // ten-ok: `updated.userId` is Bug.userId — a database foreign key to the account
-      // that FILED this bug, read only for its email so the reporter is notified. It is
-      // not caller-supplied, and Bug.tenantId is nullable (SetNull when a tenant is
-      // deleted), so a tenant predicate would silently drop mail for orphaned reports.
-      this.prisma.client.user
-        .findUnique({ where: { id: updated.userId }, select: { email: true } })
-        .then((reporter) => {
-          if (!reporter?.email) return;
-          return this.email.sendBugFixShipped({
-            to: reporter.email,
-            bugId: id,
-            description: updated.description,
-            prUrl,
-          });
-        })
-        .catch((e) =>
-          this.logger.warn(
-            `[bug-email] sendBugFixShipped(${id}) failed: ${e?.message ?? e}`,
-          ),
-        );
-    }
+    // The reporter is not mailed here. "It's fixed, refresh and try again"
+    // is true once the fix is live, and approving only starts that work:
+    // scripts/auto-close-bug.ts sends it after the running builds hold the fix.
 
     return {
       bugId: id,

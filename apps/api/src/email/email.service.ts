@@ -766,8 +766,9 @@ export class EmailService {
   // points cover the lifecycle:
   //
   //   sendBugFiled       — "we got your report, here's the number"
-  //   sendBugFixShipped  — "it's fixed"
-  // (A proposed fix is an internal review step; the customer is never mailed it.)
+  //   sendBugFixShipped  — "it's fixed", once the fix is LIVE
+  //                        (scripts/auto-close-bug.ts checks that first)
+  // (Proposing and approving a fix are internal steps; the customer is never mailed them.)
   //
   // All three are best-effort: the caller MUST swallow errors so an
   // email outage never blocks the bug pipeline. Calls into the same
