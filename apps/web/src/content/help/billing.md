@@ -24,7 +24,7 @@ Go to **Settings → Plan & billing** to see your renewal date and your invoices
 
 ## Adding screens
 
-If you need more screens than your agreement covers, email billing@venue-os.app and we'll quote the difference.
+If you need more screens than your agreement covers, email support@venue-os.app and we'll quote the difference.
 
 ## If the 12 months end before you renew
 
@@ -38,7 +38,6 @@ AI on VenueOS's own AI is optional and is part of your quote. You can also add y
 
 ## Who to contact
 
-- **Billing, quotes, purchase orders and renewals**: billing@venue-os.app
-- **General help**: support@venue-os.app
+- **Billing, quotes, purchase orders, renewals and general help**: support@venue-os.app
 
 See also our [terms of service](/terms).

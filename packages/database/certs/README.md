@@ -168,3 +168,19 @@ Prisma's Rust engine parses its own parameter vocabulary (`sslaccept`,
 recognise instead of rejecting them. If a future Prisma release starts honouring
 `sslmode=verify-full`, re-run the table above before believing it — and keep the
 wrong-CA row, because that is the only row that can tell the difference.
+
+## A database that is not Supabase
+
+The image carries only Supabase's root. Another host needs its own CA, named in
+`sslcert=` in both URLs together with `sslaccept=strict`. Two ways:
+
+* **Mount a file** that `USER node` can read, and name its path.
+* **Set `DATABASE_CA_PEM`** (the PEM text, or base64 of it) where files cannot be
+  mounted. `scripts/railway-start.sh` writes it to `/tmp/venueos/database-ca.pem`
+  before migrations; name that path. Only that start script does this, so a
+  platform that overrides the start command gets no file.
+
+Give the one CA that signed the server certificate, not a bundle. With a
+two-certificate file, Prisma 5.22.0 on macOS refused to connect in either order
+(measured 2026-12-24 against a local Postgres 16); on Linux it has not been
+measured. The server certificate must name the host you connect to.

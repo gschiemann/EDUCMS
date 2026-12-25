@@ -1,5 +1,6 @@
 /**
- * env-schema.ts — the DECLARATION of every environment variable the API reads.
+ * env-schema.ts — the DECLARATION of every environment variable the API, its
+ * start script, the web app and the renderer read.
  *
  * WHY THIS EXISTS (Foundry mechanism #15, "kill switches + decided failure
  * directions"). Configuration used to live in prose: the 2026-10 audits found
@@ -16,9 +17,10 @@
  * transcribed from the reader (the file is named by the check, not guessed), so
  * a change here changes no behaviour. What keeps the copy honest:
  *
- *   • `apps/api/tools/check-env-declared.cjs` scans apps/api/src with the
- *     TypeScript compiler API (`env-scan.cjs`) and FAILS when the code reads a
- *     variable that has no entry here, or has a dynamic read this file does not
+ *   • `apps/api/tools/check-env-declared.cjs` scans apps/api/src, apps/web/src
+ *     (and the web app's config files), apps/renderer/src and
+ *     scripts/railway-start.sh (`env-scan.cjs`) and FAILS when any of them reads
+ *     a variable that has no entry here, or has a dynamic read this file does not
  *     register (`DYNAMIC_ENV_READS`). It warns on an entry nothing reads.
  *   • `env-schema.spec.ts` asserts the structural rules (no duplicates, every
  *     `*_DISABLED` is a kill switch, every kill switch has a decided direction).
@@ -68,7 +70,11 @@
  *   origin            who sets it: 'operator' (default - you put it in the deploy
  *                     environment), 'platform' (Railway / the OS / the container
  *                     injects it - never put it in .env), 'internal' (the API
- *                     sets it for a child process of its own).
+ *                     sets it for a child process of its own, or the web build
+ *                     stamps it itself).
+ *   service           'web' or 'renderer' when ONLY that service reads it, so it
+ *                     does not belong in the API's environment. Absent = the API
+ *                     (or its start script) reads it.
  *   retired           true = nothing reads it any more; the API only WARNS when
  *                     it is still set. Documented so it can be deleted with
  *                     confidence, never recommended.
@@ -110,6 +116,7 @@ export const envVarSpecSchema = z
     killSwitch: z.boolean().optional(),
     failureDirection: z.enum(FAILURE_DIRECTIONS),
     origin: z.enum(ENV_ORIGINS).optional(),
+    service: z.enum(['web', 'renderer']).optional(),
     retired: z.boolean().optional(),
     note: z.string().min(1).max(600).optional(),
   })
@@ -278,6 +285,9 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   { name: 'BOOT_READY_MAX_MS', type: 'integer', default: 45000, failureDirection: 'n/a',
     purpose: 'Absolute ceiling, in ms, on how long the boot-readiness gate may hold a deploy back.',
     note: 'Must be > 0; anything else falls back to 45000.' },
+  { name: 'DATABASE_CA_PEM', type: 'string', default: null, failureDirection: 'closed',
+    purpose: 'Database CA certificate (PEM text, or base64 of it) for hosts that cannot mount a file; scripts/railway-start.sh writes it to /tmp/venueos/database-ca.pem before migrations.',
+    note: 'Unset: nothing happens. Then name that path: sslaccept=strict&sslcert=/tmp/venueos/database-ca.pem, in DATABASE_URL and DIRECT_URL; else it warns. Not a certificate, or expired: the boot stops. Give one CA, not a bundle. Only the image start script reads it.' },
   { name: 'DATABASE_URL', type: 'secret', default: null, failureDirection: 'closed',
     purpose: 'Prisma connection string (Supavisor SESSION mode, port 5432, no pgbouncer=true, connection_limit=10, pool_timeout=20).',
     note: 'Production REFUSES TO BOOT when unset or when it asks for pgbouncer=true. Boot also warns on TLS spellings Prisma ignores.' },
@@ -320,6 +330,9 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   { name: 'SENTRY_DSN', type: 'url', default: null, failureDirection: 'open',
     purpose: 'Sentry project DSN for API error tracking.',
     note: 'Unset: error tracking is disabled and a warning is logged at boot.' },
+  { name: 'SKIP_MIGRATE', type: 'boolean', default: false, accepts: 'true|1', failureDirection: 'closed', killSwitch: true,
+    purpose: 'Read by scripts/railway-start.sh: boots the API without running "prisma migrate deploy". For CI smoke boots with no database, not for production.',
+    note: 'Unset: migrations run before the API starts, and a boot whose migrations fail six times stops with an error.' },
   { name: 'SUPABASE_SERVICE_ROLE_KEY', type: 'secret', default: null, failureDirection: 'closed',
     purpose: 'Supabase service-role key: object storage (assets, invoices, APK delivery copies, field mirror).',
     note: 'Unset: storage calls throw "Supabase Storage not configured"; asset uploads fail.' },
@@ -384,6 +397,12 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   { name: 'TRUSTED_PROXY_HOPS', type: 'integer', default: 2, failureDirection: 'n/a',
     purpose: 'How many trusted proxies append to X-Forwarded-For in front of the API; picks the client IP that keys every per-IP throttle and the audit IP.',
     note: 'Whole number >= 1, else 2 (the measured Railway chain). Wrong in either direction silently picks the wrong entry - re-verify when the proxy chain changes.' },
+  { name: 'WEBAUTHN_ORIGINS', type: 'csv', default: null, failureDirection: 'closed',
+    purpose: 'Passkey override: the exact web origins a passkey ceremony may run on, comma-separated. Only used together with WEBAUTHN_RP_ID.',
+    note: 'Unset (or only one of the pair set, which logs one warning): the origin and domain are derived per request from ALLOWED_ORIGINS. When both are set, any other origin is refused.' },
+  { name: 'WEBAUTHN_RP_ID', type: 'string', default: null, failureDirection: 'closed',
+    purpose: 'Passkey override: the domain passkeys are bound to (no scheme or port). Only used together with WEBAUTHN_ORIGINS.',
+    note: 'Unset: the hostname of the request origin, if ALLOWED_ORIGINS lists it (localhost too outside production); any other origin is refused. Changing the domain stops existing passkeys working.' },
 
   // ─── Emergency delivery guards ─────────────────────────────────────────────────────────────
   { name: 'EMERGENCY_HASH_BACKFILL', type: 'boolean', default: true, accepts: 'off', failureDirection: 'open', killSwitch: true,
@@ -1061,6 +1080,96 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   { name: 'DEVICE_SECRET_KEY_PREVIOUS', type: 'secret', default: null, failureDirection: 'closed',
     purpose: 'Optional rotation window for DEVICE_SECRET_KEY: the OLD value, accepted on verify and decrypt only; every new signature and envelope uses the primary.',
     note: 'Unset = no window. When set it must be >= 16 chars and differ from the primary, or the boot REFUSES. The leader-leased re-wrap job (POST /super/key-rotation/rewrap) proves when it can go.' },
+
+  // ─── Web app (apps/web): server side, and NEXT_PUBLIC_* values baked in at build time ──────
+  { name: 'API_URL', type: 'url', default: null, service: 'web', failureDirection: 'n/a',
+    purpose: 'Server-side API base for the web app (session routes, keep-warm cron), including /api/v1. Lets a deploy use an internal address.',
+    note: 'Unset: session routes use NEXT_PUBLIC_API_URL, then http://localhost:8080/api/v1. The keep-warm route prefers NEXT_PUBLIC_API_URL, uses this second, and answers 500 with neither.' },
+  { name: 'BUILD_SHA', type: 'string', default: null, service: 'web', failureDirection: 'n/a',
+    purpose: 'Commit /api/build-info reports when no Vercel or NEXT_PUBLIC_BUILD_SHA value exists (self-hosted web builds).' },
+  { name: 'CRON_SECRET', type: 'secret', default: null, service: 'web', failureDirection: 'closed',
+    purpose: 'Bearer secret the scheduler must send to the web keep-warm cron route.',
+    note: 'Unset in production: the route answers 503 without calling the API. Unset in development: no authentication.' },
+  { name: 'CSP_REPORTING_DISABLED', type: 'boolean', default: false, accepts: '1|true', service: 'web', failureDirection: 'open', killSwitch: true,
+    purpose: 'Removes the report-uri from the web app\'s Content-Security-Policy, so browsers stop sending violation reports.' },
+  { name: 'CSP_SCRIPT_SRC_ENFORCE', type: 'string', default: null, service: 'web', failureDirection: 'closed', killSwitch: true,
+    purpose: 'Turns off the enforced script-src policy when set to off, 0, false or report.',
+    note: 'Unset, or any other value: the policy stays enforced.' },
+  { name: 'INTERNAL_API_URL', type: 'url', default: null, service: 'web', failureDirection: 'n/a',
+    purpose: 'Private API base the web app\'s emergency send route tries first, including /api/v1.',
+    note: 'Unset: NEXT_PUBLIC_API_URL, then http://localhost:8080/api/v1.' },
+  { name: 'NEXT_PUBLIC_API_ROOT_ALLOWLIST', type: 'csv', default: null, service: 'web', failureDirection: 'closed',
+    purpose: 'Extra API hosts the web player accepts as an API-root override (staging, on-premises).',
+    note: 'Unset: only the built-in rules (the configured API URL and the page\'s own origin among them) are trusted. Baked in at build time.' },
+  { name: 'NEXT_PUBLIC_API_URL', type: 'url', default: 'http://localhost:8080/api/v1', service: 'web', failureDirection: 'n/a',
+    purpose: 'Public API base, including /api/v1, that the dashboard and player call.',
+    note: 'Baked in at build time, so each environment needs its own build. Unset on a real deploy, browsers call localhost.' },
+  { name: 'NEXT_PUBLIC_ASSET_CDN', type: 'url', default: null, service: 'web', failureDirection: 'n/a',
+    purpose: 'Base URL of an edge cache that stored media addresses may be rewritten to.',
+    note: 'Unset: media addresses are used as they are. Baked in at build time.' },
+  { name: 'NEXT_PUBLIC_BUILD_SHA', type: 'string', default: null, service: 'web', failureDirection: 'n/a',
+    purpose: 'Commit of the web build, shown in the UI and sent with error and bug reports.',
+    note: 'next.config.ts sets it from VERCEL_GIT_COMMIT_SHA at build; set it yourself for builds elsewhere.' },
+  { name: 'NEXT_PUBLIC_BUNDLE_HISTORY', type: 'string', default: null, service: 'web', origin: 'internal', failureDirection: 'n/a',
+    purpose: 'When each recent player bundle was replaced; written by apps/web/scripts/build-info.cjs before the build. Never set by hand.' },
+  { name: 'NEXT_PUBLIC_BUNDLE_ID', type: 'string', default: null, service: 'web', origin: 'internal', failureDirection: 'n/a',
+    purpose: 'Hash of the client bundle\'s inputs, written by apps/web/scripts/build-info.cjs; the player reloads when it changes. Never set by hand.',
+    note: 'Unset (a bare next build): the player compares commit ids instead.' },
+  { name: 'NEXT_PUBLIC_CMS_BRAND', type: 'enum', values: ['venueos', 'educms'], default: 'venueos', service: 'web', failureDirection: 'n/a',
+    purpose: 'Brand the web app shows; only exactly "educms" (any case) changes it from VenueOS.' },
+  { name: 'NEXT_PUBLIC_DEV_WS_ALLOW', type: 'boolean', default: false, accepts: 'true', service: 'web', failureDirection: 'closed',
+    purpose: 'Development only: stops the web player warning that it has no signed device token for its socket.',
+    note: 'It does not change what the API accepts.' },
+  { name: 'NEXT_PUBLIC_FF_AUTO_BRANDING', type: 'boolean', default: true, accepts: 'false', service: 'web', failureDirection: 'open', killSwitch: true,
+    purpose: 'Build-time fallback for the auto-branding flag: exactly "false" hides it.' },
+  { name: 'NEXT_PUBLIC_FF_SPORTS_PLAYER_STATS', type: 'boolean', default: false, accepts: 'true', service: 'web', failureDirection: 'closed',
+    purpose: 'Build-time fallback for the sports player-stats flag: exactly "true" turns it on.' },
+  { name: 'NEXT_PUBLIC_GIT_COMMIT', type: 'string', default: null, service: 'web', failureDirection: 'n/a',
+    purpose: 'Commit label shown on the developer settings page.' },
+  { name: 'NEXT_PUBLIC_GIT_COMMIT_SHA', type: 'string', default: null, service: 'web', failureDirection: 'n/a',
+    purpose: 'Release name for browser error reports, ahead of NEXT_PUBLIC_BUILD_SHA.',
+    note: 'Unset: NEXT_PUBLIC_BUILD_SHA, then "dev".' },
+  { name: 'NEXT_PUBLIC_GROWTHBOOK_API_HOST', type: 'url', default: null, service: 'web', failureDirection: 'open',
+    purpose: 'GrowthBook feature-flag host; used only together with NEXT_PUBLIC_GROWTHBOOK_CLIENT_KEY.',
+    note: 'Unset: the build-time flag fallbacks apply.' },
+  { name: 'NEXT_PUBLIC_GROWTHBOOK_CLIENT_KEY', type: 'string', default: null, service: 'web', failureDirection: 'open',
+    purpose: 'GrowthBook SDK client key (public by design: it ships to browsers).',
+    note: 'Unset: the build-time flag fallbacks apply.' },
+  { name: 'NEXT_PUBLIC_SENTRY_DSN', type: 'url', default: null, service: 'web', failureDirection: 'open',
+    purpose: 'Sentry project DSN for browser error tracking.',
+    note: 'Unset: browser error tracking is off and a warning is logged. Baked in at build time.' },
+  { name: 'NEXT_PUBLIC_SIGNUP_OPEN', type: 'boolean', default: false, accepts: '1', service: 'web', failureDirection: 'closed',
+    purpose: 'Opens self-serve sign-up on the public site; otherwise sign-up links become "request info".',
+    note: 'Baked in at build time.' },
+  { name: 'NEXT_PUBLIC_SUPABASE_URL', type: 'url', default: 'https://bhdaxzfalaycfopvcopm.supabase.co', service: 'web', failureDirection: 'n/a',
+    purpose: 'Storage project the web app\'s /cdn/assets proxy fetches media from.',
+    note: 'Unset: the current production storage project, so a deployment with its own storage MUST set it. Baked in at build time.' },
+  { name: 'NEXT_PUBLIC_VERCEL_GIT_COMMIT_DATE', type: 'string', default: null, service: 'web', failureDirection: 'n/a',
+    purpose: 'Build date /api/build-info reports as builtAt; unset reports null.' },
+  { name: 'NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA', type: 'string', default: null, service: 'web', origin: 'platform', failureDirection: 'n/a',
+    purpose: 'Vercel-provided commit of the deploy, inlined into the client bundle.' },
+  { name: 'NEXT_RUNTIME', type: 'string', default: null, service: 'web', origin: 'platform', failureDirection: 'n/a',
+    purpose: 'Set by Next.js (nodejs or edge); picks which Sentry server config loads.' },
+  { name: 'VERCEL_GIT_COMMIT_SHA', type: 'string', default: null, service: 'web', origin: 'platform', failureDirection: 'n/a',
+    purpose: 'Vercel-provided commit of the deploy; read at build and by /api/build-info.' },
+
+  // ─── Renderer service (apps/renderer); it also reads PORT and PUPPETEER_EXECUTABLE_PATH ─────
+  { name: 'CHROME_PATH', type: 'path', default: null, service: 'renderer', failureDirection: 'n/a',
+    purpose: 'Chromium binary for the renderer when PUPPETEER_EXECUTABLE_PATH is unset or blank.' },
+  { name: 'RENDERER_HOST', type: 'string', default: '::', service: 'renderer', failureDirection: 'n/a',
+    purpose: 'Address the renderer listens on (:: is IPv4 and IPv6).' },
+  { name: 'RENDERER_MAX_BODY_BYTES', type: 'integer', default: 4194304, service: 'renderer', failureDirection: 'n/a',
+    purpose: 'Largest render request the renderer accepts, in bytes.',
+    note: '1024 to 67108864; anything else logs a warning and uses the default.' },
+  { name: 'RENDERER_MEMORY_LIMIT_MB', type: 'integer', default: 0, service: 'renderer', failureDirection: 'n/a',
+    purpose: 'Memory charge, in MB, at which the renderer restarts Chromium.',
+    note: '0 or unset: 85% of the container limit, or no watchdog where there is none.' },
+  { name: 'RENDERER_QUEUE_MAX', type: 'integer', default: 4, service: 'renderer', failureDirection: 'n/a',
+    purpose: 'Renders allowed to wait in the queue (0 to 64).' },
+  { name: 'RENDERER_RECYCLE_AFTER', type: 'integer', default: 50, service: 'renderer', failureDirection: 'n/a',
+    purpose: 'Renders after which Chromium is restarted (leak hygiene).' },
+  { name: 'RENDERER_TIMEOUT_MS', type: 'integer', default: 30000, service: 'renderer', failureDirection: 'n/a',
+    purpose: 'Time limit for one render, in ms (1000 to 300000).' },
 
   // ─── Retired: nothing reads these; boot only WARNS if one is still set ─────────────────────
   { name: 'PLAYER_APK_LATEST_VERSION_CODE', type: 'string', default: null, retired: true, failureDirection: 'n/a',

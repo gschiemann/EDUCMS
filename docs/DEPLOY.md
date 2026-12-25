@@ -50,6 +50,10 @@ the agent-side guard refuses it (L2).
 ## Backup & Rollback
 
 Refer to `docs/BACKUP_AND_ROLLBACK.md` for full procedures: rolling back is a revert PR or a redeploy of the previous build (never `git reset --hard` or a force-push on `master`), and the database is backed up daily by `.github/workflows/db-backup.yml` (restore-drilled weekly by `.github/workflows/db-restore-drill.yml`) and by Supabase's own Pro-plan daily backups. The production recovery procedure, with its honest RPO and RTO, is the first section of that file.
+Uploaded files are not in the database backup. They are backed up only when someone runs `scripts/storage-copy.mjs` (`docs/STORAGE-BACKUP.md`).
+
+`DATABASE_CA_PEM` (optional) is for a host that cannot mount a certificate file: the start script writes it to `/tmp/venueos/database-ca.pem`, and `sslcert=` names that path. Unset changes nothing. An unusable or expired certificate stops the boot.
+
 Before a risky change, tag and push that one tag; a tarball never contains `.env` files.
 
 ## Deploy Reliability — CI gates
@@ -215,4 +219,4 @@ Do these in order. The first one is a hard stop.
 5. **Offline copies** of the Android signing keystore with its passwords and of `BACKUP_ENC_KEY`. GitHub never shows a secret again, and secrets do not follow every kind of transfer.
 6. Flip it, then prove: a pull request reports all nine required checks, Railway and Vercel both deploy the merge, the nightly backup runs, one bench screen sees an update offer.
 
-Moving to another owner (a transfer) also needs: the Railway and Vercel GitHub apps installed on the new organization and both projects re-linked, and `PLAYER_APK_GITHUB_REPO` set to the new `owner/name` with a token issued there. The public pages, `security.txt` and `SECURITY.md` no longer link into the repository, so nothing public breaks.
+The guide for moving to another owner is `docs/GITHUB-TRANSFER.md`. Moving to another owner (a transfer) also needs: the Railway and Vercel GitHub apps installed on the new organization and both projects re-linked, and `PLAYER_APK_GITHUB_REPO` set to the new `owner/name` with a token issued there. The public pages, `security.txt` and `SECURITY.md` no longer link into the repository, so nothing public breaks.

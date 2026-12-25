@@ -55,8 +55,10 @@ The uploaded files move in a second, separate step.
 
 - **Nobody visits a screen.** Screens keep working because the names stay the same and the
   secrets are copied. Rehearsed with a simulated screen: 27 of 27 checks passed.
-- **Not done yet:** no files have been copied; the screens need one app update before the
-  files move; the web app has no Docker image; the tool's Windows build has not been run on
-  Windows.
+- **Not done yet:** no files have been copied (a copy tool exists, not yet run against a real
+  server); the screens need one app update before the files move; the web app has no Docker
+  image; the tool's Windows build has not been run on Windows.
+- **GitHub first?** That is fine, and screens do not notice. The steps are in
+  `docs/GITHUB-TRANSFER.md`.
 - **Everything else** is in `docs/INFRASTRUCTURE-HANDOVER.md` (also inside the tool:
   `venueos-handover docs`).
