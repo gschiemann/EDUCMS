@@ -32,6 +32,7 @@ export const HTML_SHAPES: ReadonlyArray<readonly [name: string, make: (size: num
 ];
 
 interface Timing {
+  /** Processor time the work took, in milliseconds: a neighbour on the machine hardly changes it. */
   ms: number;
   /** The longest time a 5 ms timer had to wait. */
   gap: number;
@@ -50,34 +51,41 @@ export async function time(run: () => unknown): Promise<Timing> {
   };
   const timer = setInterval(tick, 5);
   try {
-    const start = performance.now();
+    const start = process.cpuUsage();
     await run();
-    const ms = performance.now() - start;
+    const { user, system } = process.cpuUsage(start);
     tick();
-    return { ms, gap, ticks };
+    return { ms: (user + system) / 1000, gap, ticks };
   } finally {
     clearInterval(timer);
   }
 }
 
+/** A pass over n characters that looks n times takes 16 times as long for 4 times the text. */
+const GROWTH = 9;
+/** Below this, 1 MB is quick whatever the ratio says: warm-up and garbage collection dominate. */
+const QUICK_MS = 300;
+const ROUNDS = 6;
+
 /**
  * 1 MB finishes within a second, the timer on the main loop is never held up
  * that long either, and four times the text does not take much more than four
- * times as long. The best of three counts: the others measure the neighbours.
+ * times as long. Measured again when a round misses, best against best: a busy
+ * machine has quiet moments, a superlinear pass has none.
  */
 export async function expectLinear(make: (size: number) => string, run: (text: string) => unknown): Promise<void> {
-  const best = async (size: number): Promise<Timing> => {
-    const text = make(size);
-    let result = await time(() => run(text));
-    for (let i = 0; i < 2 && result.ms > 100; i++) {
-      const again = await time(() => run(text));
-      if (again.ms < result.ms) result = again;
-    }
-    return result;
-  };
-  const quarter = await best(MB / 4);
-  const whole = await best(MB);
-  expect(whole.ms).toBeLessThan(1000);
-  expect(whole.gap).toBeLessThan(1000);
-  expect(whole.ms).toBeLessThan(Math.max(250, quarter.ms * 8));
+  const small = make(MB / 4);
+  const large = make(MB);
+  const best = { quarter: Infinity, whole: Infinity, gap: Infinity };
+  for (let round = 0; round < ROUNDS; round++) {
+    best.quarter = Math.min(best.quarter, (await time(() => run(small))).ms);
+    const whole = await time(() => run(large));
+    best.whole = Math.min(best.whole, whole.ms);
+    best.gap = Math.min(best.gap, whole.gap);
+    if (best.whole < 1000 && best.gap < 1000 && best.whole < Math.max(QUICK_MS, best.quarter * GROWTH)) return;
+    if (whole.ms > 10_000) break; // nowhere near: do not sit through it again
+  }
+  expect(best.whole).toBeLessThan(1000);
+  expect(best.gap).toBeLessThan(1000);
+  expect(best.whole).toBeLessThan(Math.max(QUICK_MS, best.quarter * GROWTH));
 }

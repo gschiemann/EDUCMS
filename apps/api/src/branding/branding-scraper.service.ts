@@ -12,12 +12,13 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
-import * as cheerio from 'cheerio';
+import type * as cheerio from 'cheerio';
 import sharp from 'sharp';
 import postcss from 'postcss';
-import { tidyText } from '../common/linear-text';
 import valueParser from 'postcss-value-parser';
 
+import { tidyText } from '../common/linear-text';
+import { loadPageInTurns, nextTurn } from '../common/page-dom';
 import { safeFetch, SsrfError } from './safe-fetch';
 import { icoToPng, isIco } from './logo-image';
 import { parseColor, derivePalette, contrastRatio, wcagGrade, relativeLuminance, DerivedPalette, ContrastReport } from './color-utils';
@@ -136,6 +137,31 @@ export const pageText = (raw: string | null | undefined): string => tidyText(raw
 
 /** How many logo-like marks, headings and pictures of one page are looked at. Real pages have far fewer. */
 const PAGE_ITEMS_MAX = 1000;
+
+/** How much of a page, and of the CSS written into it, is read (characters). */
+const PAGE_HTML_MAX = 8 * 1024 * 1024;
+const PAGE_CSS_MAX = 2 * 1024 * 1024;
+
+/** The nearest of a node and the elements around it that `test` accepts. */
+export function nearest(node: any, test: (el: any) => boolean): any {
+  for (let el = node; el; el = el.parent) if (el.attribs && test(el)) return el;
+  return null;
+}
+const isPageHeader = (el: any): boolean =>
+  el.name === 'header' || el.name === 'nav' || el.attribs.role === 'banner';
+/** <header>, .hero or .banner — where a motto is written. */
+const isHero = (el: any): boolean =>
+  el.name === 'header' || /(?:^|\s)(?:hero|banner)(?:\s|$)/.test(el.attribs.class || '');
+/** What a site's own mark is drawn in. */
+function isMarkSpot(el: any): boolean {
+  // Something named for the brand (.navbar-brand, .site-logo …), or the banner.
+  if (/logo|brand|wordmark|masthead/.test(el.attribs.class || '') || el.attribs.role === 'banner') return true;
+  if (el.name !== 'a') return false;
+  // The link home, or a link sitting directly in the header or the nav.
+  const box = el.parent?.name === 'div' ? el.parent.parent : null;
+  return el.attribs.href === '/' || /home/i.test(el.attribs['aria-label'] || '') ||
+    el.parent?.name === 'header' || el.parent?.name === 'nav' || box?.name === 'header';
+}
 
 /** The text under a node, read until `max` characters (or a couple of thousand nodes) are in hand. */
 export function textUpTo(root: any, max: number): string {
@@ -554,7 +580,8 @@ export class BrandingScraperService {
       throw err;
     }
 
-    const $ = cheerio.load(html);
+    // (The rest of this method lets the event loop turn between its steps.)
+    const $ = await loadPageInTurns(html.slice(0, PAGE_HTML_MAX));
     const finalUrl = htmlRes.finalUrl;
     const pageOrigin = new URL(finalUrl).origin;
     const absolutize = (href: string | undefined): string | null => {
@@ -675,12 +702,18 @@ export class BrandingScraperService {
           return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : '';
         });
     };
+    // One look through the page for all of its <meta> tags.
+    const metas = $('meta').toArray();
+    const meta = (attr: 'property' | 'name', value: string): string | undefined =>
+      metas.find((el) => el.attribs[attr] === value)?.attribs.content;
     // Collapsed and cut (pageText) before any pattern below runs on them.
-    const metaText = (selector: string): string | undefined =>
-      pageText(decodeEntities($(selector).attr('content'))) || undefined;
-    const ogSiteName = metaText('meta[property="og:site_name"]');
-    const ogTitle = metaText('meta[property="og:title"]');
-    const twitterTitle = metaText('meta[name="twitter:title"]');
+    const metaText = (attr: 'property' | 'name', value: string): string | undefined => {
+      const text = decodeEntities(meta(attr, value));
+      return text === undefined ? undefined : pageText(text);
+    };
+    const ogSiteName = metaText('property', 'og:site_name');
+    const ogTitle = metaText('property', 'og:title');
+    const twitterTitle = metaText('name', 'twitter:title');
     // <title> uses .text() which DOES decode entities — but routing
     // through decodeEntities is idempotent and defensive against any
     // cheerio version that ever changes that contract.
@@ -781,9 +814,9 @@ export class BrandingScraperService {
     //   6. null (don't fake one)
     // 2026-05-26 — same HTML-entity decode as the title path above
     // (decodeEntities defined earlier in this function).
-    const metaDesc = decodeEntities($('meta[name="description"]').attr('content')?.trim());
-    const ogDesc = decodeEntities($('meta[property="og:description"]').attr('content')?.trim());
-    const twitterDesc = decodeEntities($('meta[name="twitter:description"]').attr('content')?.trim());
+    const metaDesc = decodeEntities(meta('name', 'description')?.trim());
+    const ogDesc = decodeEntities(meta('property', 'og:description')?.trim());
+    const twitterDesc = decodeEntities(meta('name', 'twitter:description')?.trim());
     const firstH2 = $('h2').first().text().trim();
     // Schema.org JSON-LD slogan field — many school sites have it
     const schemaSlogan = (() => {
@@ -795,13 +828,17 @@ export class BrandingScraperService {
       } catch { return null; }
     })();
     // Hero header text — common pattern: school motto in the masthead
-    const headerHeroText = $('header p, .hero p, .banner p, [class*="motto"], [class*="tagline"], [class*="slogan"]')
+    const headerHeroText = $('p, [class*="motto"], [class*="tagline"], [class*="slogan"]')
+      .slice(0, PAGE_ITEMS_MAX)
+      .filter((_, el) => /motto|tagline|slogan/.test(el.attribs.class || '') || !!nearest(el.parent, isHero))
       .first().text().trim();
+    await nextTurn();
     // Look for "Home of the X" pattern anywhere visible
     // (White space collapsed first, line breaks kept: they end the phrase.)
     const bodyText = $('body').text().replace(/[^\S\n]+/g, ' ').replace(/[ \n]*\n[ \n]*/g, '\n');
     const homeOfMatch = bodyText.match(/\b(Home of (?:the )?[A-Z][\w\s]{2,40}?)(?:[.!]|\s*$|\s*\n)/);
     const homeOf = homeOfMatch?.[1]?.trim() || null;
+    await nextTurn();
 
     // KEY MESSAGES — the brand's REAL on-page positioning/voice (h1 + section
     // h2/h3 headlines). Without these the AI template generator only sees a
@@ -894,8 +931,8 @@ export class BrandingScraperService {
     // meta description can still win on merit — it just doesn't ship long.
     const tagline = condenseTagline(taglineRaw);
 
-    const ogImage = absolutize($('meta[property="og:image"]').attr('content'));
-    const twitterImage = absolutize($('meta[name="twitter:image"]').attr('content'));
+    const ogImage = absolutize(meta('property', 'og:image'));
+    const twitterImage = absolutize(meta('name', 'twitter:image'));
 
     // 3. Logo candidates.
     const logos: LogoCandidate[] = [];
@@ -913,8 +950,8 @@ export class BrandingScraperService {
     // A logo wrapped in a link to the site's own home page is the textbook
     // header mark; an award badge links elsewhere or nowhere.
     const homeHost = siteHost.replace(/^www\./, '');
-    const linksToHome = ($el: cheerio.Cheerio<any>): boolean => {
-      const href = $el.closest('a[href]').attr('href');
+    const linksToHome = (el: any): boolean => {
+      const href = nearest(el, (n) => n.name === 'a' && n.attribs.href !== undefined)?.attribs.href;
       const abs = href ? absolutize(href) : null;
       if (!abs || !homeHost) return false;
       try {
@@ -983,32 +1020,26 @@ export class BrandingScraperService {
     // mark (the hydrogen-truck + airport-terminal shots in the operator's
     // 2026-08-25 screenshot came in this way), so their alt text rides
     // along to the photo-signal check in pushLogo.
-    const ogImageAlt = ($('meta[property="og:image:alt"]').attr('content') || '').toLowerCase();
-    const twitterImageAlt = ($('meta[name="twitter:image:alt"]').attr('content') || '').toLowerCase();
+    const ogImageAlt = (meta('property', 'og:image:alt') || '').toLowerCase();
+    const twitterImageAlt = (meta('name', 'twitter:image:alt') || '').toLowerCase();
     if (ogImage) pushLogo({ url: ogImage, kind: 'og', score: 60 }, ogImageAlt);
     if (twitterImage) pushLogo({ url: twitterImage, kind: 'twitter', score: 55 }, twitterImageAlt);
 
     // Inline SVGs that look like the brand mark. Broader net than just
     // `header svg` because many sites put the wordmark in <a class="logo">
     // outside any header tag, or as a top-of-body element.
-    $(
-      // Brand-named ancestors
-      '[class*="logo"] svg, [class*="brand"] svg, [class*="wordmark"] svg, [class*="masthead"] svg, [class*="navbar-brand"] svg, ' +
-      // Brand-named SVGs themselves
-      'svg[class*="logo"], svg[class*="brand"], svg[class*="wordmark"], ' +
-      // Anchor/link wrappers commonly used on the wordmark
-      'a[href="/"] svg, a[aria-label*="home" i] svg, ' +
-      // Header / nav fallback
-      'header > a svg, header > div > a svg, nav > a svg, [role="banner"] svg'
-    ).each((i, el) => {
-      if (i >= PAGE_ITEMS_MAX) return false;
+    await nextTurn();
+    $('svg').slice(0, PAGE_ITEMS_MAX).filter(
+      (_, el) => /logo|brand|wordmark/.test(el.attribs.class || '') || !!nearest(el.parent, isMarkSpot),
+    ).each((_, el) => {
       const $el = $(el);
       if (!hasAtMostNodes(el, 3000)) return; // longer than the next line allows
       const outer = $.html(el);
       if (!outer || outer.length > 20_000) return;
 
       // Reject obvious icons (star, phone, social, hamburger, search, cart, chevron).
-      const ancestorCls = ($el.parents('a, button, span, div').first().attr('class') || '').toLowerCase();
+      const wrapper = nearest(el.parent, (n) => /^(a|button|span|div)$/.test(n.name));
+      const ancestorCls = (wrapper?.attribs.class || '').toLowerCase();
       const ownCls = ($el.attr('class') || '').toLowerCase();
       const ariaLabel = ($el.attr('aria-label') || '').toLowerCase();
       const combined = `${ancestorCls} ${ownCls} ${ariaLabel}`;
@@ -1028,7 +1059,7 @@ export class BrandingScraperService {
       // These badges are valid SVGs with shapes + viewBox that pass
       // every other check, so they need their own filter.
       const svgText = $el.text().toLowerCase();
-      const parentHref = ($el.parents('a').first().attr('href') || '').toLowerCase();
+      const parentHref = (nearest(el.parent, (n) => n.name === 'a')?.attribs.href || '').toLowerCase();
       const thirdPartyBadgeText = /\b(google play|app store|microsoft store|amazon appstore|huawei appgallery|samsung galaxy store|smart\s*sites|powered by|made by|hosted by|finalsite|blackboard|schoolwires|schoolmessenger|edlio|apptegy|e\s*chalk)\b/i;
       const thirdPartyBadgeHost = /(play\.google\.com|apps\.apple\.com|itunes\.apple\.com|microsoft\.com\/store|finalsite\.com|blackboard\.com|schoolwires\.com|schoolmessenger\.com|edlio\.com|apptegy\.com|smart-?sites\.com|echalk\.com)/i;
       const badgeClasses = /(badge|app-?store|play-?store|store-?icon|download-?app|powered-?by|partner-?logo|vendor-?logo)/i;
@@ -1067,9 +1098,7 @@ export class BrandingScraperService {
 
       // A header mark when it sits in the header / nav / banner or links home
       // (the brand-named selectors above also catch footer partner strips).
-      const headerMark =
-        $el.closest('header, nav, [role="banner"]').length > 0 ||
-        linksToHome($el);
+      const headerMark = !!nearest(el, isPageHeader) || linksToHome(el);
       pushLogo(
         {
           url: '',
@@ -1085,8 +1114,9 @@ export class BrandingScraperService {
 
     // <img> candidates that look like logos. Score by area + position +
     // naming signals + "header" ancestry.
-    $('img').each((i, el) => {
-      if (i >= PAGE_ITEMS_MAX) return false;
+    await nextTurn();
+    const images = $('img').slice(0, PAGE_ITEMS_MAX);
+    images.each((_, el) => {
       const $el = $(el);
       // Use bestImageSrc which understands data-lazy-src etc — many
       // school sites use WPRocket / LazyLoad and the real URL isn't
@@ -1119,7 +1149,7 @@ export class BrandingScraperService {
       const area = (w || 0) * (h || 0);
       const isSvg = /\.svg(\?|$)/i.test(src);
       // Position boost if ancestor is header/nav
-      const inHeader = $el.closest('header, nav, [role="banner"]').length > 0;
+      const inHeader = !!nearest(el, isPageHeader);
       let score = 50;
       if (inHeader) score += 20;
       if (isSvg) score += 15;       // SVGs scale perfectly, always preferable
@@ -1137,7 +1167,7 @@ export class BrandingScraperService {
           return '';
         }
       })();
-      const linksHome = linksToHome($el);
+      const linksHome = linksToHome(el);
       const signal = logoSignalBonus({
         text: `${alt} ${fileName}`,
         brandKeys,
@@ -1196,9 +1226,11 @@ export class BrandingScraperService {
     }
 
     const inlineStyleBlocks: string[] = [];
+    let inlineCssLeft = PAGE_CSS_MAX;
     $('style').each((_, el) => {
       const t = $(el).text();
-      if (t && t.length < 200_000) inlineStyleBlocks.push(t);
+      if (!t || t.length >= 200_000 || (inlineCssLeft -= t.length) < 0) return;
+      inlineStyleBlocks.push(t);
     });
 
     // Fetch stylesheets concurrently with a hard byte budget
@@ -1221,9 +1253,10 @@ export class BrandingScraperService {
 
     // Harvest inline style="" attributes as low-weight CSS
     const inlineInlineStyles: string[] = [];
+    let styleAttrsLeft = PAGE_CSS_MAX;
     $('[style]').each((_, el) => {
       const s = $(el).attr('style');
-      if (s) inlineInlineStyles.push(`[inline-${(el as any).tagName || 'x'}] { ${s} }`);
+      if (s && (styleAttrsLeft -= s.length) >= 0) inlineInlineStyles.push(`[inline-${(el as any).tagName || 'x'}] { ${s} }`);
     });
     if (inlineInlineStyles.length) cssTexts.push(inlineInlineStyles.join('\n'));
 
@@ -1232,12 +1265,15 @@ export class BrandingScraperService {
     const fontScores = new Map<string, RankedFont>();
 
     for (const css of cssTexts) {
+      await nextTurn();
+      if (Date.now() > deadline) break;
       try {
         this.extractFromCss(css, colorScores, fontScores);
       } catch (e) {
         // PostCSS throws on exotic selectors — keep going.
       }
     }
+    await nextTurn();
 
     // Extract colors from the HTML's computed inline attributes too
     // (e.g., <font color=...>, bgcolor=, SVG fill/stroke).
@@ -1353,8 +1389,8 @@ export class BrandingScraperService {
       $el: cheerio.Cheerio<any>,
     ): { width: number; height: number } | null => {
       const raw =
-        $el.closest('wow-image[data-image-info]').attr('data-image-info') ||
-        $el.attr('data-image-info');
+        nearest($el[0], (n) => n.name === 'wow-image' && n.attribs['data-image-info'] !== undefined)
+          ?.attribs['data-image-info'] || $el.attr('data-image-info');
       if (!raw || raw.length > 20_000) return null;
       try {
         const info = JSON.parse(raw) as {
@@ -1372,8 +1408,7 @@ export class BrandingScraperService {
     const heroImages: HeroCandidate[] = [];
     if (ogImage) heroImages.push({ url: ogImage, kind: 'og', score: 80 });
     if (twitterImage && twitterImage !== ogImage) heroImages.push({ url: twitterImage, kind: 'twitter', score: 70 });
-    $('img').each((i, el) => {
-      if (i >= PAGE_ITEMS_MAX) return false;
+    images.each((_, el) => {
       const $el = $(el);
       // bestImageSrc also covers data-lazy-src + srcset for hero
       // images. Without this, sites using WPRocket lazy-loading
@@ -1696,7 +1731,7 @@ export class BrandingScraperService {
       // hand-written stylesheet goes, the outer rules have read them already.
       let depth = 0;
       for (let up: any = parent; up; up = up.parent) if (++depth > 16) return;
-      const selector = rule.selector || '';
+      const selector = (rule.selector || '').slice(0, 1000);
       const selectorWeight = this.scoreSelector(selector);
       rule.walkDecls((decl) => {
         const prop = decl.prop.toLowerCase();
