@@ -117,6 +117,12 @@ describe('customer activity allowlist', () => {
     }
   });
 
+  it('says so when somebody leaves the team, also when nobody pressed Remove', () => {
+    // An invitation that ran out is retired by the system; the person is gone from the list.
+    expect(customerActivityCategory('USER_DELETED')).toBe('team');
+    expect(CUSTOMER_ACTIVITY_ANY_ACTOR_ACTIONS).toContain('USER_DELETED');
+  });
+
   it('is case-exact and rejects junk', () => {
     expect(isCustomerActivityAction('playlist_created')).toBe(false);
     expect(isCustomerActivityAction('')).toBe(false);

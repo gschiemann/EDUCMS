@@ -18,6 +18,7 @@ import { emailOwnershipProofRequired } from '../auth/setup-email-verification';
 import { isValidEmail } from '../common/is-valid-email';
 import { assertSignupOpen } from './signup-switch';
 import { assertInviteWithinLimits, assertPersonWithinInviteLimit } from './invite-limits';
+import { isLapsedElsewhere, retireLapsedInvitation } from './lapsed-invitation';
 import { assertNoOtherLocations } from '../users/manageable-target';
 
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;     // 1 hour
@@ -576,7 +577,11 @@ export class OnboardingService {
       }
     }
 
-    const existing = await this.prisma.client.user.findUnique({ where: { email } });
+    const held = await this.prisma.client.user.findUnique({ where: { email } });
+    // An invitation that ran out in another organisation no longer holds the
+    // address: that row is retired below, and this one starts from nothing.
+    const lapsed = (await isLapsedElsewhere(this.prisma.client, held, input.tenantId)) ? held : null;
+    const existing = lapsed ? null : held;
     // ACC-09 (2026-08-03) — an existing row may only ever be RE-USED as this
     // invite's placeholder when it already belongs to THIS tenant. See
     // `assertExistingUserIsReusable` for the hijack this closes: without the
@@ -602,6 +607,7 @@ export class OnboardingService {
     const placeholderHash = await this.authService.hashPassword(generateToken());
 
     const invite = await this.prisma.client.$transaction(async (tx) => {
+      if (lapsed) await retireLapsedInvitation(tx, lapsed);
       let placeholderUser = existing;
       if (!placeholderUser) {
         placeholderUser = await tx.user.create({
@@ -682,6 +688,7 @@ export class OnboardingService {
             role,
             ...(earlier ? { reissued: true } : {}),
             ...(existing?.status === 'INVITED' && existing.role !== role ? { fromRole: existing.role } : {}),
+            ...(lapsed ? { replacedExpiredInvitation: true } : {}),
           }),
         },
       });
@@ -848,7 +855,10 @@ export class OnboardingService {
       }
     }
 
-    const existing = await this.prisma.client.user.findUnique({ where: { email } });
+    const held = await this.prisma.client.user.findUnique({ where: { email } });
+    // Same as createInvite: an invitation that ran out elsewhere lets go.
+    const lapsed = (await isLapsedElsewhere(this.prisma.client, held, input.tenantId)) ? held : null;
+    const existing = lapsed ? null : held;
     // ACC-09 (2026-08-03) — THE CROSS-TENANT ACCOUNT HIJACK. This lookup is
     // by GLOBAL email (User.email is @unique platform-wide), and the only
     // rejection used to be `status === 'ACTIVE'`. A PENDING/INVITED user
@@ -867,6 +877,7 @@ export class OnboardingService {
     const passwordHash = await this.authService.hashPassword(input.password);
 
     const user = await this.prisma.client.$transaction(async (tx) => {
+      if (lapsed) await retireLapsedInvitation(tx, lapsed);
       let u = existing;
       if (u) {
         // NOTE: `tenantId` is deliberately ABSENT from this patch. The guard
@@ -916,7 +927,10 @@ export class OnboardingService {
           action: 'USER_CREATED_DIRECT',
           targetType: 'User',
           targetId: u.id,
-          details: JSON.stringify({ email, role, method: 'admin-set-password', temporaryPassword: true }),
+          details: JSON.stringify({
+            email, role, method: 'admin-set-password', temporaryPassword: true,
+            ...(lapsed ? { replacedExpiredInvitation: true } : {}),
+          }),
         },
       });
       return u;
@@ -1018,13 +1032,14 @@ export class OnboardingService {
 
     const user = await this.prisma.client.$transaction(async (tx) => {
       const user = await tx.user.update({
-        where: { id: invite.userId!, tenantId: invite.tenantId },
+        // `deletedAt` once more: the account may have been removed since it was read above.
+        where: { id: invite.userId!, tenantId: invite.tenantId, deletedAt: null },
         data: {
           passwordHash,
           status: 'ACTIVE',
           ...(termsAccepted ? { termsAcceptedVersion: EULA_VERSION, termsAcceptedAt: acceptedAt } : {}),
         } as any,
-      });
+      }).catch((e: any) => { throw e?.code === 'P2025' ? invalid : e; });
       await tx.userInvite.update({
         where: { id: invite.id, tenantId: invite.tenantId },
         data: { acceptedAt },

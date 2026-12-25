@@ -157,7 +157,8 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   USER_ROLE_CHANGED: person('team'),
   USER_DISABLED: person('team'),
   USER_ENABLED: person('team'),
-  USER_DELETED: person('team'),
+  /** Also written with no actor: an invitation that ran out lets go of its address (lapsed-invitation.ts). */
+  USER_DELETED: any('team'),
   USER_ACCESS_UPDATED: person('team'),
   USER_MFA_REQUIRED_CHANGED: person('team'),
   USER_MFA_RESET: person('team'),

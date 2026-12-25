@@ -26,6 +26,7 @@ import {
   assertNoOtherLocations,
   loadManageableTarget as loadManageableTargetShared,
 } from './manageable-target';
+import { retireAccount } from './retire-account';
 import { workspaceConfigVersion } from './workspace-config-version';
 import { assertSupportReach } from '../support-access/support-access.context';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
@@ -1334,14 +1335,7 @@ export class UsersController {
       });
       // Tenant-scoped soft-delete (defense-in-depth; the audit row above
       // rolls back if the verified row vanished between check and write).
-      const cnt = await tx.user.updateMany({
-        where: { id, tenantId },
-        data: {
-          deletedAt: new Date(),
-          email: `deleted+${id}@deleted.local`,
-        } as any,
-      });
-      if (cnt.count !== 1) {
+      if (!(await retireAccount(tx, { id, tenantId }))) {
         throw new HttpException({ code: 'USER_NOT_FOUND', message: 'User not found' }, HttpStatus.NOT_FOUND);
       }
     });
