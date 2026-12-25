@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
 
@@ -333,6 +334,12 @@ function dashboardCspReportOnly(): string {
 }
 
 const nextConfig: NextConfig = {
+  // Container build only (apps/web/Dockerfile sets WEB_STANDALONE=1): emit
+  // `.next/standalone`, traced from the repository root so the workspace
+  // packages come with it. Unset - Vercel, local, CI - adds no key at all.
+  ...(process.env.WEB_STANDALONE === '1'
+    ? { output: 'standalone' as const, outputFileTracingRoot: path.join(__dirname, '..', '..') }
+    : {}),
   // Inline the deploy's git SHA into the CLIENT bundle so the StaleBundleWatcher
   // (stale-tab detection) and the bug reporter's `buildSha` telemetry actually
   // have a value to read. Vercel injects VERCEL_GIT_COMMIT_SHA at build time; the

@@ -1,7 +1,7 @@
 ---
 title: Emergency broadcasts and staff SOS
 category: Emergency System
-updated: 2026-12-05
+updated: 2026-12-24
 excerpt: Put an urgent message over whatever your screens are showing — text, or pictures, video and sound — and learn who can send and end it, what screens show and what the audit log records.
 ---
 
@@ -15,14 +15,44 @@ Open **Broadcast** in the sidebar (on a phone, under **More**) — it is shown t
 
 ## Send a text broadcast
 
-1. Choose a **Severity**: **Information**, **Warning** or **Critical** (what each looks like is below).
-2. Type the **Message**, up to 2,000 characters. **Preview** shows it in that severity's colors.
-3. Set **Display duration** — how long screens show it, from 1 to 120 minutes. The default is 5.
-4. Press and hold **Hold 3s to Broadcast** until it fills. Letting go early cancels it and nothing is sent. On a keyboard, hold Space or Enter.
+1. Check **Send to**. It starts on **All screens**; press **Choose screens** to send to one group or to screens you pick (below).
+2. Choose a **Severity**: **Information**, **Warning** (selected when the page opens) or **Critical** (what each looks like is below).
+3. Type the **Message**, up to 2,000 characters. **Preview** shows how it will look.
+4. For an Information or Warning text, adjust **Banner style** if you want to (below).
+5. Set **Display duration** — how long screens show it (below). The default is 5 minutes.
+6. Press and hold **Hold 3s to Broadcast** until it fills. Letting go early cancels it and nothing is sent. On a keyboard, hold Space or Enter.
 
 **Broadcast dispatched.** confirms that it went out, and the message appears under **Active broadcasts**. If sending fails, a red message says so: nothing went out, so try again.
 
-A broadcast goes to every screen at the location you are working in — and, when you work at an organization with locations under it, to every screen at those locations too. To reach one location's screens only, switch to that location first. There is no screen or group picker on this page.
+## Choose where it goes
+
+**All screens** sends to every screen at the location you are working in — and, when you work at an organization with locations under it, to every screen at those locations too.
+
+To send to fewer screens, press **Choose screens** next to **Send to**:
+
+- **One group:** press the group.
+- **One or several screens:** tick them, then press **Done**. Each screen shows whether it is online, and you can search the list.
+- A group or a set of screens replaces the previous choice: you can't combine a group with extra screens. To go back, press the **×** next to **Send to**, or choose **All screens** in the list.
+- Organization admins also see groups and screens at the locations under them.
+- Choosing one side of a double-sided display sends to both sides.
+
+## Banner style
+
+**Banner style** appears for Information and Warning text messages. It does not apply to Critical or media alerts, which keep the standard full-screen look.
+
+- **Banner colour:** pick a colour, or press **Standard** to go back to the severity's own color. The text color is chosen automatically, and the page warns you if the color is hard to read.
+- **Banner text:** **Static** (centred, up to 2 lines, long messages shrink to fit) or **Scrolling** (one line that repeats until the broadcast ends).
+- **Text size:** **Small**, **Medium** (the default) or **Large**.
+- **Scroll speed:** **Slow**, **Normal** or **Fast**, shown when the text is scrolling.
+
+## How long it shows
+
+Under **Display duration**, type a number of minutes from 1 to 120, or press one of the buttons:
+
+- **15 min**, **1 hour** or **4 hours**.
+- **End of day** — until midnight on the clock of the device you are sending from.
+- **Until I clear it (24 h max)** — it stays until you end it, and no longer than 24 hours.
+- **Custom** — the number in the minutes box.
 
 ## Add pictures, video or sound
 
@@ -31,7 +61,7 @@ Tick **Add images, video or audio** to send a **media alert**:
 1. Press **Add image**, **Add video** or **Add audio**.
 2. Choose a file from your media library, or press **Upload new** to upload from your device. Upload progress and any errors appear in the picker. Videos finish converting before you can attach them.
 3. Review the attached files and the display preview. You can include up to four images or videos and one audio track; remove an attachment with its **×** button.
-4. Set **Display duration** (1–120 minutes), type your message, then hold **Hold 3s to Broadcast**.
+4. Check **Send to**, choose a severity, set **Display duration** (the same choices as for text), type your message, then hold **Hold 3s to Broadcast**.
 
 A media alert fills the whole screen for the duration you choose. Files use the same upload and storage checks as the media library.
 
@@ -39,8 +69,8 @@ A media alert fills the whole screen for the duration you choose. Files use the 
 
 | You sent | Screens show |
 |---|---|
-| **Info** text | A yellow banner across the top with your message. The current content scales to fit below the banner and keeps playing without restarting. |
-| **Warn** text | The same banner in orange. |
+| **Information** text | A banner across the top with your message, yellow unless you picked another color. The current content scales to fit below the banner and keeps playing without restarting. |
+| **Warning** text | The same banner, orange unless you picked another color. |
 | **Critical** text | The whole screen turns red with a flashing border, the word **Broadcast** and your message. |
 | A media alert | The whole screen, in the severity's color: **Emergency Alert**, your message, your pictures or videos (videos play muted, on a loop) and an audio player if you added sound. |
 | A staff SOS | The whole screen: **Staff SOS**, the sender's email and the place they gave. |
@@ -57,8 +87,8 @@ The **Voice on** / **Silent** switch at the top of `/panic` only makes your phon
 
 | Message | Stays on screen for |
 |---|---|
-| Text broadcast | The duration you chose: 1 to 120 minutes (5 if you don't change it) |
-| Media alert | Your selected duration (1–120 minutes; default 5) |
+| Text broadcast | The duration you chose: 1 minute to 24 hours (5 minutes if you don't change it) |
+| Media alert | The same choices (1 minute to 24 hours; default 5 minutes) |
 | Staff SOS | 30 minutes |
 
 Screens take a message down on their own when its time runs out. To end one sooner, press **End broadcast** next to it under **Active broadcasts** — anyone who can send can clear. Clearing a broadcast you sent from an organization also clears it at every location under it. If the page then says the clear failed, the message may still be on screens — press **End broadcast** again.
