@@ -1,0 +1,115 @@
+<!--board {
+  "name": "City Guide",
+  "fonts": ["Syne", "Space Mono", "Manrope"],
+  "theme": { "bg": "#1e2928", "ink": "#f0f0df", "brand": "#e59b70", "brand2": "#17201f", "accent": "#d7e57c", "accent2": "#53655c", "fDisplay": "Syne", "fHead": "Manrope", "fMono": "Space Mono" }
+} -->
+<style>
+/* City Guide: the cover of a pocket guide, and its route: five numbered stops
+   on one dotted line, ending in a street sign that points the way. */
+.cover{position:absolute;left:0;top:0;bottom:0;width:1480px;padding:80px 96px 0;background:var(--brand);color:var(--on-brand,var(--bg));display:flex;flex-direction:column}
+.id{--logo:124px;flex:none}
+.logo [data-field]{font-size:66px;font-weight:700}
+.name{font-size:70px}
+.role{font-size:50px}
+.kicker{margin-top:66px;font-family:var(--f-mono),monospace;font-size:54px;line-height:1.35;letter-spacing:-.01em}
+.title{margin-top:26px;font-family:var(--f-display),Arial,sans-serif;font-size:190px;font-weight:800;line-height:1;letter-spacing:-.05em}
+.intro{margin-top:38px;font-family:var(--f-mono),monospace;font-size:60px;line-height:1.36;letter-spacing:-.02em}
+.photo{flex:1 1 0;min-height:560px;margin:58px -96px 0;border-radius:0 440px 0 0;background-color:var(--brand2);background-position:45% 60%}
+
+.guide{position:absolute;left:1480px;right:0;top:0;bottom:0;padding:80px 120px 80px 112px;display:flex;flex-direction:column}
+.guide-head{flex:none;height:124px;display:flex;align-items:center;justify-content:space-between}
+.guide-title{flex:1 1 0;font-size:88px;font-weight:750;line-height:1.2;letter-spacing:-.025em}
+.guide-tag{flex:none;max-width:900px;margin-left:60px;font-family:var(--f-mono),monospace;font-size:52px;line-height:1.3;color:var(--accent-on-bg,var(--accent));text-align:right}
+.stops{flex:1 1 0;min-height:0;margin:24px 0 40px;display:flex;flex-direction:column}
+.stop{position:relative;flex:1 1 0;min-height:0;padding-left:176px;display:flex;align-items:center}
+.stop:before{content:"";position:absolute;left:52px;top:0;bottom:0;border-left:8px dotted var(--accent-on-bg,var(--accent));opacity:.6}
+.stop:first-child:before{top:50%}
+.stop:last-child:before{bottom:50%}
+.stop+.stop:after{content:"";position:absolute;left:176px;right:0;top:-2px;border-top:4px solid var(--accent2)}
+.pin{position:absolute;left:0;top:50%;width:112px;height:112px;margin-top:-56px;border-radius:50%;background:var(--accent);color:var(--on-accent,var(--bg));box-shadow:0 0 0 16px var(--bg);display:flex;align-items:center;justify-content:center}
+.pin [data-field]{font-family:var(--f-mono),monospace;font-size:54px;line-height:1}
+.what{flex:none;width:940px;padding-right:50px}
+.label{font-size:50px;font-weight:700;line-height:1.3;letter-spacing:.11em;color:var(--accent-on-bg,var(--accent))}
+.value{margin-top:6px;font-family:var(--f-head),Arial,sans-serif;font-size:98px;font-weight:650;line-height:1.16;letter-spacing:-.035em}
+.facts{flex:1 1 0;min-width:0}
+.detail,.fact{font-size:64px;font-weight:480;line-height:1.36}
+
+/* The sign keeps its point whatever the text does. */
+.sign{position:relative;flex:none;height:262px;margin-right:104px;padding:0 60px 0 64px;background:var(--accent);color:var(--on-accent,var(--bg));display:flex;align-items:center}
+.sign:after{content:"";position:absolute;left:100%;top:0;margin-left:-1px;border-top:131px solid transparent;border-bottom:131px solid transparent;border-left:104px solid var(--accent)}
+.sign .what{width:1052px}
+.sign .label{color:inherit}
+.sign .value{margin-top:2px;font-size:92px;font-weight:750}
+.sign .detail{flex:1 1 0;font-weight:600}
+
+[data-orient=portrait] .cover{width:2160px;height:1330px;bottom:auto;padding:92px 936px 84px 104px}
+[data-orient=portrait] .kicker{margin-top:96px;font-size:54px}
+[data-orient=portrait] .title{margin-top:30px;font-size:206px}
+[data-orient=portrait] .intro{margin-top:auto;font-size:64px}
+[data-orient=portrait] .photo{position:absolute;right:0;top:0;width:880px;height:1330px;margin:0;border-radius:0 0 0 440px}
+[data-orient=portrait] .guide{left:0;top:1330px;padding:74px 104px 92px}
+[data-orient=portrait] .guide-title{font-size:90px}
+[data-orient=portrait] .stops{margin:22px 0 48px}
+[data-orient=portrait] .stop{padding-left:168px}
+[data-orient=portrait] .stop+.stop:after{left:168px}
+[data-orient=portrait] .what{width:890px;padding-right:44px}
+[data-orient=portrait] .label{font-size:52px}
+[data-orient=portrait] .value{font-size:104px}
+[data-orient=portrait] .detail,[data-orient=portrait] .fact{font-size:68px}
+[data-orient=portrait] .sign{height:300px;padding:0 40px 0 54px}
+[data-orient=portrait] .sign:after{border-top-width:150px;border-bottom-width:150px}
+[data-orient=portrait] .sign .what{width:1004px}
+[data-orient=portrait] .sign .value{font-size:92px}
+</style>
+<div class="stage city-guide">
+  <header class="cover" data-fit-box>
+    <div class="id">
+      <div class="logo" data-logo data-imgslot="brand.logo"><span data-field="brand.initial" data-fit data-fit-min="30" data-fit-lines="1"></span></div>
+      <div class="id-text">
+        <p class="name" data-field="brand.name" data-fit data-fit-min="50" data-fit-lines="1"></p>
+        <p class="role" data-field="brand.descriptor" data-fit data-fit-min="50" data-fit-lines="1"></p>
+      </div>
+    </div>
+    <p class="kicker" data-field="hero.kicker" data-fit data-fit-min="50" data-fit-lines="2"></p>
+    <h1 class="title" data-field="hero.title" data-fit data-fit-min="96" data-fit-lines="2"></h1>
+    <p class="intro" data-field="hero.intro" data-fit data-fit-min="60"></p>
+    <div class="photo" data-imgslot="hero.photo"></div>
+  </header>
+  <main class="guide">
+    <div class="guide-head">
+      <h2 class="guide-title" data-field="guide.title" data-fit data-fit-min="60" data-fit-lines="1"></h2>
+      <p class="guide-tag" data-field="guide.tag" data-fit data-fit-min="50" data-fit-lines="1"></p>
+    </div>
+    <div class="stops">
+      <section class="stop" data-fit-box data-with-text=".what [data-field],.facts [data-field]">
+        <div class="pin"><span data-field="@one.number" data-fit data-fit-min="50" data-fit-lines="1">1</span></div>
+        <div class="what"><h3 class="label" data-field="@one.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="label"></h3><p class="value" data-field="@one.value" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="value"></p></div>
+        <div class="facts"><p class="detail" data-field="@one.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="detail"></p><p class="fact" data-field="@one.note" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="detail"></p></div>
+      </section>
+      <section class="stop" data-fit-box data-with-text=".what [data-field],.facts [data-field]">
+        <div class="pin"><span data-field="@two.number" data-fit data-fit-min="50" data-fit-lines="1">2</span></div>
+        <div class="what"><h3 class="label" data-field="@two.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="label"></h3><p class="value" data-field="@two.value" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="value"></p></div>
+        <div class="facts"><p class="detail" data-field="@two.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="detail"></p><p class="fact" data-field="@two.note" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="detail"></p></div>
+      </section>
+      <section class="stop" data-fit-box data-with-text=".what [data-field],.facts [data-field]">
+        <div class="pin"><span data-field="@three.number" data-fit data-fit-min="50" data-fit-lines="1">3</span></div>
+        <div class="what"><h3 class="label" data-field="@three.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="label"></h3><p class="value" data-field="@three.value" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="value"></p></div>
+        <div class="facts"><p class="detail" data-field="@three.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="detail"></p><p class="fact" data-field="@three.note" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="detail"></p></div>
+      </section>
+      <section class="stop" data-fit-box data-with-text=".what [data-field],.facts [data-field]">
+        <div class="pin"><span data-field="@four.number" data-fit data-fit-min="50" data-fit-lines="1">4</span></div>
+        <div class="what"><h3 class="label" data-field="@four.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="label"></h3><p class="value" data-field="@four.value" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="value"></p></div>
+        <div class="facts"><p class="detail" data-field="@four.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="detail"></p><p class="fact" data-field="@four.note" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="detail"></p></div>
+      </section>
+      <section class="stop" data-fit-box data-with-text=".what [data-field],.facts [data-field]">
+        <div class="pin"><span data-field="@five.number" data-fit data-fit-min="50" data-fit-lines="1">5</span></div>
+        <div class="what"><h3 class="label" data-field="@five.label" data-fit data-fit-min="50" data-fit-lines="1" data-fit-set="label"></h3><p class="value" data-field="@five.value" data-fit data-fit-min="66" data-fit-lines="1" data-fit-set="value"></p></div>
+        <div class="facts"><p class="detail" data-field="@five.detail" data-fit data-fit-min="60" data-fit-lines="2" data-fit-set="detail"></p><p class="fact" data-field="@five.note" data-fit data-fit-min="60" data-fit-lines="1" data-fit-set="detail"></p></div>
+      </section>
+    </div>
+    <footer class="sign" data-fit-box data-with-text>
+      <div class="what"><h3 class="label" data-field="help.label" data-fit data-fit-min="50" data-fit-lines="1"></h3><p class="value" data-field="help.value" data-fit data-fit-min="60" data-fit-lines="1"></p></div>
+      <p class="detail" data-field="help.detail" data-fit data-fit-min="60" data-fit-lines="2"></p>
+    </footer>
+  </main>
+</div>
