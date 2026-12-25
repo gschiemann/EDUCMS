@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../realtime/redis.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import type { AuditActorFields } from '../audit/audit-actor';
+import { trimEndOf } from '../common/linear-text';
 
 export const ARCHIVE_MAX_BYTES = 2 ** 31 - 1024 * 1024;
 const PREPARE_MS = 30_000;
@@ -72,18 +73,21 @@ type Grant = {
   filename: string;
 };
 
+/** How much of a stored name is read: far more than the 180 characters that are kept. */
+const NAME_READ_MAX = 1000;
+
 /** Flat, portable names: never directories, and duplicate names never overwrite files. */
 export function archiveNames(names: Array<string | null>): string[] {
   const used = new Set<string>();
   return names.map((raw, i) => {
     let name = (raw || `asset-${i + 1}`)
+      .slice(0, NAME_READ_MAX)
       .normalize('NFC')
       // Control characters are deliberately removed from archive filenames.
       // eslint-disable-next-line no-control-regex
       .replace(/[\u0000-\u001f\u007f/\\<>:"|?*]/g, '_')
-      .trim()
-      .replace(/[. ]+$/g, '');
-    name = name.slice(0, 180) || `asset-${i + 1}`;
+      .trim();
+    name = trimEndOf(name, '. ').slice(0, 180) || `asset-${i + 1}`;
     if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name))
       name = '_' + name;
     const ext = extname(name);

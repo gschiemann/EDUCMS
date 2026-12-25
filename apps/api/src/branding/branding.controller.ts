@@ -43,7 +43,7 @@ import { clientIpFromRequest } from '../security/client-ip';
 import { FetchTooLargeError, safeFetch, SsrfError } from './safe-fetch';
 import { derivePalette, parseColor, ensureContrast, contrastRatio, bestTextOn, deriveReadableShades, readableShadeAdjustments, ContrastReport } from './color-utils';
 import { brandFontsCssUrl } from './google-fonts';
-import { sanitizeLogoSvg } from './sanitize-svg';
+import { LogoTooDetailedException, sanitizeLogoSvg } from './sanitize-svg';
 import { selectVectorLogo } from './select-vector-logo';
 import { isSvgDocument, normalizeLogoImage, svgForStorage } from './logo-image';
 import { isLogoBackground, resolveStoredLogoBackground } from './logo-colors';
@@ -97,7 +97,7 @@ class PastedLogoError extends Error {}
  * failure gets a fixed sentence. The detail belongs in the server log.
  */
 function pastedLogoReason(e: unknown): string {
-  if (e instanceof PastedLogoError) return e.message;
+  if (e instanceof PastedLogoError || e instanceof LogoTooDetailedException) return e.message;
   if (e instanceof SsrfError) return e.publicMessage;
   if (e instanceof FetchTooLargeError) return 'that image is larger than 2 MB';
   return 'we could not use that image. Upload the image file instead';
@@ -251,11 +251,13 @@ export class BrandingController {
           } catch { /* best-effort inline */ }
         }
       } catch (e: any) {
+        if (e instanceof LogoTooDetailedException) throw e;
         this.logger.warn(`[adopt] uploaded logo failed for tenant ${tenantId}: ${e?.message}`);
       }
     }
 
-    if (!logoUrl && chosenSvg && chosenSvgValid) {
+    const cleaned = !logoUrl && chosenSvgValid ? this.cleanChosenSvg(chosenSvg, hasPinnedLogo) : null;
+    if (cleaned !== null) {
       // Both storage paths use the SANITIZED SVG:
       //
       // 1) logoSvgInline — rendered by admins via dangerouslySetInnerHTML.
@@ -263,7 +265,6 @@ export class BrandingController {
       // 2) logoUrl — a file in the public branding-logos bucket, served as
       //    image/svg+xml. Its URL can be opened directly as a document, not
       //    only through <img>, so it must never hold unsanitized markup.
-      const cleaned = sanitizeLogoSvg(chosenSvg);
       if (cleaned !== chosenSvg) {
         this.logger.warn(
           `Branding SVG sanitized for tenant ${tenantId} — unsafe markup stripped (user ${req.user.id})`,
@@ -302,6 +303,7 @@ export class BrandingController {
         logoUrl = await this.rehostUrl(chosenLogo, `branding/${tenantId}/logo`);
         this.logger.log(`[adopt] honored the operator's pinned logo for tenant ${tenantId}`);
       } catch (e: any) {
+        if (e instanceof LogoTooDetailedException) throw e;
         this.logger.warn(`[adopt] pinned logo rehost failed for tenant ${tenantId}: ${e?.message}`);
       }
     }
@@ -1389,6 +1391,20 @@ export class BrandingController {
     }
   }
 
+  /**
+   * The first logo's inline SVG, cleaned. One that holds too much is refused when
+   * the operator picked it, and passed over (null) when it only came first.
+   */
+  private cleanChosenSvg(svg: string | null, picked: boolean): string | null {
+    try {
+      return sanitizeLogoSvg(svg);
+    } catch (e: any) {
+      if (picked || !(e instanceof LogoTooDetailedException)) throw e;
+      this.logger.warn(`[branding] first logo passed over: ${e.message}`);
+      return null;
+    }
+  }
+
   /** Decode a `data:image/...;base64,...` logo (the wizard's "upload your own
    *  logo" escape hatch) and store it in the branding-logos bucket (task #223
    *  — SVG data URLs must land here, not the general `assets` bucket). Shares
@@ -1515,6 +1531,7 @@ export class BrandingController {
     let logoSvgInline: string | null = null;
     let faviconUrl: string | null = null;
 
+    const hasPinnedLogo = !!body.logoOverride;
     const chosenLogo = body.logoOverride?.url ?? body.logos?.[0]?.url ?? null;
     const chosenSvg = body.logoOverride?.svgInline ?? body.logos?.[0]?.svgInline ?? null;
 
@@ -1523,8 +1540,8 @@ export class BrandingController {
     // by mistake. Same rule as the global adopt path.
     const chosenSvgValid = isRealSvg(chosenSvg);
 
-    if (chosenSvg && chosenSvgValid) {
-      const cleaned = sanitizeLogoSvg(chosenSvg);
+    const cleaned = chosenSvgValid ? this.cleanChosenSvg(chosenSvg, hasPinnedLogo) : null;
+    if (cleaned !== null) {
       logoSvgInline = cleaned;
       try {
         // The stored file and the inline copy are both the sanitized SVG.
@@ -1550,6 +1567,7 @@ export class BrandingController {
       try {
         logoUrl = await this.rehostUrl(chosenLogo, `${keyPrefix}/logo`);
       } catch (e: any) {
+        if (hasPinnedLogo && e instanceof LogoTooDetailedException) throw e;
         this.logger.warn(`[brand-kit] logo rehost failed for ${keyPrefix}, storing source: ${e?.message}`);
         logoUrl = chosenLogo;
       }

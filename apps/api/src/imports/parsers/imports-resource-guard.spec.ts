@@ -18,6 +18,7 @@
  */
 import JSZip from 'jszip';
 import { parsePptx } from './pptx-parser';
+import { expectLinear } from '../../../test/linear-time';
 
 /** Minimal presentation.xml so the parser gets past slide sizing. */
 const PRESENTATION_XML =
@@ -178,5 +179,52 @@ describe('import converter resource guards — XML markup', () => {
     const doc = await parsePptx(await buildDeck(3, 200 * 1024));
     expect(doc.pages.length).toBe(3);
     expect(doc.media.length).toBe(3);
+  });
+});
+
+describe('import converter — time in proportion to the markup', () => {
+  const NS =
+    `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" ` +
+    `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ` +
+    `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`;
+  const slide = (shapes: string) => `<p:sld ${NS}><p:cSld><p:spTree>${shapes}</p:spTree></p:cSld></p:sld>`;
+  const convert = async (parts: Record<string, string>) => {
+    const zip = new JSZip();
+    zip.file('ppt/presentation.xml', PRESENTATION_XML);
+    for (const [name, xml] of Object.entries(parts)) zip.file(name, xml);
+    return parsePptx(await zip.generateAsync({ type: 'nodebuffer' }));
+  };
+  const xfrm = '<a:xfrm><a:off x="0" y="0"/><a:ext cx="6096000" cy="3429000"/></a:xfrm>';
+  const textBox = (paragraphs: string) => `<p:sp><p:spPr>${xfrm}</p:spPr><p:txBody>${paragraphs}</p:txBody></p:sp>`;
+
+  it.each<[string, (size: number) => string]>([
+    ['many shapes', (size) => '<p:sp/>'.repeat(size / 7)],
+    ['many paragraphs', (size) => textBox('<a:p><a:r><a:t>x</a:t></a:r></a:p>'.repeat(size / 34))],
+    ['many shapes in groups in groups', (size) => `${'<p:grpSp>'.repeat(20)}${'<p:cxnSp/>'.repeat(size / 10)}${'</p:grpSp>'.repeat(20)}`],
+  ])('converts a slide of %s', (_, make) =>
+    expectLinear(make, (shapes) => convert({ 'ppt/slides/slide1.xml': slide(shapes) })),
+  );
+
+  it('puts a group where its own properties say, however deep it is', async () => {
+    // Each group halves what it holds and moves it by a tenth of the slide's width.
+    const half = '<p:grpSpPr><a:xfrm><a:off x="1219200" y="0"/><a:ext cx="100" cy="100"/><a:chOff x="0" y="0"/><a:chExt cx="200" cy="200"/></a:xfrm></p:grpSpPr>';
+    const inner = textBox('<a:p><a:r><a:t>Inside</a:t></a:r></a:p>');
+    const doc = await convert({ 'ppt/slides/slide1.xml': slide(`<p:grpSp>${half}<p:grpSp>${half}${inner}</p:grpSp></p:grpSp>`) });
+    // 10 % + half of 10 %; the box is half the slide wide, halved twice.
+    expect(doc.pages[0].zones).toEqual([expect.objectContaining({ widgetType: 'TEXT', x: 15, y: 0, width: 12.5, height: 12.5 })]);
+  });
+
+  it('orders the slides a long list names', async () => {
+    const SLIDES = 400;
+    const slides = Object.fromEntries(Array.from({ length: SLIDES }, (_, i) => [`ppt/slides/slide${i + 1}.xml`, slide('')]));
+    const rels = `<Relationships>${Array.from({ length: SLIDES }, (_, i) => `<Relationship Id="r${i + 1}" Type="t/slide" Target="slides/slide${i + 1}.xml"/>`).join('')}</Relationships>`;
+    const doc = await convert({
+      ...slides,
+      'ppt/slides/slide7.xml': slide(textBox('<a:p><a:r><a:t>Seven</a:t></a:r></a:p>')),
+      'ppt/_rels/presentation.xml.rels': rels,
+      'ppt/presentation.xml': `<p:presentation ${NS}><p:sldIdLst><p:sldId r:id="r7"/><p:sldId r:id="gone"/>${'<p:sldId r:id="r1"/>'.repeat(3)}</p:sldIdLst></p:presentation>`,
+    });
+    expect(doc.sourcePageCount).toBe(4);
+    expect(doc.pages.map((p) => p.zones.length)).toEqual([1, 0, 0, 0]);
   });
 });

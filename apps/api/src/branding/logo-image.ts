@@ -15,6 +15,7 @@
  * `.ico` at all: decide the format from the BYTES, and convert icons to PNG.
  *
  *   - `sniffLogoImageKind` — the format, from magic bytes (SVG by parsing).
+ *   - `isPicture`          — whether that format is one `sharp` decodes.
  *   - `icoToPng`           — the largest frame of an .ico as a PNG (PNG-in-ICO
  *                            passes through; 1/4/8/24/32-bit DIB frames are
  *                            decoded), upscaled with Lanczos so a 32 px mark
@@ -24,6 +25,7 @@
  *
  * Pure apart from `sharp` (already an API dependency); no network, no storage.
  */
+import { gunzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type * as SanitizeSvg from './sanitize-svg';
@@ -36,6 +38,8 @@ export type LogoImageKind =
   | 'webp'
   | 'bmp'
   | 'ico'
+  | 'tiff'
+  | 'heif'
   | 'unknown';
 
 export interface NormalizedLogoImage {
@@ -71,8 +75,19 @@ export function sniffLogoImageKind(b: Buffer): LogoImageKind {
   }
   if (b[0] === 0x42 && b[1] === 0x4d) return 'bmp';
   if (isIco(b)) return 'ico';
+  if (/^(?:II[*+]\0|MM\0[*+])/.test(b.toString('latin1', 0, 4))) return 'tiff';
+  // AVIF and HEIC: a file of boxes, each with its size first, that opens with `ftyp`.
+  if (b[0] === 0 && b.toString('latin1', 4, 8) === 'ftyp') return 'heif';
   if (isSvgDocument(b)) return 'svg';
   return 'unknown';
+}
+
+/**
+ * A format that sharp decodes. An SVG is not one of them: sharp would render it,
+ * and everything here reads a drawing as the text it is.
+ */
+export function isPicture(kind: LogoImageKind): boolean {
+  return ['png', 'jpeg', 'gif', 'webp', 'tiff', 'heif'].includes(kind);
 }
 
 /**
@@ -103,6 +118,9 @@ export function isSvgDocument(b: Buffer | string): boolean {
       processEntities: false,
       ignoreDeclaration: true,
       ignorePiTags: true,
+      // Only the root's name is asked for. How much the drawing holds, and how
+      // deep, is for sanitizeLogoSvg to say.
+      stopNodes: ['svg'],
     });
     const nodes = parser.parse(text) as Array<Record<string, unknown>>;
     if (!Array.isArray(nodes)) return false;
@@ -118,7 +136,7 @@ export function isSvgDocument(b: Buffer | string): boolean {
 }
 
 const PASS_THROUGH: Record<
-  Exclude<LogoImageKind, 'ico' | 'unknown'>,
+  Exclude<LogoImageKind, 'ico' | 'tiff' | 'heif' | 'unknown'>,
   { contentType: string; ext: string }
 > = {
   svg: { contentType: 'image/svg+xml', ext: 'svg' },
@@ -129,14 +147,35 @@ const PASS_THROUGH: Record<
   bmp: { contentType: 'image/bmp', ext: 'bmp' },
 };
 
+// Loaded lazily so the scraper (which only needs the format checks and the ICO
+// helpers here) does not pull the DOM sanitizer in with this module.
+const svgSanitizer = () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('./sanitize-svg') as typeof SanitizeSvg;
+
+/** The drawing inside a zipped SVG (`.svgz`); any other bytes as they are. */
+function unzippedSvg(buf: Buffer): Buffer {
+  if (buf?.[0] !== 0x1f || buf[1] !== 0x8b) return buf;
+  const { LOGO_SVG_MAX_CHARS, LogoTooDetailedException } = svgSanitizer();
+  try {
+    return gunzipSync(buf, { maxOutputLength: LOGO_SVG_MAX_CHARS });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new LogoTooDetailedException();
+    }
+    return buf;
+  }
+}
+
 /**
  * Bytes → something the logo bucket accepts and a browser draws.
  * Throws with an operator-readable reason when the bytes are not a usable image.
  */
 export async function normalizeLogoImage(
-  buf: Buffer,
+  given: Buffer,
   declaredContentType?: string | null,
 ): Promise<NormalizedLogoImage> {
+  const buf = unzippedSvg(given);
   const kind = sniffLogoImageKind(buf);
   if (kind === 'ico') {
     const png = await icoToPng(buf);
@@ -146,28 +185,29 @@ export async function normalizeLogoImage(
   if (kind === 'svg') {
     // The bucket is public and serves the file as image/svg+xml, so what we
     // store is always the sanitized document, never the bytes we were given.
-    // Loaded lazily so the scraper (which only needs the ICO helpers here)
-    // does not pull the DOM sanitizer in with this module.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { sanitizeLogoSvg } = require('./sanitize-svg') as typeof SanitizeSvg;
-    const cleaned = svgForStorage(sanitizeLogoSvg(buf.toString('utf8')));
+    const cleaned = svgForStorage(svgSanitizer().sanitizeLogoSvg(buf.toString('utf8')));
     if (!cleaned || !isSvgDocument(cleaned)) {
       throw new Error('that SVG file could not be used');
     }
     return { body: Buffer.from(cleaned, 'utf8'), ...PASS_THROUGH.svg };
   }
-  if (kind !== 'unknown') return { body: buf, ...PASS_THROUGH[kind] };
-  // A format sharp can read but the bucket cannot store (AVIF, TIFF, HEIC…):
-  // re-encode as PNG. Anything else — an HTML error page a CDN labelled
-  // `image/*` — is refused rather than stored as the "logo".
-  try {
-    const png = await sharp(buf, { failOn: 'none' }).png().toBuffer();
-    return { body: png, contentType: 'image/png', ext: 'png' };
-  } catch {
-    throw new Error(
-      `that file is not an image we can use (${declaredContentType || 'unknown type'})`,
-    );
+  // A format sharp can read but the bucket cannot store: re-encode as PNG.
+  // Anything else — an HTML error page a CDN labelled `image/*` — is refused
+  // rather than stored as the "logo", and not handed to sharp: a drawing is
+  // stored as a drawing, it is never rendered here.
+  if (kind === 'tiff' || kind === 'heif') {
+    try {
+      const png = await sharp(buf, { failOn: 'none' }).png().toBuffer();
+      return { body: png, contentType: 'image/png', ext: 'png' };
+    } catch {
+      // Refused below.
+    }
+  } else if (kind !== 'unknown') {
+    return { body: buf, ...PASS_THROUGH[kind] };
   }
+  throw new Error(
+    `that file is not an image we can use (${declaredContentType || 'unknown type'})`,
+  );
 }
 
 // ─── ICO → PNG ────────────────────────────────────────────────────────────
