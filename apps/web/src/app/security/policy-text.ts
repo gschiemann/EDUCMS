@@ -9,10 +9,9 @@
  * links. Keep the three languages shape-for-shape identical — same keys, same
  * list lengths, same tags and placeholders (security-text.test.ts).
  *
- * The commitments (acknowledge in 2 business days, assess in 10, fix targets
- * 30 / 90 days) are the ones SECURITY.md makes — change both together; the
- * test reads SECURITY.md to hold them in step. No certification claims: we
- * hold none (no SOC 2, ISO 27001 or FedRAMP), so the page names none.
+ * No response times or fix dates here or in SECURITY.md: the owner asked for no
+ * promises on the public site (2026-12-24); the test reads both. No certification
+ * claims either: we hold none (no SOC 2, ISO 27001 or FedRAMP), so the page names none.
  */
 export interface SecurityPolicyText {
   title: string;
@@ -21,8 +20,6 @@ export interface SecurityPolicyText {
   updated: string;
   sendVia: string;
   publicWarning: string;
-  commitTitle: string;
-  stats: ReadonlyArray<{ value: string; label: string }>;
   sendTitle: string;
   sendIntro: string;
   send: ReadonlyArray<{ title: string; body: string }>;
@@ -51,18 +48,11 @@ const en: SecurityPolicyText = {
   title: 'Report a security issue',
   eyebrow: 'Vulnerability disclosure',
   lead:
-    'Found a weakness in VenueOS? Tell us privately. The same screens that show a lunch menu can show a lockdown alert, so a person on our team picks up every report quickly — and good-faith research that follows this page is welcome, never punished.',
+    'Found a weakness in VenueOS? Tell us privately. The same screens that show a lunch menu can show a lockdown alert, so a person on our team reads every report — and good-faith research that follows this page is welcome, never punished.',
   updated: 'Last updated {date}',
   sendVia: 'Send your report privately',
   publicWarning:
     'Please never post details in a public GitHub issue, pull request or discussion, or on social media. That tells attackers before a fix ships.',
-  commitTitle: 'What we commit to',
-  stats: [
-    { value: '2 business days', label: 'to acknowledge your report' },
-    { value: '10 business days', label: 'to assess it and rate its severity' },
-    { value: '30 days', label: 'fix target for critical and high severity' },
-    { value: '90 days', label: 'fix target for medium and low severity' },
-  ],
   sendTitle: 'What to send',
   sendIntro: 'Send what you have. A rough report is better than none, and we will ask if we need more.',
   send: [
@@ -73,16 +63,16 @@ const en: SecurityPolicyText = {
   ],
   processTitle: 'What happens next',
   steps: [
-    { title: 'We confirm we have it', body: 'Within 2 business days, a person on our team replies to your report.' },
+    { title: 'We confirm we have it', body: 'A person on our team replies to your report.' },
     {
       title: 'We assess it',
-      body: 'Within 10 business days, we confirm the issue, rate its severity and tell you what we found.',
+      body: 'We confirm the issue, rate its severity and tell you what we found.',
     },
     {
       title: 'We fix it',
-      body: 'Our target is 30 days from triage for critical and high severity, and 90 days for medium and low.',
+      body: 'The most severe problems come first.',
     },
-    { title: 'We keep you posted', body: 'If we are going to miss one of these dates, we tell you rather than go quiet.' },
+    { title: 'We keep you posted', body: 'We tell you where your report stands rather than go quiet.' },
     {
       title: 'We disclose it together',
       body: 'We agree the timing of any public disclosure with you, normally after the fix ships, and we credit you unless you ask us not to.',
@@ -146,18 +136,11 @@ const es: SecurityPolicyText = {
   title: 'Reportar un problema de seguridad',
   eyebrow: 'Divulgación de vulnerabilidades',
   lead:
-    '¿Encontró una debilidad en VenueOS? Avísenos en privado. Las mismas pantallas que muestran el menú del almuerzo pueden mostrar una alerta de confinamiento, así que una persona de nuestro equipo atiende cada reporte con rapidez — y la investigación de buena fe que sigue esta página es bienvenida, nunca castigada.',
+    '¿Encontró una debilidad en VenueOS? Avísenos en privado. Las mismas pantallas que muestran el menú del almuerzo pueden mostrar una alerta de confinamiento, así que una persona de nuestro equipo lee cada reporte — y la investigación de buena fe que sigue esta página es bienvenida, nunca castigada.',
   updated: 'Última actualización: {date}',
   sendVia: 'Envíe su reporte en privado',
   publicWarning:
     'Nunca publique detalles en un issue, una solicitud de cambios (pull request) o una discusión pública de GitHub, ni en redes sociales. Eso alerta a los atacantes antes de que exista una corrección.',
-  commitTitle: 'Nuestros compromisos',
-  stats: [
-    { value: '2 días hábiles', label: 'para acusar recibo de su reporte' },
-    { value: '10 días hábiles', label: 'para evaluarlo y clasificar su gravedad' },
-    { value: '30 días', label: 'objetivo de corrección para gravedad crítica y alta' },
-    { value: '90 días', label: 'objetivo de corrección para gravedad media y baja' },
-  ],
   sendTitle: 'Qué enviar',
   sendIntro: 'Envíe lo que tenga. Un reporte incompleto es mejor que ninguno, y le preguntaremos si necesitamos más.',
   send: [
@@ -170,19 +153,19 @@ const es: SecurityPolicyText = {
   steps: [
     {
       title: 'Confirmamos que lo recibimos',
-      body: 'En un máximo de 2 días hábiles, una persona de nuestro equipo responde a su reporte.',
+      body: 'Una persona de nuestro equipo responde a su reporte.',
     },
     {
       title: 'Lo evaluamos',
-      body: 'En un máximo de 10 días hábiles, confirmamos el problema, clasificamos su gravedad y le contamos lo que encontramos.',
+      body: 'Confirmamos el problema, clasificamos su gravedad y le contamos lo que encontramos.',
     },
     {
       title: 'Lo corregimos',
-      body: 'Nuestro objetivo es 30 días desde la clasificación para gravedad crítica y alta, y 90 días para media y baja.',
+      body: 'Los problemas más graves van primero.',
     },
     {
       title: 'Lo mantenemos al tanto',
-      body: 'Si no vamos a cumplir alguna de estas fechas, se lo decimos en lugar de quedarnos callados.',
+      body: 'Le decimos en qué punto está su reporte, en lugar de quedarnos callados.',
     },
     {
       title: 'Lo divulgamos juntos',
@@ -247,17 +230,10 @@ const zh: SecurityPolicyText = {
   title: '报告安全问题',
   eyebrow: '漏洞披露',
   lead:
-    '发现了 VenueOS 的安全弱点？请私下告诉我们。显示午餐菜单的同一块屏幕也会显示封锁警报，因此每一份报告都会很快由我们团队的专人跟进；遵守本页规则的善意研究，我们欢迎，绝不追究。',
+    '发现了 VenueOS 的安全弱点？请私下告诉我们。显示午餐菜单的同一块屏幕也会显示封锁警报，因此每一份报告都会由我们团队的专人阅读；遵守本页规则的善意研究，我们欢迎，绝不追究。',
   updated: '最后更新：{date}',
   sendVia: '请私下发送您的报告',
   publicWarning: '请勿在 GitHub 的公开 issue、拉取请求或讨论中，或在社交媒体上发布任何细节——这会在修复发布之前提醒攻击者。',
-  commitTitle: '我们的承诺',
-  stats: [
-    { value: '2 个工作日', label: '确认收到您的报告' },
-    { value: '10 个工作日', label: '完成评估并确定严重程度' },
-    { value: '30 天', label: '严重和高危问题的修复目标' },
-    { value: '90 天', label: '中危和低危问题的修复目标' },
-  ],
   sendTitle: '请提供以下内容',
   sendIntro: '有多少就发多少。粗略的报告也比没有好；如需更多信息，我们会再问您。',
   send: [
@@ -268,10 +244,10 @@ const zh: SecurityPolicyText = {
   ],
   processTitle: '接下来会发生什么',
   steps: [
-    { title: '确认收到', body: '2 个工作日内，我们团队会有专人回复您的报告。' },
-    { title: '评估问题', body: '10 个工作日内，我们会确认问题、确定严重程度，并告诉您我们的发现。' },
-    { title: '修复问题', body: '严重和高危问题的修复目标为定级后 30 天内，中危和低危问题为 90 天内。' },
-    { title: '随时告知进展', body: '如果我们无法按期完成，会主动告诉您，而不是沉默。' },
+    { title: '确认收到', body: '我们团队会有专人回复您的报告。' },
+    { title: '评估问题', body: '我们会确认问题、确定严重程度，并告诉您我们的发现。' },
+    { title: '修复问题', body: '最严重的问题优先处理。' },
+    { title: '随时告知进展', body: '我们会告诉您报告的处理进展，而不是沉默。' },
     { title: '共同披露', body: '任何公开披露的时间都会与您商定，通常在修复发布之后；除非您要求不署名，我们会向您公开致谢。' },
   ],
   bountyNote: '我们不设有偿漏洞赏金计划。',

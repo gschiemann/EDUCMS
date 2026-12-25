@@ -1,8 +1,7 @@
 /**
  * /security ("Report a security issue") text lives outside the locale catalogs
  * (server-only, bundle budget), so the catalog parity gate cannot see it — this
- * test is its gate. It also holds the page's commitments to the ones
- * SECURITY.md makes, because both are public promises and they must agree.
+ * test is its gate. It also keeps dates out of the page and SECURITY.md.
  */
 import fs from 'fs';
 import path from 'path';
@@ -12,7 +11,7 @@ type Leaf = string;
 const tags = (s: Leaf) => [...s.matchAll(/<(\w+)>/g)].map((m) => m[1]).sort().join(',');
 const holes = (s: Leaf) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
 
-/** Every string leaf, keyed by its path (`stats.0.value`, `rules.3` …). */
+/** Every string leaf, keyed by its path (`steps.0.body`, `rules.3` …). */
 function leaves(node: unknown, prefix = '', out: Record<string, string> = {}): Record<string, string> {
   if (typeof node === 'string') {
     out[prefix] = node;
@@ -61,7 +60,6 @@ describe('/security page text', () => {
     for (const loc of LOCALES) {
       const t = SECURITY_POLICY_TEXT[loc];
       expect(t.send).toHaveLength(4);
-      expect(t.stats).toHaveLength(4);
       expect(t.steps).toHaveLength(5);
       expect(t.harbor.length).toBeGreaterThanOrEqual(3);
       expect(t.harborLimits).toMatch(/<mail>security@venue-os\.app<\/mail>/);
@@ -71,25 +69,17 @@ describe('/security page text', () => {
     }
   });
 
-  it('commits to an acknowledgement within 2 business days — in every language', () => {
-    expect(SECURITY_POLICY_TEXT.en.stats[0].value).toBe('2 business days');
-    expect(SECURITY_POLICY_TEXT.en.steps[0].body).toMatch(/\b2 business days\b/);
-    expect(SECURITY_POLICY_TEXT.es.stats[0].value).toBe('2 días hábiles');
-    expect(SECURITY_POLICY_TEXT.es.steps[0].body).toMatch(/\b2 días hábiles\b/);
-    expect(SECURITY_POLICY_TEXT.zh.stats[0].value).toBe('2 个工作日');
-    expect(SECURITY_POLICY_TEXT.zh.steps[0].body).toMatch(/2 个工作日/);
-  });
-
-  it('states the same commitments SECURITY.md makes (acknowledge 2, assess 10, fix 30 / 90)', () => {
-    const t = SECURITY_POLICY_TEXT.en;
-    expect(t.stats.map((s) => s.value)).toEqual(['2 business days', '10 business days', '30 days', '90 days']);
-    expect(t.steps[1].body).toMatch(/\b10 business days\b/);
-    expect(t.steps[2].body).toMatch(/\b30 days\b.*\b90 days\b/);
-    expect(SECURITY_MD).toMatch(/Acknowledgement \| Within \*\*2 business days\*\*/);
-    expect(SECURITY_MD).toMatch(/Initial assessment \+ severity \| Within \*\*10 business days\*\*/);
-    expect(SECURITY_MD).toMatch(/Critical \/ High \| Target \*\*30 days\*\*/);
-    expect(SECURITY_MD).toMatch(/Medium \/ Low \| Target \*\*90 days\*\*/);
-    expect(SECURITY_MD).not.toMatch(/3 business days/);
+  // The owner asked for no promises on the public site (2026-12-24): what
+  // happens next is said, a date for it is not — here and in SECURITY.md.
+  it('names no response time or fix date, in any language or in SECURITY.md', () => {
+    const DATED = /\b\d+\s*(business\s+)?(hours?|days?|weeks?)\b|\d+\s*(horas?|días?|semanas?)|\d+\s*(个工作日|小时|天|周)/i;
+    for (const loc of LOCALES) {
+      const dated = Object.entries(leaves(SECURITY_POLICY_TEXT[loc])).filter(([, v]) => DATED.test(v));
+      expect(dated).toEqual([]);
+    }
+    const section = SECURITY_MD.slice(SECURITY_MD.indexOf('### What to expect'), SECURITY_MD.indexOf('## Scope'));
+    expect(section.length).toBeGreaterThan(100);
+    expect(section).not.toMatch(DATED);
   });
 
   it('SECURITY.md links the public page and its machine-readable twin', () => {
