@@ -102,8 +102,12 @@ export const MENU_PRICE_MAX = 16;
 
 const HTML_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 
-/** Non-global (so `.test()` is stateless) — a currency amount anywhere. */
-const HAS_MONEY_RE = /[$€£¥₹]\s?\d|\d[\d,]*(?:\.\d{1,2})?\s?(?:USD|EUR|GBP|dollars?)\b/i;
+/**
+ * Non-global (so `.test()` is stateless) — a currency amount anywhere. Before a
+ * currency word the last digit is enough: whatever comes before it is part of
+ * the same amount, and asking for it would read a long number once per digit.
+ */
+const HAS_MONEY_RE = /[$€£¥₹]\s?\d|\d,*\s?(?:USD|EUR|GBP|dollars?)\b/i;
 /** Every number-ish run, for the "is this price actually on the page" check. */
 const NUMBER_RUN_RE = /\d[\d,]*(?:[.,]\d{1,2})?/g;
 

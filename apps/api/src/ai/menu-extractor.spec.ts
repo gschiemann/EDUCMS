@@ -34,6 +34,7 @@ import {
   MENU_DESC_MAX,
 } from './menu-extractor';
 import { SsrfError } from '../branding/safe-fetch';
+import { expectLinear, repeatTo } from '../../test/linear-time';
 
 // ───────────────────────────────────────────────────────────────────────────
 // Fixtures — schema.org's own published examples, verbatim.
@@ -591,6 +592,18 @@ describe('visibleMenuText', () => {
     const text = visibleMenuText(page('<main><section><div class="row"><span>Horchata</span><span>$3.00</span></div></section></main>'));
     expect(text.split('\n').filter((l) => l.includes('Horchata'))).toHaveLength(1);
   });
+
+  it('knows an amount by its sign or by its currency word', () => {
+    const shown = ['$5', '€ 5', '5 USD', '1,250.50 dollars', '5, eur', '12.5gbp', '1 dollar'];
+    const other = ['5', '$', '$  5', '5  USD', '5 USDA', 'USD 5', '1,250.50', '5.USD', '5 pounds'];
+    const read = (texts: string[]) => visibleMenuText(page(texts.map((t) => `<div>${t}</div>`).join(''))).split('\n').filter(Boolean);
+    expect(read(shown)).toEqual(shown);
+    expect(read(other)).toEqual([]);
+  });
+
+  it.each(['1', '1,', '1.', '1 ', '$', '1U'])('looks for an amount in time in proportion to the text: %j', (piece) =>
+    expectLinear((size) => page(`<div>${repeatTo(piece, size)}</div>`), visibleMenuText),
+  );
 
   it('is capped, so a huge page can never blow the prompt budget', () => {
     const rows = Array.from({ length: 4000 }, (_v, i) => `<li>Item ${i} $${i % 90}.00</li>`).join('');
