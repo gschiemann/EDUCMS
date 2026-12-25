@@ -303,7 +303,7 @@ test.describe('B26 — keyboard focus ring', () => {
 test.describe('group resize handles — every tab stop is exposed and named', () => {
   test.setTimeout(240_000);
 
-  test('Tab from the last selected image reaches all eight handles, each exposed by role with a name; arrows resize', async ({ page }) => {
+  test('Tab from the last selected image reaches all eight handles, each exposed by role with a name; arrows resize', async ({ page, browserName }) => {
     await openBuilder(page);
     const info = canvasZone(page, 'zone-img-info');
     const deco = canvasZone(page, 'zone-img-deco');
@@ -313,8 +313,10 @@ test.describe('group resize handles — every tab stop is exposed and named', ()
     await deco.focus();
     const canvas = page.locator('[data-template-canvas]');
     const reached: string[] = [];
+    // Safari's Tab passes over buttons unless Option is held.
+    const next = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
     for (let i = 0; i < 14 && reached.filter((l) => l.startsWith('Resize group')).length < 8; i++) {
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(next);
       const f = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el || !el.closest('[data-template-canvas]')) return null;
