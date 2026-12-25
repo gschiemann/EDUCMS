@@ -572,8 +572,8 @@ export class BrandingController {
       tpl.brandKit as any,
     );
 
-    // VisionCore hardening: never persist a mangled family name (")",
-    // "var(--hover-font") — the body is a client round-trip.
+    // Never persist a mangled family name (")", "var(--hover-font") — the body
+    // is a client round-trip.
     const fontHeading = sanitizeFontFamilyName(body.fonts?.heading?.googleFont ?? body.fonts?.heading?.family ?? null);
     const fontBody = sanitizeFontFamilyName(body.fonts?.body?.googleFont ?? body.fonts?.body?.family ?? null);
     // Built from those names, as in adopt; `body.fontsCssUrl` is not read.

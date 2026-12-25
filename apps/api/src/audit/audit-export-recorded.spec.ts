@@ -7,7 +7,10 @@
  * the route writes, so an export can be read back the way the next person would.
  */
 import { AppRole } from '@cms/database';
+import { defer, lastValueFrom } from 'rxjs';
 import { makeSportsPrismaFake } from '../sports/sports-prisma-fake';
+import { armAuditActorPrismaHook } from './audit-actor';
+import { AuditActorInterceptor } from './audit-actor.interceptor';
 import { AUDIT_EXPORT_MAX_ROWS, AuditController } from './audit.controller';
 
 const SCHOOL = 'school-1';
@@ -30,6 +33,12 @@ function setup() {
     /** From here on, note when the route writes to the log. */
     watch: () => { tables.auditLog.create = async (args: any) => { const row = await create(args); steps.push('entry written'); return row; }; },
     refuseWrites: () => { tables.auditLog.create = async () => { throw new Error('audit unavailable'); }; },
+    /** As at boot (audit-actor.hook.ts): every write to the log passes the hook that names an API key. */
+    armActorHook: () => armAuditActorPrismaHook({
+      $use: (hook: (params: any, next: (params: any) => Promise<any>) => Promise<any>) => {
+        tables.auditLog.create = (args: any) => hook({ model: 'AuditLog', action: 'create', args }, (params) => create(params.args));
+      },
+    }),
     entries: () => tables.auditLog.rows
       .filter((r) => r.action === 'AUDIT_LOG_EXPORTED')
       .map(({ tenantId, userId, targetType, targetId, details }) => ({ tenantId, userId, targetType, targetId, details: JSON.parse(details) })),
@@ -118,6 +127,20 @@ describe('an export of the audit log is recorded', () => {
 
     await w.controller.exportCsv(person(AppRole.DISTRICT_ADMIN, 'sam'), w.res);
     expect(w.sent.body!.split('\n')[1]).toContain('AUDIT_LOG_EXPORTED');
+  });
+
+  it('an export made with an API key names the key, and the administrators see it', async () => {
+    const w = setup();
+    expect(w.armActorHook()).toBe(true);
+    // As JwtAuthGuard builds the identity of a key: no person, the key's own role and tenant.
+    const req = { user: { id: null, userId: null, kind: 'api-key', role: AppRole.SCHOOL_ADMIN, tenantId: SCHOOL, apiKeyId: 'key-1' } };
+    const http: any = { getType: () => 'http', switchToHttp: () => ({ getRequest: () => req }) };
+    await lastValueFrom(new AuditActorInterceptor().intercept(http, { handle: () => defer(() => w.controller.exportCsv(req, w.res)) }));
+
+    const { items } = await w.controller.list(admin);
+    expect(items).toEqual([expect.objectContaining({
+      action: 'AUDIT_LOG_EXPORTED', userId: null, apiKeyId: 'key-1', actor: { kind: 'apiKey', userId: null, name: null },
+    })]);
   });
 
   it('a filter is kept short, and one that is not text is left out', async () => {
