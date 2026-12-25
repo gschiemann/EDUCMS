@@ -17,19 +17,31 @@ const SAMPLES = [
   '<iframe><object></iframe>a</object><embed>b', '<object><iframe></object>a</iframe>b', '<script>a</script',
 ];
 
+/** `html` with what `by` makes of every match of a simple pattern: the answer the one-pass functions have to give. */
+const each = (html: string, pattern: RegExp, by: (match: RegExpExecArray) => string) => {
+  let out = '';
+  let from = 0;
+  for (const match of html.matchAll(pattern)) {
+    out += html.slice(from, match.index) + by(match);
+    from = match.index + match[0].length;
+  }
+  return out + html.slice(from);
+};
+
 describe('html-scan', () => {
   it.each(SAMPLES)('removes tags and blocks as the simple patterns say: %j', (html) => {
-    expect(dropTags(html)).toBe(html.replace(/<[^>]*>/g, ' '));
-    expect(dropBlocks(html, 'style')).toBe(html.replace(/<style\b[\s\S]*?<\/style\b[^>]*>/gi, ' '));
-    expect(dropBlocks(html, 'script', '')).toBe(html.split(/<script\b[\s\S]*?<\/script\b[^>]*>/i).join(''));
-    expect(dropBlocks(html, ['iframe', 'object', 'embed'])).toBe(html.replace(/<(iframe|object|embed)\b[\s\S]*?<\/\1\b[^>]*>/gi, ' '));
+    expect(dropTags(html)).toBe(each(html, /<[^>]*>/g, () => ' '));
+    expect(dropBlocks(html, 'style')).toBe(each(html, /<style\b[\s\S]*?<\/style\b[^>]*>/gi, () => ' '));
+    expect(dropBlocks(html, 'script', '')).toBe(each(html, /<script\b[\s\S]*?<\/script\b[^>]*>/gi, () => ''));
+    expect(dropBlocks(html, ['iframe', 'object', 'embed'])).toBe(each(html, /<(iframe|object|embed)\b[\s\S]*?<\/\1\b[^>]*>/gi, () => ' '));
     const last = (block: string) => block.slice(-3).toUpperCase();
-    const parts = html.split(/(<(script|style)\b[^>]*>[\s\S]*?<\/\2\b[^>]*>)/i); // text, block, its name, text, …
-    expect(replaceBlocks(html, ['script', 'style'], last)).toBe(parts.map((part, i) => [part, last(part), ''][i % 3]).join(''));
-    expect(dropComments(html, '')).toBe(html.split(/<!--[\s\S]*?-->/).join(''));
+    expect(replaceBlocks(html, ['script', 'style'], last)).toBe(
+      each(html, /<(script|style)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi, ([block]) => last(block)),
+    );
+    expect(dropComments(html, '')).toBe(each(html, /<!--[\s\S]*?-->/g, () => ''));
     const shout = (tag: string, name: string) => (name === 'b' ? '' : tag.toUpperCase());
     expect(replaceTags(html, /<\/?([a-z]+)\b/gi, (tag, begins) => shout(tag, begins[1]))).toBe(
-      html.replace(/<\/?([a-z]+)\b[^>]*>/gi, shout),
+      each(html, /<\/?([a-z]+)\b[^>]*>/gi, ([tag, name]) => shout(tag, name)),
     );
   });
 
