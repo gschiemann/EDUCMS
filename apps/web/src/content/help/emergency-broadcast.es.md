@@ -31,7 +31,7 @@ Abra **Transmisión** en el menú lateral (en un teléfono, en **Más**); aparec
 Para enviar a menos pantallas, pulse **Elegir pantallas** junto a **Enviar a**:
 
 - **Un grupo:** pulse el grupo.
-- **Una o varias pantallas:** márquelas y pulse **Hecho** para confirmar. Cada pantalla indica si está en línea y puede buscar en la lista.
+- **Una o varias pantallas:** márquelas y pulse **Listo** para confirmar. Cada pantalla indica si está en línea y puede buscar en la lista.
 - Un grupo o un conjunto de pantallas sustituye la elección anterior: no se puede combinar un grupo con pantallas sueltas. Para volver atrás, pulse la **×** junto a **Enviar a** o elija **Todas las pantallas** en la lista.
 - Los administradores de la organización también ven los grupos y las pantallas de las ubicaciones dependientes.
 - Al elegir un lado de una pantalla de doble cara se envía a los dos lados.
