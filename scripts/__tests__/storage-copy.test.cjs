@@ -72,7 +72,8 @@ async function fakeStorage(t, { pageCap = 1000 } = {}) {
       }
     }
     const sorted = [...rows.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    return sorted.slice(offset, offset + Math.min(limit, pageCap));
+    const from = api.ignoreOffset ? 0 : offset;
+    return sorted.slice(from, from + Math.min(limit, pageCap));
   };
 
   const server = http.createServer((req, res) => {
@@ -329,6 +330,26 @@ test('backup: a damaged or changed file is not overwritten without --replace-dif
   assert.match(deep.text, /assets\/b\.png: the copy in the folder is damaged/);
   fs.writeFileSync(path.join(folder, 'objects', 'assets', 'stray.bin'), 'x');
   assert.match((await run(dir, ['verify', '--from', from, '--to-dir', folder])).text, /file not in the manifest/);
+});
+
+test('inventory: files that arrive while a folder is read push the rest along; a server stuck on one page is named', async (t) => {
+  const dir = sandbox(t);
+  const source = await fakeStorage(t, { pageCap: 1 });
+  for (const n of ['x', 'y', 'z']) source.put('assets', `${n}.png`, n);
+  let arrivals = 3;
+  source.fault = ({ path: p }) => {
+    // Each new name sorts first, so the next page starts with one already read.
+    if (p.startsWith('/storage/v1/object/list/') && arrivals > 0) source.put('assets', `a${arrivals--}.png`, 'new');
+  };
+  const file = path.join(dir, 'm.jsonl');
+  const r = await run(dir, ['inventory', '--from', envFile(dir, 'src', source), '--manifest', file]);
+  assert.equal(r.code, 0, r.text);
+  for (const n of ['x', 'y', 'z']) assert.match(fs.readFileSync(file, 'utf8'), new RegExp(`"${n}\\.png"`));
+
+  source.ignoreOffset = true;
+  const stuck = await run(dir, ['inventory', '--from', envFile(dir, 'src', source), '--manifest', path.join(dir, 'n.jsonl')]);
+  assert.equal(stuck.code, 1);
+  assert.match(stuck.text, /the server keeps returning the same page/);
 });
 
 test('backup: 5xx, dropped connections, truncated and short answers are retried', async (t) => {
