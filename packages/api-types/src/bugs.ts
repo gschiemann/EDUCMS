@@ -185,7 +185,7 @@ export interface BugServerContext {
   v: 1;
   /** ms-since-epoch on the SERVER at enrichment time. */
   serverTs: number;
-  /** Last N AuditLog rows where userId = reporter. */
+  /** The reporter's last N AuditLog rows in the tenant the report was filed in. */
   reporterAuditLog: BugAuditSnapshot[];
   /** Last N AuditLog rows where tenantId = reporter's tenant (excluding
    *  reporter's own rows to avoid duplication). */

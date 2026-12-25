@@ -37,6 +37,8 @@
 | **Manage Playlists/Schedules**| Yes | Yes | Yes | Yes (Draft/Request) | No |
 | **View Audit Logs** | Yes | Yes | Yes (School only)| No | No |
 | **View Player Status** | Yes | Yes | Yes | Yes (Read-Only) | No |
+| **Report a Problem (file a bug report)** | Yes | Yes | Yes | No | No |
+| **Read or Decide on Bug Reports** | Yes | No | No | No | No |
 
 ## Role Definitions
 

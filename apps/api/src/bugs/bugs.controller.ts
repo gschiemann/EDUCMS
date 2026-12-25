@@ -4,19 +4,19 @@
  * The wire contract for every shape on this controller lives in
  * @cms/api-types/bugs.ts. Read that file first.
  *
- *   POST  /api/v1/bugs                  (create + kick off AI)
- *   GET   /api/v1/bugs                  (admin list, filters)
- *   GET   /api/v1/bugs/:id              (admin detail)
- *   POST  /api/v1/bugs/:id/approve      (admin: open PR, mark APPROVED)
- *   POST  /api/v1/bugs/:id/reject       (admin: REJECTED or DUPLICATE)
- *   POST  /api/v1/bugs/:id/iterate      (admin: re-run AI with notes)
+ *   POST  /api/v1/bugs                       (admins: file a report + kick off AI)
+ *   GET   /api/v1/bugs                       (SUPER_ADMIN: list, filters)
+ *   GET   /api/v1/bugs/:id                   (SUPER_ADMIN: detail)
+ *   POST  /api/v1/bugs/:id/approve           (SUPER_ADMIN: open PR, mark APPROVED)
+ *   POST  /api/v1/bugs/:id/reject            (SUPER_ADMIN: REJECTED or DUPLICATE)
+ *   POST  /api/v1/bugs/:id/iterate           (SUPER_ADMIN: re-run AI with notes)
+ *   POST  /api/v1/bugs/:id/manual-analysis   (SUPER_ADMIN: write an analysis back)
  *
- * RBAC for v1: SUPER_ADMIN + DISTRICT_ADMIN + SCHOOL_ADMIN. The
- * floating "Report bug" button on the frontend is shown to everyone
- * authenticated, but for the v1 lockdown we gate POST + GET + actions
- * to admins only. (Once we trust the operator UX we'll widen POST to
- * CONTRIBUTOR.) Tenant isolation: SUPER_ADMIN sees all bugs;
- * DISTRICT/SCHOOL_ADMIN see only their own tenant's bugs.
+ * RBAC (docs/spec/RBAC_MATRIX.md): the three admin roles may FILE a report.
+ * Reading one or deciding on it is SUPER_ADMIN only: a stored report holds a
+ * screenshot, the page's state and audit rows, and the owner's console
+ * (/super/bugs) is the one place that shows it. (Once we trust the operator
+ * UX we'll widen POST to CONTRIBUTOR.)
  *
  * GitHub PR creation: handled in-line via the `gh` CLI when
  * GITHUB_REPO + GH_TOKEN are present. When unset, the bug rows still
@@ -297,7 +297,8 @@ function decodeScreenshotBase64(b64: string): {
 
 // ─── Controller ──────────────────────────────────────────────────
 
-const ADMIN_ROLES = [
+/** Who may file a report. Every other route here is SUPER_ADMIN only. */
+const REPORTER_ROLES = [
   AppRole.SUPER_ADMIN,
   AppRole.DISTRICT_ADMIN,
   AppRole.SCHOOL_ADMIN,
@@ -322,7 +323,7 @@ export class BugsController {
   // ─── POST /api/v1/bugs ──────────────────────────────────────
 
   @Post()
-  @RequireRoles(...ADMIN_ROLES)
+  @RequireRoles(...REPORTER_ROLES)
   async create(
     @Request() req: any,
     @Body(new ZodValidationPipe(CreateBugSchema)) body: any,
@@ -394,9 +395,12 @@ export class BugsController {
     });
 
     // 8. FIRE-AND-FORGET analysis. The handler returns immediately
-    //    with status='NEW'; FE polls /bugs/:id to see status flip
-    //    to ANALYZING → PROPOSED.
-    this.analyzer.analyze(bug.id).catch((e) => {
+    //    with status='NEW'; the console polls /bugs/:id to see status
+    //    flip to ANALYZING → PROPOSED. A customer's reports are analysed
+    //    within their organisation's daily share; past it the report is
+    //    stored all the same and waits for a SUPER_ADMIN to re-run it.
+    const organisationShare = req.user?.role !== AppRole.SUPER_ADMIN;
+    this.analyzer.analyze(bug.id, undefined, { organisationShare }).catch((e) => {
       this.logger.error(
         `analyzer.analyze(${bug.id}) crashed: ${e?.message ?? e}`,
       );
@@ -495,14 +499,10 @@ export class BugsController {
   // ─── GET /api/v1/bugs ───────────────────────────────────────
 
   @Get()
-  @RequireRoles(...ADMIN_ROLES)
+  @RequireRoles(AppRole.SUPER_ADMIN)
   async list(
-    @Request() req: any,
     @Query(new ZodValidationPipe(ListBugsQuerySchema)) q: any,
   ): Promise<BugListItem[]> {
-    const isSuperAdmin = req.user?.role === AppRole.SUPER_ADMIN;
-    const tenantId = req.user?.tenantId;
-
     // Status filter: default to NEW + ANALYZING + PROPOSED (the
     // "actionable" bucket). Comma-separated override allowed:
     // ?status=APPROVED,SHIPPED.
@@ -515,20 +515,11 @@ export class BugsController {
       if (parts.length) statusFilter = parts;
     }
 
-    // Tenant filter: SUPER_ADMIN can scope to any tenant or all;
-    // others are forced to their own.
-    let tenantFilter: string | undefined;
-    if (isSuperAdmin) {
-      if (q?.tenantId) tenantFilter = String(q.tenantId);
-    } else {
-      if (!tenantId) return []; // can't filter to nothing → empty list
-      tenantFilter = tenantId;
-    }
-
+    // Every organisation's reports, or one tenant's with ?tenantId=.
     const rows = await this.prisma.client.bug.findMany({
       where: {
         status: { in: statusFilter as string[] },
-        ...(tenantFilter ? { tenantId: tenantFilter } : {}),
+        ...(q?.tenantId ? { tenantId: String(q.tenantId) } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
@@ -544,7 +535,7 @@ export class BugsController {
   // ─── GET /api/v1/bugs/:id ───────────────────────────────────
 
   @Get(':id')
-  @RequireRoles(...ADMIN_ROLES)
+  @RequireRoles(AppRole.SUPER_ADMIN)
   async detail(
     @Request() req: any,
     @Param('id') id: string,
@@ -556,7 +547,7 @@ export class BugsController {
   // ─── POST /api/v1/bugs/:id/approve ──────────────────────────
 
   @Post(':id/approve')
-  @RequireRoles(...ADMIN_ROLES)
+  @RequireRoles(AppRole.SUPER_ADMIN)
   async approve(
     @Request() req: any,
     @Param('id') id: string,
@@ -671,7 +662,7 @@ export class BugsController {
   // ─── POST /api/v1/bugs/:id/reject ───────────────────────────
 
   @Post(':id/reject')
-  @RequireRoles(...ADMIN_ROLES)
+  @RequireRoles(AppRole.SUPER_ADMIN)
   async reject(
     @Request() req: any,
     @Param('id') id: string,
@@ -716,7 +707,7 @@ export class BugsController {
   // ─── POST /api/v1/bugs/:id/iterate ──────────────────────────
 
   @Post(':id/iterate')
-  @RequireRoles(...ADMIN_ROLES)
+  @RequireRoles(AppRole.SUPER_ADMIN)
   async iterate(
     @Request() req: any,
     @Param('id') id: string,
@@ -900,32 +891,27 @@ export class BugsController {
   // ─── Internals ──────────────────────────────────────────────
 
   /**
-   * Load a bug row, throwing 404 when missing and 403 when the user
-   * isn't allowed (DISTRICT/SCHOOL_ADMIN can only see their own
-   * tenant; SUPER_ADMIN sees all).
+   * Load a bug row: 403 for anyone but a SUPER_ADMIN, 404 when it is
+   * missing. The role list on each route says the same; this is the rule
+   * where the row is read, so it holds for a route added later too.
    */
   private async loadBugWithRbac(req: any, id: string) {
-    // ten-ok: ownership RESOLVER — the row is read precisely so the SUPER_ADMIN /
-    // same-tenant check on the next lines can 403. Bug.tenantId is NULLABLE (SetNull
-    // when a tenant is deleted), so a tenant predicate here would hide orphaned
-    // reports from SUPER_ADMIN triage. Every write this helper guards now carries
-    // `tenantId: bug.tenantId` in its own where clause, so this check is no longer
-    // the only thing between a caller and another tenant's bug row.
+    if (req.user?.role !== AppRole.SUPER_ADMIN) {
+      throw new HttpException(
+        { message: 'Access denied for this bug', code: 'BUG_FORBIDDEN' },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    // ten-ok: SUPER_ADMIN triage spans every organisation, and the role was checked on
+    // the lines above. Bug.tenantId is NULLABLE (SetNull when a tenant is deleted), so
+    // a tenant predicate here would hide orphaned reports. Every write this helper
+    // guards carries `tenantId: bug.tenantId` in its own where clause.
     const bug = await this.prisma.client.bug.findUnique({ where: { id } });
     if (!bug) {
       throw new HttpException(
         { message: 'Bug not found', code: 'BUG_NOT_FOUND' },
         HttpStatus.NOT_FOUND,
       );
-    }
-    const isSuperAdmin = req.user?.role === AppRole.SUPER_ADMIN;
-    if (!isSuperAdmin) {
-      if (!req.user?.tenantId || bug.tenantId !== req.user.tenantId) {
-        throw new HttpException(
-          { message: 'Access denied for this bug', code: 'BUG_FORBIDDEN' },
-          HttpStatus.FORBIDDEN,
-        );
-      }
     }
     return bug;
   }

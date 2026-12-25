@@ -1,0 +1,259 @@
+/**
+ * A problem report from the button to the owner's decision, with the real
+ * controller, enrichment and analyser over an in-memory database. Only the
+ * mail provider and the AI vendor are stand-ins.
+ */
+import { AppRole } from '@cms/database';
+import { BugAnalyzerService } from './bug-analyzer.service';
+import { BugEnrichmentService } from './bug-enrichment.service';
+import { BugsController } from './bugs.controller';
+
+type Row = Record<string, any>;
+
+/** One organisation with two locations, and one other customer. */
+const TENANTS: Row[] = [
+  { id: 'org', parentId: null, archivedAt: null, slug: 'org' },
+  { id: 'north', parentId: 'org', archivedAt: null, slug: 'north' },
+  { id: 'south', parentId: 'org', archivedAt: null, slug: 'south' },
+  { id: 'other', parentId: null, archivedAt: null, slug: 'other' },
+];
+
+/** The part of Prisma's `where` these services use. */
+function matches(row: Row, where: Row = {}): boolean {
+  return Object.entries(where).every(([key, want]) => {
+    if (key === 'NOT') return !matches(row, want);
+    const have = row[key];
+    if (want === null || typeof want !== 'object') return have === want;
+    return Object.entries(want as Row).every(([op, value]) => {
+      if (op === 'in') return value.includes(have);
+      if (op === 'gte') return have >= value;
+      if (op === 'gt') return have > value;
+      if (op === 'lte') return have <= value;
+      throw new Error(`where.${key}.${op} is not modelled here`);
+    });
+  });
+}
+
+/** Every row is stored a millisecond after the one before it. */
+let clock = Date.now();
+
+function table(rows: Row[], name: string) {
+  let next = rows.length;
+  const newest = (a: Row, b: Row) => b.createdAt - a.createdAt;
+  return {
+    create: async ({ data }: any) => {
+      const row = { id: `${name}-${++next}`, createdAt: new Date(++clock), ...data };
+      rows.push(row);
+      return row;
+    },
+    findUnique: async ({ where }: any) => rows.find((r) => matches(r, where)) ?? null,
+    findMany: async ({ where, take, orderBy }: any = {}) => {
+      const found = rows.filter((r) => matches(r, where));
+      return (orderBy?.createdAt === 'desc' ? found.sort(newest) : found).slice(0, take);
+    },
+    count: async ({ where }: any = {}) => rows.filter((r) => matches(r, where)).length,
+    update: async ({ where, data }: any) => Object.assign(rows.find((r) => matches(r, where))!, data),
+  };
+}
+
+const ANSWER = {
+  ok: true,
+  status: 200,
+  text: async () => '',
+  json: async () => ({
+    content: [{ type: 'tool_use', name: 'report_bug_analysis', input: { rootCause: 'A missing check.', filesAffected: [], confidence: 80 } }],
+    usage: { input_tokens: 500, output_tokens: 200 },
+  }),
+};
+
+let worlds = 0;
+
+function world() {
+  // The controller limits each person's reports per hour for the whole process: a new person each time.
+  const reporter = `reporter-${++worlds}`;
+  const bugs: Row[] = [];
+  const audit: Row[] = [];
+  const users: Row[] = [
+    { id: 'owner', email: 'owner@platform.example', role: 'SUPER_ADMIN', status: 'ACTIVE' },
+    { id: reporter, email: 'reporter@school.example', role: 'SCHOOL_ADMIN', status: 'ACTIVE' },
+  ];
+  const client: any = {
+    bug: table(bugs, 'bug'),
+    auditLog: table(audit, 'audit'),
+    user: table(users, 'user'),
+    tenant: table(TENANTS, 'tenant'),
+    license: { findUnique: async () => null },
+    screen: { count: async () => 0 },
+    $queryRaw: async () => [],
+  };
+  const email = {
+    sendBugFiled: jest.fn(async () => undefined),
+    sendBugFiledOwnerAlert: jest.fn(async () => undefined),
+    sendBugFixShipped: jest.fn(async () => undefined),
+  };
+  const prisma = { client } as any;
+  const controller = new BugsController(
+    prisma,
+    new BugEnrichmentService(prisma, { publisher: null } as any),
+    new BugAnalyzerService(prisma, email as any),
+    email as any,
+    {} as any,
+  );
+  const as = (id: string, role: AppRole, tenantId: string) => ({ user: { id, role, tenantId, email: `${id}@school.example` } });
+  const file = (tenantId: string, id = reporter, role: AppRole = AppRole.SCHOOL_ADMIN) =>
+    controller.create(as(id, role, tenantId), { captured: { pathname: '/screens', description: 'The page is blank' } });
+  /** Analyses run in the background; wait until every report has its answer. */
+  const settled = async () => {
+    for (let i = 0; i < 200 && bugs.some((b) => !b.aiAnalysis || b.status === 'ANALYZING'); i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(bugs.filter((b) => !b.aiAnalysis || b.status === 'ANALYZING')).toEqual([]);
+  };
+  return { controller, client, bugs, audit, email, file, settled, reporter };
+}
+
+const owner = { user: { id: 'owner', role: AppRole.SUPER_ADMIN, tenantId: 'org', email: 'owner@platform.example' } };
+const analysed = (bugs: Row[]) => bugs.filter((b) => b.status === 'PROPOSED').map((b) => b.tenantId);
+
+const saved = { fetch: global.fetch, key: process.env.ANTHROPIC_API_KEY, repo: process.env.GITHUB_REPO, token: process.env.GH_TOKEN };
+let vendor: jest.Mock;
+beforeEach(() => {
+  process.env.ANTHROPIC_API_KEY = 'not-a-key';
+  delete process.env.GITHUB_REPO;
+  delete process.env.GH_TOKEN;
+  vendor = jest.fn(async () => ANSWER);
+  global.fetch = vendor as any;
+});
+afterEach(() => {
+  global.fetch = saved.fetch;
+  for (const [name, value] of [['ANTHROPIC_API_KEY', saved.key], ['GITHUB_REPO', saved.repo], ['GH_TOKEN', saved.token]] as const) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  jest.restoreAllMocks();
+});
+
+describe('what is collected with a report', () => {
+  const row = (over: Row) => ({ action: 'SCREEN_UPDATED', targetType: 'Screen', targetId: 's-1', details: null, createdAt: new Date(), ...over });
+
+  it("is the audit log of the tenant it was filed in, the reporter's own rows included", async () => {
+    const { audit, bugs, file, settled, reporter } = world();
+    audit.push(
+      row({ tenantId: 'north', targetId: 'north-mine', userId: reporter }),
+      row({ tenantId: 'south', targetId: 'south-mine', userId: reporter }),
+      row({ tenantId: 'other', targetId: 'other-mine', userId: reporter }),
+      row({ tenantId: 'north', targetId: 'north-colleague', userId: 'colleague' }),
+      row({ tenantId: 'south', targetId: 'south-colleague', userId: 'colleague' }),
+    );
+    await file('north');
+    await settled();
+    const context = bugs[0].serverContext;
+    expect(context.reporterAuditLog.map((a: Row) => a.targetId)).toEqual(['north-mine']);
+    expect(context.tenantAuditLog.map((a: Row) => a.targetId)).toEqual(['north-colleague']);
+  });
+
+  it('holds no audit rows when the report belongs to no tenant', async () => {
+    const audit = [row({ tenantId: 'north', userId: 'reporter' })];
+    const prisma = { client: { auditLog: table(audit, 'audit'), $queryRaw: async () => [] } } as any;
+    const context = await new BugEnrichmentService(prisma, { publisher: null } as any).build({ reporterUserId: 'reporter', tenantId: null });
+    expect(context.reporterAuditLog).toEqual([]);
+    expect(context.tenantAuditLog).toEqual([]);
+  });
+
+  it('goes to the AI vendor without the details of any audit row', async () => {
+    const { audit, bugs, file, settled, reporter } = world();
+    // As onboarding.service.ts writes an invitation and users.controller.ts a removed user.
+    audit.push(
+      row({ tenantId: 'north', action: 'USER_INVITED', targetType: 'User', targetId: 'u-new', userId: reporter, details: JSON.stringify({ email: 'new.teacher@school.example', role: 'CONTRIBUTOR' }) }),
+      row({ tenantId: 'north', action: 'USER_DELETED', targetType: 'user', targetId: 'u-old', userId: 'colleague', details: JSON.stringify({ email: 'old.teacher@school.example', role: 'CONTRIBUTOR' }) }),
+    );
+    await file('north');
+    await settled();
+    const sent = vendor.mock.calls[0][1].body as string;
+    expect(sent).not.toContain('teacher@school.example');
+    expect(sent).toContain('USER_INVITED User:u-new');
+    expect(sent).toContain('USER_DELETED user:u-old');
+    // Our own record keeps them for the owner's console.
+    expect(JSON.stringify(bugs[0].serverContext)).toContain('new.teacher@school.example');
+  });
+});
+
+describe("an organisation's daily share of analyses", () => {
+  it('covers the first five reports of the organisation, locations together; the sixth is stored', async () => {
+    const { bugs, file, settled } = world();
+    for (const tenant of ['org', 'north', 'south', 'north', 'south', 'north']) {
+      await expect(file(tenant)).resolves.toMatchObject({ status: 'NEW' });
+      await settled();
+    }
+    expect(bugs).toHaveLength(6);
+    expect(vendor).toHaveBeenCalledTimes(5);
+    const sixth = bugs[5];
+    expect(sixth).toMatchObject({ tenantId: 'north', status: 'NEW', description: 'The page is blank' });
+    expect(sixth.aiAnalysis).toEqual({ kind: 'org_share_reached', error: expect.stringContaining('5 automatic analyses') });
+  });
+
+  it('leaves the reports of another customer alone', async () => {
+    const { bugs, file, settled } = world();
+    for (let i = 0; i < 6; i++) await file('north');
+    await file('other');
+    await settled();
+    expect(analysed(bugs)).toEqual(['north', 'north', 'north', 'north', 'north', 'other']);
+  });
+
+  it('is the first five, no more and no fewer, when reports arrive together', async () => {
+    const { bugs, file, settled } = world();
+    await Promise.all(['north', 'south', 'org', 'north', 'south', 'org', 'north', 'south'].map((t) => file(t)));
+    await settled();
+    expect(bugs.map((b) => b.status)).toEqual(['PROPOSED', 'PROPOSED', 'PROPOSED', 'PROPOSED', 'PROPOSED', 'NEW', 'NEW', 'NEW']);
+    expect(vendor).toHaveBeenCalledTimes(5);
+  });
+
+  it('holds a report back when the share cannot be counted', async () => {
+    const { bugs, file, settled, client } = world();
+    client.bug.count = async () => {
+      throw new Error('the database did not answer');
+    };
+    await expect(file('north')).resolves.toMatchObject({ status: 'NEW' });
+    await settled();
+    expect(vendor).not.toHaveBeenCalled();
+    expect(bugs[0].aiAnalysis.kind).toBe('org_share_reached');
+  });
+
+  it('is fresh again a day later', async () => {
+    const { bugs, file, settled } = world();
+    for (let i = 0; i < 6; i++) await file('north');
+    await settled();
+    for (const bug of bugs) bug.createdAt = new Date(Date.now() - 25 * 3_600_000);
+    await file('north');
+    await settled();
+    expect(bugs[6].status).toBe('PROPOSED');
+  });
+
+  it("does not hold back the platform owner's own reports, or a run the owner asks for", async () => {
+    const { controller, bugs, file, settled } = world();
+    for (let i = 0; i < 6; i++) await file('north');
+    await settled();
+    await file('north', 'owner', AppRole.SUPER_ADMIN);
+    await settled();
+    expect(bugs[6].status).toBe('PROPOSED');
+
+    const held = bugs[5];
+    expect(held.aiAnalysis.kind).toBe('org_share_reached');
+    await controller.iterate(owner, held.id, { notes: 'Look at the screens page.' });
+    await settled();
+    expect(held.status).toBe('PROPOSED');
+    expect(held.aiAnalysis.rootCause).toBe('A missing check.');
+  });
+});
+
+describe('the owner reads reports', () => {
+  it('of every organisation, or of one', async () => {
+    const { controller, file, settled } = world();
+    await file('north');
+    await file('other');
+    await settled();
+    expect(await controller.list({})).toHaveLength(2);
+    expect((await controller.list({ tenantId: 'other' })).map((b) => b.id)).toEqual(['bug-2']);
+    await expect(controller.detail(owner, 'bug-1')).resolves.toMatchObject({ id: 'bug-1', status: 'PROPOSED' });
+  });
+});
