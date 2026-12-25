@@ -812,7 +812,7 @@ export const APP_REGISTRY: AppDefinition[] = [
     icon: 'Cloud',
     category: 'weather',
     frictionTier: 'instant',
-    blurb: 'Live current-conditions weather — free, no API key (Open-Meteo).',
+    blurb: 'Live local weather — free, no API key (MET Norway).',
     defaultSize: { w: 28, h: 22 },
     configSchema: [
       { key: 'location', label: 'City or ZIP code', type: 'text', placeholder: 'Springfield, IL or 62704', help: 'You can also paste exact coordinates as "lat,lng" if you have them.', required: true },
