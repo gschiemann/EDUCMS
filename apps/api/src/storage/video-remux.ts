@@ -38,6 +38,7 @@ import { randomBytes } from 'crypto';
 import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { mediaInputArgs } from './media-input';
 import {
   errorMessage,
   FAST_START_SCAN_BYTES,
@@ -136,6 +137,7 @@ export function needsFastStartRemux(
  *  the muxer (a timecode track is re-created from the copied metadata).
  *  `-c copy` = no re-encode. `-f mp4` so the output never depends on the
  *  temp file's name.
+ *  The input, and what may be opened to read it, is `mediaInputArgs`.
  */
 export function buildRemuxArgs(inPath: string, outPath: string): string[] {
   return [
@@ -144,8 +146,7 @@ export function buildRemuxArgs(inPath: string, outPath: string): string[] {
     'error',
     '-nostdin',
     '-y',
-    '-i',
-    inPath,
+    ...mediaInputArgs(inPath),
     '-map',
     '0:V',
     '-map',

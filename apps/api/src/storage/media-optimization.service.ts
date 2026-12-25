@@ -5,6 +5,7 @@ import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import sharp from 'sharp';
+import { mediaInputArgs } from './media-input';
 
 /**
  * Result of an optimization pass. When nothing was done (unsupported type,
@@ -405,7 +406,7 @@ export class MediaOptimizationService {
       await fs.writeFile(inPath, buffer);
       await this.runFfmpeg([
         '-y',
-        '-i', inPath,
+        ...mediaInputArgs(inPath),
         // Scale down to max height, preserve aspect, keep dims even (-2).
         '-vf', `scale=-2:'min(${this.VIDEO_MAX_HEIGHT},ih)'`,
         '-c:v', 'libx264',

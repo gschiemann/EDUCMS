@@ -33,6 +33,7 @@ import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { mediaInputArgs } from './media-input';
 
 /** The poster is always a JPEG — universally decodable, tiny, no alpha needed. */
 export const POSTER_MIME = 'image/jpeg';
@@ -105,6 +106,7 @@ export interface PosterOptions {
  *  video costs a few hundred KB of egress rather than 50 MB.
  *  `-map 0:V:0` takes the first real video stream — capital V excludes attached
  *  cover art, which would otherwise be "the frame" for an audio-ish container.
+ *  The input, and what may be opened to read it, is `mediaInputArgs`.
  */
 export function buildPosterArgs(
   input: string,
@@ -119,8 +121,7 @@ export function buildPosterArgs(
     '-nostdin',
     '-y',
     ...(seekSeconds > 0 ? ['-ss', String(seekSeconds)] : []),
-    '-i',
-    input,
+    ...mediaInputArgs(input),
     '-map',
     '0:V:0',
     '-an',
