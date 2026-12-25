@@ -4892,10 +4892,24 @@ export function useLatestPlayerVersion() {
      * only honest answer there, and every consumer treats it as such.
      */
     managerVersionName?: string | null;
+    /**
+     * `true` = the server could not check (2026-12-25): the versions are null
+     * because it cannot read the release list, NOT because nothing is newer.
+     * Absent on a normal answer and on an older API.
+     */
+    couldNotCheck?: boolean;
+    /** Why, since when, and the last version it could name. Sent to a super admin only. */
+    updateList?: {
+      problem: string;
+      since: string | null;
+      lastKnownVersion: string | null;
+      lastKnownAt: string | null;
+    };
   }>({
     queryKey: ['latest-player-version'],
     queryFn: () => apiFetch('/player/latest-version'),
-    staleTime: 10 * 60_000,
+    // "Could not check" ages out sooner, so reopening the page shows the recovery.
+    staleTime: (q) => (q.state.data?.couldNotCheck ? 60_000 : 10 * 60_000),
   });
 }
 

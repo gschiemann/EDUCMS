@@ -45,6 +45,7 @@ Articles 15, 33, 34; rules in `standard/AUTONOMY.md`. Only the owner raises a le
 |---|---|---|---|---|---|
 | Customer alert emails (offline / no picture / needs re-pairing / recovery / emergency copy) | shadow | `CUSTOMER_ALERT_EMAILS_DISABLED=1`; `_MODE=off` | no email; 15-min restart quiet; platform-incident rule | `customer-alert-policy.spec.ts`, `repair-required-policy.spec.ts` | owner (shadow copies) |
 | Owner fleet alarms (post-restart check; credential-refusal alarm) | on | `POST_RESTART_FLEET_CHECK_DISABLED`, `DEVICE_CREDENTIAL_REFUSAL_ALARM_DISABLED` | skipped, never guessed | specs in `notifications/fleet-alarms/` | owner |
+| Update-list alarm (`player-ota/update-list-alarm.service.ts`: the release list could not be read for 2 h) | on | `UPDATE_LIST_ALARM_DISABLED` | a tick that fails is logged and the next one tries again; it never changes an offer | `update-list-alarm.service.spec.ts` | owner |
 | Capacity early-warning | on | `CAPACITY_WATCH_DISABLED=1` | a probe that cannot run is omitted, never invented | `capacity/` specs | owner |
 | Video probe auto-heal | on | `VIDEO_PROBE_AUTOHEAL_DISABLED=1` | stamp and retry once per probe version | specs | — |
 | Fast-start re-mux | on | `VIDEO_FASTSTART_REMUX_DISABLED=1` | a failed re-mux changes nothing; original kept | `video-remux` specs | — |

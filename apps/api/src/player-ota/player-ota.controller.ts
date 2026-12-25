@@ -70,6 +70,17 @@ import {
   shaPins,
   managerShaPins,
 } from './release-policy';
+import {
+  RELEASE_LIST_TTL_MS as RELEASE_TTL_MS,
+  OTA_USER_AGENT,
+  githubApiHeaders,
+  noteNewestPlayer,
+  noteUpdateListUnknown,
+  readReleaseList,
+  releaseListProblem,
+  updateListStatus,
+  type UpdateListStatus,
+} from './release-list';
 // 2026-09-02 efficiency audit P0-5 — APK BYTES MOVE OFF RAILWAY. The
 // versioned proxies below now 302 to an immutable Supabase object when one
 // exists and matches the digest this server vouches for, and keep piping
@@ -106,6 +117,15 @@ interface UpdateCheckBody {
   device?: string;
   sdk?: number;
 }
+
+/**
+ * Added to an "up to date" answer that rests on a check this server could not
+ * complete, because the release list could not be read. `uptoDate` keeps its
+ * meaning for every installed Player: no update is offered, the screen keeps
+ * the version it has. They read only `latest`, so the extra field changes
+ * nothing for them; it is for the log, the dashboard and later Players.
+ */
+const COULD_NOT_CHECK = { couldNotCheck: true } as const;
 
 @Controller('api/v1/player')
 export class PlayerOtaController {
@@ -1206,25 +1226,29 @@ export class PlayerOtaController {
       // install).
       const info = await resolveLatestReleaseInfo(callerAbi);
       if (!info) {
-        // resolveLatestReleaseInfo returns null either when GitHub has no
-        // player-v* release at all, or when no APK asset is compatible
-        // with the caller's ABI. Distinguish in the log so ops can tell
-        // "release missing" from "ABI mismatch."
+        // resolveLatestReleaseInfo returns null when GitHub gave no list,
+        // when the list has no player-v* release at all, or when no APK asset
+        // is compatible with the caller's ABI. Distinguish in the log so ops
+        // can tell "could not check" from "release missing" and "ABI mismatch."
+        const unreadable = releaseListProblem();
         const noReleaseAtAll = !releaseAssetsCache || releaseAssetsCache.assets.length === 0;
-        const reason = noReleaseAtAll
-          ? 'resolveLatestReleaseInfo-no-player-release'
-          : `no-compatible-apk-for-abi:${callerAbi || 'unknown'}`;
+        const reason = unreadable
+          ? `release-list-${unreadable}`
+          : noReleaseAtAll
+            ? 'resolveLatestReleaseInfo-no-player-release'
+            : `no-compatible-apk-for-abi:${callerAbi || 'unknown'}`;
         this.logger.warn(
           `[ota] decision=uptoDate-no-release caller=${callerVn} screen=${lookupScreenId || '-'} ` +
           `abi=${callerAbi || 'not-reported'} reason=${reason}`,
         );
+        const couldNotCheck = unreadable ? COULD_NOT_CHECK : {};
         if (!noReleaseAtAll && callerAbi) {
           // Surface a clear signal to the client: we have a release but
           // not for their ABI. Return uptoDate so they don't loop, but
           // include a diagnostic field.
-          return { uptoDate: true, noCompatibleApk: true, reportedAbi: callerAbi };
+          return { uptoDate: true, noCompatibleApk: true, reportedAbi: callerAbi, ...couldNotCheck };
         }
-        return { uptoDate: true };
+        return { uptoDate: true, ...couldNotCheck };
       }
 
       // Compare versionNames semver-style. If the caller is already at
@@ -1369,7 +1393,7 @@ export class PlayerOtaController {
       };
     } catch (e: any) {
       this.logger.warn(`GitHub OTA lookup failed, reporting uptoDate: ${e?.message}`);
-      return { uptoDate: true };
+      return { uptoDate: true, ...COULD_NOT_CHECK };
     }
   }
 
@@ -1388,6 +1412,11 @@ export class PlayerOtaController {
    * server. Gate behind JwtAuthGuard + RbacGuard (admin roles only —
    * the dashboard's "current vs latest" chip is the only legitimate
    * caller) and add a throttle that matches /update-check's pattern.
+   *
+   * When the newest version cannot be named, the nulls stay as they were and
+   * `couldNotCheck: true` is added, so the dashboard never words it as "up to
+   * date". Why and since when go to a super admin only: nobody else can act
+   * on this server's release list.
    */
   @Get('latest-version')
   @UseGuards(JwtAuthGuard, RbacGuard)
@@ -1397,7 +1426,7 @@ export class PlayerOtaController {
     AppRole.SCHOOL_ADMIN,
   )
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  async getLatestVersion() {
+  async getLatestVersion(@Req() req?: ExpressReq & { user?: { role?: string } }) {
     // 2026-05-15 — the PLAYER_APK_* env-var override was removed here
     // too (see /update-check). The latest version is whatever the
     // newest player-v* GitHub Release is — single source of truth.
@@ -1422,7 +1451,14 @@ export class PlayerOtaController {
     } catch (e: any) {
       this.logger.warn(`/latest-version GitHub lookup failed: ${e?.message}`);
     }
-    return { versionName: null, versionCode: null, source: 'unknown', ...manager };
+    return {
+      versionName: null,
+      versionCode: null,
+      source: 'unknown',
+      ...manager,
+      ...COULD_NOT_CHECK,
+      ...(req?.user?.role === AppRole.SUPER_ADMIN ? ownerDetail(updateListStatus()) : {}),
+    };
   }
 
   /**
@@ -1978,6 +2014,20 @@ function safeHost(rawUrl: string): string {
   }
 }
 
+/** Why the newest version cannot be named, for the owner: the problem, since when, and the last one known. */
+function ownerDetail(status: UpdateListStatus | null) {
+  if (status?.state !== 'unknown') return {};
+  const iso = (ms: number | null | undefined) => (ms ? new Date(ms).toISOString() : null);
+  return {
+    updateList: {
+      problem: status.problem,
+      since: iso(status.since),
+      lastKnownVersion: status.lastKnown?.versionName ?? null,
+      lastKnownAt: iso(status.lastKnown?.at),
+    },
+  };
+}
+
 function apiOriginFromRequest(req?: ExpressReq): string | null {
   try {
     const host = req?.get?.('host');
@@ -2010,17 +2060,6 @@ const versionedApkCache = new Map<string, VersionedApkCache>();
 const VERSIONED_APK_CACHE_LIMIT = 5;
 
 /**
- * Shared header set for every GitHub API call in this file. The token is
- * NOT optional in practice: the repo is private, so an unauthenticated
- * call 404s — but we still degrade gracefully (callers fail closed to
- * `uptoDate`) rather than throwing, and every failure log says whether
- * a token was present so ops can tell "missing GH_TOKEN" from a GitHub
- * outage in one glance.
- */
-/** User-Agent on every GitHub API call from the OTA lane (was `edu-cms-player-ota`). */
-const OTA_USER_AGENT = 'venueos-player-ota';
-
-/**
  * The tagged-Release asset to serve for one (kind, versionName). Every
  * release cut before the 2026-11-08 rebrand carries `edu-cms-<kind>-v….apk`
  * and keeps that name forever; new releases carry `venueos-<kind>-v….apk`.
@@ -2050,20 +2089,6 @@ export function pickReleaseApkAssetByName<T extends { name: string }>(
  * up to and including 1.1.65-field.1, CI 42446385225, carry the old one).
  */
 export const PLAYER_APK_ARTIFACT_NAMES = ['venueos-player-apk', 'edu-cms-player-apk'] as const;
-
-function githubApiHeaders(accept = 'application/vnd.github+json'): Record<string, string> {
-  const headers: Record<string, string> = {
-    'User-Agent': OTA_USER_AGENT,
-    'Accept': accept,
-  };
-  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
-}
-
-function hasGithubToken(): boolean {
-  return !!(process.env.GH_TOKEN || process.env.GITHUB_TOKEN);
-}
 
 async function ensureApkInCache(kind: ApkKind, vc: number): Promise<Buffer | null> {
   const key = `${kind}:${vc}`;
@@ -2258,7 +2283,6 @@ async function serveLatestArtifactApk(res: Response): Promise<boolean> {
 }
 
 // ─── GitHub Release asset resolution (cached) ──────────────────────
-const RELEASE_TTL_MS = 5 * 60 * 1000;
 // Module-scope logger for the resolution helpers (they live outside the
 // controller class). One WARN per cache window when GitHub says no —
 // with the status code and whether we sent a token, so "missing
@@ -2361,8 +2385,6 @@ export async function resolveLatestReleaseInfo(callerAbi?: string): Promise<Rele
 
   // Fetch + cache the raw release assets if the cache is stale.
   if (!releaseAssetsCache || now - releaseAssetsCache.fetchedAt >= RELEASE_TTL_MS) {
-    const repo = process.env.PLAYER_APK_GITHUB_REPO || 'gschiemann/EDUCMS';
-
     // BUG FIX 2026-04-27: previously hit /releases/latest which returns
     // the single most-recently-published release across ALL tags. After
     // we started shipping Manager releases (manager-v1.0.0, v1.0.1) to
@@ -2373,28 +2395,15 @@ export async function resolveLatestReleaseInfo(callerAbi?: string): Promise<Rele
     // Fix: fetch the recent releases list and pick the most recent one
     // tagged player-v*. GitHub returns the list in published-desc order
     // so the first match is the latest Player release.
-    const resp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, {
-      headers: githubApiHeaders(),
-    });
-    if (!resp.ok) {
-      resolveLogger.warn(
-        `[ota] release-list fetch failed: HTTP ${resp.status} authed=${hasGithubToken()} ` +
-        `repo=${repo} — a 404 with authed=false means GH_TOKEN is missing on a PRIVATE repo`,
-      );
+    //
+    // release-list.ts reads it (one call for every caller, failures
+    // remembered) and says WHY when it cannot: releaseListProblem().
+    const list = await readReleaseList();
+    if (!list) {
       releaseInfoCache = { info: null, fetchedAt: now };
       return null;
     }
-    const allReleases = await resp.json() as Array<{
-      tag_name?: string;
-      name?: string;
-      draft?: boolean;
-      prerelease?: boolean;
-      assets?: Array<{ name: string; browser_download_url: string }>;
-    }>;
-    if (!Array.isArray(allReleases)) {
-      releaseInfoCache = { info: null, fetchedAt: now };
-      return null;
-    }
+    const allReleases = list.releases;
     // BUG FIX 2026-04-27 part 2: GitHub's /releases endpoint doesn't
     // sort by tag semver — it returns by internal release-id order
     // which does NOT correlate with version number (today's call
@@ -2437,14 +2446,17 @@ export async function resolveLatestReleaseInfo(callerAbi?: string): Promise<Rele
         `[ota] newest player release ${skipped} has no Player APK attached; serving ${served} until it does`,
       );
     }
+    // Everything below ages from the read itself, never from this moment.
     if (!withPlayerApk) {
-      releaseAssetsCache = { assets: [], tag: '', fetchedAt: now };
+      noteUpdateListUnknown('no-release', list.readAt);
+      releaseAssetsCache = { assets: [], tag: '', fetchedAt: list.readAt };
       releaseInfoCache = { info: null, fetchedAt: now };
       return null;
     }
     const playerRelease = withPlayerApk.release;
     const tag = (playerRelease.tag_name || playerRelease.name || '').trim();
-    releaseAssetsCache = { assets: playerRelease.assets || [], tag, fetchedAt: now };
+    releaseAssetsCache = { assets: playerRelease.assets || [], tag, fetchedAt: list.readAt };
+    noteNewestPlayer(tag.replace(/^player-v/, ''), list.readAt);
   }
 
   // Re-run ABI-aware asset selection against the (possibly cached) asset list.
@@ -2518,32 +2530,13 @@ async function resolveLatestManagerReleaseInfo(callerAbi = ''): Promise<ReleaseI
     return managerReleaseInfoCache.info;
   }
 
+  let readAt = managerReleaseAssetsCache?.fetchedAt ?? now;
   if (!managerReleaseAssetsCache || now - managerReleaseAssetsCache.fetchedAt >= RELEASE_TTL_MS) {
-    const repo = process.env.PLAYER_APK_GITHUB_REPO || 'gschiemann/EDUCMS';
-    const resp = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, {
-      headers: githubApiHeaders(),
-    });
-    if (!resp.ok) {
-      resolveLogger.warn(
-        `[mgr-ota] release-list fetch failed: HTTP ${resp.status} authed=${hasGithubToken()} ` +
-        `repo=${repo} — a 404 with authed=false means GH_TOKEN is missing on a PRIVATE repo`,
-      );
-      managerReleaseInfoCache = { info: null, fetchedAt: now };
-      managerReleaseAssetsCache = { assets: [], tag: '', versionName: '', fetchedAt: now };
-      return null;
-    }
-    const allReleases = await resp.json() as Array<{
-      tag_name?: string;
-      name?: string;
-      draft?: boolean;
-      prerelease?: boolean;
-      assets?: Array<{ name: string; browser_download_url: string }>;
-    }>;
-    if (!Array.isArray(allReleases)) {
-      managerReleaseInfoCache = { info: null, fetchedAt: now };
-      managerReleaseAssetsCache = { assets: [], tag: '', versionName: '', fetchedAt: now };
-      return null;
-    }
+    // The same read the Player resolver uses; a failure is remembered there.
+    const list = await readReleaseList();
+    if (!list) return null;
+    const allReleases = list.releases;
+    readAt = list.readAt;
     const sortKeyOf = (versionStr: string) => {
       const m = versionStr.match(/^(\d+)\.(\d+)\.(\d+)/);
       return m ? parseInt(m[1], 10) * 1_000_000 + parseInt(m[2], 10) * 1_000 + parseInt(m[3], 10) : 0;
@@ -2569,12 +2562,12 @@ async function resolveLatestManagerReleaseInfo(callerAbi = ''): Promise<ReleaseI
       .sort((a, b) => b.sortKey - a.sortKey);
 
     if (managerReleases.length === 0) {
-      managerReleaseInfoCache = { info: null, fetchedAt: now };
-      managerReleaseAssetsCache = { assets: [], tag: '', versionName: '', fetchedAt: now };
+      managerReleaseInfoCache = { info: null, fetchedAt: readAt };
+      managerReleaseAssetsCache = { assets: [], tag: '', versionName: '', fetchedAt: readAt };
       return null;
     }
     const newest = managerReleases[0];
-    managerReleaseAssetsCache = { assets: newest.assets, tag: newest.tag, versionName: newest.versionName, fetchedAt: now };
+    managerReleaseAssetsCache = { assets: newest.assets, tag: newest.tag, versionName: newest.versionName, fetchedAt: readAt };
   }
 
   const { assets, versionName } = managerReleaseAssetsCache;
@@ -2589,7 +2582,7 @@ async function resolveLatestManagerReleaseInfo(callerAbi = ''): Promise<ReleaseI
     ? { apkUrl, versionName, derivedVersionCode }
     : null;
   if (!abi) {
-    managerReleaseInfoCache = { info, fetchedAt: now };
+    managerReleaseInfoCache = { info, fetchedAt: readAt };
   }
   return info;
 }

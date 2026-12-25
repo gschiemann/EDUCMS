@@ -102,6 +102,14 @@ const STATE_PILL: Record<PlayerRolloutState, SettingsStatusKind> = {
   current: 'ready',
 };
 
+/** Why the server cannot name the newest version: the API's word → message key. */
+const LIST_PROBLEM_KEY: Record<string, string> = {
+  'no-access': 'noAccess',
+  'rate-limited': 'rateLimited',
+  unreachable: 'unreachable',
+  'no-release': 'noRelease',
+};
+
 export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
   const t = useTranslations();
   const role = useUIStore((s) => s.user?.role as string | undefined);
@@ -340,7 +348,14 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
 
   const apkHref = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1'}/player/apk/latest`;
   const tenantName = (tenant as { name?: string } | undefined)?.name ?? '';
-  const stateLabel = t(`settings.cc.player.state.${STATE_KEY[rollout.state]}`);
+  // 2026-12-25 — the newest version is unknown because the server could not
+  // read the release list, not because of anything the screens reported.
+  const listUnread = latest?.couldNotCheck === true;
+  const listDetail = latest?.updateList;
+  const listProblemKey = listDetail ? LIST_PROBLEM_KEY[listDetail.problem] : undefined;
+  const stateLabel = t(
+    `settings.cc.player.state.${listUnread && rollout.state === 'unknown-stale' ? 'listUnread' : STATE_KEY[rollout.state]}`,
+  );
   const soakHoursLeft = rollout.soakRemainingMs !== null ? Math.ceil(rollout.soakRemainingMs / 3_600_000) : null;
   const windowLabel = rollout.windowConfigured
     ? `${windowCfg!.start}–${windowCfg!.end} ${windowCfg!.timezone}`
@@ -446,7 +461,9 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
         <p className="text-[13px] text-slate-900">
           {verification
             ? t('settings.cc.player.verified', { verified: verification.verified, of: verification.of })
-            : t('settings.cc.player.verifiedUnknown')}
+            : listUnread
+              ? t('settings.cc.player.releaseFeedUnavailable')
+              : t('settings.cc.player.verifiedUnknown')}
         </p>
         <p className="mt-1 text-[12px] text-slate-500">
           {t('settings.cc.player.verifiedEvidence')}
@@ -508,6 +525,18 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
             ? t('settings.cc.player.releaseMetadataAbsent')
             : t('settings.cc.player.releaseFeedUnavailable')}
         </p>
+        {listDetail && (
+          <p className="mt-1 text-[12px] text-slate-500" data-testid="update-list-detail">
+            {[
+              listDetail.since && t('settings.cc.player.listUnreadSince', { time: new Date(listDetail.since).toLocaleString() }),
+              listProblemKey && t(`settings.cc.player.listProblem.${listProblemKey}`),
+              listDetail.lastKnownVersion && listDetail.lastKnownAt && t('settings.cc.player.listLastKnown', {
+                version: listDetail.lastKnownVersion,
+                time: new Date(listDetail.lastKnownAt).toLocaleString(),
+              }),
+            ].filter(Boolean).join(' ')}
+          </p>
+        )}
       </EditorSection>
 
       {/* ── Automatic updates ─────────────────────────────────────────── */}

@@ -905,6 +905,9 @@ function DeviceDetails({ screen }: { screen: any }) {
   // Lazy by construction: DeviceDetails only mounts while the drawer is
   // open, so this fetch fires exactly when an operator actually looks.
   const inventoryQ = useScreenDeviceInventory(screen?.id ?? '', true);
+  // While the server cannot check for a newer version, a screen that was
+  // offered nothing is not proven "up to date" (2026-12-25).
+  const couldNotCheck = useLatestPlayerVersion().data?.couldNotCheck === true;
   const inv: any = inventoryQ.data?.report ?? null;
   const ownerPkg: string | null =
     typeof inv?.admin?.deviceOwnerPackage === 'string' && inv.admin.deviceOwnerPackage
@@ -1010,13 +1013,13 @@ function DeviceDetails({ screen }: { screen: any }) {
                     check. Green + plain English; every other state stays on
                     the raw token so an unfamiliar one is never disguised as
                     normal. */}
-                <span className={`font-semibold ${otaState === 'UP_TO_DATE' ? 'text-emerald-700' : otaState === 'RELAUNCH_BLOCKED' ? 'text-amber-700' : otaState === 'ERROR' ? 'text-rose-700' : ''}`}>
+                <span className={`font-semibold ${otaState === 'UP_TO_DATE' ? (couldNotCheck ? '' : 'text-emerald-700') : otaState === 'RELAUNCH_BLOCKED' ? 'text-amber-700' : otaState === 'ERROR' ? 'text-rose-700' : ''}`}>
                   {/* 2026-09-01 — RELAUNCH_BLOCKED: the install LANDED but
                       Android refused the background relaunch (no HOME / no
                       overlay grant / OEM device owner). Amber, not rose:
                       nothing failed, a person is needed. The device's own
                       message (naming the missing grant) renders below. */}
-                  {otaState === 'UP_TO_DATE' ? 'Up to date' : otaState === 'RELAUNCH_BLOCKED' ? 'Installed — needs a tap' : otaState}
+                  {otaState === 'UP_TO_DATE' ? (couldNotCheck ? t('screens.apk.nothingOffered') : 'Up to date') : otaState === 'RELAUNCH_BLOCKED' ? 'Installed — needs a tap' : otaState}
                   {otaProg != null && otaProg < 100 ? ` ${otaProg}%` : ''}
                 </span>
                 {otaMsg && <span className="text-[10px] text-slate-500 truncate" title={otaMsg}>{otaMsg}</span>}
@@ -1255,6 +1258,8 @@ export function ScreenSettingsSections({
   const { data: latestVersionInfo } = useLatestPlayerVersion();
   const latestVersion: string | null = latestVersionInfo?.versionName ?? null;
   const upToDate = compareInstalledVersion(currentVersion, latestVersion);
+  /** The server could not check for a newer version: nothing below may say "latest". */
+  const couldNotCheck = latestVersionInfo?.couldNotCheck === true;
   /**
    * The COMPANION Manager APK (2026-09-01 — operator: *"from the dashboard, if
    * the player is on the latest version but the manager is not, there is no way
@@ -1499,7 +1504,7 @@ export function ScreenSettingsSections({
             // chrome on a screen that did exactly the right thing. It must
             // be matched BEFORE the isTimedOut/isInFlight fallbacks so a
             // healthy screen never renders as a warning.
-            const effectiveStage: 'idle' | 'pending' | 'checking' | 'downloading' | 'verifying' | 'installing' | 'installed' | 'uptodate' | 'error' | 'timeout' | 'relaunch-blocked' | 'needs-tap' | 'failed' | 'stalled' | 'expired' | 'waiting' | 'sent' =
+            const effectiveStage: 'idle' | 'pending' | 'checking' | 'downloading' | 'verifying' | 'installing' | 'installed' | 'uptodate' | 'unchecked' | 'error' | 'timeout' | 'relaunch-blocked' | 'needs-tap' | 'failed' | 'stalled' | 'expired' | 'waiting' | 'sent' =
               stage === 'installed' || updatedSincePush ? 'installed' :
               deviceTruth === 'INSTALLED' ? 'installed' :
               // 2026-10-18 — the server stopped offering the push, and why.
@@ -1517,6 +1522,9 @@ export function ScreenSettingsSections({
               deviceTruth === 'INSTALLING' ? 'installing' :
               deviceTruth === 'VERIFYING' ? 'verifying' :
               deviceTruth === 'DOWNLOADING' ? 'downloading' :
+              // 2026-12-25 — the server could not check, so "nothing offered" is
+              // no proof that the screen is current. The push stays pending.
+              deviceTruth === 'UP_TO_DATE' && couldNotCheck ? 'unchecked' :
               // "Already on vX ✓" only when vX is not known to be behind: a
               // push held back by a maintenance window or a staged rollout is
               // answered "up to date" too, and the screen still needs it.
@@ -1536,6 +1544,7 @@ export function ScreenSettingsSections({
               effectiveStage === 'needs-tap' ? <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" /> :
               effectiveStage === 'stalled'   ? <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" /> :
               effectiveStage === 'expired'   ? <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" /> :
+              effectiveStage === 'unchecked' ? <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" /> :
               effectiveStage === 'failed'    ? <WifiOff className="w-4 h-4 text-rose-600 shrink-0" /> :
               effectiveStage === 'error'     ? <WifiOff className="w-4 h-4 text-rose-600 shrink-0" /> :
               effectiveStage === 'timeout'   ? <WifiOff className="w-4 h-4 text-amber-600 shrink-0" /> :
@@ -1552,7 +1561,7 @@ export function ScreenSettingsSections({
             // current, the card says that and nothing else: no button, no
             // spinner, no push footer.
             const answeredCurrent = effectiveStage === 'uptodate';
-            const busy = (pending || stillWaiting) && !answeredCurrent;
+            const busy = (pending || stillWaiting) && !answeredCurrent && effectiveStage !== 'unchecked';
             const shownFailedCode = failedCode ?? (heldKind === 'failed' ? trackedPush?.failedCode ?? null : null);
             const pendingSecs = Math.floor(pushedMsAgo / 1000);
             const pendingElapsed = pendingSecs < 60
@@ -1566,6 +1575,7 @@ export function ScreenSettingsSections({
             const stageLabel =
               effectiveStage === 'installed'   ? t('screens.apk.installed', { version: currentVersion ?? '' }) :
               effectiveStage === 'uptodate'    ? t('screens.apk.alreadyLatest', { version: currentVersion || latestVersion || '?' }) :
+              effectiveStage === 'unchecked'   ? t('screens.apk.couldNotCheck') :
               effectiveStage === 'relaunch-blocked' ? t('screens.apk.relaunchBlocked') :
               effectiveStage === 'needs-tap'   ? t('screens.apk.needsTap') :
               effectiveStage === 'failed'      ? (shownFailedCode ? t('screens.apk.failed', { code: shownFailedCode }) : t('screens.apk.failedNoCode')) :
@@ -1596,6 +1606,7 @@ export function ScreenSettingsSections({
               effectiveStage === 'needs-tap' ? 'text-amber-700 font-bold' :
               effectiveStage === 'stalled'   ? 'text-amber-700 font-bold' :
               effectiveStage === 'expired'   ? 'text-slate-700 font-bold' :
+              effectiveStage === 'unchecked' ? 'text-slate-700 font-bold' :
               effectiveStage === 'failed'    ? 'text-rose-700 font-bold' :
               effectiveStage === 'error'     ? 'text-rose-700 font-bold' :
               effectiveStage === 'timeout'   ? 'text-amber-700 font-bold' :
@@ -1607,6 +1618,8 @@ export function ScreenSettingsSections({
                 ? (otaAt
                     ? t('screens.apk.sublineUpToDate', { time: new Date(otaAt).toLocaleTimeString() })
                     : t('screens.apk.timeoutLatest'))
+                : effectiveStage === 'unchecked'
+                  ? t('screens.apk.sublineCouldNotCheck')
                 : effectiveStage === 'relaunch-blocked'
                   // The device's own report names the missing grant; fall
                   // back to the generic remedy if the message got lost.
@@ -1668,7 +1681,7 @@ export function ScreenSettingsSections({
                     className="shrink-0 min-h-11 px-4 py-2 rounded-lg border border-indigo-700 bg-indigo-600 text-white font-bold hover:bg-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed"
                     title={managerStale && upToDate === true ? t('screens.apkUpdateManagerTitle') : t('screens.apkUpdateTitle')}
                   >
-                    {busy ? t('screens.apkUpdating') : ['error', 'timeout', 'failed', 'stalled', 'expired'].includes(effectiveStage) ? t('screens.apkRetryUpdate') : t('screens.apkPushUpdate')}
+                    {busy ? t('screens.apkUpdating') : ['error', 'timeout', 'failed', 'stalled', 'expired', 'unchecked'].includes(effectiveStage) ? t('screens.apkRetryUpdate') : t('screens.apkPushUpdate')}
                   </button>
                 )}
               </div>

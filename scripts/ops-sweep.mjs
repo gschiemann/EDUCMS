@@ -23,7 +23,8 @@
  *      and, for the scheduled ones, whether the schedule is still firing
  *      (newest scheduled run older than twice its period is red);
  *   2. the age of the newest successful encrypted DB backup artifact;
- *   3. production liveness, readiness and the emergency-path probe;
+ *   3. production liveness, readiness and the emergency-path probe, and whether
+ *      production can name the newest Player version (`checks.updates`);
  *   4. the Vercel keepwarm cron's last pings, via the Keep API warm workflow.
  * It writes `docs/research/ops/<date>.md` (gitignored, like all research)
  * and prints the same table. Run it every morning — or better, let a scheduled
@@ -146,11 +147,20 @@ const probe = async (p, expectOk) => {
     let body = null; try { body = await res.json(); } catch { /* not json */ }
     const summary = body ? `db=${body.db ?? body.checks?.db ?? '?'} redis=${body.redis ?? body.checks?.redis ?? '?'} status=${body.status ?? '?'}` : `HTTP ${res.status}`;
     say(res.ok === expectOk ? 'ok' : 'red', 'prod', `${p} → HTTP ${res.status} ${summary}`);
+    return body;
   } catch (e) {
     say('red', 'prod', `${p} → ${String(e.message || e).slice(0, 100)}`);
+    return null;
   }
 };
-await probe('/health', true);
+// (2026-12-25) "unknown" = the API cannot read the list of Player releases: no screen is offered an
+// update, and nothing else looks wrong. The liveness body carries it; an API that does not is not judged.
+const judgeUpdates = (health) => {
+  const updates = health?.checks?.updates;
+  if (updates === 'ok') say('ok', 'updates', 'production can name the newest Player version');
+  if (updates === 'unknown') say('red', 'updates', 'production cannot read the list of Player releases, so no screen is offered an update (screens keep playing, alerts are not affected). The cause and since when: owner console → Player updates. Usual cause: GH_TOKEN on the API is missing, expired or cannot read the repository.');
+};
+judgeUpdates(await probe('/health', true));
 await probe('/health/ready', true);
 await probe('/health/emergency-path', true);
 
