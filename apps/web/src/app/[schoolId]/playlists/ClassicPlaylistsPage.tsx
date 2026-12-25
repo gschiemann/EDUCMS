@@ -7,6 +7,7 @@ import { useUIStore } from '@/store/ui-store';
 import { PlaylistPreviewThumb, derivePlaylistContentLabel, type TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
 import { AddTemplateSlideButton, TemplateSlidePicker, TemplateSlidePreview, isTemplateSlide, newTemplateSlideItem, playlistItemPayload } from '@/components/playlists/TemplateSlideParts';
 import { PlaylistCreateWizard, ScheduleWindowFields } from '@/components/playlists/PlaylistCreateWizard';
+import { PLAYLIST_ACCEPT, PLAYLIST_UPLOAD_KINDS, playlistCanPlay } from '@/components/playlists/playlistMedia';
 import { PublishToLocationsModal } from '@/components/playlists/PublishToLocationsModal';
 import {
   describeDays, describeScreenConflicts, findScreenConflicts, formatClock, retryPublishPayload,
@@ -52,7 +53,7 @@ import { SELECTED_TILE_CLASS, SelectionCheckbox, SelectionTileCheckbox, selectAl
 import { imageShape, type ImageShape } from '@/lib/image-shape';
 import { uploadAssetDirect } from '@/lib/direct-upload';
 import { useUploadErrorText, useUploadTooLargeText } from '@/lib/use-upload-error-text';
-import { LIBRARY_ACCEPT, uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
+import { uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
 import { registerUnsavedWork } from '@/lib/unsaved-work';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
@@ -1240,7 +1241,7 @@ export default function ClassicPlaylistsPage({
   const [localItems, setLocalItems] = useState<any[]>([]);
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
   const [hasChanges, setHasChanges] = useState(false);
-  const [pickerFilter, setPickerFilter] = useState<'all' | 'images' | 'videos' | 'audio' | 'urls'>('all');
+  const [pickerFilter, setPickerFilter] = useState<'all' | 'images' | 'videos' | 'urls'>('all');
   const [pickerFolderId, setPickerFolderId] = useState<string | null>(null);
   const [selectedPickerAssets, setSelectedPickerAssets] = useState<Set<string>>(new Set());
   // Inline-upload from the asset picker (so users don't have to leave the
@@ -2091,10 +2092,10 @@ export default function ClassicPlaylistsPage({
 
   const pickerAssets = (assets || []).filter((a: any) => {
     if (a.folderId !== pickerFolderId) return false;
+    if (!playlistCanPlay(a.mimeType)) return false;
     if (pickerFilter === 'all') return true;
     if (pickerFilter === 'images') return a.mimeType?.startsWith('image/');
     if (pickerFilter === 'videos') return a.mimeType?.startsWith('video/');
-    if (pickerFilter === 'audio') return a.mimeType?.startsWith('audio/');
     if (pickerFilter === 'urls') return a.mimeType === 'text/html';
     return true;
   });
@@ -2140,7 +2141,8 @@ export default function ClassicPlaylistsPage({
       // 2026-10-05 — the same answer as the Media Library (lib/upload-accept.ts):
       // a MOV / HEIC … is taken and converted; an SVG or an unknown file is refused
       // before a byte moves. This dialog used to take anything and let the server say no.
-      const problem = uploadProblemFor(file);
+      // Audio is refused here (`kinds`): a playlist would skip it on the screen.
+      const problem = uploadProblemFor(file, { kinds: PLAYLIST_UPLOAD_KINDS });
       const refused = problem ? pickerProblemText(problem, file) : pickerTooLargeText(file);
       return {
         id: genId(),
@@ -2864,7 +2866,7 @@ export default function ClassicPlaylistsPage({
                     ref={pickerFileInputRef}
                     type="file"
                     multiple
-                    accept={LIBRARY_ACCEPT}
+                    accept={PLAYLIST_ACCEPT}
                     className="hidden"
                     onChange={(e) => { handlePickerUploadFiles(e.target.files); if (pickerFileInputRef.current) pickerFileInputRef.current.value = ''; }}
                   />
@@ -2911,7 +2913,7 @@ export default function ClassicPlaylistsPage({
                 </div>
                 <div className="flex gap-2 items-center">
                   <div className="flex gap-1">
-                    {(['all', 'images', 'videos', 'audio', 'urls'] as const).map(f => (
+                    {(['all', 'images', 'videos', 'urls'] as const).map(f => (
                       <button key={f} onClick={() => setPickerFilter(f)} className={`px-2.5 py-1 text-[10px] font-bold rounded-md ${pickerFilter === f ? 'bg-white text-slate-700 shadow-sm border border-slate-200' : 'text-slate-500 hover:text-slate-700'}`}>
                         {f.charAt(0).toUpperCase() + f.slice(1)}
                       </button>

@@ -25,7 +25,6 @@ excerpt: 学校或企业网络需要放行哪些连接，屏幕和管理后台�
 | `bhdaxzfalaycfopvcopm.supabase.co` | 您的内容文件和播放器软件更新 |
 | `github.com`、`*.githubusercontent.com` | Android 播放器软件更新（备用下载途径） |
 | `fonts.googleapis.com`、`fonts.gstatic.com` | 许多设计模板使用的网页字体 |
-| `api.open-meteo.com`、`geocoding-api.open-meteo.com`、`ipapi.co` | 仅用于天气组件 —— 本地天气预报，以及组件未设置位置时的大致城市 |
 | `*.sentry.io` | 错误报告。可选：屏蔽后不影响播放 |
 | 您自己的内容来源 | 仅当您在屏幕上添加网站、视频流、社交媒体或其他在线内容时 |
 
@@ -44,6 +43,8 @@ excerpt: 学校或企业网络需要放行哪些连接，屏幕和管理后台�
 ## 后台用户
 
 管理屏幕的员工只需一个现代浏览器，并能通过 HTTPS 访问 `venue-os.app` 和上面列出的 VenueOS 服务地址。电脑上无需安装任何软件。
+
+地址输入框（例如设置屏幕位置时）通常向 VenueOS 服务查询。如果查不到结果，浏览器会直接访问 `photon.komoot.io` 和 `nominatim.openstreetmap.org`；保存屏幕位置时如果没有选择任何建议项，也会访问 `nominatim.openstreetmap.org`。只有使用管理后台的电脑需要访问这两个地址；即使无法访问，仍然可以手动输入地址。
 
 ## 集成
 

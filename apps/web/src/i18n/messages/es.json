@@ -6051,7 +6051,10 @@
     "pdfPassword": "Este PDF está protegido con contraseña. Quita la contraseña y vuelve a subirlo.",
     "imageHeicUnavailable": "No se pudo convertir esta foto HEIC en este momento. Vuelve a subirla en un minuto, o expórtala como JPEG y sube esa.",
     "fileUnreadable": "No se pudo leer el archivo seleccionado. Vuelve a seleccionarlo en Archivos.",
-    "storageUnconfirmed": "El almacenamiento no confirmó la subida. Inténtalo de nuevo."
+    "storageUnconfirmed": "El almacenamiento no confirmó la subida. Inténtalo de nuevo.",
+    "presignFailed": "Ahora mismo no pudimos iniciar o continuar esta subida. Inténtalo de nuevo y, si sigue ocurriendo, contacta con soporte.",
+    "incomplete": "El archivo no terminó de subirse. Vuelve a subirlo.",
+    "altTextFailed": "No pudimos generar ni guardar el texto alternativo. Vuelve a intentarlo en un momento."
   },
   "playbackCopy": {
     "cannotPrepare": "{count, plural, one {{files} no se puede preparar para las pantallas 1080p. Quítalo o reemplázalo y vuelve a publicar.} other {Estos archivos no se pueden preparar para las pantallas 1080p: {files}. Quítalos o reemplázalos y vuelve a publicar.}} El contenido anterior sigue en pantalla.",

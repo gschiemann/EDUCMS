@@ -19,6 +19,7 @@ const ASSETS = [
   { id: 'a1', originalName: 'Welcome.png', title: 'Welcome', mimeType: 'image/png', fileUrl: '/u/a1.png', folderId: null },
   { id: 'a2', originalName: 'Menu.png', title: 'Menu', mimeType: 'image/png', fileUrl: '/u/a2.png', folderId: null },
   { id: 'v1', originalName: 'Clip.mp4', title: 'Clip', mimeType: 'video/mp4', fileUrl: '/u/v1.mp4', folderId: null },
+  { id: 'm1', originalName: 'Song.mp3', title: 'Song', mimeType: 'audio/mpeg', fileUrl: '/u/m1.mp3', folderId: null },
 ];
 
 const saveItemsSpy = jest.fn().mockResolvedValue({});
@@ -90,6 +91,15 @@ beforeEach(() => {
   setSyncSpy.mockResolvedValue({ id: 'p-new', syncPlayback: true });
   createPlaylistSpy.mockClear();
   appAlertMock.mockClear();
+});
+
+describe('audio is not offered to a playlist (a screen skips it)', () => {
+  it('the media step lists no audio file and has no Audio tab', () => {
+    openToMedia();
+    expect(rtl.queryByText('Song.mp3')).toBeNull();
+    expect(rtl.queryByRole('tab', { name: 'Audio' })).toBeNull();
+    expect(rtl.getByRole('tab', { name: 'Videos' })).toBeTruthy();
+  });
 });
 
 describe('image transitions in the wizard', () => {

@@ -6051,7 +6051,10 @@
     "pdfPassword": "This PDF is password-protected. Remove the password and upload it again.",
     "imageHeicUnavailable": "This HEIC photo couldn't be converted just now. Upload it again in a minute, or export it as JPEG and upload that.",
     "fileUnreadable": "The selected file could not be read. Select it again from Files.",
-    "storageUnconfirmed": "Storage didn't confirm the upload. Try again."
+    "storageUnconfirmed": "Storage didn't confirm the upload. Try again.",
+    "presignFailed": "We couldn't start or continue this upload just now. Please try again, and contact support if it keeps happening.",
+    "incomplete": "This file didn't finish uploading. Please upload it again.",
+    "altTextFailed": "We couldn't create or save the alt text. Please try again in a moment."
   },
   "playbackCopy": {
     "cannotPrepare": "{count, plural, one {{files} can't be prepared for 1080p screens. Remove or replace it, then publish again.} other {These files can't be prepared for 1080p screens: {files}. Remove or replace them, then publish again.}} The previous content stays on screen.",
