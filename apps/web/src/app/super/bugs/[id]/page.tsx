@@ -18,6 +18,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import {
   AlertCircle,
   ArrowLeft,
@@ -37,6 +38,7 @@ import { useAppStore } from '@/lib/store';
 import {
   useApproveBug,
   useBugDetail,
+  useCloseBug,
   useIterateBug,
   useRejectBug,
 } from '@/hooks/use-bugs';
@@ -64,11 +66,14 @@ export default function SuperBugDetailPage() {
   const approve = useApproveBug(id);
   const reject = useRejectBug(id);
   const iterate = useIterateBug(id);
+  const close = useCloseBug(id);
+  const t = useTranslations('businessConsole');
 
   const [rejectReason, setRejectReason] = useState('');
   const [iterateNotes, setIterateNotes] = useState('');
   const [approveNotes, setApproveNotes] = useState('');
-  const [actionUi, setActionUi] = useState<'none' | 'reject' | 'iterate' | 'approve'>('none');
+  const [closeNote, setCloseNote] = useState('');
+  const [actionUi, setActionUi] = useState<'none' | 'reject' | 'iterate' | 'approve' | 'close'>('none');
   const [actionResult, setActionResult] = useState<{ kind: 'approve'; prUrl: string | null; branchName: string | null } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -152,6 +157,22 @@ export default function SuperBugDetailPage() {
     }
   };
 
+  /** With a note: close as fixed. Without: reopen. Neither needs an AI analysis. */
+  const handleClose = async (note: string | null) => {
+    if (note !== null && !note.trim()) {
+      setActionError(t('bugNoteRequired'));
+      return;
+    }
+    setActionError(null);
+    try {
+      await close.mutateAsync(note === null ? null : { note: note.trim() });
+      setActionUi('none');
+      setCloseNote('');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : t('saveFailed'));
+    }
+  };
+
   // 2026-05-27 — The analyzer service writes an ERROR shape into
   // ai_analysis when the AI call can't run (ANTHROPIC_API_KEY unset,
   // the organisation's daily share or the daily cap used up, transient
@@ -172,6 +193,7 @@ export default function SuperBugDetailPage() {
       : null;
   const ai = aiError ? null : rawAnalysis;
   const isAnalyzing = bug.status === 'ANALYZING' || bug.status === 'NEW';
+  const busy = approve.isPending || reject.isPending || iterate.isPending || close.isPending;
   const isTerminal = bug.status === 'SHIPPED' || bug.status === 'REJECTED' || bug.status === 'DUPLICATE';
 
   return (
@@ -415,7 +437,7 @@ export default function SuperBugDetailPage() {
                     <button
                       type="button"
                       onClick={() => setActionUi('reject')}
-                      disabled={!ai || approve.isPending || reject.isPending || iterate.isPending}
+                      disabled={busy}
                       className="px-4 py-2 text-xs font-bold rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 disabled:opacity-50"
                     >
                       <XCircle className="inline w-3.5 h-3.5 mr-1.5 -mt-0.5" />
@@ -425,7 +447,7 @@ export default function SuperBugDetailPage() {
                       type="button"
                       onClick={() => setActionUi('iterate')}
                       // Also when no analysis ran (share or cap used up, a failed call): this is how it is re-run.
-                      disabled={(!ai && !aiError) || approve.isPending || reject.isPending || iterate.isPending}
+                      disabled={(!ai && !aiError) || busy}
                       className="px-4 py-2 text-xs font-bold rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-violet-50 hover:border-violet-200 hover:text-violet-700 disabled:opacity-50"
                     >
                       <RotateCcw className="inline w-3.5 h-3.5 mr-1.5 -mt-0.5" />
@@ -433,8 +455,17 @@ export default function SuperBugDetailPage() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => setActionUi('close')}
+                      disabled={busy}
+                      className="px-4 py-2 text-xs font-bold rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-700 disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="inline w-3.5 h-3.5 mr-1.5 -mt-0.5" />
+                      {t('bugClose')}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActionUi('approve')}
-                      disabled={!ai || approve.isPending || reject.isPending || iterate.isPending}
+                      disabled={!ai || busy}
                       className="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
                     >
                       <GitMerge className="inline w-3.5 h-3.5 mr-1.5 -mt-0.5" />
@@ -442,6 +473,40 @@ export default function SuperBugDetailPage() {
                     </button>
                   </>
                 )}
+                {!ai && <p className="basis-full text-right text-xs text-slate-500">{t('bugApproveNeeds')}</p>}
+              </div>
+            ) : actionUi === 'close' ? (
+              <div className="space-y-2">
+                <label className="block">
+                  <span className="text-sm text-slate-600">{t('bugNote')}</span>
+                  <textarea
+                    value={closeNote}
+                    onChange={(e) => setCloseNote(e.target.value)}
+                    rows={3}
+                    maxLength={5000}
+                    className="mt-1.5 w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-emerald-300"
+                  />
+                </label>
+                {actionError && <ErrorBanner message={actionError} />}
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setActionUi('none'); setActionError(null); }}
+                    className="px-3 py-2 text-xs font-bold text-slate-600"
+                    disabled={busy}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleClose(closeNote)}
+                    disabled={busy}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    {close.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {t('bugClose')}
+                  </button>
+                </div>
               </div>
             ) : actionUi === 'reject' ? (
               <div className="space-y-2">
@@ -555,8 +620,9 @@ export default function SuperBugDetailPage() {
         {bug.status === 'SHIPPED' && (
           <section className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-900">
             <div className="flex items-center gap-2 font-extrabold">
-              <CheckCircle2 className="w-4 h-4" /> Shipped
+              <CheckCircle2 className="w-4 h-4" /> {bug.fixCommitSha ? 'Shipped' : t('bugClosed')}
             </div>
+            {bug.rejectedReason && <p className="mt-1 whitespace-pre-line">{bug.rejectedReason}</p>}
             {bug.fixPrNumber && <p className="mt-1">PR #{bug.fixPrNumber} merged.</p>}
             {bug.fixCommitSha && (
               <p className="text-[11px] font-mono mt-0.5">Commit: {bug.fixCommitSha}</p>
@@ -574,6 +640,20 @@ export default function SuperBugDetailPage() {
             </div>
             {bug.rejectedReason && <p className="mt-1">{bug.rejectedReason}</p>}
           </section>
+        )}
+        {isTerminal && (
+          <div className="flex flex-col items-end gap-2">
+            {actionError && <ErrorBanner message={actionError} />}
+            <button
+              type="button"
+              onClick={() => handleClose(null)}
+              disabled={busy}
+              className="px-4 py-2 text-xs font-bold rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RotateCcw className="inline w-3.5 h-3.5 mr-1.5 -mt-0.5" />
+              {t('bugReopen')}
+            </button>
+          </div>
         )}
       </div>
     </div>

@@ -285,6 +285,13 @@ const REPORT_TOOL_STRICT = {
   input_schema: strictToolSchema(REPORT_TOOL.input_schema),
 };
 
+/**
+ * An analysis takes a while, and staff can decide on the report meanwhile. A
+ * late answer never puts a decided report back in the queue: the write then
+ * matches no row, is logged, and nobody is mailed.
+ */
+const STILL_OPEN = { notIn: ['APPROVED', 'SHIPPED', 'REJECTED', 'DUPLICATE'] };
+
 @Injectable()
 export class BugAnalyzerService {
   private readonly logger = new Logger(BugAnalyzerService.name);
@@ -339,7 +346,7 @@ export class BugAnalyzerService {
     // 2. Flip to ANALYZING so the FE polling sees something change.
     try {
       await this.prisma.client.bug.update({
-        where: { id: bugId, tenantId: bug.tenantId },
+        where: { id: bugId, tenantId: bug.tenantId, status: STILL_OPEN },
         data: { status: 'ANALYZING' },
       });
     } catch (e: any) {
@@ -474,7 +481,7 @@ export class BugAnalyzerService {
     let persisted = false;
     try {
       await this.prisma.client.bug.update({
-        where: { id: bugId, tenantId: bug.tenantId },
+        where: { id: bugId, tenantId: bug.tenantId, status: STILL_OPEN },
         data: {
           status: 'PROPOSED',
           aiAnalysis: analysis as unknown as object,
@@ -868,7 +875,7 @@ export class BugAnalyzerService {
     const revertTo = priorStatus === 'ANALYZING' ? 'NEW' : priorStatus;
     try {
       await this.prisma.client.bug.update({
-        where: { id: bugId, tenantId },
+        where: { id: bugId, tenantId, status: STILL_OPEN },
         data: {
           status: revertTo,
           aiAnalysis: { error: errorText, kind: errorKind } as object,

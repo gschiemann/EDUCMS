@@ -9,6 +9,8 @@
  *   GET   /api/v1/bugs/:id                   (SUPER_ADMIN: detail)
  *   POST  /api/v1/bugs/:id/approve           (SUPER_ADMIN: open PR, mark APPROVED)
  *   POST  /api/v1/bugs/:id/reject            (SUPER_ADMIN: REJECTED or DUPLICATE)
+ *   POST  /api/v1/bugs/:id/close             (SUPER_ADMIN: fixed, with a note; no analysis needed)
+ *   POST  /api/v1/bugs/:id/reopen            (SUPER_ADMIN: a closed report goes back in the queue)
  *   POST  /api/v1/bugs/:id/iterate           (SUPER_ADMIN: re-run AI with notes)
  *   POST  /api/v1/bugs/:id/manual-analysis   (SUPER_ADMIN: write an analysis back)
  *
@@ -54,6 +56,7 @@ import type {
   BugListItem,
   BugServerContext,
   BugStatus,
+  CloseBugRequest,
   CreateBugResponse,
   IterateBugRequest,
   RejectBugRequest,
@@ -62,6 +65,7 @@ import {
   BUG_CAPTURED_CONTEXT_MAX_BYTES,
   BUG_SCREENSHOT_MAX_BYTES,
   BUG_SUBMIT_RATE_LIMIT_PER_USER_PER_HOUR,
+  BUG_TERMINAL_STATUSES,
 } from '@cms/api-types';
 import { AppRole } from '@cms/database';
 
@@ -108,6 +112,8 @@ const RejectBugSchema = z
     duplicateOfBugId: z.string().min(1).max(128).optional(),
   })
   .passthrough();
+
+const CloseBugSchema = z.object({ note: z.string().trim().min(1).max(5_000) });
 
 const IterateBugSchema = z
   .object({
@@ -686,6 +692,67 @@ export class BugsController {
     return this.withSignedScreenshot(this.toDetail(updated));
   }
 
+  // ─── POST /api/v1/bugs/:id/close + /reopen ──────────────────
+  //
+  // 2026-12-25: a report could only leave the queue through an AI analysis.
+  // Staff close one as fixed with a note. SHIPPED is the status the close-out
+  // script uses too; a row closed here has no fixCommitSha. Mails nobody:
+  // "it's fixed, refresh" goes out only from scripts/auto-close-bug.ts.
+
+  @Post(':id/close')
+  @RequireRoles(AppRole.SUPER_ADMIN)
+  async close(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(CloseBugSchema)) body: CloseBugRequest,
+  ): Promise<BugDetail> {
+    const bug = await this.loadBugWithRbac(req, id);
+    if ((BUG_TERMINAL_STATUSES as readonly string[]).includes(bug.status)) {
+      throw new HttpException(
+        { message: `Bug is already closed (status '${bug.status}').`, code: 'BUG_CLOSED' },
+        HttpStatus.CONFLICT,
+      );
+    }
+    const updated = await this.prisma.client.bug.update({
+      where: { id, tenantId: bug.tenantId },
+      data: { status: 'SHIPPED', shippedAt: new Date(), rejectedReason: body.note },
+    });
+    // The note itself stays off the customer's activity log, like a rejection's reason.
+    await this.writeAuditLog(bug.tenantId, 'BUG_CLOSED_FIXED', id, {
+      adminUserId: req.user?.id ?? null,
+      previousStatus: bug.status,
+      noteChars: body.note.length,
+    });
+    return this.withSignedScreenshot(this.toDetail(updated));
+  }
+
+  @Post(':id/reopen')
+  @RequireRoles(AppRole.SUPER_ADMIN)
+  async reopen(@Request() req: any, @Param('id') id: string): Promise<BugDetail> {
+    const bug = await this.loadBugWithRbac(req, id);
+    if (!(BUG_TERMINAL_STATUSES as readonly string[]).includes(bug.status)) {
+      throw new HttpException(
+        { message: `Bug is already open (status '${bug.status}').`, code: 'BUG_NOT_CLOSED' },
+        HttpStatus.CONFLICT,
+      );
+    }
+    const analysis = bug.aiAnalysis as { error?: string } | null;
+    const updated = await this.prisma.client.bug.update({
+      where: { id, tenantId: bug.tenantId },
+      data: {
+        status: analysis && !analysis.error ? 'PROPOSED' : 'NEW',
+        shippedAt: null,
+        // Closed before the analysis came back: say so, or the page waits for one for ever.
+        ...(analysis ? {} : { aiAnalysis: { kind: 'none', error: 'This report was closed before an analysis was made.' } }),
+      },
+    });
+    await this.writeAuditLog(bug.tenantId, 'BUG_REOPENED', id, {
+      adminUserId: req.user?.id ?? null,
+      previousStatus: bug.status,
+    });
+    return this.withSignedScreenshot(this.toDetail(updated));
+  }
+
   // ─── POST /api/v1/bugs/:id/iterate ──────────────────────────
 
   @Post(':id/iterate')
@@ -946,7 +1013,13 @@ export class BugsController {
    */
   private async writeAuditLog(
     tenantId: string | null,
-    action: 'BUG_APPROVED' | 'BUG_REJECTED' | 'BUG_AI_RE_ANALYZED' | 'BUG_ANALYZED',
+    action:
+      | 'BUG_APPROVED'
+      | 'BUG_REJECTED'
+      | 'BUG_CLOSED_FIXED'
+      | 'BUG_REOPENED'
+      | 'BUG_AI_RE_ANALYZED'
+      | 'BUG_ANALYZED',
     bugId: string,
     details: Record<string, unknown>,
   ): Promise<void> {

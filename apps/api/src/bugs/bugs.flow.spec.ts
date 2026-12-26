@@ -26,6 +26,7 @@ function matches(row: Row, where: Row = {}): boolean {
     if (want === null || typeof want !== 'object') return have === want;
     return Object.entries(want as Row).every(([op, value]) => {
       if (op === 'in') return value.includes(have);
+      if (op === 'notIn') return !value.includes(have);
       if (op === 'gte') return have >= value;
       if (op === 'gt') return have > value;
       if (op === 'lte') return have <= value;
@@ -276,6 +277,72 @@ describe('approving a fix', () => {
     const { email, answer } = await approved();
     expect(answer.prUrl).toBe('https://example.test/pull/1');
     for (const send of Object.values(email)) expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('closing a report without an AI analysis', () => {
+  async function unanalysed() {
+    delete process.env.ANTHROPIC_API_KEY;
+    const w = world();
+    await w.file('north');
+    await w.settled();
+    expect(w.bugs[0]).toMatchObject({ status: 'NEW', aiAnalysis: { kind: 'unconfigured' } });
+    for (const send of Object.values(w.email)) send.mockClear();
+    return w;
+  }
+
+  it('closes it as fixed with a note, writes an activity row and mails nobody', async () => {
+    const { controller, bugs, audit, email } = await unanalysed();
+    const answer = await controller.close(owner, 'bug-1', { note: 'The menu was renamed.' });
+    expect(answer).toMatchObject({ status: 'SHIPPED', rejectedReason: 'The menu was renamed.', shippedAt: expect.any(String), fixCommitSha: null });
+    expect(bugs[0].status).toBe('SHIPPED');
+    const row = audit.find((a) => a.action === 'BUG_CLOSED_FIXED')!;
+    expect(row).toMatchObject({ tenantId: 'north', userId: 'owner', targetId: 'bug-1' });
+    expect(row.details).not.toContain('renamed');
+    for (const send of Object.values(email)) expect(send).not.toHaveBeenCalled();
+    await expect(controller.close(owner, 'bug-1', { note: 'again' })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('reopens a closed report, whichever way it was closed', async () => {
+    const { controller, bugs, audit } = await unanalysed();
+    await expect(controller.reopen(owner, 'bug-1')).rejects.toMatchObject({ status: 409 });
+    await controller.close(owner, 'bug-1', { note: 'Done.' });
+    await expect(controller.reopen(owner, 'bug-1')).resolves.toMatchObject({ status: 'NEW', shippedAt: null });
+    expect(audit.filter((a) => a.action === 'BUG_REOPENED')).toHaveLength(1);
+    await controller.reject(owner, 'bug-1', { reason: 'Not a bug.' });
+    await controller.reopen(owner, 'bug-1');
+    expect(bugs[0].status).toBe('NEW');
+  });
+
+  it('goes back to its proposal when there was one', async () => {
+    const { controller, file, settled } = world();
+    await file('north');
+    await settled();
+    await controller.close(owner, 'bug-1', { note: 'Done.' });
+    await expect(controller.reopen(owner, 'bug-1')).resolves.toMatchObject({ status: 'PROPOSED' });
+  });
+
+  it('an analysis that comes back late does not put a closed report back in the queue', async () => {
+    let answer!: (value: unknown) => void;
+    vendor.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const { controller, bugs, client, file, email } = world();
+    // As the database does: an update that matches no row is an error.
+    const update = client.bug.update;
+    client.bug.update = async (args: any) => {
+      if (!bugs.some((b) => matches(b, args.where))) throw new Error('No record was found for an update.');
+      return update(args);
+    };
+    await file('north');
+    for (let i = 0; i < 50 && !vendor.mock.calls.length; i++) await new Promise((resolve) => setImmediate(resolve));
+    expect(vendor).toHaveBeenCalled();
+    for (const send of Object.values(email)) send.mockClear();
+    await controller.close(owner, 'bug-1', { note: 'Done.' });
+    answer(ANSWER);
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+    expect(bugs[0]).toMatchObject({ status: 'SHIPPED', rejectedReason: 'Done.' });
+    for (const send of Object.values(email)) expect(send).not.toHaveBeenCalled();
+    // Reopened, the page has something to say instead of waiting for ever.
+    await expect(controller.reopen(owner, 'bug-1')).resolves.toMatchObject({ status: 'NEW', aiAnalysis: { kind: 'none' } });
   });
 });
 

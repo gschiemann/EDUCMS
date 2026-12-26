@@ -7,6 +7,8 @@
  *   GET    /api/v1/bugs/:id          — SUPER_ADMIN detail (poll while ANALYZING)
  *   POST   /api/v1/bugs/:id/approve  — approve + open PR
  *   POST   /api/v1/bugs/:id/reject   — reject with reason
+ *   POST   /api/v1/bugs/:id/close    — close as fixed with a note
+ *   POST   /api/v1/bugs/:id/reopen   — a closed report goes back in the queue
  *   POST   /api/v1/bugs/:id/iterate  — ask the AI to rethink with notes
  *
  * Every payload / response type lives in `@cms/api-types` (bugs.ts).
@@ -19,6 +21,7 @@ import type {
   BugDetail,
   BugListItem,
   BugStatus,
+  CloseBugRequest,
   CreateBugRequest,
   CreateBugResponse,
   IterateBugRequest,
@@ -160,6 +163,21 @@ export function useRejectBug(id: string | undefined) {
       if (id) qc.invalidateQueries({ queryKey: DETAIL_KEY(id) });
       qc.invalidateQueries({ queryKey: ['super-bugs'] });
     },
+  });
+}
+
+/** Staff close a report as fixed with a note (`{ note }`), or reopen a closed one (`null`). */
+export function useCloseBug(id: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation<BugDetail, Error, CloseBugRequest | null>({
+    mutationFn: (body) => {
+      if (!id) throw new Error('missing bug id');
+      return apiFetch<BugDetail>(`/bugs/${id}/${body ? 'close' : 'reopen'}`, {
+        method: 'POST',
+        body: JSON.stringify(body ?? {}),
+      });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['super-bugs'] }),
   });
 }
 
