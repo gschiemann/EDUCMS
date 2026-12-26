@@ -19,6 +19,7 @@ export const REQUEST_ERRORS_EN = {
   sessionEnded: 'Session expired. Please log in again.',
   pendingReview: 'Part of this playlist is not approved. Decide it under Reviews, or delete that schedule.',
   screensBusy: 'Another change to these screens is being saved. Please try again in a moment.',
+  fileDecided: 'Someone else has already decided this file.',
 } as const;
 export type RequestErrorKey = keyof typeof REQUEST_ERRORS_EN;
 
@@ -39,6 +40,7 @@ const WORDS_BY_CODE = new Map<unknown, RequestErrorKey>([
   ['DATABASE_BUSY', 'busy'],
   ['SCHEDULE_TARGET_BUSY', 'screensBusy'],
   ['SCHEDULE_PENDING_REVIEW', 'pendingReview'],
+  ['ASSET_NOT_PENDING', 'fileDecided'],
 ]);
 
 /** What to say for a refusal's body in the language on screen, or null when only the API can say it. */

@@ -12413,7 +12413,8 @@
     "reconnect": "Can’t reconnect your session. Please try again.",
     "sessionEnded": "Session expired. Please log in again.",
     "pendingReview": "Part of this playlist is not approved. Decide it under Reviews, or delete that schedule.",
-    "screensBusy": "Another change to these screens is being saved. Please try again in a moment."
+    "screensBusy": "Another change to these screens is being saved. Please try again in a moment.",
+    "fileDecided": "Someone else has already decided this file."
   },
   "uiKit": {
     "dialog": {

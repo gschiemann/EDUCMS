@@ -12413,7 +12413,8 @@
     "reconnect": "No se pudo restablecer tu sesión. Inténtalo de nuevo.",
     "sessionEnded": "La sesión caducó. Inicia sesión de nuevo.",
     "pendingReview": "Parte de esta lista no está aprobada. Decídelo en Revisiones o elimina esa programación.",
-    "screensBusy": "Se está guardando otro cambio en estas pantallas. Inténtalo de nuevo en un momento."
+    "screensBusy": "Se está guardando otro cambio en estas pantallas. Inténtalo de nuevo en un momento.",
+    "fileDecided": "Otra persona ya decidió sobre este archivo."
   },
   "uiKit": {
     "dialog": {

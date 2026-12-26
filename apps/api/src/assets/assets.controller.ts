@@ -3104,10 +3104,18 @@ export class AssetsController {
       where: { id, tenantId: req.user.tenantId },
     });
     if (!asset) throw new HttpException({ code: 'ASSET_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
-    const updated = await this.prisma.client.asset.update({
-      where: { id, tenantId: req.user.tenantId },
+    // Only one that still waits, like the approval: a file somebody else has
+    // approved since this list was read may be on a screen by now (2026-12-26).
+    const { count } = await this.prisma.client.asset.updateMany({
+      where: { id, tenantId: req.user.tenantId, status: 'PENDING_APPROVAL' },
       data: { status: 'ARCHIVED' },
     });
+    if (count === 0) {
+      throw new HttpException(
+        { code: 'ASSET_NOT_PENDING', message: 'Already decided or not pending.' },
+        HttpStatus.CONFLICT,
+      );
+    }
     await this.prisma.client.auditLog.create({
       data: {
         tenantId: req.user.tenantId, userId: req.user.id,
@@ -3121,7 +3129,7 @@ export class AssetsController {
       'REJECTED', req.user.email || 'a reviewer',
       body.reason,
     );
-    return updated;
+    return this.prisma.client.asset.findUnique({ where: { id, tenantId: req.user.tenantId } });
   }
 
   /**
