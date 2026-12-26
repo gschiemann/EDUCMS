@@ -148,8 +148,7 @@ them with a throwaway PostgreSQL and Redis, and a browser walks `apps/web/tests/
 create a customer, invoice them, mark 12 months as paid, set up their sign-in from the link, pair a
 screen, put a board on it, add a location, let support in and out. It takes about two minutes.
 
-It needs Playwright's WebKit once (`pnpm --filter web exec playwright install webkit`). The script is
-not marked executable: call it through `venueos.cjs`, or as `bash scripts/rehearsal.sh`.
+It needs Playwright's WebKit once (`pnpm --filter web exec playwright install webkit`).
 
 Run it before a release that touches sign-in, customer set-up, the owner console, pairing or publishing.
 `up`, `walk` and `down` do one part each. It needs PostgreSQL 16 and Redis on the machine, uses its own
