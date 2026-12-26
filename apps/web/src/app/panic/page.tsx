@@ -415,21 +415,31 @@ export default function MobilePanicPage() {
   /** The pending return to the panel after "All Clear". */
   const allClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  /** Take "All Clear" off the screen before its time, whatever put it there. */
+  const dropAllClear = () => {
+    if (allClearTimer.current) clearTimeout(allClearTimer.current);
+    allClearTimer.current = null;
+    setJustCleared(false);
+  };
+
   // 2026-12-26 — the list is read by the poll and after an all-clear, and
   // answers can arrive out of order. One to an OLDER request than the last one
-  // applied is dropped (null). A list with an alert in it takes back an
-  // "All Clear" still on the screen.
+  // applied is dropped (null), and so is one asked for before the server
+  // answered an all-clear (`endAlert`). A list with an alert in it takes back
+  // an "All Clear" still on the screen, in the words last announced too.
   const activeReads = useRef({ asked: 0, applied: 0 });
   const readAndApplyActive = async (c: PanicCredential, stillWanted: () => boolean = () => true): Promise<ActiveAlert[] | null> => {
     const read = ++activeReads.current.asked;
     const alerts = await readActive(c);
     if (!stillWanted() || read < activeReads.current.applied) return null;
     activeReads.current.applied = read;
+    // Newer than the last 409: each entry names its own alert again.
+    supersededRef.current = null;
     setActiveAlerts(alerts);
     if (alerts.length > 0 && allClearTimer.current) {
-      clearTimeout(allClearTimer.current);
-      allClearTimer.current = null;
-      setJustCleared(false);
+      dropAllClear();
+      const on = alerts.find((a) => firedRef.current && isSameAlert(a, firedRef.current)) ?? alerts[0];
+      announce(`${alertLabelRef.current(on)}. ${t(on.isDrill === true ? 'emergency.panic.drillOnNow' : 'emergency.panic.liveOnNow')}.`);
     }
     return alerts;
   };
@@ -525,8 +535,7 @@ export default function MobilePanicPage() {
     return () => {
       cancelled = true;
       clearInterval(poll);
-      if (allClearTimer.current) clearTimeout(allClearTimer.current);
-      allClearTimer.current = null;
+      dropAllClear();
       document.removeEventListener('visibilitychange', onVisible);
     };
     // `t` is deliberately NOT a dependency (i18n X7, 2026-08-25). It is only
@@ -623,6 +632,8 @@ export default function MobilePanicPage() {
       // Only a dashboard session may end an alert — never a panic phone.
       if (next?.kind === 'session') result = await clearWith(next.token, next.user.tenantId);
     }
+    // What the server says here is newer than any list asked for before it.
+    if (result?.success || result?.code) activeReads.current.applied = activeReads.current.asked + 1;
     if (!result?.success && result?.code === 'ALERT_CHANGED') {
       // EMG-01 (2026-11-21) — a newer alert replaced the one this all-clear
       // named, and the server cleared NOTHING. Re-read the list so the sheet

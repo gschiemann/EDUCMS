@@ -2585,11 +2585,11 @@ export class EmergencyController {
         ? (row: any, e: OverrideEntry) => e.isDrill === true && isTargeted(row, e)
         : isTargeted;
       // The alert it names is gone, and a newer one is on at the same target:
-      // refused like the tenant path's, before anything is written or sent.
-      if (
-        namedId &&
-        !tenantRows.some((r: any) => entriesOfRow(r).some((e) => isCleared(r, e)))
-      ) {
+      // refused like the tenant path's, before anything is written or sent,
+      // also when an entry with no id is there that this request would end.
+      const endsTheNamed =
+        matchedByAlert && tenantRows.some((r: any) => entriesOfRow(r).some((e) => isCleared(r, e)));
+      if (namedId && !endsTheNamed) {
         const newer = (tenantRows as any[])
           .flatMap((r) => entriesOfRow(r))
           .filter((e) => e.alertId && e.alertId !== namedId && isAimedHere(e) && !isEntryExpired(e))

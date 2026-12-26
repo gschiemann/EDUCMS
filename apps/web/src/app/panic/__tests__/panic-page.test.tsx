@@ -1099,12 +1099,66 @@ describe('6c — what happened to the alert this page sent (2026-12-26)', () => 
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await flush();
-    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+    // Neither on the page nor in what a screen reader was told last.
+    expect(document.body).not.toHaveTextContent(/all clear/i);
+    expect(document.body).toHaveTextContent(/Lockdown.*Live alert on now/);
     await act(async () => {
       jest.advanceTimersByTime(2600);
     });
     await flush();
     expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  });
+
+  it('the session is renewed while "All Clear" shows, and the alert is on: "All Clear" goes', async () => {
+    await send();
+    read = async () => [];
+    await poll();
+    expect(screen.getByText(/^All Clear$/i)).toBeInTheDocument();
+    read = async () => [SENT];
+    act(() => {
+      useUIStore.setState({ token: 'tab-renewed.jwt', user: TEACHER as never });
+    });
+    await flush();
+    await poll();
+    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  });
+
+  it('a list asked for before the refusal does not bring the replaced drill back', async () => {
+    const DRILL: ActiveAlert = { ...GYM, isDrill: true };
+    read = async () => [DRILL];
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    const old = deferred<ActiveAlert[]>();
+    read = () => old.promise;
+    await poll();
+    allClearEmergency
+      .mockImplementationOnce(async () => {
+        read = async () => { throw new Error('/emergency/active failed: 503'); };
+        return {
+          success: false, error: 'All clear failed: 409', code: 'ALERT_CHANGED', currentAlertType: 'LOCKDOWN',
+          currentAlert: { alertId: 'ovr_gym_2', scopeId: 'g1', type: 'LOCKDOWN', isDrill: false },
+        };
+      })
+      .mockResolvedValue({ success: true });
+    const holdToEnd = async () => {
+      fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      await flush(10);
+    };
+    await holdToEnd();
+    await act(async () => old.resolve([DRILL]));
+    await flush();
+    expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent(/Lockdown/);
+    await holdToEnd();
+    expect(allClearEmergency.mock.calls[1][0]).toMatchObject({ overrideId: 'ovr_gym_2', scopeType: 'group', scopeId: 'g1' });
+    expect(allClearEmergency.mock.calls[1][0]).not.toHaveProperty('isDrill');
   });
 
   it.each([true, false])('a group alert replaced by another (409): the sheet shows it, and the next hold ends that one (list readable: %s)', async (readable) => {

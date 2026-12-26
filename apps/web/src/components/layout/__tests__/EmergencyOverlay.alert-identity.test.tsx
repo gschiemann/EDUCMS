@@ -300,6 +300,32 @@ describe('EmergencyOverlay — review round 2', () => {
     expect(allClearEmergency).toHaveBeenNthCalledWith(2, expect.objectContaining({ overrideId: 'ovr_lockdown', schoolId: 't1' }));
   });
 
+  it('…and a drill that a live alert replaced is no longer drawn, or ended, as a drill', async () => {
+    fetchActiveAlerts.mockRejectedValue(new Error('/emergency/active failed: 503'));
+    mockTenant = { emergencyStatus: 'CRITICAL', emergencyIsDrill: true, emergencyAlertId: 'ovr_hold' };
+    allClearEmergency.mockResolvedValueOnce(LOCKDOWN_409).mockResolvedValue({ success: true });
+    await renderOverlay();
+    await screen.findByText(/Couldn’t load the list of alerts/);
+    const view = screen.getByTestId('emergency-overlay');
+    expect(view).toHaveAttribute('data-drill', 'true');
+    typeClear();
+    await terminate();
+    expect(allClearEmergency.mock.calls[0][0]).toMatchObject({ overrideId: 'ovr_hold', isDrill: true });
+    expect(await screen.findByText(/a newer alert is now active \(Lockdown\)/)).toBeInTheDocument();
+    expect(view).toHaveAttribute('data-drill', 'false');
+    expect(screen.getByTestId('emergency-overlay-terminate')).not.toHaveTextContent(/drill/i);
+    expect(useUIStore.getState().emergencyDrillOnly).toBe(false);
+
+    typeClear();
+    // The status catches up with what the refusal said: the same alert, so the CLEAR stays.
+    mockTenant = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false, emergencyAlertId: 'ovr_lockdown' };
+    await rerender();
+    expect(screen.getByPlaceholderText('Type CLEAR')).toHaveValue('clear');
+    await terminate();
+    expect(allClearEmergency.mock.calls[1][0]).toMatchObject({ overrideId: 'ovr_lockdown', schoolId: 't1' });
+    expect(allClearEmergency.mock.calls[1][0]).not.toHaveProperty('isDrill');
+  });
+
   it('two tenant entries that share an id (an older server) are two rows, and picking the second ends the second', async () => {
     const ANNEX = { ...LOCKDOWN, scopeId: 'annex', tenantId: 'annex', targetName: 'Annex', tenantName: 'Annex' };
     fetchActiveAlerts.mockResolvedValueOnce([LOCKDOWN, ANNEX]).mockResolvedValue([]);
