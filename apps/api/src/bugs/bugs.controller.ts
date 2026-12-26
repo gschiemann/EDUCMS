@@ -68,11 +68,13 @@ import {
   BUG_TERMINAL_STATUSES,
 } from '@cms/api-types';
 import { AppRole } from '@cms/database';
+import type { Bug, Prisma } from '@cms/database';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
+import { SYSTEM_TENANT_ID, ensureSystemTenant } from '../security/system-tenant';
 import { replaceBlocks, replaceTags } from '../common/html-scan';
 import { PrismaService } from '../prisma/prisma.service';
 import { BugAnalyzerService } from './bug-analyzer.service';
@@ -713,16 +715,14 @@ export class BugsController {
         HttpStatus.CONFLICT,
       );
     }
-    const updated = await this.prisma.client.bug.update({
-      where: { id, tenantId: bug.tenantId },
-      data: { status: 'SHIPPED', shippedAt: new Date(), rejectedReason: body.note },
-    });
     // The note itself stays off the customer's activity log, like a rejection's reason.
-    await this.writeAuditLog(bug.tenantId, 'BUG_CLOSED_FIXED', id, {
-      adminUserId: req.user?.id ?? null,
-      previousStatus: bug.status,
-      noteChars: body.note.length,
-    });
+    const updated = await this.decide(
+      req,
+      bug,
+      { status: 'SHIPPED', shippedAt: new Date(), rejectedReason: body.note },
+      'BUG_CLOSED_FIXED',
+      { noteChars: body.note.length },
+    );
     return this.withSignedScreenshot(this.toDetail(updated));
   }
 
@@ -737,19 +737,18 @@ export class BugsController {
       );
     }
     const analysis = bug.aiAnalysis as { error?: string } | null;
-    const updated = await this.prisma.client.bug.update({
-      where: { id, tenantId: bug.tenantId },
-      data: {
+    const updated = await this.decide(
+      req,
+      bug,
+      {
         status: analysis && !analysis.error ? 'PROPOSED' : 'NEW',
         shippedAt: null,
         // Closed before the analysis came back: say so, or the page waits for one for ever.
         ...(analysis ? {} : { aiAnalysis: { kind: 'none', error: 'This report was closed before an analysis was made.' } }),
       },
-    });
-    await this.writeAuditLog(bug.tenantId, 'BUG_REOPENED', id, {
-      adminUserId: req.user?.id ?? null,
-      previousStatus: bug.status,
-    });
+      'BUG_REOPENED',
+      {},
+    );
     return this.withSignedScreenshot(this.toDetail(updated));
   }
 
@@ -1004,6 +1003,50 @@ export class BugsController {
       shippedAt: row.shippedAt ? row.shippedAt.toISOString() : null,
       rejectedReason: row.rejectedReason ?? null,
     };
+  }
+
+  /**
+   * A staff decision on a report and its audit row: both are written, or
+   * neither. A report that belongs to no organisation is recorded under the
+   * platform's own record, so no decision goes unrecorded. If the report
+   * changed after it was read, nothing is written and the answer is 409.
+   */
+  private async decide(
+    req: any,
+    bug: Pick<Bug, 'id' | 'tenantId' | 'status'>,
+    data: Prisma.BugUpdateInput,
+    action: 'BUG_CLOSED_FIXED' | 'BUG_REOPENED',
+    details: Record<string, unknown>,
+  ) {
+    const adminUserId: string | null = req.user?.id ?? null;
+    try {
+      return await this.prisma.client.$transaction(async (tx) => {
+        const updated = await tx.bug.update({
+          where: { id: bug.id, tenantId: bug.tenantId, status: bug.status },
+          data,
+        });
+        if (!bug.tenantId) await ensureSystemTenant(tx);
+        await tx.auditLog.create({
+          data: {
+            action,
+            targetType: 'bug',
+            targetId: bug.id,
+            tenantId: bug.tenantId ?? SYSTEM_TENANT_ID,
+            userId: adminUserId,
+            details: JSON.stringify({ adminUserId, previousStatus: bug.status, ...details }),
+          },
+        });
+        return updated;
+      });
+    } catch (e: any) {
+      if (e?.code === 'P2025') {
+        throw new HttpException(
+          { message: 'This report was changed in the meantime. Reload it and try again.', code: 'BUG_CHANGED' },
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw e;
+    }
   }
 
   /**
