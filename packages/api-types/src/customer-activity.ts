@@ -110,6 +110,8 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   TEMPLATE_IMPORTED: person('content'),
   IMPORT_DESIGN: person('content'),
   SUBMISSION_CREATED: person('content'),
+  SUBMISSION_APPROVED: person('content'),
+  SUBMISSION_REJECTED: person('content'),
   USB_BUNDLE_EXPORTED: person('content'),
 
   // ── Screens ──────────────────────────────────────────────────────────

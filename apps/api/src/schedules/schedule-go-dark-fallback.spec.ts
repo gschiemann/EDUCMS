@@ -16,6 +16,8 @@
  *   - DEACTIVATE via /toggle gets the same protection.
  *   - PUT now honors isActive and routes a deactivation through the same
  *     fallback (no more /toggle-only inconsistency).
+ *   - An Editor's draft that no admin approved is never the fallback
+ *     (2026-12-26): waiting for review, rejected, or never sent.
  *
  * Unit-level: the controller is constructed directly with a mocked Prisma
  * whose `$transaction` runs the callback against the same `tx` mocks, so we
@@ -43,7 +45,11 @@ type Row = {
  * Schedule rows. schedule.delete / update / findFirst all operate on `rows`
  * so the fallback's queries see the realistic post-delete state.
  */
-function makeController(rows: Row[]) {
+function makeController(
+  rows: Row[],
+  submissions: Array<{ status: string; scheduleIds: string }> = [],
+  stagedByEditor: string[] = [],
+) {
   const auditCreate = jest.fn().mockResolvedValue({});
 
   const scheduleClient = {
@@ -52,6 +58,9 @@ function makeController(rows: Row[]) {
       if (orderBy) matches = sortByOrderBy(matches, orderBy);
       return matches[0] ?? null;
     }),
+    findMany: jest.fn(async ({ where, orderBy }: any) =>
+      sortByOrderBy(rows.filter((r) => matchWhere(r, where)), orderBy),
+    ),
     delete: jest.fn(async ({ where }: any) => {
       const idx = rows.findIndex((r) => r.id === where.id);
       if (idx >= 0) rows.splice(idx, 1);
@@ -65,7 +74,22 @@ function makeController(rows: Row[]) {
     }),
   };
 
-  const tx = { schedule: scheduleClient, auditLog: { create: auditCreate } };
+  const tx = {
+    schedule: scheduleClient,
+    submission: {
+      findMany: jest.fn(async ({ where }: any) =>
+        submissions.filter((s) => where.OR.some((o: any) => s.scheduleIds.includes(o.scheduleIds.contains))),
+      ),
+    },
+    auditLog: {
+      create: auditCreate,
+      findMany: jest.fn(async ({ where }: any) =>
+        where.user.role === AppRole.CONTRIBUTOR
+          ? stagedByEditor.filter((id) => where.targetId.in.includes(id)).map((targetId) => ({ targetId }))
+          : [],
+      ),
+    },
+  };
 
   const prisma: any = {
     client: {
@@ -242,6 +266,48 @@ describe('CC-2 — delete the active schedule promotes another so the screen nev
     expect(
       auditCreate.mock.calls.some((c) => c[0].data.action === 'SCHEDULE_AUTO_REACTIVATED'),
     ).toBe(false);
+  });
+});
+
+describe('the fallback is never a draft nobody approved', () => {
+  const start = (day: number) => new Date(Date.UTC(2026, 5, day));
+
+  it.each([
+    ['waits for review', [{ status: 'PENDING', scheduleIds: 'other,draft' }], []],
+    ['was rejected', [{ status: 'REJECTED', scheduleIds: 'draft' }], []],
+    ['was never sent', [], ['draft']],
+  ])('a draft that %s stays off; the rule that played before comes back', async (_why, submissions, staged) => {
+    const rows = [
+      row({ id: 'live', isActive: true }),
+      // The newest one, so it used to be the first choice.
+      row({ id: 'draft', startTime: start(20) }),
+      row({ id: 'prev', startTime: start(1) }),
+    ];
+    const { controller } = makeController(rows, submissions, staged);
+
+    await controller.remove(adminReq as any, 'live');
+
+    expect(rows.find((r) => r.id === 'draft')!.isActive).toBe(false);
+    expect(rows.find((r) => r.id === 'prev')!.isActive).toBe(true);
+  });
+
+  it('with only such a draft left nothing is switched on', async () => {
+    const rows = [row({ id: 'live', isActive: true }), row({ id: 'draft' })];
+    const { controller, auditCreate } = makeController(rows, [{ status: 'PENDING', scheduleIds: 'draft' }]);
+
+    await controller.remove(adminReq as any, 'live');
+
+    expect(rows.find((r) => r.id === 'draft')!.isActive).toBe(false);
+    expect(auditCreate.mock.calls.some((c) => c[0].data.action === 'SCHEDULE_AUTO_REACTIVATED')).toBe(false);
+  });
+
+  it('a draft that was approved and later replaced has played: it may come back', async () => {
+    const rows = [row({ id: 'live', isActive: true }), row({ id: 'approved' })];
+    const { controller } = makeController(rows, [{ status: 'APPROVED', scheduleIds: 'approved' }], ['approved']);
+
+    await controller.remove(adminReq as any, 'live');
+
+    expect(rows.find((r) => r.id === 'approved')!.isActive).toBe(true);
   });
 });
 

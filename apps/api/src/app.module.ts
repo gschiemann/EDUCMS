@@ -55,7 +55,7 @@ import { SsoModule } from './sso/sso.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { EmailModule } from './email/email.module';
 import { NotificationsModule } from './notifications/notifications.module';
-import { SubmissionsModule } from './submissions/submissions.module';
+import { SubmissionsController } from './submissions/submissions.controller';
 import { LicenseModule } from './license/license.module';
 // Task #60 — SUPER_ADMIN-only, manually-triggered lat/lng back-fill for
 // legacy Tenant rows (address set, coords null). Not a cron; not auto-run.
@@ -209,7 +209,6 @@ import { SentryGlobalFilter } from '@sentry/nestjs/setup';
     EmailModule,
     OnboardingModule,
     NotificationsModule,
-    SubmissionsModule,
     LicenseModule,
     GeocodeBackfillModule,
     TelemetryModule,
@@ -336,6 +335,9 @@ import { SentryGlobalFilter } from '@sentry/nestjs/setup';
     PlaylistsController,
     ScreenGroupsController,
     SchedulesController,
+    // Approving publishes, so it needs this module's MediaPublicationService
+    // (submissions-wiring.spec.ts).
+    SubmissionsController,
     AssetsController,
     AssetFilesController,
     AssetArchivesController,

@@ -24,11 +24,13 @@ import { reactivateFallbackIfDark as reactivateFallbackIfDarkShared } from './go
 // schedules for the same target exactly as a direct publish does.
 import {
   displaceCompetingActiveSchedules,
+  isLockTimeout,
   keepAlwaysOnAsFallback,
   lockScheduleTargets,
   previewCompetingDisplacement,
   type DisplacedRule,
 } from './schedule-displacement';
+import { fileSubmission } from '../submissions/submission-bundle';
 // 2026-09-16 — the shared overlap rule, ported from the web side so the server
 // stops promising one thing in the UI and doing another. See the file header.
 import { shouldDisplace } from './schedule-window-overlap';
@@ -51,12 +53,6 @@ class DisplacementUnconfirmed extends Error {
   constructor(readonly displaced: Array<DisplacedRule & { playlistName: string | null }>) {
     super('SCHEDULE_DISPLACEMENT_UNCONFIRMED');
   }
-}
-
-/** Postgres `lock_not_available` (55P03) — the `lock_timeout` above fired. */
-function isLockTimeout(e: any): boolean {
-  const text = `${e?.code ?? ''} ${e?.meta?.code ?? ''} ${e?.message ?? ''}`;
-  return /55P03|lock timeout/i.test(text);
 }
 
 @Controller('api/v1/schedules')
@@ -517,18 +513,15 @@ export class SchedulesController {
     });
     const reviewerIds: string[] = admins.map((a: { id: string }) => a.id);
 
-    const submission = await tx.submission.create({
-      data: {
-        tenantId,
-        submittedById: userId,
-        status: 'PENDING',
-        note: null,
-        // CSV columns (see submissions.controller.ts shape/fromCsv).
-        notifyUserIds: reviewerIds.join(','),
-        assetIds: '',
-        playlistIds: schedule.playlistId || '',
-        scheduleIds: schedule.id,
-      },
+    // A playlist sent to three screens is three schedules and ONE request.
+    const { submission, joined } = await fileSubmission(tx, {
+      tenantId,
+      userId,
+      note: null,
+      reviewerIds,
+      assetIds: [],
+      playlistIds: schedule.playlistId ? [schedule.playlistId] : [],
+      scheduleIds: [schedule.id],
     });
 
     // P1 (launch-sprint Day 1, 2026-07-01): the audit write is load-bearing,
@@ -537,7 +530,8 @@ export class SchedulesController {
       data: {
         tenantId,
         userId,
-        action: 'SUBMISSION_CREATED',
+        // One "sent for approval" per request in the customer's activity.
+        action: joined ? 'SUBMISSION_UPDATED' : 'SUBMISSION_CREATED',
         targetType: 'Submission',
         targetId: submission.id,
         details: JSON.stringify({

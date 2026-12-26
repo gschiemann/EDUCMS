@@ -100,8 +100,8 @@ function makeController(
       findMany: jest.fn(async () => copies),
     },
     schedule: {
-      findMany: jest.fn(async ({ where }: any) =>
-        scheduleRows.filter((r) => matchScheduleWhere(r, where)),
+      findMany: jest.fn(async ({ where, orderBy }: any) =>
+        sortRows(scheduleRows.filter((r) => matchScheduleWhere(r, where)), orderBy),
       ),
       deleteMany: jest.fn(async ({ where }: any) => {
         for (let i = scheduleRows.length - 1; i >= 0; i--) {
@@ -127,7 +127,10 @@ function makeController(
         auditRows.push(data);
         return data;
       }),
+      findMany: jest.fn(async () => []),
     },
+    // No rule here is an Editor's draft (schedule-go-dark-fallback.spec.ts).
+    submission: { findMany: jest.fn(async () => []) },
     // Alert-pipeline columns the shared emergency guard reads on delete
     // (emergency-content-use.ts). Default: the playlist is wired nowhere.
     tenant: { findFirst: jest.fn(async () => emergencyWiring.tenant ?? null) },

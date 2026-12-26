@@ -1,3 +1,5 @@
+import { unapprovedDrafts } from '../submissions/submission-bundle';
+
 /**
  * CC-2 go-dark fallback — shared helper (extracted 2026-07-01, launch-sprint
  * Day 1 P0-1).
@@ -21,6 +23,10 @@
  *  - Idempotent: if an active schedule still covers the target, does nothing.
  *  - No candidate → returns null (target is genuinely empty; manifest-side
  *    defaults take over).
+ *  - Never an Editor's draft that nobody approved (2026-12-26). It is off like
+ *    a rule that was replaced, and as the newest one it was the first choice:
+ *    taking a playlist off a screen put a request still waiting for review, or
+ *    one that had been rejected, on the wall.
  *  - Runs inside the caller's transaction (`tx`) so the removal and the
  *    fallback commit atomically — a screen is never momentarily dark
  *    between the two writes.
@@ -69,7 +75,7 @@ export async function reactivateFallbackIfDark(
 
   // Find the best inactive candidate for the SAME target to promote.
   // priority DESC, then most-recent startTime DESC (no updatedAt column).
-  const candidate = await tx.schedule.findFirst({
+  const candidates: Array<{ id: string; playlistId: string; screenId: string | null; screenGroupId: string | null; priority: number }> = await tx.schedule.findMany({
     where: {
       tenantId,
       isActive: false,
@@ -81,6 +87,8 @@ export async function reactivateFallbackIfDark(
     orderBy: [{ priority: 'desc' }, { startTime: 'desc' }],
     select: { id: true, playlistId: true, screenId: true, screenGroupId: true, priority: true },
   });
+  const drafts = new Set(await unapprovedDrafts(tx, tenantId, candidates.map((c) => c.id)));
+  const candidate = candidates.find((c) => !drafts.has(c.id));
   if (!candidate) return null;
 
   await tx.schedule.update({

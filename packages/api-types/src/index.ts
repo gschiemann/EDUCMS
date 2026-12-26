@@ -696,6 +696,8 @@ export type SubmissionCreateInput = z.infer<typeof SubmissionCreateSchema>;
 export const SubmissionDecisionSchema = z
   .object({
     reviewerNote: BoundedText(5000).optional(),
+    /** What the reviewer was shown (`GET /submissions/:id`); another state is a 409. */
+    revision: BoundedText(64).optional(),
   })
   .passthrough();
 export type SubmissionDecisionInput = z.infer<typeof SubmissionDecisionSchema>;

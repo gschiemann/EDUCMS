@@ -238,6 +238,12 @@ export async function previewCompetingDisplacement(
   return selectDisplacedByWindow(tx, { tenantId, isActive: true, OR: replaceOr }, incoming);
 }
 
+/** Postgres `lock_not_available` (55P03) — the `lock_timeout` set below fired. */
+export function isLockTimeout(e: any): boolean {
+  const text = `${e?.code ?? ''} ${e?.meta?.code ?? ''} ${e?.message ?? ''}`;
+  return /55P03|lock timeout/i.test(text);
+}
+
 /** Namespace (first key) of the advisory locks taken below. Arbitrary, fixed. */
 export const SCHEDULE_TARGET_LOCK_NAMESPACE = 7_310_524;
 

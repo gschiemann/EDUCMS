@@ -9993,6 +9993,9 @@
       "submissionScheduleBody": "A schedule was submitted for approval before it can go live.",
       "submissionItemsBody": "{count, plural, one {# item} other {# items}} submitted for approval.",
       "submissionLiveBody": "Content is now live.",
+      "submissionAtItsTimesBody": "It plays on the screens and at the times you chose.",
+      "submissionWaitsForCopyBody": "It goes live by itself as soon as its video is ready for these screens.",
+      "submissionFilesOnlyBody": "The files can be used now. Nothing was put on a screen.",
       "submissionNoFeedbackBody": "Reviewer left no feedback. Edit and resubmit when ready.",
       "ownerLinkBody": "A one-time sign-in link for a new organization owner was issued under your support access approval. If you did not expect this, revoke support access in Settings.",
       "supportRequestedBody": "{who} asked for access to {org} for {duration}: \"{reason}\". Approve or deny it in Settings → Support & API → VenueOS support.",
@@ -10200,6 +10203,8 @@
       "TEMPLATE_IMPORTED": "{actor} imported a template",
       "IMPORT_DESIGN": "{actor} imported a design",
       "SUBMISSION_CREATED": "{actor} sent content for approval",
+      "SUBMISSION_APPROVED": "{actor} approved content that was sent for review",
+      "SUBMISSION_REJECTED": "{actor} sent content back after a review",
       "USB_BUNDLE_EXPORTED": "{actor} copied content to a USB drive",
       "SCREEN_PAIRED": "{actor} paired {subject}",
       "SCREEN_RENAMED": {

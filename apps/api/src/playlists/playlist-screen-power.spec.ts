@@ -108,6 +108,9 @@ function makeHarness(opts: {
         async ({ where }: any) =>
           (opts.submissions ?? []).find((s) => matches(s, where)) ?? null,
       ),
+      findMany: jest.fn(async ({ where }: any) =>
+        (opts.submissions ?? []).filter((s) => matches(s, where)),
+      ),
     },
     schedule: {
       findMany: jest.fn(async ({ where }: any) =>
@@ -152,6 +155,7 @@ function makeHarness(opts: {
         audit.push(data);
         return data;
       }),
+      findMany: jest.fn(async () => []),
     },
   };
   client.$transaction = jest.fn(async (fn: any) => fn(client));

@@ -9993,6 +9993,9 @@
       "submissionScheduleBody": "有一个排期已提交审批，通过后才能上线。",
       "submissionItemsBody": "{count} 项内容已提交审批。",
       "submissionLiveBody": "内容现已上线。",
+      "submissionAtItsTimesBody": "它会在您选择的屏幕和时间播放。",
+      "submissionWaitsForCopyBody": "视频为这些屏幕准备好后，它会自动上线。",
+      "submissionFilesOnlyBody": "这些文件现在可以使用。没有内容被放到屏幕上。",
       "submissionNoFeedbackBody": "审核人未留下反馈。准备好后请修改并重新提交。",
       "ownerLinkBody": "根据您批准的支持访问，已为新的组织所有者签发一次性登录链接。如果这不在您的预期之内，请在“设置”中撤销支持访问。",
       "supportRequestedBody": "{who} 申请访问 {org}，时长 {duration}：“{reason}”。请在“设置 → 支持与 API → VenueOS 支持”中批准或拒绝。",
@@ -10200,6 +10203,8 @@
       "TEMPLATE_IMPORTED": "{actor}导入了一个模板",
       "IMPORT_DESIGN": "{actor}导入了一个设计",
       "SUBMISSION_CREATED": "{actor}提交了内容待审批",
+      "SUBMISSION_APPROVED": "{actor}批准了送审的内容",
+      "SUBMISSION_REJECTED": "{actor}在审核后退回了内容",
       "USB_BUNDLE_EXPORTED": "{actor}将内容复制到 U 盘",
       "SCREEN_PAIRED": "{actor}配对了{subject}",
       "SCREEN_RENAMED": {

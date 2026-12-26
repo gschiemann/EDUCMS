@@ -49,9 +49,10 @@ function makeController(over: Partial<Record<string, any>> = {}) {
       screenEmergencyOverride: { findFirst: jest.fn(async () => over.override ?? null) },
       emergencyMessage: { findFirst: jest.fn(async () => over.liveMessage ?? null) },
       schedule: {
-        findMany: jest.fn(async () => over.schedules ?? []),
+        findMany: jest.fn(async ({ where }: any) =>
+          where?.isActive === false ? [over.fallbackSchedule].filter(Boolean) : over.schedules ?? []),
         deleteMany: jest.fn(async () => ({ count: (over.schedules ?? []).length })),
-        findFirst: jest.fn(async ({ where }: any) => where.isActive === false ? over.fallbackSchedule ?? null : null),
+        findFirst: jest.fn(async () => null),
         update: jest.fn(async () => ({})),
       },
       screen: {
@@ -64,7 +65,8 @@ function makeController(over: Partial<Record<string, any>> = {}) {
           return [];
         }),
       },
-      auditLog: { create: jest.fn(async () => ({})) },
+      auditLog: { create: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
+      submission: { findMany: jest.fn(async () => []) },
       $transaction: jest.fn(async (fn: any) => fn(prisma.client)),
     },
   };

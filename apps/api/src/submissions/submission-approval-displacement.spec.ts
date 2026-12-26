@@ -117,8 +117,12 @@ function makeController(rows: Row[], screens: ScreenRow[], sub: any) {
   };
 
   const submissionClient = {
-    findFirst: jest.fn(async () => (sub && sub.status === 'PENDING' ? { ...sub } : sub)),
-    update: jest.fn(async ({ data }: any) => ({ ...sub, ...data })),
+    findFirst: jest.fn(async () => ({ ...sub })),
+    updateMany: jest.fn(async ({ where, data }: any) => {
+      if (sub.status !== where.status) return { count: 0 };
+      Object.assign(sub, data);
+      return { count: 1 };
+    }),
   };
 
   const assetClient = { updateMany: jest.fn(async () => ({ count: 0 })) };
@@ -129,6 +133,8 @@ function makeController(rows: Row[], screens: ScreenRow[], sub: any) {
     schedule: scheduleClient,
     screen: screenClient,
     asset: assetClient,
+    // What a playlist holds is not the subject here (submission-approval.postgres.spec.ts).
+    playlist: { findMany: jest.fn(async () => []) },
     auditLog: { create: auditCreate },
     // Support BOTH Prisma $transaction forms so this harness is faithful to
     // whichever the controller uses:

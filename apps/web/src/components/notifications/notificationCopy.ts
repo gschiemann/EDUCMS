@@ -196,6 +196,9 @@ export const BODY_RULES: readonly Rule[] = [
   { kinds: INFO, re: /^A schedule was submitted for approval before it can go live\.$/, key: 'submissionScheduleBody' },
   { kinds: INFO, re: /^(\d+) item\(s\) submitted for approval\.$/, key: 'submissionItemsBody', params: (m) => ({ count: Number(m[1]) }) },
   { kinds: INFO, re: /^Content is now live\.$/, key: 'submissionLiveBody' },
+  { kinds: INFO, re: /^It plays on the screens and at the times you chose\.$/, key: 'submissionAtItsTimesBody' },
+  { kinds: INFO, re: /^It goes live by itself as soon as its video is ready for these screens\.$/, key: 'submissionWaitsForCopyBody' },
+  { kinds: INFO, re: /^The files can be used now\. Nothing was put on a screen\.$/, key: 'submissionFilesOnlyBody' },
   { kinds: INFO, re: /^Reviewer left no feedback\. Edit and resubmit when ready\.$/, key: 'submissionNoFeedbackBody' },
   {
     kinds: INFO,

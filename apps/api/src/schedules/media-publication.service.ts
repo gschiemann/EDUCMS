@@ -27,6 +27,28 @@ import { ScreenEventsService } from '../screens/events/screen-events.service';
  */
 export interface PrepareOptions {
   warnings?: PlaybackGateWarning[];
+  /** The review approval: the playlist's waiting files are published with it. */
+  approvesFiles?: boolean;
+}
+
+/**
+ * A playlist whose files are all still waiting for approval (or rejected) has
+ * nothing a screen may show: switching it on switches the running content off
+ * and leaves the screen black (2026-12-26). An EMPTY playlist is not judged
+ * here; the pages refuse it before they ask.
+ */
+function refuseUnapprovedPlaylist(playlist: { templateId: string | null; items: Array<{ templateId?: string | null; asset: Asset | null }> }): void {
+  const files = [...new Map(fileAssetsOf(playlist.items).map((a) => [a.id, a] as const)).values()];
+  const blocked = files.filter((a) => a.status && a.status !== 'PUBLISHED');
+  if (!files.length || blocked.length < files.length || playlist.templateId || playlist.items.some((i) => i.templateId)) return;
+  throw new HttpException(
+    {
+      code: 'PLAYLIST_FILES_NOT_APPROVED',
+      message: 'No file in this playlist is approved yet, so the screen would stay black. Approve the files under Assets, then publish.',
+      files: blocked.slice(0, FILES_IN_BODY).map((a) => ({ assetId: a.id, name: assetDisplayName(a) })),
+    },
+    HttpStatus.CONFLICT,
+  );
 }
 
 /**
@@ -414,6 +436,7 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
         select: { resolution: true },
       }),
     ]);
+    if (playlist && !opts?.approvesFiles) refuseUnapprovedPlaylist(playlist);
     if (!playlist || screens.length === 0) return false;
     const needsImage = (asset: Asset) => screens.some((screen) => needs1080ImageCopy(asset, screen.resolution));
     const needsVideo = (asset: Asset) => screens.some((screen) => needs1080VideoCopy(asset, screen.resolution));

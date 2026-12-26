@@ -9993,6 +9993,9 @@
       "submissionScheduleBody": "Se envió una programación para aprobación antes de publicarse.",
       "submissionItemsBody": "{count, plural, one {Se envió # elemento} other {Se enviaron # elementos}} para aprobación.",
       "submissionLiveBody": "El contenido ya está publicado.",
+      "submissionAtItsTimesBody": "Se reproduce en las pantallas y a las horas que elegiste.",
+      "submissionWaitsForCopyBody": "Se publicará solo en cuanto su video esté listo para estas pantallas.",
+      "submissionFilesOnlyBody": "Los archivos ya se pueden usar. No se puso nada en ninguna pantalla.",
       "submissionNoFeedbackBody": "El revisor no dejó comentarios. Edítalo y vuelve a enviarlo cuando esté listo.",
       "ownerLinkBody": "Se emitió un enlace de inicio de sesión de un solo uso para un nuevo propietario de la organización, con base en el acceso de soporte que aprobaste. Si no lo esperabas, revoca el acceso de soporte en Ajustes.",
       "supportRequestedBody": "{who} solicitó acceso a {org} durante {duration}: \"{reason}\". Apruébalo o recházalo en Ajustes → Soporte y API → Soporte de VenueOS.",
@@ -10200,6 +10203,8 @@
       "TEMPLATE_IMPORTED": "{actor} importó una plantilla",
       "IMPORT_DESIGN": "{actor} importó un diseño",
       "SUBMISSION_CREATED": "{actor} envió contenido para aprobación",
+      "SUBMISSION_APPROVED": "{actor} aprobó contenido enviado para revisión",
+      "SUBMISSION_REJECTED": "{actor} devolvió contenido tras una revisión",
       "USB_BUNDLE_EXPORTED": "{actor} copió contenido a una memoria USB",
       "SCREEN_PAIRED": "{actor} vinculó {subject}",
       "SCREEN_RENAMED": {

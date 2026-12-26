@@ -210,6 +210,8 @@ const RULES: Record<string, Rule> = {
   TEMPLATE_IMPORTED: { icon: 'import' },
   IMPORT_DESIGN: { icon: 'import' },
   SUBMISSION_CREATED: { icon: 'approve' },
+  SUBMISSION_APPROVED: { icon: 'approve' },
+  SUBMISSION_REJECTED: { icon: 'reject' },
   USB_BUNDLE_EXPORTED: { icon: 'usb' },
   // Screens
   SCREEN_PAIRED: { icon: 'pair', noun: 'screen', form: 'noun' },

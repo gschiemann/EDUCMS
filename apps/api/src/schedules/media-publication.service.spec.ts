@@ -68,6 +68,41 @@ describe('media publication gate', () => {
     expect(h.prisma.client.schedule.findMany).not.toHaveBeenCalled();
   });
 
+  // 2026-12-26 — every door that switches a rule on asks this service first, so
+  // the refusal here covers publish, edit, toggle, "Play everywhere" and the
+  // per-screen switch alike.
+  describe('a playlist whose files nobody approved', () => {
+    const photo = (id: string, status: string) => ({
+      asset: { id, status, originalName: `${id}.jpg`, mimeType: 'image/jpeg', fileUrl: `https://example.com/${id}.jpg`, fileSize: 1, processingMeta: { processedDimensions: { w: 800, h: 600 } } },
+    });
+    const withItems = (items: unknown[], over: Record<string, unknown> = {}) => {
+      const h = setup();
+      h.prisma.client.playlist.findFirst.mockResolvedValue({ id: 'playlist-1', items, ...over });
+      return h.service;
+    };
+
+    it('is refused, with the files named: switching it on would leave the screen black', async () => {
+      const service = withItems([photo('a', 'PENDING_APPROVAL'), photo('b', 'ARCHIVED'), photo('a', 'PENDING_APPROVAL')]);
+      await expect(service.prepare('tenant', 'playlist-1', 'screen-1')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'PLAYLIST_FILES_NOT_APPROVED', files: [{ assetId: 'a', name: 'a.jpg' }, { assetId: 'b', name: 'b.jpg' }] },
+      });
+    });
+
+    it.each([
+      ['one approved file', [photo('a', 'PENDING_APPROVAL'), photo('b', 'PUBLISHED')], {}],
+      ['a template slide', [photo('a', 'PENDING_APPROVAL'), { templateId: 'tpl', asset: null }], {}],
+      ['a template of its own', [photo('a', 'PENDING_APPROVAL')], { templateId: 'tpl' }],
+    ])('goes on the screen with %s', async (_what, items, over) => {
+      expect(await withItems(items, over).prepare('tenant', 'playlist-1', 'screen-1')).toBe(false);
+    });
+
+    it('the review approval itself publishes the files, so it is not held up by them', async () => {
+      const service = withItems([photo('a', 'PENDING_APPROVAL')]);
+      expect(await service.prepare('tenant', 'playlist-1', 'screen-1', null, { approvesFiles: true })).toBe(false);
+    });
+  });
+
   it('preserves 4K images and stores an audited 1080p copy before publishing', async () => {
     const fileUrl = 'https://example.com/storage/v1/object/public/assets/tenant/4k.jpg';
     const image = { id: 'asset-i', mimeType: 'image/jpeg', fileUrl, fileSize: 100_000,
