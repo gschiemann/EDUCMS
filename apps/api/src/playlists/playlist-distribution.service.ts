@@ -378,9 +378,21 @@ export class PlaylistDistributionService {
           })).map((t) => t.id)
         : [],
     );
+    // Read again for THIS location, as the source's own approved files: a
+    // file archived or rejected since the check at the start (the locations
+    // are copied one after the other) is not copied as published, and a file
+    // of another organisation never is. The location is refused, whole.
     const parentAssets = assetIds.length
-      ? await this.prisma.client.asset.findMany({ where: { id: { in: assetIds as string[] } } })
+      ? await this.prisma.client.asset.findMany({
+          where: { id: { in: assetIds as string[] }, tenantId: source.tenantId, status: 'PUBLISHED' },
+        })
       : [];
+    if (parentAssets.length !== assetIds.length) {
+      throw new ConflictException({
+        code: 'PLAYLIST_FILES_NOT_APPROVED',
+        message: 'A file in this playlist is no longer approved, so the playlist was not sent to this location. Approve it under Reviews, then publish again.',
+      });
+    }
     const childAssetBySource = new Map<string, string>();
     for (const a of parentAssets) {
       childAssetBySource.set(a.id, await this.ensureChildAsset(a, childTenantId, actorUserId));

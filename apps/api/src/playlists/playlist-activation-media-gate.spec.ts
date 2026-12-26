@@ -779,6 +779,22 @@ describe('publishing to other locations never copies a file nobody approved (202
     expect(JSON.stringify([h.w.assets, h.w.playlists, h.w.schedules, h.w.items])).toBe(before);
   });
 
+  it('a file rejected while the locations are being copied: that location is refused, nothing is copied there', async () => {
+    const h = harness(makeWorld());
+    const copy = (h.distribution as any).copyPlaylistIntoChild.bind(h.distribution);
+    (h.distribution as any).copyPlaylistIntoChild = async (...args: any[]) => {
+      h.w.assets.find((a) => a.id === 'v4k')!.status = 'REJECTED'; // after the check at the start
+      return copy(...args);
+    };
+    let message = '';
+    try { await publish(h, ['c-wall']); } catch (e) { message = (e as Error).message; }
+    expect(message).toContain('Store 1');
+    expect(message).toContain('no longer approved');
+    expect(h.w.assets.filter((a) => a.tenantId === CHILD)).toEqual([]);
+    expect(h.w.playlists.filter((p) => p.tenantId === CHILD)).toEqual([]);
+    expect(h.w.schedules.filter((r) => r.tenantId === CHILD)).toEqual([]);
+  });
+
   it('approved files copy and play at the location exactly as before', async () => {
     const h = harness(makeWorld());
     const res = await publish(h, ['c-wall']);
