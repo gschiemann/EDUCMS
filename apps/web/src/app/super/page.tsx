@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Loader2, Crown, Building2, AlertCircle, Search, X, Filter, HardDrive, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { useSuperTenants, useCompSeats, useUpsertLicense, type SuperTenantRow } from '@/hooks/use-api';
-import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
+import { appAlert, appConfirm, appPrompt } from '@/components/ui/app-dialog';
 import { apiFetch } from '@/lib/api-client';
+import { formatDate } from '@/lib/customer-console';
 import { useBusinessHydrated } from '@/hooks/use-customer-console';
 import { BusinessOverview } from '@/components/super/BusinessOverview';
 import ActivationFunnelPanel from './ActivationFunnelPanel';
@@ -24,6 +25,7 @@ export default function SuperPage() {
   const router = useRouter();
   const tc = useTranslations('customerConsole');
   const tb = useTranslations('businessConsole');
+  const locale = useLocale();
   const [toolsOpen, setToolsOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('tools'));
   useEffect(() => { const openTools = () => setToolsOpen(true); window.addEventListener('venueos-open-platform-tools', openTools); return () => window.removeEventListener('venueos-open-platform-tools', openTools); }, []);
   const user = useAppStore(s => s.user);
@@ -136,31 +138,57 @@ export default function SuperPage() {
   const totalAvailable = tenants?.length ?? 0;
   const filterIsActive = showSelectedOnly || q.length > 0;
 
-  const handleComp = async (t: SuperTenantRow) => {
-    const seats = await appPrompt({
-      title: `Comp seats for ${t.name}`,
-      message: 'How many seats? (current: ' + t.seatLimit + ')',
-      defaultValue: String(Math.max(t.seatLimit, t.seatsUsed + 5)),
+  const planName = (code: string) =>
+    code === 'MONTHLY' || code === 'ANNUAL' ? tc(`plan.${code}`) : code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, ' ');
+  const label = (group: 'billing' | 'licenseStatus', code: string) => {
+    const key = `${group}.${code}` as 'billing.COMP';
+    return tc.has(key) ? tc(key) : code;
+  };
+
+  /** Ask for the seat count. Null = cancelled, or not a whole number (said so). */
+  const askSeats = async (title: string, message: string, defaultValue: string): Promise<number | null> => {
+    const typed = await appPrompt({ title, message, defaultValue });
+    if (typed === null) return null;
+    const n = /^\d+$/.test(typed.trim()) ? Number(typed) : 0;
+    if (n >= 1) return n;
+    await appAlert({ message: tc('detail.invalidSeats'), tone: 'warn' });
+    return null;
+  };
+
+  /** Name the customer and every value that changes, old and new, before anything is sent. */
+  const confirmPlan = (t: SuperTenantRow, next: { tier?: string; seatLimit: number; billingMode: string }) => {
+    const change = (name: string, from: string, to: string) => (from === to ? [] : [`${name}: ${from} → ${to}`]);
+    return appConfirm({
+      title: tc('detail.planChangeTitle', { name: t.name }),
+      message: [
+        ...change(tc('detail.planLabel'), planName(t.tier), planName(next.tier ?? t.tier)),
+        `${tc('detail.seatLimit')}: ${t.seatLimit} → ${next.seatLimit}`,
+        ...change(tc('detail.billingMethod'), label('billing', t.billingMode), label('billing', next.billingMode)),
+        ...change(tc('detail.licenseStatusLabel'), label('licenseStatus', t.status), label('licenseStatus', 'ACTIVE')),
+        '',
+        tc('detail.planChangeKept', { date: formatDate(t.expiresAt, locale) }),
+      ].join('\n'),
+      confirmLabel: tc('detail.save'),
+      tone: 'warn',
+      initialFocus: 'cancel',
     });
-    if (!seats) return;
-    const n = parseInt(seats, 10);
-    if (!Number.isFinite(n) || n < 1) return;
-    setActingId(t.id);
-    comp.mutate(
-      { tenantId: t.id, seatLimit: n, tier: t.tier === 'PILOT' ? 'PILOT' : t.tier },
-      { onSettled: () => setActingId(null) },
+  };
+
+  const handleComp = async (t: SuperTenantRow) => {
+    const n = await askSeats(
+      `Comp seats for ${t.name}`,
+      'How many seats? (current: ' + t.seatLimit + ')',
+      String(Math.max(t.seatLimit, t.seatsUsed + 5)),
     );
+    if (n === null || !(await confirmPlan(t, { seatLimit: n, billingMode: 'COMP' }))) return;
+    setActingId(t.id);
+    // No plan is sent: the customer keeps the one they have.
+    comp.mutate({ tenantId: t.id, seatLimit: n }, { onSettled: () => setActingId(null) });
   };
 
   const handleUpgrade = async (t: SuperTenantRow, tier: string) => {
-    const seats = await appPrompt({
-      title: `Apply ${tier} to ${t.name}`,
-      message: 'Seat limit?',
-      defaultValue: '25',
-    });
-    if (!seats) return;
-    const n = parseInt(seats, 10);
-    if (!Number.isFinite(n) || n < 1) return;
+    const n = await askSeats(`Apply ${planName(tier)} to ${t.name}`, 'Seat limit?', '25');
+    if (n === null || !(await confirmPlan(t, { tier, seatLimit: n, billingMode: 'INVOICE' }))) return;
     setActingId(t.id);
     upsert.mutate(
       { tenantId: t.id, tier, seatLimit: n, billingMode: 'INVOICE', status: 'ACTIVE' },

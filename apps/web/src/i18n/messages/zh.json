@@ -7811,6 +7811,8 @@
       "paidYearNote": "12 个月到期后，续期前无法配对新屏幕。已在运行的屏幕继续播放，紧急警报照常工作。",
       "markPaid": "标记为已付款",
       "markPastDue": "标记为逾期",
+      "planChangeTitle": "更改 {name} 的套餐？",
+      "planChangeKept": "付费截止日期（{date}）、价格和备注保持不变。",
       "markVoid": "作废",
       "overdue": "逾期",
       "noInvoices": "暂无发票。",
@@ -10417,7 +10419,6 @@
       "scanFailed": "无法扫描该网站。请检查地址后重试。",
       "notAnImage": "请选择图片文件（PNG、JPG、SVG 或 WebP）。",
       "logoTooLarge": "该标志文件过大——上限为 2 MB。",
-      "readFailed": "无法读取该文件——请换一个试试。",
       "adoptFailed": "无法保存你的品牌，请重试。"
     },
     "confidence": {

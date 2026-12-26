@@ -7811,6 +7811,8 @@
       "paidYearNote": "Cuando terminan los 12 meses, no se pueden vincular pantallas nuevas hasta que renueves. Las pantallas que ya funcionan siguen reproduciendo y las alertas de emergencia siguen activas.",
       "markPaid": "Marcar como pagada",
       "markPastDue": "Marcar como vencida",
+      "planChangeTitle": "¿Cambiar el plan de {name}?",
+      "planChangeKept": "La fecha de pago ({date}), el precio y las notas no cambian.",
       "markVoid": "Anular",
       "overdue": "Vencida",
       "noInvoices": "Aún no hay facturas.",
@@ -10417,7 +10419,6 @@
       "scanFailed": "No pudimos escanear ese sitio web. Revisa la dirección e inténtalo de nuevo.",
       "notAnImage": "Elige un archivo de imagen (PNG, JPG, SVG o WebP).",
       "logoTooLarge": "Ese logotipo es demasiado grande: el límite es de 2 MB.",
-      "readFailed": "No se pudo leer ese archivo: prueba con otro.",
       "adoptFailed": "No se pudo guardar tu marca. Inténtalo de nuevo."
     },
     "confidence": {

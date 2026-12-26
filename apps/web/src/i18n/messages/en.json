@@ -7811,6 +7811,8 @@
       "paidYearNote": "When the 12 months end, new screens cannot be paired until you renew. Screens already running keep playing and emergency alerts keep working.",
       "markPaid": "Mark paid",
       "markPastDue": "Mark past due",
+      "planChangeTitle": "Change the plan of {name}?",
+      "planChangeKept": "The paid-until date ({date}), the price and the notes stay as they are.",
       "markVoid": "Void",
       "overdue": "Overdue",
       "noInvoices": "No invoices yet.",
@@ -10417,7 +10419,6 @@
       "scanFailed": "We couldn’t scan that website. Check the address and try again.",
       "notAnImage": "Please choose an image file (PNG, JPG, SVG, or WebP).",
       "logoTooLarge": "That logo is too large — the limit is 2 MB.",
-      "readFailed": "Could not read that file — try another.",
       "adoptFailed": "Couldn’t save your brand. Try again."
     },
     "confidence": {
