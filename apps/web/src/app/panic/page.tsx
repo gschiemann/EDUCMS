@@ -303,9 +303,13 @@ export default function MobilePanicPage() {
   const [mode, setMode] = useState<EmergencyMode>(DEFAULT_EMERGENCY_MODE);
   // The one exception (2026-12-25): "Practice with a drill" in Settings asks
   // for DRILL for the visit that link makes (`takePracticeOpen`: once, within a
-  // minute, never from the address). Everything else still opens in LIVE.
+  // minute, never from the address alone). Everything else still opens in LIVE,
+  // and a person whose link could not be honoured is told so.
+  const [practiceRefused, setPracticeRefused] = useState(false);
   useEffect(() => {
-    if (takePracticeOpen()) setMode('drill');
+    const asked = takePracticeOpen();
+    if (asked === 'open') setMode('drill');
+    if (asked === 'refused') setPracticeRefused(true);
   }, []);
   const isDrill = mode === 'drill';
   // Live alerts (each with its target) — from the 5 s poll below, which used
@@ -1460,6 +1464,15 @@ export default function MobilePanicPage() {
                 {reachWords(target)}
               </span>
             </span>
+          ) : practiceRefused && !isDrill ? (
+            <span className="font-semibold text-amber-200 break-words" role="status" data-testid="panic-practice-refused">
+              {t('emergency.panic.practiceRefused')}
+            </span>
+          ) : othersOn ? (
+            // Said aloud by the live region already.
+            <span className="font-semibold text-amber-200 break-words" data-testid="panic-own-ended">
+              {t('emergency.panic.sentEndedOthersOn', { others: othersOn })}
+            </span>
           ) : endedLabel && !activeAlerts?.length ? (
             // Said aloud by the live region already.
             <span className="font-semibold text-emerald-300 break-words" data-testid="panic-ended">
@@ -1479,6 +1492,8 @@ export default function MobilePanicPage() {
           onChange={(next) => {
             setMode(next);
             setEndedLabel(null);
+            setOthersOn(null);
+            setPracticeRefused(false);
             announce(next === 'drill' ? t('emergency.drill.announceModeDrill') : t('emergency.drill.announceModeLive'));
           }}
         />

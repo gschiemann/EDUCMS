@@ -74,7 +74,7 @@ import { SHORT_LANDSCAPE_QUERY } from '@/hooks/use-short-landscape';
 import { SHORT_PANIC_SCREEN_QUERY } from '@/hooks/use-short-panic-screen';
 import { useUIStore } from '@/store/ui-store';
 import type { ActiveAlert } from '@/lib/emergency-target';
-import { PRACTICE_HANDOFF_MS, askForPracticeOpen } from '@/lib/emergency-target';
+import { PRACTICE_HANDOFF_MS, askForPracticeOpen, newPracticeKey, practiceHref } from '@/lib/emergency-target';
 import { __resetSessionRefreshState } from '@/lib/session-client';
 import { isSignInFormAsked } from '@/lib/panic-auth';
 
@@ -2545,6 +2545,13 @@ describe('12 — a refused alert says why it was refused', () => {
 });
 
 describe('2026-12-25 — "Practice with a drill" opens this page in DRILL, once', () => {
+  /** What following the practice link does: the request, and the address that carries it. */
+  const followPracticeLink = (now?: number) => {
+    const key = newPracticeKey();
+    askForPracticeOpen(key, now);
+    window.history.replaceState(null, '', practiceHref('lincoln', key));
+  };
+  afterEach(() => window.history.replaceState(null, '', '/'));
   const modeOnPage = () => screen.getByTestId('emergency-mode-switch').getAttribute('data-mode');
 
   it('nobody asked for practice: the page opens in LIVE', async () => {
@@ -2556,7 +2563,7 @@ describe('2026-12-25 — "Practice with a drill" opens this page in DRILL, once'
 
   it('right after the practice link the page is in DRILL; the next time it opens it is in LIVE', async () => {
     onRefresh = () => refreshed('restored.jwt');
-    askForPracticeOpen();
+    followPracticeLink();
     const first = render(<MobilePanicPage />);
     await flush();
     expect(modeOnPage()).toBe('drill');
@@ -2570,16 +2577,29 @@ describe('2026-12-25 — "Practice with a drill" opens this page in DRILL, once'
 
   it('a practice request more than a minute old is ignored: the page opens in LIVE', async () => {
     onRefresh = () => refreshed('restored.jwt');
-    askForPracticeOpen(Date.now() - PRACTICE_HANDOFF_MS - 1);
+    followPracticeLink(Date.now() - PRACTICE_HANDOFF_MS - 1);
     render(<MobilePanicPage />);
     await flush();
     expect(modeOnPage()).toBe('live');
+    expect(screen.getByTestId('panic-practice-refused')).toHaveTextContent('This page is LIVE');
+    // Gone as soon as the person has chosen.
+    fireEvent.click(screen.getByTestId('emergency-mode-drill'));
+    expect(screen.queryByTestId('panic-practice-refused')).toBeNull();
+  });
+
+  it('a request left behind by an earlier press of the link never turns a plain visit into a drill', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    askForPracticeOpen(newPracticeKey());
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+    expect(screen.queryByTestId('panic-practice-refused')).toBeNull();
   });
 
   it('a drill sent from a practice visit goes out as a drill, and the page is back in LIVE after it', async () => {
     onRefresh = () => refreshed('restored.jwt');
     broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_practice' });
-    askForPracticeOpen();
+    followPracticeLink();
     render(<MobilePanicPage />);
     await flush();
     await hold(screen.getByRole('button', { name: /^Start Lockdown drill/i }));
