@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { useTranslations } from 'next-intl';
+import { VERTICAL_ALIASES, isVertical, type Vertical } from '@cms/api-types';
 import { cn } from '@/lib/utils';
 import { LayoutDashboard, MonitorPlay, LayoutTemplate, Folders, Settings, Bell, ShieldAlert, Search, ChevronDown } from 'lucide-react';
 import { useLogoTone } from './useLogoTone';
@@ -34,7 +35,35 @@ function sanitizeSvg(raw: string): string {
   }) as unknown as string;
 }
 
+/**
+ * Whose sample words the mock shows (screen names and the third number). A
+ * school keeps school words; a kind this list does not know gets neutral ones,
+ * never a school's.
+ */
+type SampleKind = 'school' | 'dining' | 'retail' | 'gym' | 'health' | 'hotel' | 'worship' | 'sports' | 'office' | 'neutral';
+const SAMPLE_KIND: Record<Vertical, SampleKind> = {
+  K12: 'school',
+  RESTAURANT: 'dining',
+  QSR: 'dining',
+  BAR: 'dining',
+  RETAIL: 'retail',
+  FASHION: 'retail',
+  GYM: 'gym',
+  HEALTHCARE: 'health',
+  HOSPITALITY: 'hotel',
+  WORSHIP: 'worship',
+  SPORTS: 'sports',
+  CORPORATE: 'office',
+};
+function sampleKind(vertical?: string | null): SampleKind {
+  const key = (vertical || '').trim().toUpperCase();
+  const canonical = isVertical(key) ? key : VERTICAL_ALIASES[key];
+  return canonical ? SAMPLE_KIND[canonical] : 'neutral';
+}
+
 export interface BrandingLivePreviewProps {
+  /** The organisation's industry; picks the sample words. */
+  vertical?: string | null;
   branding: {
     displayName?: string | null;
     tagline?: string | null;
@@ -60,10 +89,12 @@ function remapBrandVars(style: React.CSSProperties): React.CSSProperties {
   return { ...style, background: bg.replace(/--brand-/g, '--bp-') };
 }
 
-export function BrandingLivePreview({ branding }: BrandingLivePreviewProps) {
+export function BrandingLivePreview({ branding, vertical }: BrandingLivePreviewProps) {
   // The mock dashboard reads in the operator's language (2026-10-26), like
   // the wizard beside it. Sample names and numbers are sample data.
   const t = useTranslations('brandingWizard.livePreview');
+  const kind = sampleKind(vertical);
+  const school = kind === 'school';
   const p = branding?.palette || {};
   const safeLogoSvg = useMemo(
     () => (branding?.logoSvgInline ? sanitizeSvg(branding.logoSvgInline) : ''),
@@ -237,7 +268,7 @@ export function BrandingLivePreview({ branding }: BrandingLivePreviewProps) {
           {/* Hero card */}
           <div className="preview-hero-gradient rounded-xl p-4 text-white mb-5 relative overflow-hidden">
             <div className="preview-heading text-lg font-bold">{t('welcome', { name })}</div>
-            <div className="text-[11px] opacity-90 mt-0.5">{t('heroLine')}</div>
+            <div className="text-[11px] opacity-90 mt-0.5">{school ? t('heroLine') : t('heroLineOther')}</div>
             <div className="absolute right-4 top-3 flex gap-1">
               <div className="preview-bar h-1.5 w-14 rounded-full opacity-70" />
               <div className="preview-bar-accent h-1.5 w-6 rounded-full" />
@@ -248,7 +279,7 @@ export function BrandingLivePreview({ branding }: BrandingLivePreviewProps) {
           <div className="grid grid-cols-3 gap-3 mb-5">
             <Kpi label={t('kpiActive')} value="23" trend="+2" positive />
             <Kpi label={t('kpiScheduled')} value="7" trend="—" />
-            <Kpi label={t('kpiDrills')} value="4" trend="+1" positive />
+            <Kpi label={school ? t('kpiDrills') : t(`samples.${kind}.kpi`)} value="4" trend="+1" positive />
           </div>
 
           {/* Chip row — vertical-neutral location labels. The old
@@ -266,10 +297,10 @@ export function BrandingLivePreview({ branding }: BrandingLivePreviewProps) {
               {t('nav.screens')} <ChevronDown className="h-3 w-3" />
             </div>
             {[
-              { name: t('rows.mainLobby'), ok: true },
-              { name: t('rows.eastHallway'), ok: true },
-              { name: t('rows.gymEntry'), ok: false },
-              { name: t('rows.cafeteria'), ok: true },
+              { name: school ? t('rows.mainLobby') : t(`samples.${kind}.row1`), ok: true },
+              { name: school ? t('rows.eastHallway') : t(`samples.${kind}.row2`), ok: true },
+              { name: school ? t('rows.gymEntry') : t(`samples.${kind}.row3`), ok: false },
+              { name: school ? t('rows.cafeteria') : t(`samples.${kind}.row4`), ok: true },
             ].map(row => (
               <div key={row.name} className="px-3 py-2 text-[11px] flex items-center justify-between border-b last:border-0" style={{ borderColor: 'var(--bp-border)' }}>
                 <span className="flex items-center gap-2">

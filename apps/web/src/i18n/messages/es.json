@@ -10535,7 +10535,8 @@
         "mask": "Icono de un color",
         "og": "Imagen para compartir",
         "twitter": "Imagen para redes sociales"
-      }
+      },
+      "titleByHand": "Tu logotipo"
     },
     "logoBackground": {
       "title": "Fondo del logotipo",
@@ -10654,8 +10655,75 @@
         "cafeteria": "Cafetería A"
       },
       "live": "En vivo",
-      "offline": "Sin conexión"
-    }
+      "offline": "Sin conexión",
+      "heroLineOther": "23 pantallas en línea · 2 listas programadas",
+      "samples": {
+        "dining": {
+          "row1": "Entrada principal",
+          "row2": "Comedor",
+          "row3": "Terraza",
+          "row4": "Barra",
+          "kpi": "Especiales"
+        },
+        "retail": {
+          "row1": "Escaparate",
+          "row2": "Caja",
+          "row3": "Probadores",
+          "row4": "Sala de ventas",
+          "kpi": "Promociones"
+        },
+        "gym": {
+          "row1": "Recepción",
+          "row2": "Sala de pesas",
+          "row3": "Estudio A",
+          "row4": "Vestuarios",
+          "kpi": "Clases de hoy"
+        },
+        "health": {
+          "row1": "Recepción",
+          "row2": "Sala de espera",
+          "row3": "Registro",
+          "row4": "Pasillo",
+          "kpi": "Consejos de salud"
+        },
+        "hotel": {
+          "row1": "Recepción",
+          "row2": "Vestíbulo",
+          "row3": "Zona de la piscina",
+          "row4": "Salón de fiestas",
+          "kpi": "Eventos de hoy"
+        },
+        "worship": {
+          "row1": "Entrada principal",
+          "row2": "Vestíbulo",
+          "row3": "Santuario",
+          "row4": "Salón social",
+          "kpi": "Eventos especiales"
+        },
+        "sports": {
+          "row1": "Puerta principal",
+          "row2": "Pasillo central",
+          "row3": "Tienda del equipo",
+          "row4": "Taquilla",
+          "kpi": "Días de partido"
+        },
+        "office": {
+          "row1": "Recepción",
+          "row2": "Vestíbulo",
+          "row3": "Sala de descanso",
+          "row4": "Sala de reuniones",
+          "kpi": "Anuncios"
+        },
+        "neutral": {
+          "row1": "Entrada principal",
+          "row2": "Vestíbulo",
+          "row3": "Pasillo",
+          "row4": "Sala de descanso",
+          "kpi": "Eventos especiales"
+        }
+      }
+    },
+    "byHand": "¿No tienes un sitio web? Añade aquí tu logotipo y tus colores."
   },
   "playlistConflict": {
     "replaceTitleOne": "¿Reemplazar en 1 pantalla?",

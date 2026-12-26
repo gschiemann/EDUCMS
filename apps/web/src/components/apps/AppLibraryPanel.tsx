@@ -28,6 +28,7 @@
  * this REMOVES the "hunt down your own URLs" chore, it doesn't add one.
  */
 
+import { brandWebsite } from '@/lib/branding';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
@@ -118,7 +119,7 @@ export function AppLibraryPanel() {
   // so the onboarding "Your apps, ready to go" step resolves discover/describe
   // responses IDENTICALLY instead of re-implementing this matching.
   const { data: branding } = useTenantBranding();
-  const sourceUrl = branding?.sourceUrl?.trim() || '';
+  const sourceUrl = brandWebsite(branding?.sourceUrl);
   const tenantId = useAppStore((s) => s.user?.tenantId);
   const discover = useDiscoverIntegrations();
   const describe = useDescribeBusiness();

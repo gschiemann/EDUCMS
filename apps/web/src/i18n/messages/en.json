@@ -10535,7 +10535,8 @@
         "mask": "One-color icon",
         "og": "Sharing image",
         "twitter": "Social image"
-      }
+      },
+      "titleByHand": "Your logo"
     },
     "logoBackground": {
       "title": "Logo background",
@@ -10654,8 +10655,75 @@
         "cafeteria": "Cafeteria A"
       },
       "live": "Live",
-      "offline": "Offline"
-    }
+      "offline": "Offline",
+      "heroLineOther": "23 screens online · 2 playlists scheduled",
+      "samples": {
+        "dining": {
+          "row1": "Front entrance",
+          "row2": "Dining Room",
+          "row3": "Patio",
+          "row4": "Bar",
+          "kpi": "Specials"
+        },
+        "retail": {
+          "row1": "Front window",
+          "row2": "Checkout",
+          "row3": "Fitting rooms",
+          "row4": "Sales floor",
+          "kpi": "Promotions"
+        },
+        "gym": {
+          "row1": "Front desk",
+          "row2": "Weight room",
+          "row3": "Studio A",
+          "row4": "Locker rooms",
+          "kpi": "Classes today"
+        },
+        "health": {
+          "row1": "Front desk",
+          "row2": "Waiting room",
+          "row3": "Check-in",
+          "row4": "Hallway",
+          "kpi": "Health tips"
+        },
+        "hotel": {
+          "row1": "Front desk",
+          "row2": "Lobby",
+          "row3": "Pool deck",
+          "row4": "Ballroom",
+          "kpi": "Events today"
+        },
+        "worship": {
+          "row1": "Front entrance",
+          "row2": "Lobby",
+          "row3": "Sanctuary",
+          "row4": "Fellowship hall",
+          "kpi": "Special events"
+        },
+        "sports": {
+          "row1": "Main gate",
+          "row2": "Concourse",
+          "row3": "Team store",
+          "row4": "Ticket window",
+          "kpi": "Game days"
+        },
+        "office": {
+          "row1": "Reception",
+          "row2": "Lobby",
+          "row3": "Break room",
+          "row4": "Meeting room",
+          "kpi": "Announcements"
+        },
+        "neutral": {
+          "row1": "Front entrance",
+          "row2": "Lobby",
+          "row3": "Hallway",
+          "row4": "Break room",
+          "kpi": "Special events"
+        }
+      }
+    },
+    "byHand": "No website to scan? Add your logo and colors here."
   },
   "playlistConflict": {
     "replaceTitleOne": "Replace on 1 screen?",
