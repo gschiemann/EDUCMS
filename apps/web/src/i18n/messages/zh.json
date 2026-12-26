@@ -96,7 +96,11 @@
       "errUnknown": "未知的服务器错误",
       "annSelected": "已选择{type}。输入 {word} 以确认，然后触发。",
       "willSend": "这将立即发送<b>{summary}</b>。",
-      "sendingTo": "正在发送：{summary}…"
+      "sendingTo": "正在发送：{summary}…",
+      "otherOrganisation": "你正在查看{page}，但你登录的是{session}。此警报将发送到{session}。",
+      "otherOrganisationUnnamed": "你正在查看{page}，但你登录的是另一个组织。此警报将发送到你登录的组织。",
+      "switchTo": "切换到{page}",
+      "switchFailed": "无法切换到{page}。你仍可将此警报发送到你登录的组织。"
     },
     "overlay": {
       "srAlert": "紧急状态已激活。紧急警报已发送到所有屏幕，常规排程已暂停。若要恢复常规排程，请输入 CLEAR 并授权解除信号。",
@@ -314,6 +318,9 @@
     },
     "viewIncident": "查看事件",
     "target": {
+      "reachAll": "发送到<b>{org}</b>：{count, plural, =0 {所有屏幕} =1 {唯一的屏幕} other {全部 # 块屏幕}}",
+      "reachOne": "发送到<b>{org}</b>：{target}",
+      "reachOneAt": "发送到<b>{org}</b>：{target}，位于<b>{place}</b>",
       "sendTo": "发送至",
       "screensSelected": "已选择 {count} 个屏幕",
       "done": "完成",

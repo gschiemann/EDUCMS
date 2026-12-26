@@ -96,7 +96,11 @@
       "errUnknown": "Unknown server error",
       "annSelected": "{type} selected. Type {word} to confirm, then trigger.",
       "willSend": "This will immediately send <b>{summary}</b>.",
-      "sendingTo": "Sending {summary}…"
+      "sendingTo": "Sending {summary}…",
+      "otherOrganisation": "You are looking at {page}, but you are signed in to {session}. This alert goes to {session}.",
+      "otherOrganisationUnnamed": "You are looking at {page}, but you are signed in to another organization. This alert goes to the organization you are signed in to.",
+      "switchTo": "Switch to {page}",
+      "switchFailed": "Couldn’t switch to {page}. You can still send this alert to the organization you are signed in to."
     },
     "overlay": {
       "srAlert": "Emergency active. The emergency alert was sent to every screen. Normal scheduling is suspended. To restore normal screen scheduling, type CLEAR and authorize the all-clear signal.",
@@ -314,6 +318,9 @@
     },
     "viewIncident": "View incident",
     "target": {
+      "reachAll": "Goes to <b>{org}</b>: {count, plural, =0 {all screens} =1 {its only screen} other {all # screens}}",
+      "reachOne": "Goes to <b>{org}</b>: {target}",
+      "reachOneAt": "Goes to <b>{org}</b>: {target}, at <b>{place}</b>",
       "sendTo": "Send to",
       "screensSelected": "{count, plural, one {# screen selected} other {# screens selected}}",
       "done": "Done",
