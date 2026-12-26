@@ -149,7 +149,7 @@ describe('PlaylistsController — audit coverage', () => {
     const { controller, client } = makePlaylistController();
     await controller.setActive(req as any, 'pl1', { active: true } as any);
     expect(client.schedule.updateMany).toHaveBeenCalledWith({
-      where: { playlistId: 'pl1', tenantId: 't1', pendingMedia: false },
+      where: { playlistId: 'pl1', tenantId: 't1', pendingMedia: false, OR: [{ isActive: true }, { id: { in: [] } }] },
       data: { isActive: true },
     });
     await controller.setActive(req as any, 'pl1', { active: false } as any);
@@ -166,7 +166,7 @@ describe('PlaylistsController — audit coverage', () => {
     // Per copy, in ITS tenant (2026-09-26 — each location is asked whether its
     // screens need a playback copy first); the pendingMedia guard is kept.
     expect(client.schedule.updateMany).toHaveBeenCalledWith({
-      where: { playlistId: 'child-pl', tenantId: 'child-tenant', pendingMedia: false },
+      where: { playlistId: 'child-pl', tenantId: 'child-tenant', pendingMedia: false, OR: [{ isActive: true }, { id: { in: [] } }] },
       data: { isActive: true },
     });
   });

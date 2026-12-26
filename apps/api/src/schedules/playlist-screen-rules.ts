@@ -113,13 +113,6 @@ const toMin = (hhmm: string | null | undefined): number | null => {
 const hhmm = (min: number) =>
   `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-/** An overnight window (22:00–06:00). `windowsCollide` does not model the wrap. */
-const wraps = (r: RuleRow) => {
-  const a = toMin(r.timeStart);
-  const b = toMin(r.timeEnd);
-  return a != null && b != null && a >= b;
-};
-
 /**
  * What ONE screen shows across a week, as a list of winning playlist ids — one
  * per interval in which the answer cannot change.
@@ -195,6 +188,14 @@ export function planScreenRuleChange(opts: {
   action: ScreenRuleAction;
   /** Epoch ms. A rule that has already ENDED can never matter again. */
   now?: number;
+  /**
+   * Rules an Editor staged that nobody approved (`unapprovedDrafts`). They are
+   * never switched on here and never split: a split makes new rows, and the
+   * new rows carry no request any more, so a rejected draft came back as an
+   * ordinary parked rule (2026-12-26). Taking the screen's own draft out stays
+   * possible.
+   */
+  unapproved?: ReadonlySet<string>;
 }): ScreenRulePlan {
   const {
     rules,
@@ -206,9 +207,10 @@ export function planScreenRuleChange(opts: {
   } = opts;
   const now = opts.now ?? Date.now();
 
+  const draft = (r: RuleRow) => !!opts.unapproved?.has(r.id);
   const own = rules.filter((r) => r.screenId === screenId);
   const covering = screenGroupId
-    ? rules.filter((r) => !r.screenId && r.screenGroupId === screenGroupId)
+    ? rules.filter((r) => !r.screenId && r.screenGroupId === screenGroupId && !draft(r))
     : [];
 
   const plan: ScreenRulePlan = {
@@ -223,7 +225,7 @@ export function planScreenRuleChange(opts: {
     plan.deleteOwn = own.map((r) => r.id);
   } else {
     plan.setActive = own
-      .filter((r) => r.isActive !== action.active)
+      .filter((r) => r.isActive !== action.active && !(action.active && draft(r)))
       .map((r) => ({ id: r.id, isActive: action.active }));
   }
 
@@ -259,8 +261,9 @@ export function planScreenRuleChange(opts: {
 
       if (m === screenId) {
         // The pressed screen. Its own rules were already set/deleted above; it
-        // only needs a rule of its own for THIS window if it never had one.
-        if (ownInWindow.length > 0) alreadyOwnScreenIds.push(m);
+        // only needs a rule of its own for THIS window if it never had one. A
+        // draft of its own is not one: it stays off, and the group rule goes.
+        if (ownInWindow.some((r) => !draft(r))) alreadyOwnScreenIds.push(m);
         else if (action.kind !== 'remove') create.push(row(m, action.active));
         continue;
       }
@@ -289,7 +292,7 @@ export function planScreenRuleChange(opts: {
         screenGroupId: null,
         isActive,
       });
-      const parked = ownInWindow.filter((r) => !r.isActive);
+      const parked = ownInWindow.filter((r) => !r.isActive && !draft(r));
       const wake = parked.length ? orderSchedulesForManifest(parked)[0] : null;
 
       // A pin can go before this group rule although it did not begin later
@@ -351,18 +354,12 @@ export function planScreenRuleChange(opts: {
           : []),
       ];
 
-      let choice: Option;
-      if (world.some(wraps)) {
-        // An overnight window is invisible to windowsCollide, so the simulation
-        // would call it "never open" and could park a screen that is playing.
-        // Fall back to the one answer that can never take a screen dark.
-        choice = options.find((o) => o.kind === (g.isActive ? 'on' : 'off'))!;
-      } else {
-        const before = weekGlass(world, now);
-        choice = options
-          .map((o) => ({ o, harm: glassHarm(before, weekGlass(o.after, now, world)) }))
-          .reduce((best, x) => (x.harm < best.harm ? x : best)).o;
-      }
+      // Hours past midnight (22:00–06:00) are read by `windowsCollide` itself
+      // since b15a0bbdd, so an overnight rule is simulated like any other.
+      const before = weekGlass(world, now);
+      const choice: Option = options
+        .map((o) => ({ o, harm: glassHarm(before, weekGlass(o.after, now, world)) }))
+        .reduce((best, x) => (x.harm < best.harm ? x : best)).o;
 
       if (choice.kind === 'none') alreadyOwnScreenIds.push(m);
       if (choice.kind === 'wake' && wake) {

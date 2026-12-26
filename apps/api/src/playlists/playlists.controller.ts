@@ -43,6 +43,7 @@ import {
   isInUseDeleteConfirmed,
 } from '../common/in-use-delete';
 import { PLAYLIST_ITEM_TEMPLATE_SELECT } from './playlist-template-select';
+import { unapprovedDrafts } from '../submissions/submission-bundle';
 
 @Controller('api/v1/playlists')
 @UseGuards(JwtAuthGuard, RbacGuard)
@@ -85,6 +86,17 @@ export class PlaylistsController {
       });
     }
     return held;
+  }
+
+  /**
+   * NOTHING UNAPPROVED GOES ON A SCREEN THROUGH "PLAY" (2026-12-26). An Editor's
+   * draft is a switched-off rule like any other, so Play woke it, with files
+   * nobody had looked at. Of the parked rules, the ones this door may switch
+   * on; `drafts` are left exactly as they are. Asked inside the transaction.
+   */
+  private async approvedOnly(tx: any, tenantId: string, parked: RuleTarget[]) {
+    const drafts = new Set(await unapprovedDrafts(tx, tenantId, parked.map((r) => r.id)));
+    return { wake: parked.filter((r) => !drafts.has(r.id)), drafts: drafts.size };
   }
 
   /**
@@ -1093,20 +1105,32 @@ export class PlaylistsController {
       ? await this.mediaPublication.prepareRules(req.user.tenantId, id, parked, { warnings: playbackWarnings })
       : new Set<string>();
     const { result, held } = await this.prisma.client.$transaction(async (tx) => {
+      const { wake, drafts } = body.active
+        ? await this.approvedOnly(tx, req.user.tenantId, parked)
+        : { wake: parked, drafts: 0 };
+      if (drafts && !wake.length) {
+        throw new HttpException({
+          code: 'SCHEDULE_PENDING_REVIEW',
+          message: 'This playlist was sent for review and is not approved yet. Approve it under Reviews to put it on the screens.',
+        }, HttpStatus.CONFLICT);
+      }
       const held = body.active
-        ? await this.holdRulesNeedingPlaybackCopy(tx, req.user.tenantId, id, parked, waiting)
+        ? await this.holdRulesNeedingPlaybackCopy(tx, req.user.tenantId, id, wake, waiting)
         : [];
       const result = await tx.schedule.updateMany({
         // The predicate is the concurrency guard: a worker could queue a copy
         // after the read above. A generic "Play" must never activate it early.
-        where: { playlistId: id, tenantId: req.user.tenantId, ...(body.active ? { pendingMedia: false } : {}) },
+        // Only the rules read above are woken: a draft filed since stays off.
+        where: body.active
+          ? { playlistId: id, tenantId: req.user.tenantId, pendingMedia: false, OR: [{ isActive: true }, { id: { in: wake.map((r) => r.id) } }] }
+          : { playlistId: id, tenantId: req.user.tenantId },
         // Pausing also cancels an in-flight publish. Otherwise the background
         // sweep would reactivate the rule after the operator stopped it.
         data: body.active
           ? { isActive: true }
           : { isActive: false, pendingMedia: false, pendingMediaError: null },
       });
-      await this.beginNow(tx, req.user.tenantId, id, parked);
+      await this.beginNow(tx, req.user.tenantId, id, wake);
       return { result, held };
     });
     // Turning a playlist's schedules off takes its content OFF the wall —
@@ -1153,16 +1177,20 @@ export class PlaylistsController {
             ? await this.mediaPublication.prepareRules(copy.tenantId, copy.id, copyParked)
             : new Set<string>();
           const casc = await this.prisma.client.$transaction(async (tx) => {
+            // A location's own Editor drafts of the copy stay off, uncounted.
+            const wake = body.active ? (await this.approvedOnly(tx, copy.tenantId, copyParked)).wake : copyParked;
             const held = body.active
-              ? await this.holdRulesNeedingPlaybackCopy(tx, copy.tenantId, copy.id, copyParked, copyWaiting)
+              ? await this.holdRulesNeedingPlaybackCopy(tx, copy.tenantId, copy.id, wake, copyWaiting)
               : [];
             const flipped = await tx.schedule.updateMany({
-              where: { playlistId: copy.id, tenantId: copy.tenantId, ...(body.active ? { pendingMedia: false } : {}) },
+              where: body.active
+                ? { playlistId: copy.id, tenantId: copy.tenantId, pendingMedia: false, OR: [{ isActive: true }, { id: { in: wake.map((r) => r.id) } }] }
+                : { playlistId: copy.id, tenantId: copy.tenantId },
               data: body.active
                 ? { isActive: true }
                 : { isActive: false, pendingMedia: false, pendingMediaError: null },
             });
-            await this.beginNow(tx, copy.tenantId, copy.id, copyParked);
+            await this.beginNow(tx, copy.tenantId, copy.id, wake);
             return { count: flipped.count, held: held.length };
           });
           cascadedSchedules += casc.count;
@@ -1257,32 +1285,26 @@ export class PlaylistsController {
     const isPreparing = (r?: GatedRule) => !!r && r.pendingMedia && !r.pendingMediaError;
     const isFailed = (r?: GatedRule) => !!r && r.pendingMedia && !!r.pendingMediaError;
 
+    // An Editor's drafts nobody approved: waiting, sent back, or never sent.
+    // They are not switched on from here and a group one is not split (the new
+    // rows would have no request and no author). Asked again in the write.
+    const parkedIds = rules.filter((r) => !r.isActive).map((r) => r.id);
+    const unapproved = new Set(await unapprovedDrafts(this.prisma.client, tenantId, parkedIds));
+    const pendingReview = () => new HttpException(
+      {
+        code: 'SCHEDULE_PENDING_REVIEW',
+        message: 'This playlist was sent for review and is not approved yet. Approve or reject it under Reviews first, then change individual screens.',
+      },
+      HttpStatus.CONFLICT,
+    );
+
     const groupId = screen.screenGroupId ?? null;
-    const splitting = groupId ? rules.filter((r) => !r.screenId && r.screenGroupId === groupId) : [];
+    const reaching = (r: GatedRule) => r.screenId === screenId || (!r.screenId && !!groupId && r.screenGroupId === groupId);
+    const draftsHere = rules.filter((r) => unapproved.has(r.id) && reaching(r));
+    const splitting = groupId ? rules.filter((r) => !r.screenId && r.screenGroupId === groupId && !unapproved.has(r.id)) : [];
     let memberIds: string[] = [];
     let competitors: RuleRow[] = [];
     if (splitting.length && groupId) {
-      // ⚠️ A group rule an Editor has staged for review must not be split: the
-      // approval path activates rows by id and silently drops one that no
-      // longer exists (submissions.controller `findMany({ id: { in } })`), so
-      // the Editor's approved publish would simply never happen.
-      const pending = await this.prisma.client.submission.findFirst({
-        where: {
-          tenantId,
-          status: 'PENDING',
-          OR: splitting.map((r) => ({ scheduleIds: { contains: r.id } })),
-        },
-        select: { id: true },
-      });
-      if (pending) {
-        throw new HttpException(
-          {
-            code: 'SCHEDULE_PENDING_REVIEW',
-            message: 'This playlist has a publish waiting for review. Approve or reject it first, then change individual screens.',
-          },
-          HttpStatus.CONFLICT,
-        );
-      }
       const members = await this.prisma.client.screen.findMany({
         where: { tenantId, screenGroupId: groupId },
         select: { id: true },
@@ -1300,8 +1322,11 @@ export class PlaylistsController {
     }
 
     const plan = planScreenRuleChange({
-      rules, screenId, screenGroupId: groupId, groupMemberIds: memberIds, competitors, action,
+      rules, screenId, screenGroupId: groupId, groupMemberIds: memberIds, competitors, action, unapproved,
     });
+    // Only a group draft reaches this screen: nothing here may be changed
+    // without taking the draft apart.
+    if (plan.notInPlaylist && draftsHere.length) throw pendingReview();
     if (plan.notInPlaylist) {
       throw new HttpException(
         { code: 'SCREEN_NOT_IN_PLAYLIST', message: `${screen.name || 'That screen'} is not on this playlist.` },
@@ -1341,6 +1366,9 @@ export class PlaylistsController {
       plan.setActive.some((u) => u.isActive && pressedOwnIds.has(u.id))
       || plan.splits.some((s) => s.create.some((r) => r.screenId === screenId && r.isActive))
     );
+    // "On" with nothing but a draft to switch on: say so instead of a silent
+    // success. With another rule to switch on, that one goes on and the draft stays.
+    if (action.kind === 'set-active' && action.active && draftsHere.length && !activatesPressed) throw pendingReview();
     const playbackWarnings: PlaybackGateWarning[] = [];
     const holdPressed = activatesPressed && !!this.mediaPublication
       && await this.mediaPublication.prepare(tenantId, id, screenId, null, { warnings: playbackWarnings });
@@ -1354,6 +1382,10 @@ export class PlaylistsController {
 
     const takesOffAir = action.kind === 'remove' || !action.active;
     await this.prisma.client.$transaction(async (tx) => {
+      // A request filed between the read and this write: its rule is a draft now.
+      const touched = [...plan.setActive.filter((u) => u.isActive).map((u) => u.id), ...plan.splits.map((s) => s.groupRuleId)]
+        .filter((rid) => !ruleById.get(rid)?.isActive);
+      if ((await unapprovedDrafts(tx, tenantId, touched)).length) throw pendingReview();
       for (const u of plan.setActive) {
         const before = ruleById.get(u.id);
         if (!u.isActive) {

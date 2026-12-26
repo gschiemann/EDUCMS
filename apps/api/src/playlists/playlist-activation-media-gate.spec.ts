@@ -169,7 +169,10 @@ function makeClient(w: World) {
       findMany: jest.fn(async ({ where }: any) => w.screens.filter((s) => matches(s, where)).map((s) => ({ ...s }))),
     },
     screenGroup: { findFirst: jest.fn(async ({ where }: any) => w.groups.find((g) => matches(g, where)) ?? null) },
-    submission: { findFirst: jest.fn(async ({ where }: any) => w.submissions.find((s) => matches(s, where)) ?? null) },
+    submission: {
+      findFirst: jest.fn(async ({ where }: any) => w.submissions.find((s) => matches(s, where)) ?? null),
+      findMany: jest.fn(async ({ where }: any) => w.submissions.filter((s) => matches(s, where)).map((s) => ({ ...s }))),
+    },
     asset: {
       findFirst: jest.fn(async ({ where }: any) => w.assets.find((a) => matches(a, where)) ?? null),
       findMany: jest.fn(async ({ where }: any) => w.assets.filter((a) => matches(a, where)).map((a) => ({ ...a }))),
@@ -229,6 +232,9 @@ function makeClient(w: World) {
     auditLog: {
       create: jest.fn(async ({ data }: any) => { w.audit.push(data); return data; }),
       findFirst: jest.fn(async ({ where }: any) => w.audit.find((a) => matches(a, where)) ?? null),
+      // `unapprovedDrafts` asks who created a rule: `userRole` stands for the join.
+      findMany: jest.fn(async ({ where: { user, ...where } }: any) =>
+        w.audit.filter((a) => matches(a, where) && (!user || a.userRole === user.role)).map((a) => ({ ...a }))),
     },
   };
   client.$transaction = jest.fn(async (arg: any) => (typeof arg === 'function' ? arg(client) : Promise.all(arg)));
@@ -426,6 +432,85 @@ describe('PUT /playlists/:id/active — "Play everywhere"', () => {
       await h.controller.setActive(req as any, 'P', { active: false } as any);
       expect(byId(h.w, 'cr-lcd')).toMatchObject({ isActive: false, pendingMedia: false });
     });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+describe('"Play" never wakes an Editor\'s draft nobody approved (2026-12-26)', () => {
+  // The files are small pictures: nothing waits for a copy, only approval decides.
+  const PHOTO = { id: 'photo', tenantId: T1, mimeType: 'image/jpeg', fileUrl: `${PUBLIC}${T1}/a.jpg`, fileSize: 1000, fileHash: 'd'.repeat(64), processingMeta: null, status: 'PUBLISHED' };
+  const world = (schedules: Row[]) => {
+    const w = makeWorld({ schedules, assets: [PHOTO], items: [{ id: 'i1', playlistId: 'P', assetId: 'photo', sequenceOrder: 0, durationMs: 8000 }] });
+    return w;
+  };
+  const byEditor = (w: World, id: string, tenantId = T1) =>
+    w.audit.push({ tenantId, action: 'SCHEDULE_CREATED', targetId: id, userRole: 'CONTRIBUTOR' });
+
+  it.each([
+    ['waiting for review', 'PENDING'],
+    ['rejected', 'REJECTED'],
+  ])('a draft %s is the only parked rule: 409 SCHEDULE_PENDING_REVIEW, nothing written', async (_n, status) => {
+    const h = harness(world([rule({ id: 'draft', screenId: 'wall' })]));
+    h.w.submissions.push({ id: 's1', tenantId: T1, status, scheduleIds: 'draft' });
+    const before = JSON.stringify(h.w.schedules);
+    expect(await code(h.controller.setActive(req as any, 'P', { active: true } as any))).toBe('SCHEDULE_PENDING_REVIEW');
+    expect(JSON.stringify(h.w.schedules)).toBe(before);
+    expect(h.w.audit.filter((a) => a.action === 'PLAYLIST_SCHEDULES_TOGGLED')).toHaveLength(0);
+  });
+
+  it('a draft that was never sent (the request failed after the save) stays off too', async () => {
+    const h = harness(world([rule({ id: 'draft', screenId: 'wall' })]));
+    byEditor(h.w, 'draft');
+    expect(await code(h.controller.setActive(req as any, 'P', { active: true } as any))).toBe('SCHEDULE_PENDING_REVIEW');
+    expect(byId(h.w, 'draft').isActive).toBe(false);
+  });
+
+  it('the administrator\'s own parked rule goes on, the draft beside it stays exactly as it was', async () => {
+    const start = new Date('2026-09-01T00:00:00Z');
+    const h = harness(world([rule({ id: 'mine', screenId: 'wall' }), rule({ id: 'draft', screenId: 'g2', startTime: start })]));
+    h.w.submissions.push({ id: 's1', tenantId: T1, status: 'PENDING', scheduleIds: 'draft' });
+    const res = await h.controller.setActive(req as any, 'P', { active: true } as any);
+    expect(res).toMatchObject({ count: 1, active: true });
+    expect(byId(h.w, 'mine').isActive).toBe(true);
+    expect(byId(h.w, 'draft')).toMatchObject({ isActive: false, pendingMedia: false, startTime: start });
+  });
+
+  it('an approved draft that was paused later is an ordinary rule: Play switches it on', async () => {
+    const h = harness(world([rule({ id: 'was-approved', screenId: 'wall' })]));
+    h.w.submissions.push({ id: 's1', tenantId: T1, status: 'APPROVED', scheduleIds: 'was-approved' });
+    byEditor(h.w, 'was-approved');
+    await h.controller.setActive(req as any, 'P', { active: true } as any);
+    expect(byId(h.w, 'was-approved').isActive).toBe(true);
+  });
+
+  it('a draft that needs a 1080p copy is not held for it: the sweep would switch it on', async () => {
+    const h = harness(makeWorld({ schedules: [rule({ id: 'mine', screenId: 'wall' }), rule({ id: 'draft', screenId: 'lcd' })] }));
+    h.w.submissions.push({ id: 's1', tenantId: T1, status: 'PENDING', scheduleIds: 'draft' });
+    const res = await h.controller.setActive(req as any, 'P', { active: true } as any);
+    expect(res).toMatchObject({ count: 1, heldForPlaybackCopy: 0 });
+    expect(byId(h.w, 'draft')).toMatchObject({ isActive: false, pendingMedia: false });
+  });
+
+  it('the copy at another location: its Editor\'s draft stays off, its other rule goes on, no refusal', async () => {
+    const h = harness(world([
+      rule({ id: 'mine', screenId: 'wall' }),
+      rule({ id: 'c-mine', tenantId: CHILD, playlistId: 'CP', screenId: 'c-wall' }),
+      rule({ id: 'c-draft', tenantId: CHILD, playlistId: 'CP', screenId: 'c-wall', timeStart: '17:00', timeEnd: '21:00' }),
+    ]));
+    h.w.playlists.push({ id: 'CP', tenantId: CHILD, tenantParentId: T1, name: 'Promo copy', isProtected: false, sourcePlaylistId: 'P', templateId: null });
+    h.w.assets.push({ ...PHOTO, id: 'c-photo', tenantId: CHILD });
+    h.w.items.push({ id: 'ci1', playlistId: 'CP', assetId: 'c-photo', sequenceOrder: 0, durationMs: 8000 });
+    h.w.submissions.push({ id: 's2', tenantId: CHILD, status: 'REJECTED', scheduleIds: 'c-draft' });
+    const res = await h.controller.setActive(req as any, 'P', { active: true } as any);
+    expect(res).toMatchObject({ count: 1, cascadedLocations: 1, cascadedSchedules: 1 });
+    expect(byId(h.w, 'c-mine').isActive).toBe(true);
+    expect(byId(h.w, 'c-draft').isActive).toBe(false);
+  });
+
+  it('Stop still switches everything off, drafts or not', async () => {
+    const h = harness(world([rule({ id: 'mine', screenId: 'wall', isActive: true }), rule({ id: 'draft', screenId: 'g2' })]));
+    h.w.submissions.push({ id: 's1', tenantId: T1, status: 'PENDING', scheduleIds: 'draft' });
+    expect(await h.controller.setActive(req as any, 'P', { active: false } as any)).toMatchObject({ count: 2, active: false });
   });
 });
 
