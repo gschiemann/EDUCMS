@@ -46,7 +46,7 @@ interface World {
 
 async function setUp(
   page: Page,
-  opts: { alerts?: Record<string, unknown>[]; tenant?: Record<string, unknown>; person?: Record<string, unknown> } = {},
+  opts: { alerts?: Record<string, unknown>[]; tenant?: Record<string, unknown>; person?: Record<string, unknown>; colour?: string } = {},
 ): Promise<World> {
   const world: World = { alerts: opts.alerts ?? [], clears: [] };
   const person = { ...PERSON, ...opts.person };
@@ -87,7 +87,7 @@ async function setUp(
       },
       '/tenants/accessible': { current: person.tenantId, tenants: [SCHOOL, DISTRICT] },
       '/tenants/children': { districtId: DISTRICT.id, children: [] },
-      '/branding/me': { displayName: SCHOOL.name }, '/branding/context': {},
+      '/branding/me': { displayName: SCHOOL.name, ...(opts.colour ? { palette: { primary: opts.colour } } : {}) }, '/branding/context': {},
       '/emergency/active': { alerts: world.alerts },
       '/emergency/targets': {
         tenantId: person.tenantId, tenantName: person.tenantName, allScreensCount: 24,
@@ -312,14 +312,68 @@ test.describe('the left menu: when the links do not fit', () => {
   });
 });
 
+/**
+ * The contrast of the drill view's labels and icons against what is really
+ * behind them: the ink is the element's own colour; the ground is read from a
+ * screenshot of the same place with the ink (and the pulse) taken away.
+ */
+async function drillInk(page: Page) {
+  const parts = [
+    ['ACTIVE ALERTS', page.getByTestId('emergency-active-alerts').locator('h2')],
+    ['ALL-CLEAR AUTHORIZATION', page.locator('label[for="all-clear-input"]')],
+    ['the big icon', page.locator('#emergency-overlay-title').locator('xpath=../preceding-sibling::div[1]').locator('svg')],
+    ['the list icon', page.getByTestId('emergency-active-alerts').locator('li svg').first()],
+  ] as const;
+  const still = await page.addStyleTag({ content: '*{animation:none!important;transition:none!important}' });
+  const out: { name: string; ink: number[]; ground: number[]; ratio: number }[] = [];
+  for (const [name, el] of parts) {
+    const b = await box(el);
+    await el.evaluate((node) => { (node as HTMLElement).style.visibility = 'hidden'; });
+    const png = await page.screenshot({ clip: { x: b.left, y: b.top, width: b.right - b.left, height: b.bottom - b.top } });
+    await el.evaluate((node) => { (node as HTMLElement).style.visibility = ''; });
+    out.push(await el.evaluate(async (node, { data, label }) => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+      canvas.width = canvas.height = 1;
+      ctx.fillStyle = getComputedStyle(node).color;
+      ctx.fillRect(0, 0, 1, 1);
+      const ink = Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      ctx.drawImage(bitmap, 0, 0);
+      const px = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const lum = (c: number[]) => {
+        const [r, g, bl] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+      };
+      const ratioTo = (c: number[]) => {
+        const [hi, lo] = [lum(ink), lum(c)].sort((x, y) => y - x);
+        return (hi + 0.05) / (lo + 0.05);
+      };
+      // The least favourable spot behind it.
+      let ratio = Infinity;
+      let ground = [0, 0, 0];
+      for (let i = 0; i < px.length; i += 4) {
+        const c = [px[i], px[i + 1], px[i + 2]];
+        const at = ratioTo(c);
+        if (at < ratio) { ratio = at; ground = c; }
+      }
+      return { name: label, ink, ground, ratio: Math.round(ratio * 100) / 100 };
+    }, { data: png.toString('base64'), label: name }));
+  }
+  await still.evaluate((node) => (node as Element).remove());
+  return out;
+}
+
 test.describe('the alert view: its controls are on screen', () => {
   const VIEWS = [
     { name: 'live', alerts: [LIVE], control: 'emergency-overlay-terminate' },
     { name: 'drill', alerts: [DRILL], control: 'emergency-overlay-terminate' },
     { name: 'above', alerts: [FROM_ABOVE], control: 'emergency-switch-to-raiser' },
   ];
-  const open = async (page: Page, alerts: Record<string, unknown>[]) => {
-    const world = await setUp(page, { alerts });
+  const open = async (page: Page, alerts: Record<string, unknown>[], colour?: string) => {
+    const world = await setUp(page, { alerts, colour });
     await page.goto(`/${SCHOOL.slug}/playlists`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('emergency-active-alerts')).toBeVisible({ timeout: 30_000 });
     // The entrance is a 500 ms zoom.
@@ -344,12 +398,33 @@ test.describe('the alert view: its controls are on screen', () => {
           expect.soft(b.top).toBeGreaterThanOrEqual(8);
           expect.soft(b.bottom, 'inside the window').toBeLessThanOrEqual(size.height - 8);
         }
+        // The drill's labels: legible, and never the live alert's red.
+        if (view.name === 'drill') {
+          const seen = await drillInk(page);
+          console.log(`[drill] ${size.width}x${size.height}`, JSON.stringify(seen));
+          for (const part of seen) {
+            expect.soft(part.ratio, part.name).toBeGreaterThanOrEqual(part.name.includes('icon') ? 3 : 4.5);
+            expect.soft(part.ink[2], `${part.name}: not the red tone`).toBeGreaterThanOrEqual(part.ink[0]);
+          }
+        }
         // Nothing was taken away to make room.
         await expect(page.locator('#emergency-overlay-desc')).toBeVisible();
         await expect(page.getByTestId('emergency-alert-delivery')).toBeVisible();
         await expect(page.getByTestId('emergency-overlay-send-another')).toBeVisible();
       });
     }
+  }
+
+  // The view's ground follows the organisation's own colour; the labels must read on any.
+  for (const [name, colour] of [['red', '#b91c1c'], ['yellow', '#facc15'], ['teal', '#0f766e']]) {
+    test(`a drill at an organisation whose colour is ${name}: the labels read`, async ({ page }) => {
+      await page.setViewportSize(SIZES[0]);
+      await open(page, [DRILL], colour);
+      await look(page, `view-1325x758-drill-brand-${name}`);
+      const seen = await drillInk(page);
+      console.log(`[drill] ${name}`, JSON.stringify(seen));
+      for (const part of seen) expect.soft(part.ratio, part.name).toBeGreaterThanOrEqual(part.name.includes('icon') ? 3 : 4.5);
+    });
   }
 
   test('1325x758, more alerts than fit: it scrolls by wheel and by keyboard to the control', async ({ page }) => {

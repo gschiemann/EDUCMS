@@ -360,6 +360,7 @@ export default function MobilePanicPage() {
     activeAlertLabel(t, alertTypeName(a.type), a, { nameLocation, homeTenantId: verifiedUser?.tenantId ?? null });
 
   // The dashboard overlay's rule: indigo only when every alert on is a drill.
+  // Fixed colours: the indigo classes follow the organisation's own colour.
   const onlyDrillsOn = allAlertsAreDrills(activeAlerts ?? []);
 
   // A11y audit (2026-05-25): update the live region so a screen reader
@@ -1431,13 +1432,13 @@ export default function MobilePanicPage() {
                 : { background: 'rgba(239,68,68,0.14)', borderColor: 'rgba(248,113,113,0.55)' }
             }
           >
-            <span className={`w-2.5 h-2.5 shrink-0 rounded-full ${onlyDrillsOn ? 'bg-indigo-400' : 'bg-red-400'} motion-safe:animate-pulse`} aria-hidden />
+            <span className={`w-2.5 h-2.5 shrink-0 rounded-full ${onlyDrillsOn ? 'bg-[#818cf8]' : 'bg-red-400'} motion-safe:animate-pulse`} aria-hidden />
             <span className="flex-1 min-w-0 text-[13px] font-semibold text-white truncate">
               {activeAlerts.length === 1
                 ? alertLabel(activeAlerts[0])
                 : t('emergency.target.activeCount', { count: activeAlerts.length })}
             </span>
-            <span className={`shrink-0 text-[11px] font-bold uppercase tracking-wider ${onlyDrillsOn ? 'text-indigo-100' : 'text-red-100'}`}>
+            <span className={`shrink-0 text-[11px] font-bold uppercase tracking-wider ${onlyDrillsOn ? 'text-[#e0e7ff]' : 'text-red-100'}`}>
               {activeAlerts.length === 1 && endableAlerts(activeAlerts).length === 1
                 ? t('emergency.target.endAlert')
                 : t('emergency.target.viewAlerts')}

@@ -55,6 +55,8 @@ const VIEW = {
   card: 'p-8 mt-8 space-y-6 [@media(max-height:860px)]:p-5 [@media(max-height:860px)]:mt-0 [@media(max-height:860px)]:space-y-4',
 } as const;
 
+const DRILL_INK = 'text-[#eef2ff]';
+
 export function EmergencyOverlay() {
   // P0-10 (mobile-UX audit 2026-05-29) — LIFE-SAFETY. The fixed
   // MobileTabBar (z-60) rendered tappable OVER this overlay (z-50 inside a
@@ -154,8 +156,12 @@ export function EmergencyOverlay() {
     setEmergencyDrillOnly(drillOnly);
   }, [drillOnly, setEmergencyDrillOnly]);
   useEffect(() => () => setEmergencyDrillOnly(null), [setEmergencyDrillOnly]);
+  // 2026-12-25 — DRILL_INK: the dashboard's indigo classes follow the
+  // organisation's own colour (globals.css), background and text alike, so
+  // indigo labels vanished into the drill view. Labels and icons use a fixed
+  // light tint instead.
   const tone = drillOnly
-    ? { root: 'bg-indigo-950/90 border-indigo-500', bar: 'bg-indigo-500', iconBg: 'bg-indigo-500/20', icon: 'text-indigo-300', desc: 'text-indigo-200', label: 'text-indigo-300', hint: 'text-indigo-200', ring: 'focus:ring-indigo-500', border: 'border-indigo-500/30', input: 'border-indigo-500/30', button: 'bg-indigo-600 hover:bg-indigo-700 disabled:hover:bg-indigo-600 hover:shadow-indigo-500/20', link: 'border-indigo-300/50 text-indigo-100 hover:bg-indigo-500/20', item: 'text-indigo-300', itemOn: 'rgba(99,102,241,0.30)', itemOnBorder: 'rgba(199,210,254,0.9)', itemOff: 'rgba(99,102,241,0.35)', selectText: 'text-indigo-200' }
+    ? { root: 'bg-indigo-950/90 border-indigo-500', bar: 'bg-indigo-500', iconBg: 'bg-indigo-500/20', icon: DRILL_INK, desc: 'text-indigo-200', label: DRILL_INK, hint: 'text-indigo-200', ring: 'focus:ring-indigo-500', border: 'border-indigo-500/30', input: 'border-indigo-500/30', button: 'bg-indigo-600 hover:bg-indigo-700 disabled:hover:bg-indigo-600 hover:shadow-indigo-500/20', link: 'border-indigo-300/50 text-indigo-100 hover:bg-indigo-500/20', item: DRILL_INK, itemOn: 'rgba(99,102,241,0.30)', itemOnBorder: 'rgba(199,210,254,0.9)', itemOff: 'rgba(99,102,241,0.35)', selectText: 'text-indigo-200' }
     : { root: 'bg-red-950/90 border-red-500', bar: 'bg-red-500', iconBg: 'bg-red-500/20', icon: 'text-red-500', desc: 'text-red-200', label: 'text-red-400', hint: 'text-red-200', ring: 'focus:ring-red-500', border: 'border-red-500/30', input: 'border-red-500/30', button: 'bg-red-600 hover:bg-red-700 disabled:hover:bg-red-600 hover:shadow-red-500/20', link: 'border-red-300/50 text-red-100 hover:bg-red-500/20', item: 'text-red-300', itemOn: 'rgba(239,68,68,0.30)', itemOnBorder: 'rgba(254,202,202,0.9)', itemOff: 'rgba(239,68,68,0.35)', selectText: 'text-red-200' };
 
   // Nothing live any more (cleared from another device, or expired): let the
@@ -552,7 +558,7 @@ export function EmergencyOverlay() {
                         className="w-full min-h-[52px] px-4 py-2 rounded-lg border flex items-center gap-3 text-left"
                         style={{ background: 'rgba(0,0,0,0.35)', borderColor: tone.itemOff }}
                       >
-                        <ShieldAlert className={`w-5 h-5 shrink-0 ${a.isDrill ? 'text-indigo-300' : 'text-red-300'}`} aria-hidden />
+                        <ShieldAlert className={`w-5 h-5 shrink-0 ${a.isDrill ? DRILL_INK : 'text-red-300'}`} aria-hidden />
                         <span className="flex-1 min-w-0 font-semibold text-white">
                           {labelOf(a)}
                           <span className={`block text-sm font-medium ${tone.hint}`}>
@@ -582,7 +588,7 @@ export function EmergencyOverlay() {
                         borderColor: on ? tone.itemOnBorder : tone.itemOff,
                       }}
                     >
-                      <ShieldAlert className={`w-5 h-5 shrink-0 ${a.isDrill ? 'text-indigo-300' : 'text-red-300'}`} aria-hidden />
+                      <ShieldAlert className={`w-5 h-5 shrink-0 ${a.isDrill ? DRILL_INK : 'text-red-300'}`} aria-hidden />
                       <span className="flex-1 min-w-0 font-semibold text-white">{labelOf(a)}</span>
                       {a.isDrill && (
                         <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-black uppercase tracking-[0.18em]" style={{ background: '#4f46e5', color: '#fff' }} data-testid="emergency-alert-drill-badge">
