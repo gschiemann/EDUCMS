@@ -9,7 +9,6 @@ const base: OnrampInput = {
   hasOwnContent: false,
   screensCount: 0,
   hasLiveSchedule: false,
-  approvalRequired: false,
   submissionsCount: 0,
 };
 const ids = (input: Partial<OnrampInput>) => onrampSteps({ ...base, ...input }).map((s) => s.id);
@@ -21,11 +20,8 @@ describe('onrampSteps — only what the role can do', () => {
     }
   });
 
-  it('gives an Editor no pairing; they publish, and send for review only where approval is required', () => {
-    expect(ids({ role: 'CONTRIBUTOR' })).toEqual(['board', 'publish']);
-    expect(ids({ role: 'CONTRIBUTOR', approvalRequired: true })).toEqual(['board', 'submit']);
-    // An administrator's schedule is never held.
-    expect(ids({ role: 'SCHOOL_ADMIN', approvalRequired: true })).toEqual(['board', 'pair', 'publish']);
+  it('gives an Editor no pairing and no live publish — they send for review', () => {
+    expect(ids({ role: 'CONTRIBUTOR' })).toEqual(['board', 'submit']);
   });
 
   it('gives a Viewer, or an unknown role, nothing', () => {
@@ -53,10 +49,8 @@ describe('onrampSteps — ticked from data, one story with the starter board', (
   });
 
   it('an Editor’s second step ticks once they have sent something for review', () => {
-    const steps = onrampSteps({ ...base, role: 'CONTRIBUTOR', approvalRequired: true, submissionsCount: 2 });
+    const steps = onrampSteps({ ...base, role: 'CONTRIBUTOR', submissionsCount: 2 });
     expect(steps.find((s) => s.id === 'submit')!.done).toBe(true);
-    const live = onrampSteps({ ...base, role: 'CONTRIBUTOR', hasLiveSchedule: true });
-    expect(live.find((s) => s.id === 'publish')!.done).toBe(true);
   });
 });
 
@@ -112,7 +106,7 @@ describe('onrampSteps — your name and language', () => {
     const admin = onrampSteps({ ...base, hasName: false });
     expect(admin.map((s) => s.id)).toEqual(['board', 'pair', 'publish', 'profile']);
     expect(admin[3]).toMatchObject({ href: '/acme/account', done: false });
-    expect(ids({ role: 'CONTRIBUTOR', hasName: false })).toEqual(['board', 'publish', 'profile']);
+    expect(ids({ role: 'CONTRIBUTOR', hasName: false })).toEqual(['board', 'submit', 'profile']);
     expect(onrampSteps({ ...base, hasName: true })[3].done).toBe(true);
   });
 

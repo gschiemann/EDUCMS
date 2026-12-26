@@ -439,7 +439,7 @@ export default function DashboardPage() {
   const starter = useStarterBoard();
   const onrampReady =
     screensQuery.isSuccess && playlistsQuery.isSuccess && assetsQuery.isSuccess && schedulesQuery.isSuccess
-    && !brandingQuery.isLoading && !!tenant;
+    && !brandingQuery.isLoading;
   // The first-run branding wizard (/onboarding/branding → /onboarding/apps)
   // used to be entered only from the self-serve sign-up form, so an owner
   // created from a claim link, set-up link or invite never reached it. It is
@@ -458,13 +458,12 @@ export default function DashboardPage() {
         hasOwnContent: (assets?.length ?? 0) > 0 || starter.hasOwnContent,
         screensCount: screens?.length ?? 0,
         hasLiveSchedule: (schedules || []).some((s: any) => s.isActive !== false),
-        approvalRequired: !!(tenant as any)?.requireContentApproval,
         submissionsCount: (mySubmissions || []).length,
         // The real name fields, not userFirstName (which falls back to the
         // email prefix): a claimed owner has none until they add one.
         hasName: !!((user as any)?.firstName?.trim() || (user as any)?.lastName?.trim()),
       }),
-    [userRole, tenantBase, autoBrandingEnabled, brandingAdopted, starter.template?.id, starter.hasOwnContent, assets, screens, schedules, mySubmissions, user, tenant],
+    [userRole, tenantBase, autoBrandingEnabled, brandingAdopted, starter.template?.id, starter.hasOwnContent, assets, screens, schedules, mySubmissions, user],
   );
   const onrampOpen = onrampReady && onramp.length > 0 && onramp.some((st) => !st.done);
   const tenantName = (tenant as any)?.name || (user as any)?.tenantName || t('dashboard.yourOrganization');
