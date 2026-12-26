@@ -185,6 +185,7 @@ function makeClient(w: World) {
       }),
     },
     schedule: {
+      count: jest.fn(async ({ where }: any) => w.schedules.filter((r) => matches(r, where)).length),
       findMany: jest.fn(async ({ where, include, orderBy }: any) => {
         const hits = w.schedules.filter((r) => matches(r, where)).map((r) => withRelations(r, include));
         if (orderBy?.startTime) hits.sort((a, b) => (+new Date(a.startTime) - +new Date(b.startTime)) * (orderBy.startTime === 'asc' ? 1 : -1));
@@ -471,9 +472,22 @@ describe('"Play" never wakes an Editor\'s draft nobody approved (2026-12-26)', (
     const h = harness(world([rule({ id: 'mine', screenId: 'wall' }), rule({ id: 'draft', screenId: 'g2', startTime: start })]));
     h.w.submissions.push({ id: 's1', tenantId: T1, status: 'PENDING', scheduleIds: 'draft' });
     const res = await h.controller.setActive(req as any, 'P', { active: true } as any);
-    expect(res).toMatchObject({ count: 1, active: true });
+    expect(res).toMatchObject({ count: 1, active: true, waitingForReview: ['draft'] });
     expect(byId(h.w, 'mine').isActive).toBe(true);
     expect(byId(h.w, 'draft')).toMatchObject({ isActive: false, pendingMedia: false, startTime: start });
+  });
+
+  it('a rule already plays and only a draft is parked: no refusal, nothing changes, the draft is named', async () => {
+    const h = harness(world([rule({ id: 'mine', screenId: 'wall', isActive: true }), rule({ id: 'draft', screenId: 'g2' })]));
+    h.w.submissions.push({ id: 's1', tenantId: T1, status: 'REJECTED', scheduleIds: 'draft' });
+    const res = await h.controller.setActive(req as any, 'P', { active: true } as any);
+    expect(res).toMatchObject({ count: 1, active: true, waitingForReview: ['draft'] });
+    expect(byId(h.w, 'draft').isActive).toBe(false);
+  });
+
+  it('no draft: the answer has no waitingForReview key at all', async () => {
+    const h = harness(world([rule({ id: 'mine', screenId: 'wall' })]));
+    expect(await h.controller.setActive(req as any, 'P', { active: true } as any)).not.toHaveProperty('waitingForReview');
   });
 
   it('an approved draft that was paused later is an ordinary rule: Play switches it on', async () => {
@@ -504,6 +518,7 @@ describe('"Play" never wakes an Editor\'s draft nobody approved (2026-12-26)', (
     h.w.submissions.push({ id: 's2', tenantId: CHILD, status: 'REJECTED', scheduleIds: 'c-draft' });
     const res = await h.controller.setActive(req as any, 'P', { active: true } as any);
     expect(res).toMatchObject({ count: 1, cascadedLocations: 1, cascadedSchedules: 1 });
+    expect(res).not.toHaveProperty('waitingForReview'); // another location's drafts are not counted
     expect(byId(h.w, 'c-mine').isActive).toBe(true);
     expect(byId(h.w, 'c-draft').isActive).toBe(false);
   });

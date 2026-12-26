@@ -671,9 +671,33 @@ describe('refusals and the paper trail', () => {
       ],
       editorRuleIds: ['own-draft'],
     });
-    expect(await code(beside.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any))).toBe('NO THROW');
+    expect(await beside.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any))
+      .toMatchObject({ active: true, waitingForReview: ['own-draft'] });
     expect(beside.table.find((r) => r.id === 'own')!.isActive).toBe(true);
     expect(beside.table.find((r) => r.id === 'own-draft')!.isActive).toBe(false);
+  });
+
+  it('the refusal is true for a rejected draft too, and a screen that already plays is not refused', async () => {
+    const h = makeHarness({
+      schedules: [
+        rule({ id: 'own', screenId: 'A', timeStart: '07:00', timeEnd: '10:00' }),
+        rule({ id: 'own-draft', screenId: 'A', isActive: false, timeStart: '17:00', timeEnd: '21:00' }),
+      ],
+      submissions: [{ id: 'sub1', tenantId: T, status: 'REJECTED', scheduleIds: 'own-draft' }],
+    });
+    expect(await h.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any))
+      .toMatchObject({ waitingForReview: ['own-draft'] });
+    expect(h.table.find((r) => r.id === 'own-draft')!.isActive).toBe(false);
+
+    const alone = makeHarness({
+      schedules: [rule({ id: 'own-draft', screenId: 'A', isActive: false })],
+      submissions: [{ id: 'sub1', tenantId: T, status: 'REJECTED', scheduleIds: 'own-draft' }],
+    });
+    const refusal = await alone.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any).catch((e) => e.getResponse());
+    expect(refusal).toEqual({
+      code: 'SCHEDULE_PENDING_REVIEW',
+      message: 'Part of this playlist was sent for review and is not approved. Decide it under Reviews, or delete that schedule, then change individual screens.',
+    });
   });
 
   it("another member's parked DRAFT is never woken to keep it playing: it gets a rule of its own instead", async () => {

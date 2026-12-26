@@ -263,8 +263,9 @@ export async function findLivePlaylistBinding(
 export async function lockPlaylists(tx: any, tenantId: string, playlistIds: readonly string[]): Promise<void> {
   if (typeof tx?.$executeRawUnsafe !== 'function' || !playlistIds.length) return;
   await tx.$executeRawUnsafe(
-    `SELECT pg_advisory_xact_lock(hashtextextended(k, 0))
-       FROM (SELECT DISTINCT k FROM unnest($1::text[]) AS k ORDER BY k) AS ordered`,
+    // Ordered by the lock numbers, each once (as lockScheduleTargets does).
+    `SELECT pg_advisory_xact_lock(h)
+       FROM (SELECT DISTINCT hashtextextended(k, 0) AS h FROM unnest($1::text[]) AS k ORDER BY h) AS ordered`,
     playlistIds.map((id) => `playlist:${tenantId}:${id}`),
   );
 }
