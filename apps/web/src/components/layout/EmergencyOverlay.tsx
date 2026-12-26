@@ -18,6 +18,7 @@ import {
   allAlertsAreDrills,
   alertsOfferingSwitch,
   allClearScopeOf,
+  emergencyAllClearBody,
   endableAlerts,
   listsSeveralTenantAlerts,
   raisedAboveLine,
@@ -186,6 +187,7 @@ export function EmergencyOverlay() {
     !!tenant?.emergencyStatus &&
     tenant.emergencyStatus !== 'INACTIVE' &&
     !tenantIsDrill;
+  const tenantAlertId = (tenant as { emergencyAlertId?: string | null } | undefined)?.emergencyAlertId;
   const drillOnly = activeQuery.data ? allAlertsAreDrills(alerts) && !liveSinceTheList : tenantIsDrill;
   // 2026-10-24 (launch QA U16) — publish THIS answer, unchanged, so the rest
   // of the dashboard (the phone strip and pill, the Sidebar pill, the
@@ -234,17 +236,21 @@ export function EmergencyOverlay() {
   // If the list cannot be re-read (or the tenant status is stale), the next
   // all-clear would otherwise name the replaced id again and get another 409,
   // forever. A freshly confirmed CLEAR that would name `replacedId` on that
-  // tenant names `current` instead — the alert the message just told the
+  // target names `current` instead — the alert the message just told the
   // operator is active. Another 409 (a third alert) simply moves it on.
+  // At any target since 2026-12-26: `scope` is the one the all-clear was sent to.
   const supersededRef = useRef<{
-    tenantId: string;
+    scope: string;
     replacedId: string;
     current: { alertId: string; isDrill: boolean };
   } | null>(null);
+  const clearScope = (body: Parameters<typeof allClearEmergency>[0]) => {
+    const to = emergencyAllClearBody(body);
+    return `${to.scopeType}:${to.scopeId}`;
+  };
   const aimAtCurrent = (body: Parameters<typeof allClearEmergency>[0]): Parameters<typeof allClearEmergency>[0] => {
     const s = supersededRef.current;
-    const isTenantScope = !body.scopeType || body.scopeType === 'tenant';
-    if (!s || !isTenantScope || body.schoolId !== s.tenantId || body.overrideId !== s.replacedId) return body;
+    if (!s || clearScope(body) !== s.scope || body.overrideId !== s.replacedId) return body;
     // The drill flag follows the alert now live, never the one it replaced.
     const next = { ...body, overrideId: s.current.alertId };
     delete next.isDrill;
@@ -258,36 +264,46 @@ export function EmergencyOverlay() {
   // with the box empty says nothing), and in words that fit: the same target
   // now holding a different alert is "a newer alert"; the alert the operator
   // had picked simply being gone (another one is auto-selected) is not.
-  const selectedIdentity = selected ? alertKey(selected) : null;
-  const selectedScope = selected ? `${selected.scopeType}:${selected.scopeId}` : null;
-  const lastSelectedRef = useRef<{ key: string; scope: string | null } | null>(null);
-  // 2026-12-26 — "no longer the selected one" includes "none is selected now":
-  // the typed CLEAR goes then, not later when another alert is selected. With
-  // nothing selected before, it was typed for the alert GET /tenants names (the
-  // list was not there yet), and stays only for that one.
+  //
+  // 2026-12-26 — the typed CLEAR belongs to the alert an all-clear sent now
+  // WOULD name: the selected one or, with the list unreadable, the one GET
+  // /tenants names, else the one this browser sent. Whenever that changes, or
+  // there is none any more, the box is emptied. The one the last 409 named in
+  // place of another is the same alert: the CLEAR was typed for it.
+  const wouldEnd = selected
+    ? {
+        scope: `${selected.scopeType}:${selected.scopeId}`,
+        id: selected.alertId ?? (selected.scopeType === 'tenant' ? activeOverrideId : null),
+        type: selected.type,
+      }
+    : alerts.length === 0 && tenantWideActive
+      ? { scope: `tenant:${user?.tenantId}`, id: tenantAlertId || activeOverrideId, type: null }
+      : null;
+  const wouldEndKey = wouldEnd && `${wouldEnd.scope}|${wouldEnd.id ?? ''}`;
+  const lastWouldEnd = useRef<{ key: string; scope: string } | null>(null);
   useEffect(() => {
-    const prev = lastSelectedRef.current;
-    lastSelectedRef.current = selectedIdentity !== null ? { key: selectedIdentity, scope: selectedScope } : null;
-    if (confirmKey === '' || prev?.key === selectedIdentity) return;
-    if (selectedIdentity !== null && selectedIdentity === selectedKey) {
+    const prev = lastWouldEnd.current;
+    lastWouldEnd.current = wouldEnd && wouldEndKey ? { key: wouldEndKey, scope: wouldEnd.scope } : null;
+    const sup = supersededRef.current;
+    if (confirmKey === '' || (prev?.key ?? null) === wouldEndKey) return;
+    if (sup && prev?.key === `${sup.scope}|${sup.replacedId}` && wouldEndKey === `${sup.scope}|${sup.current.alertId}`) return;
+    if (selected && alertKey(selected) === selectedKey) {
       // Their own choice needs no message. Typed before any choice, it was
       // typed for no other alert and stays.
       if (prev) setConfirmKey('');
       return;
     }
-    const describedBefore = (tenant as { emergencyAlertId?: string | null } | undefined)?.emergencyAlertId;
-    if (!prev && (!selected || (describedBefore && selected.alertId === describedBefore))) return;
     setConfirmKey('');
     // An all-clear on its way answers for itself.
     if (isPending) return;
     setClearError(
-      selected && (!prev || prev.scope === selectedScope)
-        ? alertChangedMessage(selected.type)
+      wouldEnd && (!prev || prev.scope === wouldEnd.scope)
+        ? alertChangedMessage(wouldEnd.type)
         : t('emergency.overlay.selectionChanged'),
     );
-    // `selected` / `selectedKey` / `confirmKey` are read only when the identity moved.
+    // The rest is read only when the alert to end moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedIdentity]);
+  }, [wouldEndKey]);
 
   // A11y audit 2026-05-12 — the takeover overlay was a bare <div> that
   // never told assistive tech "this is a blocking dialog" and let Tab
@@ -382,10 +398,7 @@ export function EmergencyOverlay() {
                 // The list is unavailable: name the alert the tenant status
                 // this overlay describes says is live (EMG-01), else the one
                 // this browser sent.
-                overrideId:
-                  (tenant as { emergencyAlertId?: string | null } | undefined)?.emergencyAlertId ||
-                  activeOverrideId ||
-                  undefined,
+                overrideId: tenantAlertId || activeOverrideId || undefined,
                 ...(drillOnly ? { isDrill: true } : {}),
               };
         const request = aimAtCurrent(base);
@@ -404,7 +417,7 @@ export function EmergencyOverlay() {
           supersededRef.current =
             current && replacedId && replacedId !== current.alertId
               ? {
-                  tenantId: current.scopeId || request.schoolId,
+                  scope: clearScope(request),
                   replacedId,
                   current: { alertId: current.alertId, isDrill: current.isDrill === true },
                 }
@@ -418,10 +431,10 @@ export function EmergencyOverlay() {
             // named in its place, so the list matches the message. The next
             // successful read replaces it.
             const sup = supersededRef.current;
-            if (sup && current) {
+            if (sup && current && target) {
               queryClient.setQueryData<ActiveAlert[]>(['emergency-active', user?.tenantId ?? null], (old) =>
                 old?.map((a) =>
-                  a.scopeType === 'tenant' && a.scopeId === sup.tenantId && a.alertId === sup.replacedId
+                  a.scopeType === target.scopeType && a.scopeId === target.scopeId && a.alertId === sup.replacedId
                     ? { ...a, alertId: current.alertId, type: current.type ?? a.type, isDrill: current.isDrill === true }
                     : a,
                 ),

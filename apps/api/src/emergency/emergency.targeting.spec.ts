@@ -46,6 +46,7 @@ import {
   EVERY_SCREEN, SCHOOL_IDS, makeWorld, schoolAdmin, districtAdmin, delegatedStaff,
   trigger, clear, emergencyMap, only,
 } from './emergency.targeting.world';
+import { alertChangedWireBody } from './tenant-alert-changed.filter';
 
 jest.mock('../security/required-secret', () => ({
   requireSecret: (_name: string, opts?: { devFallback?: string }) =>
@@ -586,5 +587,70 @@ describe('GET /tenants — the dashboard learns a targeted alert is live without
     const info = await tenantsController.getTenantInfo(schoolAdmin);
     expect(info.emergencyStatus).toBe('CRITICAL');
     expect(info.emergencyScopedAlertActive).toBe(false);
+  });
+});
+
+// ═══ An all-clear that names an alert its target no longer holds (2026-12-26) ═══
+
+describe('a late all-clear for a group or a screen never ends the alert that replaced its own', () => {
+  const targets = [['group', GYM, 'gym-1'], ['device', 'gym-1', 'gym-1']] as const;
+  const lateHold = async (w: ReturnType<typeof makeWorld>, scopeType: 'group' | 'device', scopeId: string) => {
+    const hold: any = await w.emergency.triggerEmergency(trigger(scopeType, scopeId, 'hold'), schoolAdmin);
+    const lockdown: any = await w.emergency.triggerEmergency(trigger(scopeType, scopeId, 'lockdown'), schoolAdmin);
+    return { hold, lockdown };
+  };
+
+  it.each(targets)('%s: 409 with the current alert, one audit row, nothing sent; its own all-clear then works', async (scopeType, scopeId, lit) => {
+    const w = makeWorld();
+    const { hold, lockdown } = await lateHold(w, scopeType, scopeId);
+    const published = w.published.length;
+    const audits = w.auditLogs.length;
+    let refused: any;
+    await w.emergency.clearEmergency(hold.overrideId, clear(scopeType, scopeId), schoolAdmin).catch((e: unknown) => { refused = e; });
+    expect(refused?.getStatus?.()).toBe(409);
+    expect(alertChangedWireBody(refused.body)).toMatchObject({
+      code: 'ALERT_CHANGED',
+      requestedAlertId: hold.overrideId,
+      currentAlert: { alertId: lockdown.overrideId, scopeType, scopeId, type: 'LOCKDOWN', isDrill: false },
+    });
+    expect(w.published).toHaveLength(published);
+    expect(await w.isEmergency(lit)).toBe(true);
+    expect(w.auditLogs).toHaveLength(audits + 1);
+    expect(w.auditLogs[audits]).toMatchObject({ action: 'CLEAR_EMERGENCY_REFUSED', tenantId: SCHOOL, userId: 'u-school', targetType: scopeType, targetId: scopeId });
+    expect(JSON.parse(w.auditLogs[audits].details)).toMatchObject({ reason: 'ALERT_CHANGED', requestedAlertId: hold.overrideId, currentAlertId: lockdown.overrideId });
+
+    await w.emergency.clearEmergency(lockdown.overrideId, clear(scopeType, scopeId), schoolAdmin);
+    expect(await emergencyMap(w)).toEqual(only([]));
+  });
+
+  it('nothing on at that target: the answer is what it was, and an alert at another target stays', async () => {
+    const w = makeWorld();
+    const lobby: any = await w.emergency.triggerEmergency(trigger('device', 'lobby', 'medical'), schoolAdmin);
+    await expect(w.emergency.clearEmergency('ovr_gone', clear('group', GYM), schoolAdmin)).resolves.toMatchObject({ success: true });
+    expect(await emergencyMap(w)).toEqual(only(['lobby']));
+    await w.emergency.clearEmergency(lobby.overrideId, clear('device', 'lobby'), schoolAdmin);
+  });
+
+  it('an alert with no id on that target still ends by its target', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(trigger('device', 'lobby', 'medical'), schoolAdmin);
+    w.overrides.get('lobby')!.alertId = null;
+    await w.emergency.clearEmergency('ovr_remembered', clear('device', 'lobby'), schoolAdmin);
+    expect(await emergencyMap(w)).toEqual(only([]));
+  });
+
+  it.each([
+    ['a request that names no alert', 'clear_3f0e9a52-6d1c-4b7e-9a55-0c2f6c1d8e11', false],
+    ['the kill switch', null, true],
+  ])('%s: ends what is on at the target, as before', async (_n, id, off) => {
+    const w = makeWorld();
+    const { hold } = await lateHold(w, 'group', GYM);
+    if (off) process.env.EMERGENCY_ALERT_IDENTITY_DISABLED = '1';
+    try {
+      await w.emergency.clearEmergency(id ?? hold.overrideId, clear('group', GYM), schoolAdmin);
+    } finally {
+      delete process.env.EMERGENCY_ALERT_IDENTITY_DISABLED;
+    }
+    expect(await emergencyMap(w)).toEqual(only([]));
   });
 });

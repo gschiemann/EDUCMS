@@ -27,7 +27,8 @@ import { WebhookDispatchService } from '../webhooks/webhook-dispatch.service';
 import { invalidateTenantState, resetManifestCacheForTests } from '../screens/manifest-hot-cache';
 import { localTenantEmergencyEpoch, resetEmergencyRevForTests } from '../screens/emergency-rev';
 import { EmergencyController } from './emergency.controller';
-import { CLEAR_REFUSED_ACTION } from './tenant-alert-identity';
+import { mintDrillOverrideId } from './drill/synthetic-drill.registry';
+import { CLEAR_REFUSED_ACTION, isSendableAlertId } from './tenant-alert-identity';
 import {
   DISTRICT,
   EVERY_SCREEN,
@@ -457,6 +458,35 @@ describe('GET /emergency/active when the organisations above cannot be read', ()
   });
 });
 
+describe('a row that is not found is a failed read, never "nothing above" (2026-12-26)', () => {
+  it.each([
+    ['the organisation above', DISTRICT],
+    ['the caller’s own', SCHOOL],
+  ])('%s: the list says "unknown", and an all-clear for a group alert is refused', async (_n, missing) => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(
+      { scopeType: 'group', scopeId: GYM, overridePayload: { type: 'hold', severity: 'CRITICAL' } } as any,
+      schoolAdmin,
+    );
+    const published = w.published.length;
+    w.tenants.delete(missing);
+    expect(await w.emergency.activeAlerts(schoolAdmin)).toMatchObject({ aboveUnknown: true });
+    await expect(w.emergency.clearEmergency(raised.overrideId, clear('group', GYM), schoolAdmin)).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'ALERT_RAISER_UNKNOWN' },
+    });
+    expect(w.published).toHaveLength(published);
+    expect(w.overrides.size).toBe(2);
+  });
+
+  it('an archived organisation above still ends the walk, and a caller of no organisation is as before', async () => {
+    const w = makeWorld();
+    w.tenants.get(DISTRICT)!.archivedAt = new Date();
+    expect(await w.emergency.activeAlerts(schoolAdmin)).toEqual({ alerts: [] });
+    expect(await w.emergency.activeAlerts({ user: { id: 'u-none', role: 'SUPER_ADMIN' } })).toEqual({ alerts: [] });
+  });
+});
+
 describe('a refused scope leaves an audit row on the caller’s own organisation', () => {
   const attempt = async (w: World, p: () => Promise<unknown>, status: number) => {
     const audits = w.auditLogs.length;
@@ -506,7 +536,11 @@ describe('a refused scope leaves an audit row on the caller’s own organisation
 
 describe('an alert is never sent with an id an all-clear reads as "no id given"', () => {
   const targets = [['tenant', SCHOOL], ['group', GYM], ['device', 'gym-1']] as const;
-  const ids = ['clear_3f0e9a52-6d1c-4b7e-9a55-0c2f6c1d8e11', 'global_clear', ' clear_x '];
+  const ids = [
+    'clear_3f0e9a52-6d1c-4b7e-9a55-0c2f6c1d8e11', 'global_clear', ' clear_x ',
+    // Not a plain path segment.
+    'a/b', '..', 'ovr 1', 'ovr_é', 'x'.repeat(121),
+  ];
   const send = (scopeType: string, scopeId: string, overrideId: string, isDrill: boolean) =>
     ({ scopeType, scopeId, overridePayload: { type: 'lockdown', severity: 'CRITICAL', overrideId, ...(isDrill ? { isDrill } : {}) } }) as any;
 
@@ -529,6 +563,12 @@ describe('an alert is never sent with an id an all-clear reads as "no id given"'
       tenantId: SCHOOL, userId: schoolAdmin.user.id, targetType: scopeType, targetId: scopeId,
     });
     expect(JSON.parse(w.auditLogs[0].details)).toMatchObject({ reason: 'ALERT_ID_RESERVED', status: 400, isDrill, requestedAlertId: overrideId });
+  });
+
+  it('the ids this system mints pass, the scheduled drill’s included', () => {
+    expect(isSendableAlertId(mintDrillOverrideId())).toBe(true);
+    expect(isSendableAlertId('ovr_3f0e9a52-6d1c-4b7e-9a55-0c2f6c1d8e11')).toBe(true);
+    expect(isSendableAlertId('x'.repeat(120))).toBe(true);
   });
 
   it.each(targets)('%s: an ordinary id still works', async (scopeType, scopeId) => {

@@ -77,14 +77,18 @@ const HOLD = tenantAlert('ovr_hold', 'HOLD');
 const LOCKDOWN = tenantAlert('ovr_lockdown', 'LOCKDOWN');
 
 let qc: QueryClient;
+/** Draw the overlay again, with whatever GET /tenants answers now. */
+let rerender: () => Promise<void>;
 async function renderOverlay() {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = () => (
+    <QueryClientProvider client={qc}>
+      <EmergencyOverlay />
+    </QueryClientProvider>
+  );
   await act(async () => {
-    render(
-      <QueryClientProvider client={qc}>
-        <EmergencyOverlay />
-      </QueryClientProvider>,
-    );
+    const page = render(view());
+    rerender = () => act(async () => page.rerender(view()));
   });
 }
 
@@ -701,6 +705,48 @@ describe('EmergencyOverlay — a typed CLEAR belongs to one alert (2026-12-26)',
     await refresh();
     await screen.findByTestId('emergency-active-alerts');
     expect(box()).toHaveValue('');
+  });
+
+  it('with the list failing throughout, GET /tenants moves on to another alert: emptied, and nothing is sent', async () => {
+    mockTenant = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false, emergencyAlertId: 'ovr_a' };
+    fetchActiveAlerts.mockRejectedValue(new Error('503'));
+    await renderOverlay();
+    typeClear();
+    await refresh();
+    expect(box()).toHaveValue('clear');
+    mockTenant = { ...mockTenant, emergencyAlertId: 'ovr_b' };
+    await rerender();
+    expect(box()).toHaveValue('');
+    expect(screen.getByText(/Nothing was cleared: a newer alert is now active/)).toBeInTheDocument();
+    expect(screen.getByTestId('emergency-overlay-terminate')).toBeDisabled();
+    // Typed again, it is for the one that is on.
+    allClearEmergency.mockResolvedValue({ success: true });
+    typeClear();
+    await terminate();
+    expect(allClearEmergency.mock.calls).toEqual([[expect.objectContaining({ overrideId: 'ovr_b' })]]);
+  });
+
+  it.each([true, false])('a group alert replaced by another (409): shown, asked again, and the next CLEAR ends that one (list readable: %s)', async (readable) => {
+    const NEW = { ...GYM, alertId: 'ovr_gym_2', type: 'LOCKDOWN' };
+    fetchActiveAlerts.mockResolvedValueOnce([GYM]);
+    if (readable) fetchActiveAlerts.mockResolvedValue([NEW]);
+    else fetchActiveAlerts.mockRejectedValue(new Error('503'));
+    allClearEmergency
+      .mockResolvedValueOnce({
+        success: false, error: 'All clear failed: 409', code: 'ALERT_CHANGED', currentAlertType: 'LOCKDOWN',
+        currentAlert: { alertId: 'ovr_gym_2', scopeId: 'g1', type: 'LOCKDOWN', isDrill: false },
+      })
+      .mockResolvedValue({ success: true });
+    await renderOverlay();
+    await screen.findByTestId('emergency-active-alerts');
+    typeClear();
+    await terminate();
+    expect(box()).toHaveValue('');
+    expect(screen.getByText(/Nothing was cleared: a newer alert is now active \(Lockdown\)/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('emergency-active-alerts')).toHaveTextContent('Lockdown'));
+    typeClear();
+    await terminate();
+    expect(allClearEmergency).toHaveBeenNthCalledWith(2, expect.objectContaining({ overrideId: 'ovr_gym_2', scopeType: 'group', scopeId: 'g1' }));
   });
 
   it('while the all-clear is on its way, the list losing that alert says nothing false', async () => {

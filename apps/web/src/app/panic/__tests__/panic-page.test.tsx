@@ -1076,6 +1076,69 @@ describe('6c — what happened to the alert this page sent (2026-12-26)', () => 
     expect(screen.getByText(/^All Clear$/i)).toBeInTheDocument();
   });
 
+  it('an answer to an older request than the last one applied is dropped', async () => {
+    await send();
+    const old = deferred<ActiveAlert[]>();
+    read = () => old.promise;
+    await poll();
+    read = async () => [SENT];
+    await poll();
+    await act(async () => old.resolve([]));
+    await flush();
+    expect(document.body).not.toHaveTextContent(/all clear/i);
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  });
+
+  it('a list with the alert in it takes back an "All Clear" still on the screen', async () => {
+    await send();
+    read = async () => [];
+    await poll();
+    expect(screen.getByText(/^All Clear$/i)).toBeInTheDocument();
+    read = async () => [SENT];
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await flush();
+    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(2600);
+    });
+    await flush();
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  });
+
+  it.each([true, false])('a group alert replaced by another (409): the sheet shows it, and the next hold ends that one (list readable: %s)', async (readable) => {
+    const NEW: ActiveAlert = { ...GYM, alertId: 'ovr_gym_2', type: 'LOCKDOWN' };
+    read = async () => [GYM];
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    allClearEmergency
+      .mockImplementationOnce(async () => {
+        read = async () => { if (!readable) throw new Error('/emergency/active failed: 503'); return [NEW]; };
+        return {
+          success: false, error: 'All clear failed: 409', code: 'ALERT_CHANGED', currentAlertType: 'LOCKDOWN',
+          currentAlert: { alertId: 'ovr_gym_2', scopeId: 'g1', type: 'LOCKDOWN', isDrill: false },
+        };
+      })
+      .mockResolvedValue({ success: true });
+    const holdToEnd = async () => {
+      fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      await flush(10);
+    };
+    await holdToEnd();
+    expect(screen.getByTestId('panic-alerts-sheet')).toHaveTextContent('A newer alert is now active (Lockdown), so nothing was cleared.');
+    await holdToEnd();
+    expect(allClearEmergency).toHaveBeenCalledTimes(2);
+    expect(allClearEmergency.mock.calls[1][0]).toMatchObject({ overrideId: 'ovr_gym_2', scopeType: 'group', scopeId: 'g1' });
+  });
+
   it('it ended while another alert is on: says that, back to the panel, never "All Clear"', async () => {
     await send();
     read = async () => [GYM];
