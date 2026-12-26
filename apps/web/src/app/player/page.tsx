@@ -13429,8 +13429,8 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
     hint: !bootMounted
       ? null
       : isAndroidWebView()
-        ? 'Press Back, choose Exit to launcher, then open Wi-Fi settings.'
-        : "Check this device's Wi-Fi or network cable.",
+        ? tSplash('netCardHintApp')
+        : tSplash('netCardHintDevice'),
     // The Back menu owns the remote while it is open; when it closes, focus is
     // parked back on the card's button.
     parkFocus: !playbackStopped,
@@ -13508,7 +13508,9 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               {remainSec > 0 ? tSplash('retryIn', { seconds: remainSec }) : tSplash('retryingNow')}
             </div>
           )}
-          {reconnectKind(connectivity.reason) === 'unreachable' && connectivity.reason && (
+          {/* A timeout or an aborted request adds nothing to the line above it and
+              reads as a fault ("signal is aborted without reason"): left out. */}
+          {reconnectKind(connectivity.reason) === 'unreachable' && connectivity.reason && !/abort|timed? ?out/i.test(connectivity.reason) && (
             <div className="text-[10px] font-mono text-slate-500 mt-0.5 truncate" data-edu-reconnect-detail="">
               {connectivity.reason}
             </div>
@@ -13550,7 +13552,7 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
             }}
             className="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white"
           >
-            Reset
+            {tSplash('reset')}
           </button>
         </div>
       </div>
