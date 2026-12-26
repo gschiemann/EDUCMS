@@ -1,7 +1,7 @@
 ---
 title: Iniciar sesión, claves de acceso y verificación en dos pasos
 category: IT & Security
-updated: 2026-10-26
+updated: 2026-12-25
 excerpt: Su primer inicio de sesión, las claves de acceso en Mac, iPhone o PC con Windows, las apps de autenticación y los códigos de respaldo, cómo entrar desde un dispositivo nuevo y qué hacer si no puede entrar.
 ---
 
@@ -21,7 +21,17 @@ Si este dispositivo ya tiene una clave de acceso para su cuenta, pulse **Iniciar
 
 ## Su primer inicio de sesión
 
-Cómo empieza depende de cómo lo agregó su administrador (administradores: vean [Invitar al personal y asignar roles](/help/invite-users)).
+Cómo empieza depende de cómo se le agregó (administradores: vean [Invitar al personal y asignar roles](/help/invite-users)).
+
+### Con el enlace de configuración que le envió VenueOS
+
+La primera persona de una organización nueva recibe por correo un enlace de configuración de VenueOS. Ábralo: la página dice **Te damos la bienvenida a VenueOS**. Pulse **Empezar** y VenueOS muestra **Termina de configurar tu cuenta**:
+
+1. Escriba su dirección en **Tu correo de trabajo**, repítala y elija una **Contraseña nueva** de al menos 8 caracteres.
+2. Pulse **Guardar y continuar**. Si VenueOS le pide un código, escriba el que acaba de enviar a esa dirección.
+3. Configure la verificación en dos pasos con una app de autenticación o una clave de acceso (vea **Verificación en dos pasos** más abajo) y guarde sus códigos de respaldo.
+
+El enlace funciona una sola vez y vence a los 7 días. Haga todos los pasos de una vez, porque al pulsar **Empezar** el enlace queda usado. Si deja de funcionar antes de que termine, escriba a support@venue-os.app para pedir uno nuevo.
 
 ### Con una invitación por correo
 

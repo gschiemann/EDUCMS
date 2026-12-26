@@ -1,7 +1,7 @@
 ---
 title: Transmisiones de emergencia y SOS del personal
 category: Emergency System
-updated: 2026-12-24
+updated: 2026-12-25
 excerpt: Ponga un mensaje urgente encima de lo que muestran sus pantallas — texto, o imágenes, video y sonido — y vea quién puede enviarlo y finalizarlo, qué muestran las pantallas y qué guarda el registro de auditoría.
 ---
 
@@ -97,7 +97,7 @@ Una alerta completa (Confinamiento, Evacuación y las demás) termina de otra fo
 
 ## Siempre real: practique con un simulacro
 
-La página de transmisión no tiene el interruptor **REAL | SIMULACRO**: cada transmisión es real y las pantallas nunca la marcan como simulacro, así que no la use para practicar. Para ensayar, inicie un simulacro desde el botón **Emergencia** de la barra superior o desde `/panic`: cambie el interruptor a **SIMULACRO** (empieza en **REAL** cada vez que se abre) y las pantallas mostrarán su contenido de simulacro con un aviso de SIMULACRO.
+La página de transmisión no tiene el interruptor **REAL | SIMULACRO**: cada transmisión es real y las pantallas nunca la marcan como simulacro, así que no la use para practicar. Para ensayar, inicie un simulacro desde el botón **Emergencia**, en la parte inferior del menú izquierdo, o desde `/panic`: cambie el interruptor a **SIMULACRO** (empieza en **REAL** cada vez que se abre) y las pantallas mostrarán su contenido de simulacro con un aviso de SIMULACRO.
 
 ## Quién puede enviar
 

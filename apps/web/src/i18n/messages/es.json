@@ -3132,7 +3132,7 @@
         "content": "Contenido",
         "picture": "Imagen",
         "value": {
-          "online": "Conectándose",
+          "online": "Conectada",
           "checking": "Comprobando",
           "offlineSince": "Sin respuesta desde hace {ago}",
           "offline": "No se conecta",
@@ -4599,6 +4599,8 @@
     "conflictResolution": "Resolución de conflictos",
     "conflictReplace": "Elimina el contenido ya programado en este equipo.",
     "conflictAppend": "Se reproducirá en secuencia junto con las listas ya programadas.",
+    "conflictReplaceAll": "Reemplazar todo",
+    "conflictCombine": "Añadir (combinar)",
     "mutePlayback": "Silenciar reproducción",
     "saving": "Guardando…",
     "save": "Guardar",
@@ -5362,6 +5364,7 @@
     "changePlan": "Cambiar de plan",
     "plans": "Planes",
     "pricingFooter": "Precio por pantalla: tu factura mensual depende de la cantidad de pantallas que tengas. El pago y la gestión de facturación se realizan de forma segura con Stripe; el número de tarjeta nunca pasa por VenueOS. ¿Preguntas?",
+    "offlineFooter": "¿Preguntas sobre tu plan o una factura?",
     "perMonth": "/ mes",
     "screensTimesPrice": "· {count, plural, one {# pantalla} other {# pantallas}} × {price}",
     "noChargeFreePilot": "Sin cargo: estás en la prueba gratuita.",
@@ -6016,6 +6019,8 @@
   "toastBindings": {
     "title": "Productos de Toast en esta pantalla",
     "intro": "Los nombres, precios y fotos vienen de Toast. Toast no informa los artículos agotados: márcalos como agotados en Menú. Elige un producto de Toast para mantener un espacio vinculado aunque cambie de nombre.",
+    "titleNotConnected": "Productos del menú en esta pantalla",
+    "introNotConnected": "Tú escribes estos productos. Si usas Toast, conéctalo para traer nombres, precios y fotos.",
     "connect": "Conecta Toast para cargar tus productos →",
     "connectionLabel": "Conexión de Toast",
     "chooseConnection": "Elige una conexión",
@@ -6948,6 +6953,7 @@
       "paidYear": "Pagado: 12 meses",
       "renewYear": "Renovar 12 meses",
       "paidYearNone": "Aún sin pagar.",
+      "renewalNotPaid": "Fecha de renovación: {date}. Aún sin marcar como pagado.",
       "paidThrough": "Pagado hasta el {date}.",
       "paidEnded": "Terminó el {date}. Las pantallas siguen funcionando; no se pueden vincular pantallas nuevas.",
       "paidYearInvoice": "Paga la factura",
@@ -8226,7 +8232,7 @@
         },
         "billing": {
           "name": "Facturación",
-          "description": "Facturas, órdenes de compra, cambios de plan y cancelaciones."
+          "description": "Facturas, órdenes de compra y renovaciones."
         },
         "itSecurity": {
           "name": "TI y seguridad",

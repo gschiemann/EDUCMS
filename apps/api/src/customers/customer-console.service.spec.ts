@@ -243,6 +243,46 @@ describe('CustomerConsoleService.markPaidYear', () => {
     expect(gate.invalidate).toHaveBeenCalled();
   });
 
+  it('the customer view tells a typed renewal date from a paid term', async () => {
+    const { svc, db } = setup();
+    Object.assign(lic(db), { renewalDate: new Date('2027-12-25T00:00:00Z'), expiresAt: null });
+    expect((await svc.detail(ORG_A)).license).toMatchObject({ contractRenewalDate: '2027-12-25T00:00:00.000Z', expiresAt: null });
+    await svc.markPaidYear(ORG_A, { currentRenewalDate: '2027-12-25T00:00:00.000Z' }, SUPER, now);
+    expect((await svc.detail(ORG_A)).license).toMatchObject({ contractRenewalDate: '2027-12-24T18:00:00.000Z', expiresAt: '2027-12-24T18:00:00.000Z' });
+  });
+
+  it('a renewal date that was only typed is not a paid term: the first payment gives 12 months from today', async () => {
+    const { svc, db } = setup();
+    for (const typed of ['2027-12-25T00:00:00.000Z', '2026-06-01T00:00:00.000Z']) {
+      Object.assign(lic(db), { renewalDate: new Date(typed), expiresAt: null });
+      expect(await svc.markPaidYear(ORG_A, { currentRenewalDate: typed, currentExpiresAt: null }, SUPER, now)).toMatchObject({
+        termStart: '2026-12-24T18:00:00.000Z', termEnd: '2027-12-24T18:00:00.000Z',
+      });
+      expect(lic(db).renewalDate).toEqual(lic(db).expiresAt);
+    }
+  });
+
+  it('a paid term is extended from its end, whatever the renewal date says', async () => {
+    const { svc, db } = setup();
+    const end = new Date('2027-02-01T00:00:00Z');
+    const renewal = new Date('2027-09-01T00:00:00Z');
+    Object.assign(lic(db), { renewalDate: renewal, expiresAt: end });
+    expect(await svc.markPaidYear(ORG_A, { currentRenewalDate: renewal.toISOString(), currentExpiresAt: end.toISOString() }, SUPER, now)).toMatchObject({
+      termStart: '2027-02-01T00:00:00.000Z', termEnd: '2028-02-01T00:00:00.000Z',
+    });
+  });
+
+  it('refuses when the renewal date or the end date changed under the page', async () => {
+    const { svc, db } = setup();
+    const end = new Date('2027-02-01T00:00:00Z');
+    Object.assign(lic(db), { renewalDate: end, expiresAt: end });
+    const changed = { status: 409, code: 'CUSTOMER_TERM_CHANGED' };
+    expect(await code(svc.markPaidYear(ORG_A, { currentRenewalDate: '2027-03-01T00:00:00.000Z', currentExpiresAt: end.toISOString() }, SUPER, now))).toEqual(changed);
+    expect(await code(svc.markPaidYear(ORG_A, { currentRenewalDate: end.toISOString(), currentExpiresAt: null }, SUPER, now))).toEqual(changed);
+    expect(lic(db).expiresAt).toEqual(end);
+    expect(db.s.audit).toHaveLength(0);
+  });
+
   it('renewing early adds the year to the end; renewing after it lapsed starts today', async () => {
     const { svc, db } = setup();
     const end = new Date('2027-02-01T00:00:00Z');
@@ -337,6 +377,16 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
     expect(JSON.parse(audit.details).license.after).toMatchObject({ seatLimit: 40, billingMode: 'PURCHASE_ORDER' });
     expect(sampleData.seedForNewTenant).toHaveBeenCalledWith(out.id, owner.id, 'K12');
     expect(starterBoard.seedForNewTenant).toHaveBeenCalledWith(out.id, owner.id, 'K12', 'Riverside Unified');
+  });
+
+  it.each([
+    ['Taquería La Paloma', /^taqueria-la-paloma$/],
+    ['Señor', /^senor$/],
+    ['Café Crème', /^cafe-creme$/],
+    ['海港办公室', /^organization-[0-9a-f]{8}$/],
+  ])('gives "%s" a readable account URL', async (name, slug) => {
+    const { svc } = setup();
+    expect((await svc.createCustomer({ ...body, name }, SUPER)).slug).toMatch(slug);
   });
 
   it('prebrands a new unclaimed customer with only a logo and audits the saved URL', async () => {

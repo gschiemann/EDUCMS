@@ -63,6 +63,17 @@ describe('guide copy that must stay true', () => {
     expect(page).not.toMatch(/People &amp; access|People & access/);
   });
 
+  it('names the buttons and wizard steps the Playlists and Emergency pages show today', () => {
+    expect(page).not.toMatch(/Schedule to Screen|Add to\s+Playlist|Add assets|on\/off toggle|\+ New Playlist/);
+    const wizard = fs.readFileSync(path.resolve(__dirname, '../../../../components/playlists/PlaylistCreateWizard.tsx'), 'utf8');
+    for (const label of ['Name & type', 'Pick content', 'Pick screens', 'Publishing', 'Review', 'Activate immediately', 'Schedule a window', 'Create Playlist', 'From Template']) {
+      expect(wizard).toContain(label);
+      expect(page).toContain(label);
+    }
+    expect(page).toMatch(/Turn on emergency\s+alerts/);
+    expect(page).not.toMatch(/button in the top bar/);
+  });
+
   it('does not tell a reader their login is in a welcome email', () => {
     expect(page).not.toMatch(/admin login from the welcome email/);
   });

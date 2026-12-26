@@ -5,7 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AppRole, Prisma } from '@cms/database';
-import { isReservedTenantSlug } from '@cms/api-types';
+import { isReservedTenantSlug, slugFromName } from '@cms/api-types';
+import { slugForNewTenant } from '../tenants/tenant-slug';
 import { isValidEmail } from '../common/is-valid-email';
 import { PrismaService } from '../prisma/prisma.service';
 import { withDbRetry } from '../prisma/with-db-retry';
@@ -31,7 +32,7 @@ import {
 import {
   INVOICE_STATUSES,
   parseCustomerLogoUrl,
-  slugify,
+  STARTER_EMAIL_DOMAIN,
 } from './customer-console.policy';
 
 function object(body: unknown): Record<string, unknown> {
@@ -216,6 +217,20 @@ export class CustomerBusinessService {
       id,
       { email: to },
     );
+    // The set-up account the link opens: the newest one, as `issueStarterLink`
+    // picks it. The name is a courtesy, so a failed read never holds the mail.
+    const owner = await this.prisma.client.user
+      .findFirst({
+        where: {
+          tenantId: id,
+          deletedAt: null,
+          mustSetupCredentials: true,
+          email: { endsWith: `@${STARTER_EMAIL_DOMAIN}` },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { firstName: true },
+      })
+      .catch(() => null);
     let emailDelivered = false;
     try {
       // A dedicated sender, so the stored email log holds the link with its token redacted.
@@ -224,6 +239,7 @@ export class CustomerBusinessService {
         orgName: org.name,
         claimUrl: link.url,
         expiresAt: link.expiresAt,
+        firstName: owner?.firstName ?? null,
       });
       emailDelivered = result === 'SENT' && this.email.isConfigured();
     } catch {
@@ -235,7 +251,8 @@ export class CustomerBusinessService {
   async createLocation(id: string, raw: unknown, actor: Principal) {
     const b = object(raw);
     const name = text(b.name, 120, true)!;
-    const slug = slugify(text(b.slug, 60) ?? name);
+    const typedSlug = text(b.slug, 60);
+    const slug = typedSlug ? slugFromName(typedSlug) : slugForNewTenant(name);
     if (!slug || isReservedTenantSlug(slug))
       throw new BadRequestException('Choose another location URL.');
     const parentId = b.parentId == null ? id : text(b.parentId, 100, true)!;

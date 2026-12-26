@@ -119,7 +119,7 @@ const en: SecurityPolicyText = {
   ],
   rulesTitle: 'Rules of engagement',
   rules: [
-    'Use your own trial account and your own data — never a live school or business.',
+    'Use only an account you are allowed to use, and your own data — never a live school or business.',
     "Do not access, change, delete or keep data that is not yours. If you reach someone else's data by accident, stop and tell us what you saw.",
     'Never trigger an emergency alert on a real deployment. Tell us how, and we will reproduce it ourselves in an isolated account.',
     'No denial of service, stress testing or spam.',
@@ -213,7 +213,7 @@ const es: SecurityPolicyText = {
   ],
   rulesTitle: 'Reglas de participación',
   rules: [
-    'Use su propia cuenta de prueba y sus propios datos — nunca una escuela o empresa real.',
+    'Use solo una cuenta que esté autorizado a usar y sus propios datos — nunca una escuela o empresa real.',
     'No acceda, cambie, borre ni guarde datos que no son suyos. Si llega por accidente a datos de otra persona, deténgase y díganos qué vio.',
     'Nunca active una alerta de emergencia en una instalación real. Díganos cómo y la reproduciremos nosotros en una cuenta aislada.',
     'Nada de denegación de servicio, pruebas de estrés ni spam.',
@@ -291,7 +291,7 @@ const zh: SecurityPolicyText = {
   ],
   rulesTitle: '测试规则',
   rules: [
-    '使用您自己的试用账户和自己的数据 —— 绝不针对真实的学校或企业。',
+    '仅使用您获准使用的账户和您自己的数据 —— 绝不针对真实的学校或企业。',
     '不要访问、修改、删除或保留不属于您的数据。如果意外接触到他人数据，请立即停止并告诉我们您看到了什么。',
     '绝不在真实部署上触发紧急警报。请告诉我们方法，我们会在隔离账户中自行复现。',
     '禁止拒绝服务、压力测试或发送垃圾信息。',

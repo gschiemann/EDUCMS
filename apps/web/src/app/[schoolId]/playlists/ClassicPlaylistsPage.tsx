@@ -1301,6 +1301,9 @@ export default function ClassicPlaylistsPage({
   const [schedMuted, setSchedMuted] = useState<boolean>(true);
 
   const selectedPlaylist = playlists?.find((p: any) => p.id === selectedId);
+  // A board fills the screen, so it has no rotation to join: it always replaces.
+  const isBoard = !!selectedPlaylist?.template;
+  const sheetMode = isBoard ? 'replace' : publishMode;
 
   // ── A playlist selected WITHOUT a click still needs its items ──────────
   //
@@ -1905,7 +1908,7 @@ export default function ClassicPlaylistsPage({
         timeStart: schedMode === 'scheduled' ? schedTimeStart : undefined,
         timeEnd: schedMode === 'scheduled' ? schedTimeEnd : undefined,
         priority: 0,
-        mode: publishMode,
+        mode: sheetMode,
         mutedOverride: schedMuted,
         isActive: activate,
         ...(replaceAlwaysOn ? { replaceAlwaysOn: true } : {}),
@@ -1932,7 +1935,7 @@ export default function ClassicPlaylistsPage({
     // gone and schedTargets is cleared, so a cancel would have nothing to
     // return to. publishSubmitting is still false here, so an early return
     // cannot strand the button.
-    if (activate && publishMode !== 'append' && playlistId) {
+    if (activate && sheetMode !== 'append' && playlistId) {
       // Every target carries the same window and dates; read them from the
       // rule the publish will actually write.
       const probe = scheduleParamsFor(targets[0] ?? 'screen-');
@@ -3368,21 +3371,23 @@ export default function ClassicPlaylistsPage({
               {!editingScheduleId && (
                 <div className="mb-4">
                   <p className="block text-xs font-semibold text-slate-600 mb-1.5">{t('playlistsPage.conflictResolution')}</p>
-                  <div className="flex bg-slate-100 rounded-lg p-0.5">
-                    <button
-                      onClick={() => setPublishMode('replace')}
-                      className={`flex-1 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${publishMode === 'replace' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
-                    >
-                      Replace All
-                    </button>
-                    <button
-                      onClick={() => setPublishMode('append')}
-                      className={`flex-1 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${publishMode === 'append' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
-                    >
-                      Append (Combine)
-                    </button>
-                  </div>
-                  {publishMode === 'replace' ? (
+                  {!isBoard && (
+                    <div className="flex bg-slate-100 rounded-lg p-0.5">
+                      <button
+                        onClick={() => setPublishMode('replace')}
+                        className={`flex-1 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${publishMode === 'replace' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
+                      >
+                        {t('playlistsPage.conflictReplaceAll')}
+                      </button>
+                      <button
+                        onClick={() => setPublishMode('append')}
+                        className={`flex-1 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${publishMode === 'append' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
+                      >
+                        {t('playlistsPage.conflictCombine')}
+                      </button>
+                    </div>
+                  )}
+                  {sheetMode === 'replace' ? (
                     <p className="text-[10px] text-amber-600 mt-1.5 leading-tight">{t('playlistsPage.conflictReplace')}</p>
                   ) : (
                     <p className="text-[10px] text-sky-600 mt-1.5 leading-tight">{t('playlistsPage.conflictAppend')}</p>

@@ -1,7 +1,7 @@
 ---
 title: Industries — the right VenueOS for your business
 category: Getting Started
-updated: 2026-07-21
+updated: 2026-12-25
 excerpt: Schools, restaurants, gyms, retail, offices, bars and more — your industry shapes the templates, categories, and safety defaults you see.
 ---
 
@@ -18,13 +18,13 @@ VenueOS speaks your language. A school sees hallway and cafeteria boards; a rest
 
 ## Picking your industry
 
-It is set when your workspace is created — by you at sign-up, or by us when we set the workspace up for you. Not the right fit? Everything is changeable.
+We set it when we create your workspace. Not the right fit? You can change it.
 
 ## Switching later
 
-1. Open **Settings**.
-2. Find **Industry** and click **Switch**.
-3. Pick the new one — it applies immediately: gallery, categories, and defaults follow on the spot.
+1. Open **Settings → Organization** and find **Industry**.
+2. Pick the new one and click **Change industry**.
+3. The page reloads and the change applies: gallery, categories, and defaults follow on the spot.
 
 Your custom templates, screens, playlists, and schedules are never touched by a switch — only the ready-made catalog and defaults change.
 

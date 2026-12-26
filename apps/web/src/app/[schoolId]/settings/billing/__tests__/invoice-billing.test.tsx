@@ -4,7 +4,7 @@
  * unchanged. The REAL page over a fake API.
  */
 import React from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const TIERS = [
@@ -12,12 +12,18 @@ const TIERS = [
   { id: 'ANNUAL', name: 'Annual', blurb: '', monthlyPriceCents: null, annualPriceCents: 24000, features: [], recommended: true },
 ];
 let account: any = null;
+let accountGate: Promise<void> | null = null;
+let monthlyPriceCents: number | null = 2000;
 const apiFetch = jest.fn(async (path: string) => {
-  if (path === '/license/current') return { tier: 'ANNUAL', seatLimit: 10, seatsUsed: 3, status: 'ACTIVE', isPilot: false };
+  if (path === '/license/current') return { tier: 'ANNUAL', seatLimit: 10, seatsUsed: 3, status: 'ACTIVE', isPilot: false, monthlyPriceCents };
   if (path === '/license/tiers') return TIERS;
   if (path === '/billing/invoices') return { stripeEnabled: true, invoices: [] };
   if (path === '/billing/status') return { stripeEnabled: true };
-  if (path === '/billing/account') return account;
+  if (path === '/billing/account') {
+    if (accountGate) await accountGate;
+    if (account instanceof Error) throw account;
+    return account;
+  }
   if (path === '/ai/allowance') return null;
   throw new Error(`fake API: unexpected GET ${path}`);
 });
@@ -27,7 +33,7 @@ jest.mock('@/hooks/use-api', () => {
   return { ...actual, useTenant: () => ({ data: { name: 'Acme' } }) };
 });
 jest.mock('@/components/settings/shell/SettingsPageFrame', () => ({
-  SettingsPageFrame: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SettingsPageFrame: ({ children, context, searchItems }: { children: React.ReactNode; context?: React.ReactNode; searchItems?: Array<{ label: string; anchor?: string }> }) => <div data-testid="frame" data-search={JSON.stringify(searchItems)}><aside data-testid="rail">{context}</aside>{children}</div>,
 }));
 jest.mock('next/navigation', () => ({ useParams: () => ({ schoolId: 'acme' }) }));
 jest.mock('@/components/ui/app-dialog', () => ({ appAlert: jest.fn() }));
@@ -38,7 +44,11 @@ function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={qc}><BillingPage /></QueryClientProvider>);
 }
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  monthlyPriceCents = 2000;
+  accountGate = null;
+});
 
 it('INVOICE: says billed by invoice, shows PO + ARC invoices, and offers no card checkout', async () => {
   account = {
@@ -56,10 +66,104 @@ it('INVOICE: says billed by invoice, shows PO + ARC invoices, and offers no card
   expect(screen.queryByText('Manage billing')).toBeNull();
 });
 
+it('INVOICE: the renewal, issued and due dates are the calendar days that were entered, west of Greenwich too', async () => {
+  const real = Date.prototype.toLocaleDateString;
+  // A browser on Pacific time: any call that names no zone gets it.
+  const spy = jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, l?: any, o?: any) {
+    return real.call(this, l, { timeZone: 'America/Los_Angeles', ...o });
+  });
+  try {
+    account = {
+      billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: '2027-12-25T00:00:00.000Z',
+      invoices: [{ number: 'INV-1', amountCents: 48000, currency: 'usd', sentAt: '2026-12-25T00:00:00.000Z', dueAt: '2027-01-24T00:00:00.000Z', paidAt: null, status: 'SENT', overdue: false }],
+    };
+    renderPage();
+    const box = await screen.findByTestId('offline-billing');
+    expect(within(box).getByText('Dec 25, 2027')).toBeInTheDocument();
+    expect(within(box).getByText('Dec 25, 2026')).toBeInTheDocument();
+    expect(within(box).getByText('Jan 24, 2027')).toBeInTheDocument();
+    expect(within(box).getByTestId('account-invoice-cards')).toHaveTextContent('Dec 25, 2026 · Due Jan 24, 2027');
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it('INVOICE: one renewal date everywhere, the price per screen, and no monthly spend or card wording', async () => {
+  account = {
+    billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: '2027-12-25T00:00:00.000Z', invoices: [],
+  };
+  const { container } = renderPage();
+  await screen.findByTestId('offline-billing');
+  await screen.findByText('$20.00');
+  expect(container).toHaveTextContent('$20.00 / screen / month');
+  // The account box, the plan card and the rail say the same thing.
+  expect(screen.getAllByText('Dec 25, 2027')).toHaveLength(3);
+  expect(within(screen.getByTestId('rail')).getByText('Dec 25, 2027')).toBeInTheDocument();
+  expect(container).not.toHaveTextContent(/This month|No billing date|Next invoice|Payment service|Stripe|monthly bill|customer portal/i);
+  expect(container).toHaveTextContent('Questions about your plan or an invoice?');
+});
+
+it('INVOICE: nothing about cards or Stripe while the account answer is on its way', async () => {
+  let open = () => {};
+  accountGate = new Promise<void>((resolve) => { open = resolve; });
+  account = { billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: '2027-12-25T00:00:00.000Z', invoices: [] };
+  const { container } = renderPage();
+  // Everything else has answered: the seats in the rail come from the license.
+  await waitFor(() => expect(screen.getByTestId('rail')).toHaveTextContent('3 / 10'));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  const cardWords = /Stripe|This month|Next invoice|Payment service|Choose (Monthly|Annual)|Manage billing|monthly bill|\$/i;
+  expect(container).not.toHaveTextContent(cardWords);
+  // A link to the plans section still has its target while it loads.
+  expect(document.getElementById('bill-plans')).not.toBeNull();
+  await act(async () => { open(); });
+  await screen.findByTestId('offline-billing');
+  expect(document.getElementById('bill-plans')).toBeNull();
+});
+
+it('a failed account request: the page is the card version, as before', async () => {
+  account = new Error('unavailable');
+  renderPage();
+  expect(await screen.findByText('Choose Monthly')).toBeInTheDocument();
+  expect(screen.getByText('This month')).toBeInTheDocument();
+});
+
+it.each([null, 0])('INVOICE with no price set (%s): no price line at all', async (price) => {
+  monthlyPriceCents = price;
+  account = { billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: null, invoices: [] };
+  const { container } = renderPage();
+  await screen.findByTestId('offline-billing');
+  await screen.findByText('Screens in use');
+  expect(container).not.toHaveTextContent(/\$|\/ month|No charge|free trial/i);
+});
+
+it('INVOICE without a renewal date: no empty renewal line', async () => {
+  account = { billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: null, invoices: [] };
+  const { container } = renderPage();
+  await screen.findByText('$20.00');
+  await screen.findByTestId('offline-billing');
+  expect(container).not.toHaveTextContent(/Renews|No billing date/);
+});
+
+it('settings search: "Invoices" lands on the invoice list, and is not offered to a complimentary customer', async () => {
+  const anchors = () => (JSON.parse(screen.getByTestId('frame').getAttribute('data-search')!) as Array<{ anchor: string }>).map((i) => i.anchor);
+  account = { billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: null, invoices: [] };
+  renderPage();
+  const box = await screen.findByTestId('offline-billing');
+  expect(anchors()).toContain('bill-invoices');
+  expect(box.querySelector('#bill-invoices')).toHaveTextContent('No invoices yet.');
+  cleanup();
+  account = { billingMode: 'COMP', cardCheckout: false, invoiceBilled: false, comp: true, poNumber: null, renewalDate: null, invoices: [] };
+  renderPage();
+  await screen.findByText('Complimentary account');
+  expect(anchors()).not.toContain('bill-invoices');
+});
+
 it('COMP: complimentary, no checkout', async () => {
   account = { billingMode: 'COMP', cardCheckout: false, invoiceBilled: false, comp: true, poNumber: null, renewalDate: null, invoices: [] };
   renderPage();
   expect(await screen.findByText('Complimentary account')).toBeInTheDocument();
+  await screen.findByText('Screens in use');
+  expect(document.body).not.toHaveTextContent(/\$20\.00|free trial|Stripe/i);
   expect(screen.queryByText(/Choose Monthly|Choose Annual/)).toBeNull();
 });
 
@@ -68,4 +172,8 @@ it('CARD: the existing Stripe checkout is still offered', async () => {
   renderPage();
   expect(await screen.findByText('Choose Monthly')).toBeInTheDocument();
   expect(screen.queryByTestId('offline-billing')).toBeNull();
+  expect(await screen.findByText('This month')).toBeInTheDocument();
+  expect(screen.getByText('$60.00', { selector: 'strong' })).toBeInTheDocument();
+  expect(within(screen.getByTestId('rail')).getByText('Payment service')).toBeInTheDocument();
+  expect(screen.getByText(/handled securely by Stripe/)).toBeInTheDocument();
 });

@@ -96,7 +96,11 @@ export function useSuspendCustomer(id: string) {
 export function useMarkPaidYear(id: string) {
   return useCustomerMutation(
     id,
-    (body: { currentRenewalDate: string | null; invoiceId: string | null }) =>
+    (body: {
+      currentRenewalDate: string | null;
+      currentExpiresAt?: string | null;
+      invoiceId: string | null;
+    }) =>
       apiFetch<{ termStart: string; termEnd: string }>(
         `/super/customers/${id}/paid-year`,
         { method: "POST", body: JSON.stringify(body) },

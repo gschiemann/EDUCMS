@@ -16,6 +16,7 @@
  *                 by the owner's company, ARC — no card) | COMP (free).
  */
 
+import { slugFromName } from '@cms/api-types';
 import { trimEndOf } from '../common/linear-text';
 
 export const BILLING_MODES = ['CARD', 'INVOICE', 'PURCHASE_ORDER', 'COMP'] as const;
@@ -356,16 +357,6 @@ export function parseCustomerLogoUrl(value: unknown): string | null {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
-export function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-/, '')
-    .replace(/-$/, '')
-    .slice(0, 60);
-}
-
 export function parseCreateCustomer(body: unknown, isVertical: (v: string) => boolean): CreateCustomerInput {
   if (!body || typeof body !== 'object') throw new PolicyError('CUSTOMER_BODY_REQUIRED', 'A request body is required.');
   const b = body as Record<string, unknown>;
@@ -374,7 +365,7 @@ export function parseCreateCustomer(body: unknown, isVertical: (v: string) => bo
   const vertical = typeof b.vertical === 'string' ? b.vertical.toUpperCase() : '';
   if (!isVertical(vertical)) throw new PolicyError('CUSTOMER_VERTICAL_INVALID', 'Choose an industry.');
   const slugRaw = optionalText(b.slug, 'slug', 60);
-  const slug = slugRaw ? slugify(slugRaw) : undefined;
+  const slug = slugRaw ? slugFromName(slugRaw) : undefined;
   if (slugRaw && !slug) throw new PolicyError('CUSTOMER_SLUG_INVALID', 'The account URL needs letters or numbers.');
   const seatLimit = intIn(b.seatLimit, 'seatLimit', 0, MAX_SEATS, 'CUSTOMER_SEAT_LIMIT_INVALID');
   const billingMode = b.billingMode === undefined ? 'INVOICE' : b.billingMode;
@@ -502,6 +493,8 @@ export function paidTerm(currentEnd: Date | null, now: Date): { start: Date; end
 export interface PaidYearInput {
   /** The renewal date on the owner's screen. A second click, or a stale tab, no longer matches and is refused. */
   currentRenewalDate: Date | null;
+  /** The end of the paid term on the owner's screen, checked the same way. Undefined from an older page. */
+  currentExpiresAt?: Date | null;
   /** The invoice this payment settles, when there is one. */
   invoiceId: string | null;
 }
@@ -513,7 +506,8 @@ export function parsePaidYear(body: unknown): PaidYearInput {
   if (currentRenewalDate === undefined) {
     throw new PolicyError('CUSTOMER_TERM_REQUIRED', 'currentRenewalDate is required (null when there is none).');
   }
-  return { currentRenewalDate, invoiceId: optionalText(b.invoiceId, 'invoiceId', 60) ?? null };
+  const currentExpiresAt = optionalDate(b.currentExpiresAt, 'currentExpiresAt');
+  return { currentRenewalDate, currentExpiresAt, invoiceId: optionalText(b.invoiceId, 'invoiceId', 60) ?? null };
 }
 
 /** Marking an invoice PAID without a paid date stamps today; any other status clears a stale paid date. */

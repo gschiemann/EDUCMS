@@ -108,6 +108,7 @@ import { createStaleDropState, planStaleDropRecovery, relearnServerClockOffset }
 //     AUTH_FAIL actually reaches the SSE/HTTP fallback ladder.
 import { renewalDecision, mayAttemptRecovery, RECOVERY_ATTEMPT_COOLDOWN_MS } from './deviceCredential';
 import { createManifestGate } from './manifestGate';
+import { loneAppendBoard } from './appendBoard';
 import { createPairingLoop } from './pairingLoop';
 import { createWsAuthPolicy } from './wsAuthPolicy';
 import { superviseWs, TICK_MS as WS_SUPERVISOR_TICK_MS } from './wsSupervisor';
@@ -8531,7 +8532,10 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
         //             right now;
         //   appends = every append-mode playlist whose window is open.
         // The winner decides template-vs-media; appends contribute items
-        // only. Window math lives in scheduleWindow.ts (deep-audit
+        // only. One exception (2026-12-25, appendBoard.ts): with no winner
+        // and no append item to play, an append-mode BOARD that is open takes
+        // the screen - it used to be dropped, and the screen stayed black for
+        // its whole window. Window math lives in scheduleWindow.ts (deep-audit
         // B-P0-2/B-P0-3): wrap-aware (22:00–06:00 works), start-day-owns-
         // the-wrap dow semantics, unit-tested per shape — because this
         // selection is the FIRST time playlist windows have ever been
@@ -8568,7 +8572,12 @@ function PlayerPage({ emergencyMonitor }: { emergencyMonitor: EmergencyPaintMoni
               (key) => fallbackHopelessIn(manifest.playlists, key));
           const winner = pick.winner;
           const appends = open.filter((pl: any) => pl?.schedule?.mode === 'append' && !pl.template);
-          templateWinner = winner?.template ? winner : null;
+          // A board published "combined" has no rotation to join. Alone in its
+          // window it is what was scheduled, so it takes the screen instead of
+          // leaving it black (appendBoard.ts). An emergency manifest carries the
+          // alert's own content and is picked exactly as before.
+          const loneBoard = emergencyManifest ? null : loneAppendBoard(open, !!winner, combinedItemsFromSources(appends).length);
+          templateWinner = winner?.template ? winner : loneBoard;
           mediaSources = winner && !winner.template ? [winner, ...appends] : appends;
           if (!emergencyManifest && winner) {
             const winnerKey = fallbackKeyOf(winner);

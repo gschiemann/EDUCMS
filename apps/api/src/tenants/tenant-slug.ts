@@ -1,13 +1,25 @@
 import type { Prisma } from '@cms/database';
-import { isReservedTenantSlug } from '@cms/api-types';
+import { randomBytes } from 'crypto';
+import { isReservedTenantSlug, slugFromName } from '@cms/api-types';
 
 export class TenantUrlClaimConflict extends Error {}
 
 export function organizationSlug(name: string, tenantId: string): string {
-  const base = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '');
+  const base = slugFromName(name);
   return base.length >= 2 && !isReservedTenantSlug(base)
     ? base : `organization-${tenantId.replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 8)}`;
+}
+
+/**
+ * The label for an organization or location that is about to be created, when
+ * nobody typed one. A name that yields no usable label (written in Chinese, for
+ * example) gets the same `organization-xxxxxxxx` form a rename gives it; there
+ * is no tenant id yet, so the ending is random. A reserved word is returned as
+ * it is: the caller answers it like a label that is already taken.
+ */
+export function slugForNewTenant(name: string): string {
+  const slug = slugFromName(name);
+  return slug.length >= 2 ? slug : `organization-${randomBytes(4).toString('hex')}`;
 }
 
 export async function availableOrganizationSlug(tx: Prisma.TransactionClient, name: string, tenantId: string) {

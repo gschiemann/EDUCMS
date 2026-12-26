@@ -1,7 +1,7 @@
 ---
 title: Security overview for IT teams
 category: IT & Security
-updated: 2026-10-22
+updated: 2026-12-25
 excerpt: How VenueOS is hosted, how sign-in and permissions work, how data and screens are protected, and where to send security questions.
 ---
 
@@ -18,7 +18,7 @@ VenueOS is a cloud service for digital signage and emergency alerts. Your staff 
 | Database and file storage | Accounts, settings and uploaded content | Supabase on Amazon Web Services, United States |
 | Screen player | Plays content on each display | Android app on the display or media player, or a web browser |
 
-All customer data is stored in the **United States**. Our hosting providers each publish their own independent security audit reports. Card payments are taken on Stripe-hosted pages, so card numbers never reach VenueOS.
+All customer data is stored in the **United States**. Our hosting providers each publish their own independent security audit reports. VenueOS is paid by invoice: we take no card payments and hold no card numbers.
 
 Every provider that processes customer data, and when it does, is listed in [Annex B of our Data Processing Addendum](/dpa#subprocessors).
 

@@ -1,7 +1,7 @@
 ---
 title: Designing with AI
 category: AI Studio
-updated: 2026-10-26
+updated: 2026-12-25
 excerpt: Describe a board in a sentence and pick from AI drafts, write copy with the sparkle button, and generate images — plus how AI keys and limits work.
 ---
 
@@ -14,7 +14,7 @@ VenueOS has four AI features. This guide covers what each one does, where to fin
 | **Generate a board** | **Templates → Generate with AI** | Designs a complete, on-brand board from a sentence |
 | **Edit with words** | On the generated drafts | Changes a board from a plain-English instruction |
 | **Sparkle (writing help)** | Text fields in the template builder | Writes or rewrites copy in context |
-| **Generate image** | **Assets → Generate with AI** | Creates a custom image and saves it to your library |
+| **Generate image** | **Assets → Add asset → Generate image with AI** | Creates a custom image and saves it to your library |
 
 Only Admins and Super Admins can use Generate with AI on the Templates page. Nothing is ever published to a screen until you schedule it, so exploring is always safe.
 
@@ -41,7 +41,7 @@ Text fields in the template builder have a sparkle button that writes or rewrite
 
 ## Generate an image
 
-In **Assets**, click **Generate with AI**, describe the image, and choose square, landscape or portrait. The result is saved into your media library like any other upload, and your brand colors and voice are woven into the prompt. On the **VenueOS + AI** option, images run on VenueOS's AI, and the dialog shows **how many images you have left**. With your own key, images need an **OpenAI or Google** key — Anthropic keys can write text but cannot make images.
+In **Assets**, click **Add asset → Generate image with AI**, describe the image, and choose square, landscape or portrait. The result is saved into your media library like any other upload, and your brand colors and voice are woven into the prompt. On the **VenueOS + AI** option, images run on VenueOS's AI, and the dialog shows **how many images you have left**. With your own key, images need an **OpenAI or Google** key — Anthropic keys can write text but cannot make images.
 
 ## How AI keys and limits work
 

@@ -4599,6 +4599,8 @@
     "conflictResolution": "Conflict Resolution",
     "conflictReplace": "Removes existing content scheduled to this hardware.",
     "conflictAppend": "Will play sequentially alongside existing scheduled playlists.",
+    "conflictReplaceAll": "Replace All",
+    "conflictCombine": "Append (Combine)",
     "mutePlayback": "Mute Playback",
     "saving": "Saving…",
     "save": "Save",
@@ -5362,6 +5364,7 @@
     "changePlan": "Change plan",
     "plans": "Plans",
     "pricingFooter": "Per-screen pricing — your monthly bill follows the number of screens you have. Checkout and billing management are handled securely by Stripe; a card number never touches VenueOS. Questions?",
+    "offlineFooter": "Questions about your plan or an invoice?",
     "perMonth": "/ month",
     "screensTimesPrice": "· {count, plural, one {# screen} other {# screens}} × {price}",
     "noChargeFreePilot": "No charge — you're on the free trial.",
@@ -6016,6 +6019,8 @@
   "toastBindings": {
     "title": "Toast products on this screen",
     "intro": "Names, prices and photos come from Toast. Toast doesn't report sold-out items — 86 a dish in Menu. Pick a Toast product to keep a slot linked if it's renamed.",
+    "titleNotConnected": "Menu items on this screen",
+    "introNotConnected": "You fill in these items yourself. If you use Toast, connect it to bring in names, prices and photos.",
     "connect": "Connect Toast to load your products →",
     "connectionLabel": "Toast connection",
     "chooseConnection": "Choose a connection",
@@ -6948,6 +6953,7 @@
       "paidYear": "Paid – 12 months",
       "renewYear": "Renew 12 months",
       "paidYearNone": "Not paid yet.",
+      "renewalNotPaid": "Renewal date {date}. Not marked paid yet.",
       "paidThrough": "Paid through {date}.",
       "paidEnded": "Ended {date}. Screens keep playing; new screens cannot be paired.",
       "paidYearInvoice": "Pays invoice",
@@ -8226,7 +8232,7 @@
         },
         "billing": {
           "name": "Billing",
-          "description": "Invoices, POs, upgrading, canceling."
+          "description": "Invoices, purchase orders and renewals."
         },
         "itSecurity": {
           "name": "IT & Security",
