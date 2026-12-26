@@ -67,6 +67,7 @@ import { ProofDrawer, type ProofDrawerScreen } from './ProofDrawer';
 import { timeAgo, useFleetText } from './fleetText';
 import { computeUptime, type DisplayScheduleRow } from './uptime';
 import { UptimeCard } from './UptimeCard';
+import { addQuery } from '@/lib/add-query';
 import { FleetLiveSummary } from './FleetLiveSummary';
 import { LocationMapSurface, LocationMapFilters } from '@/components/screens/LocationMapSurface';
 // Type-only — erased at compile time, so the dashboard bundle still reaches
@@ -585,7 +586,7 @@ export function FleetCommandCenter({
   const playlistsHref = `/${fleet.root?.slug ?? ''}/playlists`;
   /** This location's screens page — single-location "view all" target. */
   const screensHref = `/${fleet.root?.slug ?? ''}/screens${singleLocation ? '' : `?scope=company${scopeIds.length === 0 ? '' : scopeIds.map((id) => `&location=${encodeURIComponent(id)}`).join('')}`}`;
-  const screenFilterHref = (filter: string) => `${screensHref}${singleLocation ? '?' : '&'}filter=${filter}`;
+  const screenFilterHref = (filter: string) => addQuery(screensHref, `filter=${filter}`);
   /**
    * "Push content" opens the CREATE WIZARD, not the index (2026-08-31
    * operator: "clicking push content should take you to play list and launch
