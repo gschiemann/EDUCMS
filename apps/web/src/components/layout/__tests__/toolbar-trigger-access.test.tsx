@@ -1,8 +1,9 @@
 /**
  * The phone header on a new school (2026-12-25): the administrator has the
- * alert trigger before anyone opened Emergency settings. The set-up link
- * stands beside it where the header has room, and alone only where alerts are
- * switched off. The real TopToolbar and the real rule.
+ * alert trigger before anyone opened Emergency settings. The header has one
+ * control in that slot: the set-up link shows only where the trigger does not
+ * (alerts switched off, nothing set up); the menu carries the link otherwise.
+ * The real TopToolbar and the real rule.
  */
 import { act, render, screen } from '@testing-library/react';
 
@@ -48,14 +49,8 @@ beforeEach(() => {
   });
 });
 
-it('a new school has the trigger, with the set-up link beside it', () => {
-  render(<TopToolbar />);
-  expect(trigger()).toBeInTheDocument();
-  expect(setup()).toHaveAttribute('href', '/school-1/settings/emergency');
-});
-
-it('the classic header has the trigger alone; its menu carries the link', () => {
-  mockShell = 'classic';
+it.each(['v1', 'classic'])('a new school has the trigger alone in the %s header; the menu carries the link', (shell) => {
+  mockShell = shell;
   render(<TopToolbar />);
   expect(trigger()).toBeInTheDocument();
   expect(setup()).toBeNull();
@@ -65,7 +60,7 @@ it('alerts switched off and nothing set up: the link alone', () => {
   mockTenant = { emergencyEnabledEffective: false };
   render(<TopToolbar />);
   expect(trigger()).toBeNull();
-  expect(setup()).toBeInTheDocument();
+  expect(setup()).toHaveAttribute('href', '/school-1/settings/emergency');
 });
 
 it('during an alert the header shows the alert, not the set-up link', () => {

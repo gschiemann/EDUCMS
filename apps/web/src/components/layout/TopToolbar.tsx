@@ -5,7 +5,7 @@ import { hasPanicAuthority } from '@/lib/emergency-capability';
 import { showsAlertSetup, showsAlertTrigger } from '@/lib/emergency-content';
 import { canSeeSettings } from '@/components/settings/shell/registry';
 import { fullName as userFullName, initials as userInitials } from '@/lib/user-display';
-import { ShieldAlert, SlidersHorizontal, LogOut, Menu, UserCog, Fingerprint, UserRound } from 'lucide-react';
+import { ShieldAlert, LogOut, Menu, UserCog, Fingerprint, UserRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { LanguageMenuRows } from './LanguageMenu';
 import Link from 'next/link';
@@ -36,7 +36,7 @@ export function TopToolbar() {
   const schoolId = params?.schoolId || '';
   // Mirror the Sidebar's gate: the trigger shows wherever alerts are on
   // (every type has standard wording, so an alert is delivered with no content
-  // set up); the "set up alerts" nudge shows until there is content.
+  // set up); the "set up alerts" nudge takes its place where they are not.
   const { data: tenantInfo } = useTenantStatus();
   // A practice drill is worded as one (launch QA U16). Reads what the page
   // already has — no query of its own.
@@ -54,9 +54,9 @@ export function TopToolbar() {
   // Which mobile shell this browser gets. `shellLoaded` gates every v1/classic
   // branch below so the header never paints one and swaps to the other.
   const { shell, loaded: shellLoaded } = useMobileShell();
-  // Beside the trigger only where the header has room: the classic phone
-  // header does not, and its menu (the Sidebar) carries the same link.
-  const showSetup = showsAlertSetup(tenantInfo, canSeeSettings(user?.role)) && (!showTrigger || (shellLoaded && shell === 'v1'));
+  // One control in this slot: the set-up link shows only when the trigger does
+  // not. The menu (the Sidebar) carries the link under the trigger.
+  const showSetup = showsAlertSetup(tenantInfo, canSeeSettings(user?.role)) && !showTrigger;
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -175,8 +175,8 @@ export function TopToolbar() {
                 • active   → pulsing "Emergency Active" status
                 • armed    → red trigger button → opens EmergencyTriggerModal
                             (the same typed-confirm modal the Sidebar uses)
-                • no content of its own → a "set up alerts" link beside the
-                            trigger (alone where alerts are switched off). */}
+                • alerts off, nothing set up → a "set up alerts" link in
+                            the trigger's place. */}
           {/* CAPABILITY, NOT ROLE (2026-09-01 — mobile design package §10:
               "Emergency discovery follows `canTriggerPanic`, not administrator
               role"). This was `<RoleGate allowedRoles={['admin']}>`, which hid
@@ -186,18 +186,7 @@ export function TopToolbar() {
               the phone's navigation refused to show them the way in. `mounted`
               gates the read so SSR and the first client paint agree. */}
           {mounted && hasPanicAuthority(user) && (
-            <div className="md:hidden flex items-center gap-2">
-              {!isEmergencyActive && showSetup && (
-                <Link
-                  href={`/${schoolId}/settings/emergency`}
-                  aria-label={t('emergency.setUpAria')}
-                  title={t('emergency.setUpTitle')}
-                  className="inline-flex items-center justify-center w-11 h-11 rounded-xl text-slate-500 hover:bg-slate-50 transition-colors"
-                >
-                  {/* Never the trigger's own icon: the two stand side by side. */}
-                  <SlidersHorizontal className="w-5 h-5" aria-hidden />
-                </Link>
-              )}
+            <div className="md:hidden">
               {isEmergencyActive ? (
                 // A DRILL says so (launch QA U16): indigo, "Drill in progress",
                 // never the red live pill. Wording only.
@@ -239,6 +228,15 @@ export function TopToolbar() {
                     <span className="hidden sm:inline">{t('emergency.trigger')}</span>
                   </button>
                 )
+              ) : showSetup ? (
+                <Link
+                  href={`/${schoolId}/settings/emergency`}
+                  aria-label={t('emergency.setUpAria')}
+                  title={t('emergency.setUpTitle')}
+                  className="inline-flex items-center justify-center w-11 h-11 rounded-xl text-rose-500 hover:bg-rose-50 transition-colors"
+                >
+                  <ShieldAlert className="w-5 h-5" aria-hidden />
+                </Link>
               ) : null}
             </div>
           )}

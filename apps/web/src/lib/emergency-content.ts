@@ -65,8 +65,9 @@ export function showsAlertTrigger(tenant: unknown, canSetUpAlerts: boolean): boo
 
 /**
  * The "Set up alerts" link: a nudge for someone who can act on it, while the
- * school has no content of its own. It stands beside the trigger, never in
- * its place (except where alerts are off, when it is the only one shown).
+ * school has no content of its own. The menu shows it under the trigger; the
+ * phone header, which has one control in that slot, shows it only where the
+ * trigger does not show (alerts are off).
  */
 export function showsAlertSetup(tenant: unknown, canSetUpAlerts: boolean): boolean {
   return canSetUpAlerts && !!tenant && !hasAlertContent(tenant);
