@@ -1,11 +1,14 @@
 import { HttpException } from '@nestjs/common';
 import { SuperLicenseController } from './super-license.controller';
+import { LicenseService } from './license.service';
+import { FakeDb } from '../customers/customer-console.fakedb-spec';
 
 /**
  * 2026-12-25 — the older plan buttons on /super ("Standard", "Enterprise",
  * "Comp seats") send a plan, a seat count, a billing method and a status. The
  * rest of the customer's license (paid-until date, price, notes, card period)
- * must read the same afterwards. A plan without an end date never ends.
+ * must read the same afterwards. "Comp seats" is the exception by meaning: free,
+ * with no end date, so it clears the dates and the price itself.
  */
 describe('POST /super/tenants/:id/license and /comp — only what was sent', () => {
   const PAID = {
@@ -49,11 +52,29 @@ describe('POST /super/tenants/:id/license and /comp — only what was sent', () 
     expect(JSON.parse(audit[0].details)).toEqual({ tier: 'STANDARD', seatLimit: 25, billingMode: 'INVOICE', status: 'ACTIVE' });
   });
 
-  it('"Comp seats" keeps the plan, the date, the price and the notes', async () => {
+  const FREE = { billingMode: 'COMP', status: 'ACTIVE', monthlyPriceCents: 0, currentPeriodStart: null, currentPeriodEnd: null, expiresAt: null };
+
+  it('"Comp seats" is free with no end date; the plan and the notes stay', async () => {
     const { ctrl, table, audit } = build(PAID);
     await ctrl.comp('t1', { seatLimit: 12 }, req);
-    expect(table.row).toEqual({ ...PAID, seatLimit: 12, billingMode: 'COMP', status: 'ACTIVE' });
+    expect(table.row).toEqual({ ...PAID, ...FREE, seatLimit: 12 });
     expect(audit).toHaveLength(1);
+    expect(JSON.parse(audit[0].details)).toEqual({ ...FREE, seatLimit: 12 });
+  });
+
+  it.each(['expiresAt', 'currentPeriodEnd'])('"Comp seats" on a plan whose %s has passed lets the customer pair screens again', async (field) => {
+    /** The check a new screen goes through, on the license as it is stored. */
+    const pair = (row: Record<string, unknown>) => {
+      const db = new FakeDb();
+      db.addTenant({ id: 't1', name: 'Ended' });
+      db.addLicense({ ...row, tenantId: 't1' });
+      return new LicenseService({ client: db.client } as any).assertSeatAvailable('t1');
+    };
+    const { ctrl, table } = build({ ...PAID, tier: 'STANDARD', status: 'ACTIVE', expiresAt: null, [field]: new Date('2026-01-01T00:00:00Z') });
+    await expect(pair(table.row!)).rejects.toMatchObject({ response: { code: 'LICENSE_EXPIRED' } });
+    await ctrl.comp('t1', { seatLimit: 12 }, req);
+    await expect(pair(table.row!)).resolves.toBeUndefined();
+    expect(table.row).toMatchObject({ tier: 'STANDARD', notes: PAID.notes });
   });
 
   it('a billing method or status that was not sent stays too', async () => {

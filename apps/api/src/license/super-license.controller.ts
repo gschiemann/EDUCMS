@@ -164,9 +164,10 @@ export class SuperLicenseController {
     return this.writeLicense(tenantId, body, { billingMode: 'COMP', status: 'ACTIVE' }, req);
   }
 
-  /** Convenience: comp N seats (most common SUPER_ADMIN action). On an existing
-   *  license the plan, price, dates and notes stay unless the body names them;
-   *  COMP billing is what makes it free. */
+  /** Convenience: comp N seats, free and with no end date (most common
+   *  SUPER_ADMIN action). The price and the three dates are part of what comp
+   *  means: a past date would keep the license expired whatever the billing
+   *  mode (license.service.ts). The plan and the notes stay unless named. */
   @Post('tenants/:tenantId/comp')
   async comp(
     @Param('tenantId') tenantId: string,
@@ -175,8 +176,11 @@ export class SuperLicenseController {
   ) {
     return this.writeLicense(
       tenantId,
-      { tier: body.tier, seatLimit: body.seatLimit, billingMode: 'COMP', status: 'ACTIVE', notes: body.notes },
-      { tier: 'PILOT', monthlyPriceCents: 0, notes: `Comp'd by SUPER_ADMIN at ${new Date().toISOString()}` },
+      {
+        tier: body.tier, seatLimit: body.seatLimit, billingMode: 'COMP', status: 'ACTIVE', monthlyPriceCents: 0,
+        currentPeriodStart: null, currentPeriodEnd: null, expiresAt: null, notes: body.notes,
+      },
+      { tier: 'PILOT', notes: `Comp'd by SUPER_ADMIN at ${new Date().toISOString()}` },
       req,
     );
   }

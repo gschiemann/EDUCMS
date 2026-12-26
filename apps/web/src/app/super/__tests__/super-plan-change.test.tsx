@@ -66,6 +66,26 @@ it('"Comp seats" does not name a plan change, and sends no plan', async () => {
   expect(comp.mock.calls[0][0]).toEqual({ tenantId: 't1', seatLimit: 25 });
 });
 
+const FREE = 'Free, with no end date. The price becomes 0. The plan and the notes stay.';
+it.each([
+  ['with a paid-until date', PAID.expiresAt, `${FREE} The paid-until date (Jul 1, 2027) is removed.`],
+  ['without one', null, FREE],
+])('"Comp seats" says it is free with no end date, %s', async (_name, expiresAt, sentence) => {
+  row = { ...PAID, tier: 'STANDARD', expiresAt };
+  press('Comp seats');
+  await waitFor(() => expect(comp).toHaveBeenCalled());
+  const lines = appConfirm.mock.calls[0][0].message.split('\n');
+  expect(lines[lines.length - 1]).toBe(sentence);
+  expect(lines.join()).not.toMatch(/stay as they are|card subscription/);
+});
+
+it.each(['Standard', 'Enterprise', 'Comp seats'])('%s on a card customer says the card subscription is not cancelled', async (name) => {
+  row = { ...PAID, tier: 'PILOT', billingMode: 'CARD' };
+  press(name);
+  await waitFor(() => expect(appConfirm).toHaveBeenCalled());
+  expect(appConfirm.mock.calls[0][0].message).toContain('This button does not cancel a card subscription.');
+});
+
 it.each(['Standard', 'Enterprise', 'Comp seats'])('%s: Cancel sends nothing', async (name) => {
   row = { ...PAID, tier: 'PILOT' };
   appConfirm.mockResolvedValueOnce(false);

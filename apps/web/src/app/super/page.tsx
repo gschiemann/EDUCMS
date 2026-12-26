@@ -169,7 +169,10 @@ export default function SuperPage() {
         ...change(tc('detail.billingMethod'), label('billing', t.billingMode), label('billing', next.billingMode)),
         ...change(tc('detail.licenseStatusLabel'), label('licenseStatus', t.status), label('licenseStatus', 'ACTIVE')),
         '',
-        tc('detail.planChangeKept', { date: formatDate(t.expiresAt, locale) }),
+        ...(t.billingMode === 'CARD' ? [tc('detail.cardNotCancelled')] : []),
+        next.billingMode === 'COMP'
+          ? [tc('detail.compEffect'), ...(t.expiresAt ? [tc('detail.compDateRemoved', { date: formatDate(t.expiresAt, locale) })] : [])].join(' ')
+          : tc('detail.planChangeKept', { date: formatDate(t.expiresAt, locale) }),
       ].join('\n'),
       confirmLabel: tc('detail.save'),
       tone: 'warn',

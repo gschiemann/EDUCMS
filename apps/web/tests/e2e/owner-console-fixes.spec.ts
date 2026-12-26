@@ -86,6 +86,10 @@ async function open(page: Page, locale = 'en') {
         id: 'c1', name: 'Lincoln High', slug: 'lincoln', vertical: 'K12', parentId: null, createdAt: '2026-09-01T00:00:00Z', tier: 'ANNUAL',
         status: 'PAST_DUE', billingMode: 'PURCHASE_ORDER', seatLimit: 40, seatsUsed: 4, atLimit: false, monthlyPriceCents: 2000,
         expiresAt: PAID_UNTIL, notes: 'On paper', screensOnline: 4,
+      }, {
+        id: 'c2', name: 'Beta Church', slug: 'beta', vertical: 'K12', parentId: null, createdAt: '2026-09-01T00:00:00Z', tier: 'STANDARD',
+        status: 'ACTIVE', billingMode: 'CARD', seatLimit: 10, seatsUsed: 2, atLimit: false, monthlyPriceCents: 2000,
+        expiresAt: '2026-11-15T00:00:00.000Z', notes: null, screensOnline: 2,
       }];
     }
     if (path === '/super/customers' && method === 'POST') body = { id: 'c9', slug: 'sample', starterLink: { url: 'https://example.invalid/claim-account/x', expiresAt: PAID_UNTIL } };
@@ -153,7 +157,7 @@ for (const locale of ['en', 'es', 'zh'] as const) {
     const writes = await open(page, locale);
     await page.goto('/super', { waitUntil: 'domcontentloaded' });
     await page.locator('summary').filter({ hasText: /Advanced platform tools|avanzadas|高级/ }).click({ timeout: 30_000 });
-    const standard = page.getByRole('button', { name: 'Standard', exact: true });
+    const standard = page.getByRole('row').filter({ hasText: 'Lincoln High' }).getByRole('button', { name: 'Standard', exact: true });
     const dialog = page.getByRole('dialog');
     await standard.click();
     await expect(dialog.locator('input')).toHaveValue('25');
@@ -182,6 +186,23 @@ for (const locale of ['en', 'es', 'zh'] as const) {
     // Nothing about the date, the price or the notes is sent.
     expect(Object.keys(writes[0].body).filter((k) => /price|expires|notes/i.test(k))).toEqual([]);
     expect(writes[0].body).toMatchObject({ tier: 'STANDARD', seatLimit: 25, billingMode: 'INVOICE' });
+  });
+}
+
+for (const [locale, free] of [['en', 'Free, with no end date'], ['es', 'Gratis, sin fecha de fin'], ['zh', '免费，无截止日期']] as const) {
+  test(`"Comp seats" (${locale}) says it is free with no end date, and that a card subscription goes on`, async ({ page, browserName }) => {
+    const writes = await open(page, locale);
+    await page.goto('/super', { waitUntil: 'domcontentloaded' });
+    await page.locator('summary').filter({ hasText: /Advanced platform tools|avanzadas|高级/ }).click({ timeout: 30_000 });
+    await page.getByRole('row').filter({ hasText: 'Beta Church' }).getByRole('button', { name: 'Comp seats' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('input').press('Enter');
+    await expect(dialog).toContainText(free);
+    await shot(page, `2-comp-${locale}`, browserName);
+    await expect(dialog).toContainText('2026');
+    await expect(dialog).toContainText(/does not cancel a card subscription|no cancela una suscripción|不会取消银行卡订阅/);
+    await dialog.getByRole('button').last().click();
+    await expect.poll(() => writes.map((w) => [w.path, w.body])).toEqual([['/super/tenants/c2/comp', { seatLimit: 10 }]]);
   });
 }
 
