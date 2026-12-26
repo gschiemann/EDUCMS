@@ -326,7 +326,20 @@ describe('EmergencyOverlay — review round 2', () => {
     expect(allClearEmergency.mock.calls[1][0]).not.toHaveProperty('isDrill');
   });
 
-  describe('a third alert, before anything is typed again: the message stops naming the second', () => {
+  describe('"a newer alert is now active" names the alert the next CLEAR ends', () => {
+    const MEDICAL = {
+      ...tenantAlert('ovr_group', 'MEDICAL'),
+      scopeType: 'group', scopeId: 'g1', targetName: 'Gym', clearScopeType: 'group', clearScopeId: 'g1',
+    };
+    const refusedWithTheList = async (before: unknown[], after: unknown[], answer: unknown) => {
+      fetchActiveAlerts.mockResolvedValueOnce(before).mockResolvedValue(after);
+      allClearEmergency.mockResolvedValueOnce(answer).mockResolvedValue({ success: true });
+      await renderOverlay();
+      const list = await screen.findByTestId('emergency-active-alerts');
+      if (before.length > 1) fireEvent.click(within(list).getAllByRole('button')[0]);
+      typeClear();
+      await terminate();
+    };
     const FIRE = tenantAlert('ovr_fire', 'EVACUATE');
     const refused = async () => {
       fetchActiveAlerts.mockRejectedValue(new Error('/emergency/active failed: 503'));
@@ -359,10 +372,55 @@ describe('EmergencyOverlay — review round 2', () => {
       expect(screen.queryByText(/\(Lockdown\)/)).toBeNull();
     });
 
+    it('the list moved on to a third one before the refusal for the second came back', async () => {
+      let answer!: (v: unknown) => void;
+      allClearEmergency.mockReturnValueOnce(new Promise((r) => { answer = r; })).mockResolvedValue({ success: true });
+      fetchActiveAlerts.mockResolvedValueOnce([HOLD]).mockResolvedValue([FIRE]);
+      await renderOverlay();
+      await screen.findByTestId('emergency-active-alerts');
+      typeClear();
+      await terminate();
+      await readAgain();
+      await waitFor(() => expect(screen.getByTestId('emergency-active-alerts')).toHaveTextContent(/Fire/));
+      await act(async () => { answer(LOCKDOWN_409); });
+      expect(await screen.findByText(/a newer alert is now active \(Fire \/ Evacuate\)/)).toBeInTheDocument();
+      typeClear();
+      await terminate();
+      expect(allClearEmergency.mock.calls[1][0]).toMatchObject({ overrideId: 'ovr_fire' });
+    });
+
+    it('a refusal without the id of the newer one (an older server): the list names it, and the one after it', async () => {
+      await refusedWithTheList([HOLD], [LOCKDOWN], { ...LOCKDOWN_409, currentAlert: undefined });
+      expect(await screen.findByText(/a newer alert is now active \(Lockdown\)/)).toBeInTheDocument();
+      fetchActiveAlerts.mockResolvedValue([FIRE]);
+      await readAgain();
+      expect(await screen.findByText(/a newer alert is now active \(Fire \/ Evacuate\)/)).toBeInTheDocument();
+    });
+
+    it('two alerts on: the refusal stays while none is picked, and says so when that one is gone', async () => {
+      await refusedWithTheList([HOLD, MEDICAL], [LOCKDOWN, MEDICAL], LOCKDOWN_409);
+      expect(await screen.findByText(/a newer alert is now active \(Lockdown\)/)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('Type CLEAR')).toHaveValue('');
+      fetchActiveAlerts.mockResolvedValue([MEDICAL]);
+      await readAgain();
+      expect(await screen.findByText(/The alert you picked is no longer listed, so nothing was cleared/)).toBeInTheDocument();
+      expect(screen.queryByText(/a newer alert is now active/)).toBeNull();
+    });
+
+    it('only an alert raised above is left: nothing here to type CLEAR for', async () => {
+      await refusedWithTheList([HOLD], [LOCKDOWN], LOCKDOWN_409);
+      expect(await screen.findByText(/a newer alert is now active \(Lockdown\)/)).toBeInTheDocument();
+      fetchActiveAlerts.mockResolvedValue([{ ...MEDICAL, raisedAbove: { tenantId: 'd1', tenantName: 'Lincoln District' } }]);
+      await readAgain();
+      expect(await screen.findByTestId('emergency-overlay-not-yours')).toHaveTextContent(/Lincoln District/);
+      expect(screen.queryByText(/Nothing was cleared/)).toBeNull();
+    });
+
     it('the list still shows the second one: the message stays', async () => {
       await refused();
       fetchActiveAlerts.mockResolvedValue([LOCKDOWN]);
       await readAgain();
+      await waitFor(() => expect(screen.getByTestId('emergency-active-alerts')).toHaveTextContent(/Lockdown/));
       expect(screen.getByText(/a newer alert is now active \(Lockdown\)/)).toBeInTheDocument();
     });
   });

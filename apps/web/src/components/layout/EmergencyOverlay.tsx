@@ -59,6 +59,14 @@ const VIEW = {
 
 const DRILL_INK = 'text-[#eef2ff]';
 
+/** Said after an all-clear that ended nothing: at `scope`, the alert `now` took the place of `replaced` (`scope|id`). */
+interface AlertChanged {
+  scope: string;
+  replaced: string | null;
+  now: string | null;
+  type: string | null;
+}
+
 /**
  * Is a dialog open on top of the alert view? One opened from it ("Send another
  * alert", "Choose screens") is inside it and keeps Tab itself. One that was
@@ -101,7 +109,7 @@ export function EmergencyOverlay() {
   const activeOverrideId = useAppStore((state) => state.activeEmergencyOverrideId);
   const [confirmKey, setConfirmKey] = useState('');
   const [isPending, startTransition] = useTransition();
-  const [clearError, setClearError] = useState<string | null>(null);
+  const [clearError, setClearError] = useState<string | AlertChanged | null>(null);
   const [sendAnotherOpen, setSendAnotherOpen] = useState(false);
   // "Alert sent" for "Send another alert" (2026-12-02). The trigger modal
   // closes the moment the server confirms, taking its own live region with
@@ -261,14 +269,6 @@ export function EmergencyOverlay() {
   // the operator confirm again for the alert that is actually live.
   const alertChangedMessage = (apiType: string | null | undefined) =>
     t('emergency.overlay.alertChanged', { type: typeName(apiType ?? null) });
-  // The alert that message is about. Once another one takes its place, the
-  // message moves on with it, also with nothing typed (2026-12-26).
-  const changedTo = useRef<{ text: string; key: string } | null>(null);
-  const sayAlertChanged = (apiType: string | null | undefined, key: string) => {
-    const text = alertChangedMessage(apiType);
-    changedTo.current = { text, key };
-    setClearError(text);
-  };
   const clearScope = (body: Parameters<typeof allClearEmergency>[0]) => {
     const to = emergencyAllClearBody(body);
     return `${to.scopeType}:${to.scopeId}`;
@@ -298,14 +298,7 @@ export function EmergencyOverlay() {
   useEffect(() => {
     const prev = lastWouldEnd.current;
     lastWouldEnd.current = wouldEnd && wouldEndKey ? { key: wouldEndKey, scope: wouldEnd.scope } : null;
-    if ((prev?.key ?? null) === wouldEndKey) return;
-    if (confirmKey === '') {
-      const said = changedTo.current;
-      if (!said || said.text !== clearError || said.key === wouldEndKey) return;
-      if (wouldEnd && wouldEndKey && prev?.scope === wouldEnd.scope) sayAlertChanged(wouldEnd.type, wouldEndKey);
-      else setClearError(null);
-      return;
-    }
+    if (confirmKey === '' || (prev?.key ?? null) === wouldEndKey) return;
     if (selected && alertKey(selected) === selectedKey) {
       // Their own choice needs no message. Typed before any choice, it was
       // typed for no other alert and stays.
@@ -315,11 +308,23 @@ export function EmergencyOverlay() {
     setConfirmKey('');
     // An all-clear on its way answers for itself.
     if (isPending) return;
-    if (wouldEnd && wouldEndKey && (!prev || prev.scope === wouldEnd.scope)) sayAlertChanged(wouldEnd.type, wouldEndKey);
-    else setClearError(t('emergency.overlay.selectionChanged'));
+    setClearError(
+      wouldEnd && (!prev || prev.scope === wouldEnd.scope)
+        ? { scope: wouldEnd.scope, replaced: prev?.key ?? null, now: wouldEndKey, type: wouldEnd.type }
+        : t('emergency.overlay.selectionChanged'),
+    );
     // The rest is read only when the alert to end moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wouldEndKey]);
+  // "A newer alert is now active" names the alert the next CLEAR ends,
+  // whichever that is when it is read: the one it was said about, or one that
+  // took its place since. With several alerts and none picked, it stays as said.
+  const alertChangedNow = (said: AlertChanged) => {
+    if (!wouldEnd) return onlyRaisedAbove ? null : alertChangedMessage(said.type);
+    if (wouldEnd.scope !== said.scope) return t('emergency.overlay.selectionChanged');
+    return alertChangedMessage(wouldEndKey === said.now || wouldEndKey === said.replaced ? said.type : wouldEnd.type);
+  };
+  const clearErrorText = clearError === null || typeof clearError === 'string' ? clearError : alertChangedNow(clearError);
 
   // A11y audit 2026-05-12 — the takeover overlay was a bare <div> that
   // never told assistive tech "this is a blocking dialog" and let Tab
@@ -426,8 +431,13 @@ export function EmergencyOverlay() {
           setConfirmKey('');
           setSelectedKey(null);
           const current = result.currentAlert ?? null;
-          if (current) sayAlertChanged(result.currentAlertType, `${clearScope(request)}|${current.alertId}`);
-          else setClearError(alertChangedMessage(result.currentAlertType));
+          const scope = wouldEnd?.scope ?? clearScope(request);
+          setClearError({
+            scope,
+            replaced: wouldEndKey,
+            now: current && `${scope}|${current.alertId}`,
+            type: result.currentAlertType ?? null,
+          });
           // Keyed on what this CLEAR named before any aim, so a third alert
           // replacing the one aimed at moves the aim on, never back.
           const replacedId = base.overrideId;
@@ -464,7 +474,7 @@ export function EmergencyOverlay() {
               const now = refreshed?.data?.find(
                 (a) => a.scopeType === target.scopeType && a.scopeId === target.scopeId,
               );
-              if (now?.type) setClearError(alertChangedMessage(now.type));
+              if (now?.type) setClearError((said) => (said && typeof said === 'object' ? { ...said, type: now.type } : said));
             }
           }
           return;
@@ -740,12 +750,12 @@ export function EmergencyOverlay() {
         <div className={`w-full max-w-md bg-black/40 backdrop-blur-md rounded-xl border ${VIEW.card} ${tone.border}`}>
           {mayClear && onlyRaisedAbove ? (
             <>
-              {clearError && (
+              {clearErrorText && (
                 <p className="text-sm font-semibold text-red-100 bg-red-900/60 border border-red-400/60 rounded-lg p-3 text-left" role="alert">
-                  {clearError}
+                  {clearErrorText}
                 </p>
               )}
-              {!clearError && (
+              {!clearErrorText && (
                 <p className={`text-sm ${tone.hint}`} data-testid="emergency-overlay-not-yours">
                   {raisedAboveLine(t, alerts[0].raisedAbove?.tenantName)}
                 </p>
@@ -796,9 +806,9 @@ export function EmergencyOverlay() {
                 />
               </div>
 
-              {clearError && (
+              {clearErrorText && (
                 <p className="text-sm font-semibold text-red-100 bg-red-900/60 border border-red-400/60 rounded-lg p-3 text-left" role="alert">
-                  {clearError}
+                  {clearErrorText}
                 </p>
               )}
 
