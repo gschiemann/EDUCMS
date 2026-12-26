@@ -28,7 +28,7 @@
     "mySubmissions": "我的提交",
     "help": "帮助与支持",
     "ownerConsole": "所有者控制台",
-    "broadcast": "紧急广播",
+    "broadcast": "广播",
     "classicNavigation": "使用经典导航",
     "primaryNavigation": "主导航"
   },
@@ -10194,7 +10194,7 @@
     "reviews": "审核",
     "account": "我的账户",
     "activity": "活动记录",
-    "broadcast": "紧急广播",
+    "broadcast": "广播",
     "notifications": "通知",
     "proofOfPlay": "播放证明",
     "announcements": "公告",
