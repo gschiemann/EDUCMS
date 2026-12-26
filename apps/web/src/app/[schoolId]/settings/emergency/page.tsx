@@ -925,6 +925,11 @@ function DrillLog() {
                         {t('settings.cc.emergency.drill.log.endedByLive')}
                       </span>
                     )}
+                    {e.endedBy === 'replaced' && (
+                      <span className="ml-1.5 text-[10px] font-semibold text-indigo-700" data-testid="emergency-drill-log-replaced">
+                        {t('settings.cc.emergency.drill.log.replaced')}
+                      </span>
+                    )}
                   </td>
                   <td className="py-1.5 whitespace-nowrap">{drillDuration(e.startedAt, e.endedAt) ?? '—'}</td>
                 </tr>

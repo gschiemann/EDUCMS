@@ -1376,6 +1376,7 @@
             "title": "Drill log",
             "desc": "Recent drills, from the audit trail: what was run, where, who started it, and how long it lasted.",
             "endedByLive": "Ended by a live alert",
+            "replaced": "Replaced by a newer drill",
             "loading": "Reading the drill log…",
             "loadFailed": "Could not read the drill log. Reload this page to try again.",
             "empty": "No drills yet. Start one from the Emergency button with the switch set to DRILL.",

@@ -23,8 +23,11 @@ export interface DrillLogEntry {
   who: string | null;
   startedAt: string;
   endedAt: string | null;
-  /** How it ended: the operator's all-clear, or a LIVE alert ("live alerts always win"). */
-  endedBy: 'all-clear' | 'live-alert' | null;
+  /**
+   * How it ended: the operator's all-clear, a LIVE alert ("live alerts always
+   * win"), or a newer drill that took its place (2026-12-25).
+   */
+  endedBy: 'all-clear' | 'live-alert' | 'replaced' | null;
 }
 
 /**
@@ -35,7 +38,9 @@ export interface DrillLogEntry {
  * tenant-wide drill whose id could not be read back, by `endedTenantDrill`
  * closing the newest tenant-wide drill started before it. A district drill
  * writes one row per tenant; this list is one tenant's trail, so each start
- * row is its own drill. A start with no matching end is "in progress". Pure.
+ * row is its own drill. A newer drill in the same place writes no end row for
+ * the one it replaces, so that end is read from the newer drill's own start.
+ * A start with none of these is "in progress". Pure.
  */
 export function pairDrillLog(triggers: AuditRow[], clears: AuditRow[], endedByLive: AuditRow[] = []): DrillLogEntry[] {
   const parse = (r: AuditRow): Record<string, unknown> => {
@@ -88,6 +93,30 @@ export function pairDrillLog(triggers: AuditRow[], clears: AuditRow[], endedByLi
     if (open) {
       open.endedAt = at;
       open.endedBy = 'live-alert';
+    }
+  }
+  // A newer drill REPLACED it (2026-12-25), at the moment that one started: for
+  // a tenant-wide drill, the next tenant-wide drill of the same tenant (it runs
+  // one at a time); for a group or one-screen drill, the drill that names it in
+  // `replacedAlertIds`. Last, so an end the trail states always wins.
+  const starts = triggers
+    .map((r) => {
+      const ids = parse(r).replacedAlertIds;
+      return { at: r.createdAt, scopeType: r.targetType, scopeId: r.targetId, replaced: Array.isArray(ids) ? ids : [] };
+    })
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  for (const e of entries) {
+    if (e.endedAt) continue;
+    const next = starts.find(
+      (s) =>
+        Date.parse(s.at) > Date.parse(e.startedAt) &&
+        (e.scopeType === 'tenant'
+          ? s.scopeType === 'tenant' && s.scopeId === e.scopeId
+          : e.overrideId !== null && s.replaced.includes(e.overrideId)),
+    );
+    if (next) {
+      e.endedAt = next.at;
+      e.endedBy = 'replaced';
     }
   }
   return entries.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));

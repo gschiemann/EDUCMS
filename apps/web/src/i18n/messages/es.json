@@ -1376,6 +1376,7 @@
             "title": "Registro de simulacros",
             "desc": "Simulacros recientes, del registro de auditoría: qué se ejecutó, dónde, quién lo inició y cuánto duró.",
             "endedByLive": "Terminado por una alerta real",
+            "replaced": "Reemplazado por un simulacro más reciente",
             "loading": "Leyendo el registro de simulacros…",
             "loadFailed": "No se pudo leer el registro de simulacros. Recargue la página para intentarlo de nuevo.",
             "empty": "Aún no hay simulacros. Inicie uno desde el botón de Emergencia con el selector en SIMULACRO.",
