@@ -78,6 +78,11 @@ describe('fetchDeviceMenu — PLAYER path (device-authed)', () => {
     await expect(withBody({ items: [] })).resolves.toEqual([]);
   });
 
+  it('a 200 whose body holds no list is a failure, not an empty menu', async () => {
+    await expect(withBody({ error: 'boom' })).resolves.toBeNull();
+    await expect(withBody(null)).resolves.toBeNull();
+  });
+
   it('a non-404 error status returns null so the board keeps its last good list', async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 503 }) as unknown as typeof fetch;
     await expect(
@@ -195,7 +200,7 @@ describe('fetchDeviceMenu — PLAYER path requests the right address', () => {
 });
 
 /**
- * On the screen's own page the device route is the only door: `/pos/items`
+ * On the screen's own page the device route is the only door: `/pos/menu`
  * belongs to a signed-in user. A dashboard browser may still hold a device
  * token from opening the player once, so there the preview keeps its fallback.
  */
