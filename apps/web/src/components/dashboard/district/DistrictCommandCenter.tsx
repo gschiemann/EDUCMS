@@ -41,7 +41,8 @@ import {
   CloudOff, Loader2, Search, ShieldAlert, Siren, MonitorX, Inbox, X,
 } from 'lucide-react';
 import { useTenantSwitch } from '@/hooks/use-tenant-switch';
-import { VERTICAL_LABELS, VERTICAL_EMERGENCY_TYPES, normalizeVertical } from '@cms/api-types';
+import { VERTICAL_EMERGENCY_TYPES, normalizeVertical } from '@cms/api-types';
+import { useFleetText } from './fleetText';
 import type { FleetResponse, DistrictReadinessResponse, DistrictPendingApprovals } from '@/hooks/use-api';
 import {
   buildDistrictRollup, filterScorecards,
@@ -54,13 +55,13 @@ import {
  *  multi-school — a pressed state has to mean "you pressed this one". */
 type Focus = 'offline' | 'notPainting' | 'noLockdown' | 'alertGaps' | 'approvals' | null;
 
-/** Where a school's WORST problem is actually fixed. */
+/** Where a school's WORST problem is actually fixed; `label` is a `fleetCommand.district.go` key. */
 function destinationFor(s: SchoolScorecard): { path: string; label: string } {
-  if (s.readiness === 'NOT_CONFIGURED') return { path: 'settings/emergency', label: 'Open alerts' };
-  if (s.notPainting > 0 || s.screensOffline > 0) return { path: 'screens', label: 'Fix screens' };
-  if (s.readiness === 'NEEDS_ATTENTION') return { path: 'settings/emergency', label: 'Finish setup' };
-  if (s.pendingApprovals > 0) return { path: 'reviews', label: 'Review' };
-  return { path: 'dashboard', label: 'Open' };
+  if (s.readiness === 'NOT_CONFIGURED') return { path: 'settings/emergency', label: 'alerts' };
+  if (s.notPainting > 0 || s.screensOffline > 0) return { path: 'screens', label: 'screens' };
+  if (s.readiness === 'NEEDS_ATTENTION') return { path: 'settings/emergency', label: 'setup' };
+  if (s.pendingApprovals > 0) return { path: 'reviews', label: 'reviews' };
+  return { path: 'dashboard', label: 'open' };
 }
 
 function matchesFocus(s: SchoolScorecard, focus: Focus): boolean {
@@ -86,6 +87,8 @@ export function DistrictCommandCenter({
   districtName?: string | null;
 }) {
   const { switchToTenant, switchingId } = useTenantSwitch();
+  const { t, placeNouns } = useFleetText();
+  const d = (key: string, values?: Record<string, string | number>) => t(`district.${key}`, values);
   const [focus, setFocus] = useState<Focus>(null);
   const [q, setQ] = useState('');
   const [showHealthy, setShowHealthy] = useState(false);
@@ -111,12 +114,9 @@ export function DistrictCommandCenter({
   // emergency verb: "run a lockdown" only where the vertical carries
   // lockdown; everyone else gets "display an emergency alert".
   const vertical = normalizeVertical((fleet.root as { vertical?: string | null } | null)?.vertical);
-  const nounOne = VERTICAL_LABELS[vertical].singular.toLowerCase();
-  const nounMany = VERTICAL_LABELS[vertical].plural.toLowerCase();
+  const { one: nounOne, many: nounMany } = placeNouns(vertical);
   const n = (count: number) => (count === 1 ? nounOne : nounMany);
-  const anchorVerb = VERTICAL_EMERGENCY_TYPES[vertical].includes('lockdown')
-    ? 'run a lockdown'
-    : 'display an emergency alert';
+  const cantKey = VERTICAL_EMERGENCY_TYPES[vertical].includes('lockdown') ? 'cantLockdown' : 'cantAlert';
   const searchable = schoolCount > 8;
 
   const enter = (s: SchoolScorecard, path: string) =>
@@ -138,14 +138,14 @@ export function DistrictCommandCenter({
     const hit = rollup.schools.filter((s) => s.readiness === 'NOT_CONFIGURED');
     actionRows.push({
       key: 'noLockdown', Icon: ShieldAlert, tone: 'red',
-      headline: `${hit.length} ${n(hit.length)} can’t ${anchorVerb}`,
+      headline: d(cantKey, { count: hit.length, place: n(hit.length) }),
       // 2026-10-26 — standard wording: every alert type now has a standard
       // message when a school has no content of its own, so content can no
       // longer make a school NOT_CONFIGURED. Only a broken delivery chain
       // (database / message signer — a platform fault) still does.
       detail: hit.length === 1
-        ? `Alerts can’t reach ${hit[0].name}’s screens right now. This is a VenueOS problem, not your setup — contact support.`
-        : 'Alerts can’t reach these screens right now. This is a VenueOS problem, not your setup — contact support.',
+        ? d('cantReachOne', { name: hit[0].name })
+        : d('cantReachMany'),
       schools: hit, path: 'settings/emergency',
     });
   }
@@ -153,13 +153,13 @@ export function DistrictCommandCenter({
     const hit = rollup.schools.filter((s) => s.notPainting > 0);
     actionRows.push({
       key: 'notPainting', Icon: MonitorX, tone: 'red',
-      headline: `${na.notPaintingScreens} ${na.notPaintingScreens === 1 ? 'screen has' : 'screens have'} no confirmed picture`,
+      headline: d('noPicture', { count: na.notPaintingScreens }),
       // 2026-08-30 (audit P0-5 copy honesty): the system proves "no painted-
       // frame proof", not "frozen frame on the glass" — we cannot see the
       // panel. Say the strongest thing the evidence supports, no more.
       detail: hit.length === 1
-        ? `${hit[0].name} — connected and answering, but no confirmed picture for 5+ minutes.`
-        : `Across ${hit.length} ${nounMany} — connected and answering, but no confirmed picture for 5+ minutes.`,
+        ? d('noPictureOne', { name: hit[0].name })
+        : d('noPictureMany', { count: hit.length, place: nounMany }),
       schools: hit, path: 'screens',
     });
   }
@@ -167,10 +167,10 @@ export function DistrictCommandCenter({
     const hit = rollup.schools.filter((s) => s.screensOffline > 0);
     actionRows.push({
       key: 'offline', Icon: CloudOff, tone: 'amber',
-      headline: `${na.offlineScreens} ${na.offlineScreens === 1 ? 'screen' : 'screens'} offline`,
+      headline: d('offline', { count: na.offlineScreens }),
       detail: hit.length === 1
-        ? `All of them at ${hit[0].name}.`
-        : `Across ${hit.length} ${nounMany}.`,
+        ? d('allAt', { name: hit[0].name })
+        : d('across', { count: hit.length, place: nounMany }),
       schools: hit, path: 'screens',
     });
   }
@@ -179,12 +179,12 @@ export function DistrictCommandCenter({
     const hit = rollup.schools.filter((s) => s.readiness === 'NEEDS_ATTENTION');
     actionRows.push({
       key: 'alertGaps', Icon: Siren, tone: 'amber',
-      headline: `${emergencyWarnOnly} ${n(emergencyWarnOnly)} ${emergencyWarnOnly === 1 ? 'has' : 'have'} gaps in emergency setup`,
+      headline: d('gaps', { count: emergencyWarnOnly, place: n(emergencyWarnOnly) }),
       // Content is never the gap since 2026-10-26 (standard wording): what
       // is left is screens that are offline or have not reported in.
       detail: hit.length === 1
-        ? `Some of ${hit[0].name}’s screens are offline, so they could miss an alert.`
-        : 'Some screens are offline, so they could miss an alert.',
+        ? d('gapsOne', { name: hit[0].name })
+        : d('gapsMany'),
       schools: hit, path: 'settings/emergency',
     });
   }
@@ -192,8 +192,8 @@ export function DistrictCommandCenter({
     const hit = rollup.schools.filter((s) => s.pendingApprovals > 0);
     actionRows.push({
       key: 'approvals', Icon: Inbox, tone: 'indigo',
-      headline: `${na.pendingApprovals} ${na.pendingApprovals === 1 ? 'submission is' : 'submissions are'} waiting on you`,
-      detail: hit.length === 1 ? `From ${hit[0].name}.` : `From ${hit.length} ${nounMany}.`,
+      headline: d('waiting', { count: na.pendingApprovals }),
+      detail: hit.length === 1 ? d('fromOne', { name: hit[0].name }) : d('fromMany', { count: hit.length, place: nounMany }),
       schools: hit, path: 'reviews',
     });
   }
@@ -224,17 +224,17 @@ export function DistrictCommandCenter({
 
   return (
     <section
-      aria-label="District command center"
+      aria-label={d('aria')}
       className="bg-white rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] overflow-hidden"
     >
       {/* ─── Header ──────────────────────────────────────────────── */}
       <div className="px-5 pt-5 pb-4 flex items-center gap-2 flex-wrap">
         <Building2 className="w-5 h-5 shrink-0" style={{ color: 'var(--brand-primary, #4f46e5)' }} aria-hidden />
         <h2 className="text-base font-black text-slate-800">
-          {districtName || fleet.root?.name || 'District'} — every {nounOne}, one view
+          {d('title', { name: districtName || fleet.root?.name || d('fallbackName'), place: nounOne })}
         </h2>
         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 ml-auto">
-          {schoolCount} {n(schoolCount)} · {fleet.stats.total} screens
+          {d('counts', { places: schoolCount, place: n(schoolCount), screens: fleet.stats.total })}
         </span>
       </div>
 
@@ -246,7 +246,7 @@ export function DistrictCommandCenter({
             <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3.5">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden />
               <p className="text-sm font-bold text-emerald-900">
-                All {schoolCount} {n(schoolCount)} {schoolCount === 1 ? 'is' : 'are'} healthy — nothing needs you right now.
+                {d('allHealthy', { count: schoolCount, place: n(schoolCount) })}
               </p>
             </div>
           ) : (
@@ -255,10 +255,7 @@ export function DistrictCommandCenter({
             <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 px-4 py-3.5">
               <Loader2 className="w-4 h-4 text-slate-400 shrink-0 animate-spin" aria-hidden />
               <p className="text-sm font-semibold text-slate-600">
-                Screens are healthy. Still checking{' '}
-                {[!coverage.readiness && 'emergency readiness', !coverage.approvals && 'the review queue']
-                  .filter(Boolean).join(' and ')}
-                …
+                {d(coverage.readiness ? 'checkingReviews' : coverage.approvals ? 'checkingReadiness' : 'checkingBoth')}
               </p>
             </div>
           )
@@ -266,7 +263,7 @@ export function DistrictCommandCenter({
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-3.5 h-3.5 text-slate-400" aria-hidden />
-              <h3 className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Needs action</h3>
+              <h3 className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{d('needsAction')}</h3>
             </div>
             {actionRows.map((row) => {
               const single = row.schools.length === 1;
@@ -290,7 +287,7 @@ export function DistrictCommandCenter({
                   </span>
                   <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
                     {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : null}
-                    {single ? `Open ${row.schools[0].name}` : isFocused ? 'Showing these' : `Show the ${row.schools.length}`}
+                    {single ? d('open', { name: row.schools[0].name }) : isFocused ? d('showingThese') : d('showThe', { count: row.schools.length })}
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden />
                   </span>
                 </button>
@@ -301,7 +298,7 @@ export function DistrictCommandCenter({
                 it repaint 40 rows amber would drown the per-school signal. */}
             {readiness?.delivery?.status === 'warn' && (
               <p className="text-[11px] text-slate-500 px-1 pt-0.5">
-                Note: {readiness.delivery.detail} {readiness.delivery.fixHint}
+                {d('note', { text: `${readiness.delivery.detail} ${readiness.delivery.fixHint}` })}
               </p>
             )}
           </div>
@@ -311,15 +308,15 @@ export function DistrictCommandCenter({
       {/* ─── PER-SCHOOL SCORECARDS ───────────────────────────────── */}
       <div className="border-t border-slate-100">
         <div className="px-5 py-3 flex items-center gap-3 flex-wrap bg-slate-50/50 border-b border-slate-100">
-          <h3 className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Schools</h3>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">worst first</span>
+          <h3 className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{d('schools')}</h3>
+          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{d('worstFirst')}</span>
           {focus && (
             <button
               type="button"
               onClick={() => setFocus(null)}
               className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 hover:bg-slate-300"
             >
-              Filtered <X className="w-3 h-3" aria-hidden />
+              {d('filtered')} <X className="w-3 h-3" aria-hidden />
             </button>
           )}
           {searchable && (
@@ -328,15 +325,15 @@ export function DistrictCommandCenter({
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                aria-label={`Filter ${nounMany} by name`}
-                placeholder="Find a school…"
+                aria-label={d('filterByName', { place: nounMany })}
+                placeholder={d('find')}
                 className="w-full pl-9 pr-8 py-1.5 text-sm rounded-lg border border-slate-200 outline-none focus:border-slate-400 bg-white"
               />
               {q && (
                 <button
                   type="button"
                   onClick={() => setQ('')}
-                  aria-label="Clear filter"
+                  aria-label={d('clearFilter')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
                   <X className="w-4 h-4" aria-hidden />
@@ -348,7 +345,7 @@ export function DistrictCommandCenter({
 
         {visible.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-slate-400">
-            No {nounOne} matches{q.trim() ? ` “${q.trim()}”` : ''}.
+            {q.trim() ? d('noMatchFor', { place: nounOne, query: q.trim() }) : d('noMatch', { place: nounOne })}
           </p>
         ) : (
           <div className={schoolCount > 12 ? 'max-h-[560px] overflow-y-auto' : ''}>
@@ -369,7 +366,7 @@ export function DistrictCommandCenter({
               >
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden />
                 <span className="text-[13px] font-semibold text-emerald-900">
-                  {healthy.length} other {nounMany} are healthy
+                  {d('othersHealthy', { count: healthy.length, place: nounMany })}
                 </span>
                 <ChevronDown className="w-4 h-4 text-emerald-600 ml-auto" aria-hidden />
               </button>
@@ -394,7 +391,10 @@ function SchoolRow({
   switchingId: string | null;
   onEnter: (s: SchoolScorecard, path: string) => void;
 }) {
+  const { t } = useFleetText();
+  const d = (key: string, values?: Record<string, string | number>) => t(`district.${key}`, values);
   const dest = destinationFor(s);
+  const destLabel = d(`go.${dest.label}`);
   const switching = switchingId === s.tenantId;
   const dot =
     s.readiness === 'NOT_CONFIGURED' || s.notPainting > 0 ? 'bg-rose-500'
@@ -407,7 +407,7 @@ function SchoolRow({
         type="button"
         onClick={() => onEnter(s, dest.path)}
         disabled={!!switchingId}
-        aria-label={`${s.name}: ${dest.label}`}
+        aria-label={`${s.name}: ${destLabel}`}
         className="group w-full text-left px-5 py-2.5 flex items-center gap-3 hover:bg-slate-50 transition-colors disabled:opacity-60 disabled:cursor-wait"
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} aria-hidden />
@@ -416,14 +416,14 @@ function SchoolRow({
         <span className="min-w-0 w-[30%] sm:w-[26%]">
           <span className="block text-sm font-semibold text-slate-800 truncate">{s.name}</span>
           {s.isSelf && (
-            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">District office</span>
+            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">{d('office')}</span>
           )}
         </span>
 
         {/* Screens online / total */}
         <span className="shrink-0 w-[70px] text-right text-[13px] tabular-nums">
           {s.screensTotal === 0 ? (
-            <span className="text-slate-300">no screens</span>
+            <span className="text-slate-300">{d('noScreens')}</span>
           ) : (
             <>
               <span className={s.screensOffline > 0 ? 'font-bold text-amber-700' : 'font-semibold text-slate-700'}>
@@ -438,13 +438,13 @@ function SchoolRow({
         <span className="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap">
           {s.notPainting > 0 && (
             <Chip tone="rose" Icon={MonitorX}>
-              {s.notPainting} not painting
+              {d('notPainting', { count: s.notPainting })}
             </Chip>
           )}
-          {s.readiness === 'NOT_CONFIGURED' && <Chip tone="rose" Icon={ShieldAlert}>Alerts can’t send</Chip>}
+          {s.readiness === 'NOT_CONFIGURED' && <Chip tone="rose" Icon={ShieldAlert}>{d('cantSend')}</Chip>}
           {s.readiness === 'NEEDS_ATTENTION' && (
             <Chip tone="amber" Icon={Siren}>
-              Screens may miss alerts
+              {d('mayMiss')}
             </Chip>
           )}
           {/* The readiness verdict is ALWAYS shown when we have one, even on a
@@ -452,17 +452,17 @@ function SchoolRow({
               lockdown is wired" is a materially different morning from "two
               screens are down AND we can't alert", and the district admin has
               to be able to tell them apart at a glance. */}
-          {s.readiness === 'READY' && <Chip tone="emerald" Icon={CheckCircle2}>Alert-ready</Chip>}
+          {s.readiness === 'READY' && <Chip tone="emerald" Icon={CheckCircle2}>{d('alertReady')}</Chip>}
           {s.pendingApprovals > 0 && (
             <Chip tone="slate" Icon={Inbox}>
-              {s.pendingApprovals} waiting
+              {d('waitingShort', { count: s.pendingApprovals })}
             </Chip>
           )}
         </span>
 
         <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 group-hover:text-slate-700 transition-colors">
           {switching ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : null}
-          <span className="hidden sm:inline">{dest.label}</span>
+          <span className="hidden sm:inline">{destLabel}</span>
           <ChevronRight className="w-3.5 h-3.5" aria-hidden />
         </span>
       </button>

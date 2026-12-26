@@ -180,6 +180,7 @@ function MobileHomeSkeleton() {
 }
 
 function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
+  const tx = useTranslations('dashboard');
   const t = useTranslations();
   const user = useAppStore((s) => s.user);
   const role = user?.role;
@@ -382,7 +383,7 @@ function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
             href={`/${schoolId}/reviews?tab=mine`}
             icon={CheckCircle2}
             label={t('dashboard.mySubmissions')}
-            sub={`${pendingCount} pending`}
+            sub={tx('pending', { pendingCount })}
             color="amber"
           />
         )}
@@ -449,10 +450,10 @@ function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
         <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <CalendarClock className="w-3 h-3" /> Scheduled now
+              <CalendarClock className="w-3 h-3" />{' '}{tx('scheduledNow')}
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5 font-medium normal-case tracking-normal">
-              Schedule windows open on this phone&apos;s clock. Screens confirm separately.
+              {tx('scheduleWindowsOpenOnThisPhones')}
             </p>
           </div>
           <div className="divide-y divide-slate-100">

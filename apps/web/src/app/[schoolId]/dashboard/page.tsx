@@ -453,7 +453,7 @@ export default function DashboardPage() {
     [userRole, tenantBase, autoBrandingEnabled, brandingAdopted, starter.template?.id, starter.hasOwnContent, assets, screens, schedules, mySubmissions, user],
   );
   const onrampOpen = onrampReady && onramp.length > 0 && onramp.some((st) => !st.done);
-  const tenantName = (tenant as any)?.name || (user as any)?.tenantName || 'Your Organization';
+  const tenantName = (tenant as any)?.name || (user as any)?.tenantName || t('dashboard.yourOrganization');
   // 2026-05-11 — operator: "say Hi Greg not gschiemann." Helper
   // prefers User.firstName when set; falls back to email-prefix for
   // legacy rows that haven't filled in their profile. Single source
