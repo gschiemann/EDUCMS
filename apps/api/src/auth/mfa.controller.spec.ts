@@ -98,6 +98,7 @@ describe('MfaController', () => {
       };
       auditLog: {
         create: jest.Mock;
+        findFirst: jest.Mock;
       };
     };
   };
@@ -118,6 +119,7 @@ describe('MfaController', () => {
         },
         auditLog: {
           create: jest.fn().mockResolvedValue({}),
+          findFirst: jest.fn().mockResolvedValue(null),
         },
       },
     };
@@ -176,9 +178,8 @@ describe('MfaController', () => {
       expect(out.otpauthUrl).toContain('period=30');
 
       // Persisted as a SEALED blob (base64), not the raw secret.
-      const update = prisma.client.user.update.mock.calls[0][0];
-      expect(update.where).toEqual({ id: 'user-1' });
-      expect(update.data.mfaTotpVerifiedAt).toBeNull();
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
+      expect(update.where).toEqual({ id: 'user-1', mfaTotpVerifiedAt: null });
       expect(update.data.mfaTotpSecret).toBeTruthy();
       expect(update.data.mfaTotpSecret).not.toBe(out.secret); // encrypted
       // Audit log entry written.
@@ -227,7 +228,7 @@ describe('MfaController', () => {
       }
       // Persistence: mfaTotpVerifiedAt set + backup codes stored as
       // an array of { hash, createdAt } objects.
-      const update = prisma.client.user.update.mock.calls[0][0];
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
       expect(update.data.mfaTotpVerifiedAt).toBeInstanceOf(Date);
       expect(update.data.mfaBackupCodes).toHaveLength(10);
       for (const entry of update.data.mfaBackupCodes) {
@@ -254,6 +255,7 @@ describe('MfaController', () => {
         ForbiddenException,
       );
       expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
     });
 
     it('refuses if no enrollment exists', async () => {
@@ -292,6 +294,7 @@ describe('MfaController', () => {
         ForbiddenException,
       );
       expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
     });
 
     it('clears all MFA columns with correct password when the policy does not require it', async () => {

@@ -96,6 +96,8 @@ function makePrisma(users: FakeUser[]) {
     details: Record<string, unknown>;
   }> = [];
   const resets: Array<{ userId: string; usedAt: Date | null }> = [];
+  /** When an administrator reset this person's factors. */
+  const factorResets = new Map<string, Date>();
   let seq = 0;
 
   const matches = (r: Row, where: any): boolean => {
@@ -188,12 +190,16 @@ function makePrisma(users: FakeUser[]) {
         });
         return {};
       }),
+      findFirst: jest.fn(async ({ where }: any) => {
+        const at = factorResets.get(where.targetId);
+        return at && where.action === 'USER_MFA_RESET' && at >= where.createdAt.gte ? { id: 'reset' } : null;
+      }),
     },
     $transaction: jest.fn(async (ops: Array<Promise<unknown>>) =>
       Promise.all(ops),
     ),
   };
-  return { prisma: { client } as any, rows, audits, resets };
+  return { prisma: { client } as any, rows, audits, resets, factorResets };
 }
 
 function build(
@@ -870,6 +876,38 @@ describe('verify — trade the code for the session', () => {
     expect(r.code).toBe('MFA_EMAIL_CODE_EXPIRED');
     expect(t.auth.login).not.toHaveBeenCalled();
     expect(t.email.sendNewSignInNotice).not.toHaveBeenCalled();
+  });
+
+  it('after an administrator reset the factors, a code sent before cannot finish the sign-in and no new one goes out', async () => {
+    const t = build();
+    const token = t.mfaToken();
+    const { challenge } = await t.controller.send({ mfaToken: token }, t.req() as any);
+    // What the reset leaves: no factor, and its own audit row. The code row is left alive here to
+    // show that the account alone already refuses it.
+    t.users[0].passkeys = 0;
+    t.factorResets.set(t.users[0].id, new Date(Date.now() + 1000));
+    expect(await refusal(t.controller.verify({ challenge, code: t.sentCodes[0].code } as any, t.req() as any)))
+      .toMatchObject({ status: 401, code: 'MFA_EMAIL_CODE_EXPIRED' });
+    expect(await refusal(t.controller.send({ mfaToken: token }, t.req() as any)))
+      .toMatchObject({ status: 401, code: 'MFA_TOKEN_INVALID' });
+    expect(t.auth.login).not.toHaveBeenCalled();
+    expect(t.sentCodes).toHaveLength(1);
+  });
+
+  it('a code that is ended while it is being checked does not sign in', async () => {
+    const t = build();
+    const { challenge } = await t.controller.send({ mfaToken: t.mfaToken() }, t.req() as any);
+    const within = t.rateLimiter.withinDay.bind(t.rateLimiter);
+    jest.spyOn(t.rateLimiter, 'withinDay').mockImplementationOnce(async (id, check) => {
+      const out = await within(id, check);
+      // Later than the moment this request began, as a reset in the meantime is.
+      await new Promise((r) => setTimeout(r, 20));
+      t.rows[0].expiresAt = new Date();
+      return out;
+    });
+    expect(await refusal(t.controller.verify({ challenge, code: t.sentCodes[0].code } as any, t.req() as any)))
+      .toMatchObject({ status: 401, code: 'MFA_EMAIL_CODE_EXPIRED' });
+    expect(t.auth.login).not.toHaveBeenCalled();
   });
 
   it('a slow or failing "new sign-in" mail never holds the sign-in up', async () => {

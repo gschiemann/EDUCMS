@@ -169,7 +169,16 @@ function makeDeps(
   // BEFORE any write, never on one that wrote and was rolled back. That is a
   // deliberate limit of the double and it is why the refusal tests all assert
   // `updates` is empty rather than trusting a rollback that never happens.
-  const tx = { user: userStore, passkey: passkeyStore, auditLog: auditStore };
+  /** Emailed sign-in codes still in somebody's mailbox. */
+  const emailCodes: Array<{ userId: string; usedAt: Date | null; expiresAt: Date }> = [];
+  const codeStore = {
+    updateMany: jest.fn(async ({ where, data }: any) => {
+      const hits = emailCodes.filter((c) => c.userId === where.userId && c.usedAt === where.usedAt && c.expiresAt > where.expiresAt.gt);
+      hits.forEach((c) => Object.assign(c, data));
+      return { count: hits.length };
+    }),
+  };
+  const tx = { user: userStore, passkey: passkeyStore, auditLog: auditStore, mfaEmailCode: codeStore };
 
   const prisma: any = {
     client: {
@@ -212,6 +221,7 @@ function makeDeps(
     audits,
     updates,
     deletedPasskeys,
+    emailCodes,
     rows,
     passkeys,
   };
@@ -272,6 +282,21 @@ const body = (over: Record<string, unknown> = {}) => ({
 // ───────────────────────────── the happy path ─────────────────────────────
 
 describe('POST /users/:id/mfa/reset — the recovery path', () => {
+  it('ends the emailed sign-in codes that person still has, and nobody else’s', async () => {
+    const d = makeDeps([actorRow(), targetRow()]);
+    const later = new Date(Date.now() + 600_000);
+    const [theirs, used, other] = [
+      { userId: 'u-target', usedAt: null, expiresAt: later },
+      { userId: 'u-target', usedAt: new Date(), expiresAt: later },
+      { userId: 'someone-else', usedAt: null, expiresAt: later },
+    ];
+    d.emailCodes.push(theirs, used, other);
+    await controllerFor(d).resetUserMfa(req(actorRow()), 'u-target', body());
+    expect(theirs.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(used.expiresAt).toBe(later);
+    expect(other.expiresAt).toBe(later);
+  });
+
   it('clears TOTP, the verified stamp and the backup codes, and removes EVERY passkey, in ONE transaction', async () => {
     const actor = actorRow();
     const target = targetRow();

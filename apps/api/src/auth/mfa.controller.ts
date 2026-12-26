@@ -61,7 +61,7 @@ import { generateTotpSecret, buildOtpauthUrl, matchTotpStep } from './totp';
 import { BACKUP_CODE_COUNT, issueBackupCodes, type StoredBackupCode } from './mfa-backup-codes';
 import { sealMfaSecret, openMfaSecret } from './mfa-secret-cipher';
 import { MFA_WRONG_CODES_PER_DAY, MfaRateLimiter } from './mfa-rate-limiter';
-import { MFA_CHALLENGE_PURPOSE, mfaChallengeId } from './mfa-challenge-token';
+import { endedByFactorReset, MFA_CHALLENGE_PURPOSE, mfaChallengeId, mfaChallengeIssuedAt } from './mfa-challenge-token';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
 import { evaluateMfaPolicy } from './mfa-policy';
 import { tenantMfaEnforced } from './tenant-mfa-enforcement';
@@ -578,7 +578,7 @@ export class MfaController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async challenge(@Body(new ZodValidationPipe(ChallengeSchema)) body: Challenge) {
     // 1. Decode and verify the mfaToken's signature + claims.
-    let payload: { sub?: string; purpose?: string; rememberMe?: boolean; jti?: string };
+    let payload: { sub?: string; purpose?: string; rememberMe?: boolean; jti?: string; iat?: number };
     try {
       payload = await this.jwt.verifyAsync(body.mfaToken, {
         secret: requireSecret('JWT_SECRET', {
@@ -643,6 +643,7 @@ export class MfaController {
         code: 'MFA_TOKEN_INVALID',
       });
     }
+    if (dbUser && (await endedByFactorReset(this.prisma.client, dbUser, mfaChallengeIssuedAt(payload)))) throw challengeOver();
     // "MFA enabled" = an authenticator app OR a passkey (2026-09-21).
     //
     // This guard used to read `mfaTotpVerifiedAt` alone, for BOTH proofs this
@@ -924,7 +925,7 @@ export class MfaController {
 
   /** Verify a partial mfaToken and load its user. Throws 401 on any doubt. */
   private async userFromChallengeTokenWithOpts(mfaToken: string) {
-    let payload: { sub?: string; purpose?: string; rememberMe?: boolean; jti?: string };
+    let payload: { sub?: string; purpose?: string; rememberMe?: boolean; jti?: string; iat?: number };
     try {
       payload = await this.jwt.verifyAsync(mfaToken, {
         secret: requireSecret('JWT_SECRET', { devFallback: 'dev_only_jwt_secret_CHANGE_ME' }),
@@ -999,6 +1000,7 @@ export class MfaController {
         code: 'MFA_TOKEN_INVALID',
       });
     }
+    if (await endedByFactorReset(this.prisma.client, dbUser, mfaChallengeIssuedAt(payload))) throw challengeOver();
     return { dbUser, rememberMe: payload.rememberMe, challengeId };
   }
 

@@ -53,7 +53,7 @@ import { clientIpFromRequest } from '../security/client-ip';
 import { requireSecret } from '../security/required-secret';
 import { AuthService } from './auth.service';
 import { MFA_WRONG_CODES_PER_DAY, MfaRateLimiter } from './mfa-rate-limiter';
-import { verifyMfaChallengeToken } from './mfa-challenge-token';
+import { endedByFactorReset, verifyMfaChallengeToken } from './mfa-challenge-token';
 import { loginEligibility } from './login-eligibility';
 import {
   grantRedisFrom,
@@ -183,6 +183,8 @@ export class MfaEmailCodeController {
       }
       throw tokenInvalid();
     }
+    if (await endedByFactorReset(this.prisma.client, user, token.issuedAt))
+      throw tokenInvalid();
 
     const eligibility = emailCodeEligibility({
       deliveryConfigured: emailCodeDeliveryConfigured(),
@@ -448,6 +450,7 @@ export class MfaEmailCodeController {
         // first-login credential setup is complete when it is not.
         mustSetupCredentials: true,
         tenant: { select: { archivedAt: true } },
+        mfaTotpVerifiedAt: true,
         // The post-sign-in offer's cap check.
         _count: { select: { passkeys: true } },
       },
@@ -490,7 +493,8 @@ export class MfaEmailCodeController {
     // SINGLE USE — the claim that wins is the only one that signs in.
     // ten-ok: the row was resolved by its single-use handle above
     const spent = await this.prisma.client.mfaEmailCode.updateMany({
-      where: { id: row.id, usedAt: null },
+      // The clock as it is NOW: a reset since this request began ended the code.
+      where: { id: row.id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
     });
     if (spent.count !== 1) throw codeExpired();
@@ -505,6 +509,16 @@ export class MfaEmailCodeController {
           reason: loginEligibility(user),
         });
       }
+      throw codeExpired();
+    }
+
+    // The code stands in for a factor the account holds. After an administrator
+    // reset them there is none, and a sign-in that began before is over.
+    if (!user.mfaTotpVerifiedAt && !((user._count?.passkeys ?? 0) > 0)) {
+      await this.audit(req, user.tenantId, user.id, 'MFA_EMAIL_CODE_FAILED', {
+        codeId: row.id,
+        reason: 'no-factor',
+      });
       throw codeExpired();
     }
 

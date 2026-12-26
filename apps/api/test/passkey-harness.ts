@@ -20,6 +20,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
+import { Prisma } from '@cms/database';
 
 import { PasskeyController } from '../src/auth/passkey.controller';
 import { MfaController } from '../src/auth/mfa.controller';
@@ -78,6 +79,8 @@ export interface Harness {
     tenantId: string;
     userId?: string;
     details: string;
+    targetId?: string;
+    createdAt?: Date;
   }>;
   /** An Express-ish request carrying a session principal and an Origin. */
   req(opts?: {
@@ -112,7 +115,17 @@ export async function buildHarness(seedUsers: FakeUser[]): Promise<Harness> {
       : null;
 
   const matches = (row: any, where: any): boolean =>
-    Object.entries(where ?? {}).every(([k, v]) => row[k] === v);
+    Object.entries(where ?? {}).every(([k, v]) => {
+      if (!v || typeof v !== 'object' || v instanceof Date) return (row[k] ?? null) === v;
+      const cond = v as { equals?: unknown; gte?: Date };
+      if ('gte' in cond) return row[k] >= cond.gte!;
+      if (!('equals' in cond)) throw new Error(`the double does not know ${JSON.stringify(v)}`);
+      // JSON compared by value, as the database does it.
+      return cond.equals === Prisma.AnyNull ? row[k] == null : isDeepStrictEqual(row[k], cond.equals);
+    });
+
+  /** Transactions run one after the other, as two that write the same user row do. */
+  let queue: Promise<unknown> = Promise.resolve();
 
   const prisma = {
     client: {
@@ -123,17 +136,26 @@ export async function buildHarness(seedUsers: FakeUser[]): Promise<Harness> {
        * without its recovery codes is the lockout the feature exists to
        * prevent.
        *
-       * The double runs the callback against the same client, so it is NOT
-       * atomic — it proves the callback's CONTENTS and their order, not
-       * Postgres's rollback. A `tx` handed the real client is the honest
-       * shape of that limitation: the specs can assert both writes happened
-       * and neither can claim the rollback was tested.
+       * One that throws leaves users and passkeys as they were. The order two
+       * of them take is the queue's, which is what the row lock of their first
+       * write gives; Postgres itself is not tested here.
        */
-      $transaction: jest.fn(async (arg: any) =>
-        typeof arg === 'function'
-          ? arg(prisma.client)
-          : Promise.all(arg as Promise<unknown>[]),
-      ),
+      $transaction: jest.fn(async (arg: any) => {
+        if (typeof arg !== 'function') return Promise.all(arg as Promise<unknown>[]);
+        const run = queue.then(async () => {
+          const before = [...users.values()].map((u) => ({ u, was: { ...u } }));
+          const keys = passkeys.map((p) => ({ ...p }));
+          try {
+            return await arg(prisma.client);
+          } catch (e) {
+            before.forEach(({ u, was }) => Object.assign(u, was));
+            passkeys.splice(0, passkeys.length, ...keys);
+            throw e;
+          }
+        });
+        queue = run.catch(() => undefined);
+        return run;
+      }),
       user: {
         findUnique: jest.fn(async ({ where }: any) => {
           if (where?.id) return project(users.get(where.id));
@@ -150,12 +172,10 @@ export async function buildHarness(seedUsers: FakeUser[]): Promise<Harness> {
           Object.assign(u, data);
           return project(u);
         }),
-        // One conditional write: matched and changed in the same step, JSON
-        // compared by value, as the database does it.
-        updateMany: jest.fn(async ({ where: { id, mfaBackupCodes }, data }: any) => {
-          const u = users.get(id);
-          if (!u || (mfaBackupCodes && !isDeepStrictEqual(u.mfaBackupCodes, mfaBackupCodes.equals)))
-            return { count: 0 };
+        // One conditional write: matched and changed in the same step.
+        updateMany: jest.fn(async ({ where, data }: any) => {
+          const u = users.get(where.id);
+          if (!u || !matches(u, where)) return { count: 0 };
           Object.assign(u, data);
           return { count: 1 };
         }),
@@ -216,9 +236,13 @@ export async function buildHarness(seedUsers: FakeUser[]): Promise<Harness> {
       },
       auditLog: {
         create: jest.fn(async ({ data }: any) => {
-          audits.push(data);
+          audits.push({ createdAt: new Date(Date.now()), ...data });
           return data;
         }),
+        findFirst: jest.fn(
+          async ({ where }: any) =>
+            audits.find((a) => matches(a, where)) ?? null,
+        ),
       },
     },
   };

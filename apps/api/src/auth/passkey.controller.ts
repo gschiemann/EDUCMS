@@ -113,7 +113,12 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 import { cryptoPlatformConfig } from './crypto.config';
 import { requireSecret } from '../security/required-secret';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
-import { MFA_CHALLENGE_PURPOSE, mfaChallengeId } from './mfa-challenge-token';
+import {
+  endedByFactorReset,
+  MFA_CHALLENGE_PURPOSE,
+  mfaChallengeId,
+  mfaChallengeIssuedAt,
+} from './mfa-challenge-token';
 import { MfaRateLimiter } from './mfa-rate-limiter';
 import { evaluateMfaPolicy } from './mfa-policy';
 import { tenantMfaEnforced } from './tenant-mfa-enforcement';
@@ -782,9 +787,8 @@ export class PasskeyController {
     @Body(new ZodValidationPipe(MfaVerifySchema)) body: MfaVerifyBody,
     @Req() req: Request,
   ) {
-    const { userId, rememberMe, challengeId } = await this.userIdFromMfaToken(
-      body.mfaToken,
-    );
+    const { userId, rememberMe, challengeId, issuedAt } =
+      await this.userIdFromMfaToken(body.mfaToken);
 
     // The SAME per-user budget TOTP attempts spend, checked before any
     // expensive crypto. A second factor with its own separate allowance would
@@ -818,6 +822,8 @@ export class PasskeyController {
       this.rateLimiter.record(userId, false);
       throw verificationFailed();
     }
+    if (await endedByFactorReset(this.prisma.client, user, issuedAt))
+      throw challengeOver();
 
     const pending = await this.takeChallenge(challengeKey('mfa', userId));
     if (!pending) {
@@ -1348,12 +1354,14 @@ export class PasskeyController {
     userId: string;
     rememberMe: boolean | undefined;
     challengeId: string;
+    issuedAt: number;
   }> {
     let payload: {
       sub?: string;
       purpose?: string;
       rememberMe?: boolean;
       jti?: string;
+      iat?: number;
     };
     try {
       payload = await this.jwt.verifyAsync(mfaToken, {
@@ -1376,7 +1384,12 @@ export class PasskeyController {
     const challengeId = mfaChallengeId(payload, mfaToken);
     if (await this.rateLimiter.challengeFinished(challengeId))
       throw challengeOver();
-    return { userId: payload.sub, rememberMe: payload.rememberMe, challengeId };
+    return {
+      userId: payload.sub,
+      rememberMe: payload.rememberMe,
+      challengeId,
+      issuedAt: mfaChallengeIssuedAt(payload),
+    };
   }
 
   /**
@@ -1405,7 +1418,7 @@ export class PasskeyController {
    * is an oracle for which accounts exist and in what state.
    */
   private async requiredEnrollmentUser(mfaToken: string, req: Request) {
-    const { userId, rememberMe, challengeId } =
+    const { userId, rememberMe, challengeId, issuedAt } =
       await this.userIdFromMfaToken(mfaToken);
 
     // ten-ok: identity SELF-lookup — userId is the sub of the VERIFIED partial mfaToken minted at password-check
@@ -1459,8 +1472,10 @@ export class PasskeyController {
       });
       throw verificationFailed();
     }
+    if (await endedByFactorReset(this.prisma.client, user, issuedAt))
+      throw challengeOver();
 
-    return { user, rememberMe, challengeId };
+    return { user, rememberMe, challengeId, issuedAt };
   }
 
   private requireUserId(req: Request): string {
