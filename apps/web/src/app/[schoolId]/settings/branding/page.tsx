@@ -42,7 +42,8 @@ import {
   useApplyBrandToTemplates,
   useAuditLog,
 } from '@/hooks/use-api';
-import { BrandingWizard, type BrandingPreview } from '@/components/branding/BrandingWizard';
+import { BrandingWizard } from '@/components/branding/BrandingWizard';
+import { forgetStoredBrand } from '@/components/branding/brand-draft';
 import { BrandingSettingsCard } from '@/components/settings/BrandingSettingsCard';
 import { pushBrandingPreview } from '@/components/branding/BrandStyleInjector';
 import { derivePaletteClient } from '@/components/branding/palette-client';
@@ -104,6 +105,7 @@ export default function SettingsBrandingPage() {
   const singleLocation = useSingleLocation();
   const tenantCopy = useTenantCopy();
   const role = useUIStore((s) => (s.user as { role?: string } | undefined)?.role);
+  const tenantId = useUIStore((s) => (s.user as { tenantId?: string } | undefined)?.tenantId);
   const canEdit = !!role && EDIT_ROLES.includes(role);
   const isOrgAdmin = role === 'SUPER_ADMIN' || role === 'DISTRICT_ADMIN';
 
@@ -238,36 +240,6 @@ export default function SettingsBrandingPage() {
     return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
   }, [adoptManual.data, adoptScrape.data, appearanceLog.data]);
 
-  // ── The wizard keeps owning scan / logo pick / adopt (§3 non-goals) ──
-  const wizardInitial = useMemo<BrandingPreview | null>(() => {
-    if (!branding) return null;
-    const b = branding as TenantBranding & { confidenceScores?: BrandingPreview['confidence'] };
-    return {
-      sourceUrl: b.sourceUrl || '',
-      finalUrl: b.sourceUrl || '',
-      displayName: b.displayName,
-      tagline: b.tagline,
-      // Never prefill svgInline from the stored (sanitized) value — the adopt
-      // endpoint rejects it. URL-only keeps the existing Supabase logo.
-      logos: b.logoUrl ? [{ url: b.logoUrl, kind: 'icon', score: 100 }] : [],
-      favicon: b.faviconUrl,
-      ogImage: b.ogImageUrl,
-      colors: [],
-      palette: b.palette,
-      fonts: {
-        heading: b.fontHeading ? { family: b.fontHeading, googleFont: b.fontHeading, score: 1 } : null,
-        body: b.fontBody ? { family: b.fontBody, googleFont: b.fontBody, score: 1 } : null,
-        all: [],
-      },
-      fontsCssUrl: b.fontHeadingUrl || b.fontBodyUrl || null,
-      heroImages: b.heroImages || [],
-      confidence: b.confidenceScores || { logo: 1, palette: 1, fonts: 1, displayName: 1, overall: 1 },
-      warnings: [],
-      scrapedAt: b.scrapedAt || new Date().toISOString(),
-      durationMs: 0,
-    } as BrandingPreview;
-  }, [branding]);
-
   // ── Save (§6.2, §13.1): await the server, re-read, then confirm ──
   const resetDrafts = useCallback(() => {
     setColorDraft(null);
@@ -337,6 +309,9 @@ export default function SettingsBrandingPage() {
     setErrors([]);
     try {
       await apiFetch('/branding/me', { method: 'DELETE' });
+      // Gone here too: the last scan, and whatever the open editor holds.
+      forgetStoredBrand(tenantId);
+      setLogoEditorOpen(false);
       invalidateBranding();
       await refetch();
       previewingRef.current = false;
@@ -348,7 +323,7 @@ export default function SettingsBrandingPage() {
     } finally {
       setRemoving(false);
     }
-  }, [invalidateBranding, refetch, resetDrafts, t, vendorPalette]);
+  }, [tenantId, invalidateBranding, refetch, resetDrafts, t, vendorPalette]);
 
   const onApplyToTemplates = useCallback(async () => {
     setApplyMessage(null);
@@ -600,9 +575,10 @@ export default function SettingsBrandingPage() {
 
             {canEdit && logoEditorOpen && (
               <div id="brand-logo-editor" className="mt-4">
+                {/* The wizard keeps owning scan / logo pick / adopt (§3
+                    non-goals), and starts from the saved brand itself. */}
                 <BrandingWizard
                   mode="authed"
-                  initial={wizardInitial || undefined}
                   vertical={((tenant as { vertical?: string } | undefined)?.vertical as never) || ('K12' as never)}
                   onAdopted={() => {
                     setLogoEditorOpen(false);
@@ -622,7 +598,7 @@ export default function SettingsBrandingPage() {
                   <button
                     key={s.hex}
                     type="button"
-                    disabled={!canEdit}
+                    disabled={!canEdit || saving}
                     aria-pressed={effColor === s.hex.toUpperCase()}
                     aria-label={t(`settings.cc.brand.${s.labelKey}`)}
                     title={t(`settings.cc.brand.${s.labelKey}`)}
@@ -638,7 +614,7 @@ export default function SettingsBrandingPage() {
                 {!SWATCHES.some((s) => s.hex.toUpperCase() === basePrimary) && (
                   <button
                     type="button"
-                    disabled={!canEdit}
+                    disabled={!canEdit || saving}
                     aria-pressed={effColor === basePrimary}
                     aria-label={`${t('settings.cc.brand.swatchCurrent')} ${basePrimary}`}
                     title={`${t('settings.cc.brand.swatchCurrent')} ${basePrimary}`}
@@ -659,7 +635,7 @@ export default function SettingsBrandingPage() {
                   spellCheck={false}
                   id="brand-hex"
                   value={hexText ?? effColor}
-                  disabled={!canEdit}
+                  disabled={!canEdit || saving}
                   onChange={(e) => {
                     const v = e.target.value;
                     setHexText(v);
@@ -684,7 +660,7 @@ export default function SettingsBrandingPage() {
                 name="brand-appearance-mode"
                 value="branded"
                 checked={effAppearance === 'branded'}
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 onChange={() => setAppearanceDraft('branded')}
                 title={t('settings.cc.brand.appearanceBranded')}
                 description={t('settings.cc.brand.appearanceBrandedDesc')}
@@ -694,7 +670,7 @@ export default function SettingsBrandingPage() {
                 name="brand-appearance-mode"
                 value="neutral"
                 checked={effAppearance === 'neutral'}
-                disabled={!canEdit}
+                disabled={!canEdit || saving}
                 onChange={() => setAppearanceDraft('neutral')}
                 title={t('settings.cc.brand.appearanceNeutral')}
                 description={t('settings.cc.brand.appearanceNeutralDesc')}

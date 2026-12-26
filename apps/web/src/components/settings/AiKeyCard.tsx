@@ -209,6 +209,8 @@ export function AiKeyCard({
       const pInfo = catalog?.find((p) => p.id === res.provider);
       const mInfo = pInfo?.models.find((m) => m.id === res.model);
       setStatus((s) => (s ? { ...s, model: res.model } : s));
+      // "Replace key" opens on the model now in use, not the one before.
+      setModel(res.model);
       setMsg({ kind: 'ok', text: t('settings.ai.switchedModel', { model: mInfo?.label || res.model }) });
     } catch (e: any) {
       setMsg({ kind: 'err', text: e?.message || t('settings.ai.switchModelFailed') });
@@ -348,6 +350,7 @@ export function AiKeyCard({
             <button
               type="button"
               onClick={() => { setEditing(true); setMsg(null); setApiKey(''); }}
+              disabled={saving || switchingModel}
               className={settingsButtonClass('secondary', 'flex-1')}
             >
               {t('settings.ai.replaceKey')}
@@ -437,6 +440,7 @@ export function AiKeyCard({
                   name="ai-provider"
                   value={p.id}
                   checked={provider === p.id}
+                  disabled={saving}
                   onChange={() => onProviderChange(p.id)}
                   title={p.label}
                   description={
@@ -481,6 +485,7 @@ export function AiKeyCard({
               <SelectInput
                 id="ai-model-new"
                 value={model}
+                disabled={saving}
                 onChange={(e) => setModel(e.target.value)}
               >
                 {currentProviderInfo.models.map((m) => (
@@ -503,6 +508,7 @@ export function AiKeyCard({
                 id="ai-api-key"
                 type={showKey ? 'text' : 'password'}
                 value={apiKey}
+                disabled={saving}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={
                   provider === 'anthropic' ? 'sk-ant-api03-…'
@@ -543,6 +549,7 @@ export function AiKeyCard({
               <button
                 type="button"
                 onClick={() => { setEditing(false); setMsg(null); setApiKey(''); }}
+                disabled={saving}
                 className={settingsButtonClass('secondary')}
               >
                 {t('settings.common.cancel')}
