@@ -182,6 +182,7 @@ import {
   describeTenantAlert,
   isRecordNotFound,
   isTenantAlertActive,
+  isSendableAlertId,
   namedAlertId,
   ALERT_ID_RESERVED_CODE,
   onePerKeptAlert,
@@ -1145,11 +1146,11 @@ export class EmergencyController {
       { isDrill: drillAsked, type: overridePayload?.type },
     );
 
-    // An alert may not carry an id that an all-clear reads as "no id given":
-    // such an alert could never be named when it is ended. Both sides ask
-    // `namedAlertId`. No client sends one; a trigger without an id gets one below.
-    if (overridePayload?.overrideId && !namedAlertId(overridePayload.overrideId)) {
-      const message = 'This alert was not sent: its id is reserved for ending alerts. Send it again without an id.';
+    // An alert may not carry an id that an all-clear could not name: one it
+    // reads as "no id given", or one that is not a plain path segment
+    // (`isSendableAlertId`). No client sends one; a trigger without an id gets one below.
+    if (overridePayload?.overrideId && !isSendableAlertId(overridePayload.overrideId)) {
+      const message = 'This alert was not sent: its id cannot be used. Send it again without an id.';
       await this.auditRefusal({
         action: drillAsked ? DRILL_REFUSED_ACTION : TRIGGER_REFUSED_ACTION,
         tenantId: ownedTenantId,

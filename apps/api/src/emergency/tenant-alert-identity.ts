@@ -47,7 +47,7 @@ export const ALERT_CHANGED_CODE = 'ALERT_CHANGED';
 /** Audit action of an all-clear refused because the alert changed. */
 export const CLEAR_REFUSED_ACTION = 'CLEAR_EMERGENCY_REFUSED';
 
-/** A trigger whose own id `namedAlertId` would not read as an alert (400). */
+/** A trigger whose own id is not one an all-clear could name (400). */
 export const ALERT_ID_RESERVED_CODE = 'ALERT_ID_RESERVED';
 
 /** Prefix of the id a client mints when it does not know the alert (apps/web/src/lib/emergency-send.ts). */
@@ -67,6 +67,19 @@ export function namedAlertId(overrideId: unknown): string | null {
   if (v.startsWith(SYNTHETIC_CLEAR_PREFIX)) return null;
   if (v === LEGACY_GLOBAL_CLEAR) return null;
   return v;
+}
+
+/**
+ * May a trigger carry this id? It must be one an all-clear can name
+ * (`namedAlertId`), and a plain path segment: it travels in the all-clear's
+ * URL, where a `/`, a `.` or a space may not arrive as it was sent.
+ */
+export function isSendableAlertId(overrideId: unknown): boolean {
+  return (
+    typeof overrideId === 'string' &&
+    /^[A-Za-z0-9_-]{1,120}$/.test(overrideId) &&
+    namedAlertId(overrideId) !== null
+  );
 }
 
 /** The Tenant columns this rule reads. */
