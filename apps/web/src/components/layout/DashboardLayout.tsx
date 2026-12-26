@@ -26,7 +26,7 @@ import { installSpellcheckDefault } from '@/lib/spellcheck-default';
 import { useDashboardTitle } from '@/hooks/use-dashboard-title';
 import { tenantAlertOn } from '@/lib/emergency-target';
 
-const StaffInsideBar = dynamic(() => import('@/components/support-access/StaffInsideBar'), { ssr: false });
+const StaffInsideBar = dynamic(() => import('@/components/super/StaffInsideBar'), { ssr: false });
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const tw = useTranslations('builderGate');

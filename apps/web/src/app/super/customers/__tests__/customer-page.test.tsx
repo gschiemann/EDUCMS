@@ -40,7 +40,7 @@ import { CustomerView } from '@/components/super/customers/CustomerDetailView';
 import InvoicesPage from '@/app/super/invoices/page';
 import { CustomerActivity } from '@/components/super/customers/CustomerActivity';
 import { SupportAccessCard } from '@/components/super/customers/SupportAccessCard';
-import StaffInsideBar from '@/components/support-access/StaffInsideBar';
+import StaffInsideBar from '@/components/super/StaffInsideBar';
 import { placeToLeaveTo, rememberStaffPlace } from '@/lib/staff-inside';
 
 const invoice = (over: any = {}) => ({
