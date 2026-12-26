@@ -396,6 +396,21 @@ export function allAlertsAreDrills(alerts: readonly ActiveAlert[]): boolean {
   return alerts.length > 0 && alerts.every((a) => a.isDrill === true);
 }
 
+/**
+ * Does GET /tenants say an alert is on for this organisation's screens?
+ * `null`: the server could not read all of it (`emergencyStateUnknown`) and
+ * what it did read is calm. That is not "no": keep what was last known.
+ */
+export function tenantAlertOn(tenant: {
+  emergencyStatus?: string | null;
+  emergencyScopedAlertActive?: boolean;
+  emergencyStateUnknown?: boolean;
+}): boolean | null {
+  if (tenant.emergencyStatus && tenant.emergencyStatus !== 'INACTIVE') return true;
+  if (tenant.emergencyScopedAlertActive === true) return true;
+  return tenant.emergencyStateUnknown === true ? null : false;
+}
+
 /** The panic/modal type id ("lockdown") for an API incident type ("LOCKDOWN"), or null. */
 export function typeIdOf(apiType: string | null | undefined): string | null {
   const v = String(apiType ?? '').trim().toLowerCase();

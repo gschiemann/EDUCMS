@@ -49,7 +49,7 @@ export interface PanicStatus {
 
 export const panicStatus = () => call<PanicStatus>('status');
 export const panicTargets = () => call<any>('targets');
-export const panicActive = () => call<{ alerts?: any[] }>('active');
+export const panicActive = () => call<{ alerts?: any[]; aboveUnknown?: boolean }>('active');
 export const panicTrigger = (body: { type: string; isDrill?: true; target?: { scopeType: 'group' | 'device'; scopeId: string } }) =>
   call<any>('trigger', body);
 /** Mint — needs the page's own (fresh) session token. */

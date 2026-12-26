@@ -110,6 +110,8 @@ async function readActive(c: PanicCredential): Promise<ActiveAlert[]> {
   if (c.kind === 'session') return fetchActiveAlerts(c.token, 4000);
   const r = await panicActive();
   if (!r.ok) throw new Error(`/api/panic/active failed: ${r.outcome === 'refused' ? 401 : r.status || 503}`);
+  // As in fetchActiveAlerts: a list the server could not finish is a failed read.
+  if (r.body?.aboveUnknown === true) throw new Error('/api/panic/active: what is on above is unknown');
   return Array.isArray(r.body?.alerts) ? (r.body.alerts as ActiveAlert[]) : [];
 }
 async function readTargets(c: PanicCredential): Promise<EmergencyTargets> {

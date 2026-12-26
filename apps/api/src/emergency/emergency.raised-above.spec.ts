@@ -441,6 +441,21 @@ describe('GET /emergency/active for a school under a district alert', () => {
  * school's own all-clear leaves the school's row calm, so while the district's
  * alert was still on the school's screens the school's dashboard looked normal.
  */
+describe('GET /emergency/active when the organisations above cannot be read', () => {
+  it('lists what it could read and says the rest is unknown; nothing extra once it can', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(body(DISTRICT, 'evacuate'), districtAdmin);
+    w.tenants.set('late', tenantRow('late', DISTRICT));
+    const lateAdmin = { user: { id: 'u-late', role: 'SCHOOL_ADMIN', tenantId: 'late' } };
+    const heal = failReadsOf(w, DISTRICT);
+    expect(await w.emergency.activeAlerts(lateAdmin)).toEqual({ alerts: [], aboveUnknown: true });
+    heal();
+    const known: any = await w.emergency.activeAlerts(lateAdmin);
+    expect(known).not.toHaveProperty('aboveUnknown');
+    expect(known.alerts).toHaveLength(1);
+  });
+});
+
 describe('GET /tenants — the dashboard is told of an alert from above for as long as the screens show it', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { TenantsController } = require('../tenants/tenants.controller');
@@ -506,14 +521,19 @@ describe('GET /tenants — the dashboard is told of an alert from above for as l
     expect((await infoFor(w, siblingAdmin)).emergencyStatus).toBe('INACTIVE');
   });
 
-  it('when the organisations above cannot be read it answers from its own row, never an error', async () => {
+  it('when the organisations above cannot be read it says so: "unknown", never "nothing is on", and never an error', async () => {
     const w = makeWorld();
-    const real = w.client.tenant.findUnique.getMockImplementation()!;
-    w.client.tenant.findUnique.mockImplementation(async (a: any) => {
-      if (a.where.id === DISTRICT) throw new Error('pooler stall');
-      return real(a);
-    });
-    expect((await infoFor(w, schoolAdmin)).emergencyStatus).toBe('INACTIVE');
+    const heal = failReadsOf(w, DISTRICT);
+    expect(await infoFor(w, schoolAdmin)).toMatchObject({ emergencyStatus: 'INACTIVE', emergencyStateUnknown: true });
+    heal();
+    expect(await infoFor(w, schoolAdmin)).not.toHaveProperty('emergencyStateUnknown');
+    expect(await infoFor(w, districtAdmin)).not.toHaveProperty('emergencyStateUnknown');
+  });
+
+  it('when the one-screen and group alerts cannot be read it says so too', async () => {
+    const w = makeWorld();
+    w.client.screenEmergencyOverride.findMany.mockRejectedValueOnce(new Error('pooler stall'));
+    expect(await infoFor(w, schoolAdmin)).toMatchObject({ emergencyScopedAlertActive: false, emergencyStateUnknown: true });
   });
 
   it('EMERGENCY_ALERT_IDENTITY_DISABLED: its own row only, like the alert list', async () => {

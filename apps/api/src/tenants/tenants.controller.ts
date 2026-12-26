@@ -967,11 +967,11 @@ export class TenantsController {
    * floor-plan endpoint) counts too — it is an alert on a screen and was
    * previously invisible to the dashboard. An expired row does not.
    *
-   * FAIL-SOFT to `false`: this is a dashboard hint read on every tenant poll
-   * and must never 500 the dashboard. It changes no screen: the override rows
+   * FAIL-SOFT to `null`, "could not be read": this is a dashboard hint read on
+   * every tenant poll and must never 500 the dashboard. It changes no screen: the override rows
    * the manifest reads are untouched by this read either way.
    */
-  private async scopedEmergencyAlertActive(user: any, tenantId: string): Promise<boolean> {
+  private async scopedEmergencyAlertActive(user: any, tenantId: string): Promise<boolean | null> {
     if (!tenantId) return false;
     try {
       const ids =
@@ -997,7 +997,7 @@ export class TenantsController {
       });
       return live > 0;
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -1014,9 +1014,9 @@ export class TenantsController {
    * (alert-raised-above.ts). One small read per level above; none for an
    * organisation with nothing above it or with an alert of its own.
    *
-   * FAIL-SOFT to nothing (the row alone), like the read above.
+   * FAIL-SOFT to `null`, "could not be read", like the read above.
    */
-  private async alertFromAbove(row: any): Promise<Record<string, unknown>> {
+  private async alertFromAbove(row: any): Promise<Record<string, unknown> | null> {
     if (!row.parentId || isTenantAlertActive(row) || alertIdentityDisabled()) return {};
     try {
       const alert = nearestAlertAbove(await organisationsAbove(this.prisma.client.tenant as any, row.parentId));
@@ -1028,7 +1028,7 @@ export class TenantsController {
         emergencyTriggeredAt: alert.emergencyTriggeredAt ?? null,
       };
     } catch {
-      return {};
+      return null;
     }
   }
 
@@ -1112,15 +1112,20 @@ export class TenantsController {
     if (!tenant) return tenant;
     const row = tenant as any;
     const vertical: unknown = row.vertical;
+    const fromAbove = await this.alertFromAbove(row);
+    const scopedActive = await this.scopedEmergencyAlertActive(req.user, tenantId);
     return {
       ...row,
-      ...(await this.alertFromAbove(row)),
+      ...fromAbove,
+      // 2026-12-26 — one of the two reads failed: "no alert" in this answer
+      // means "not known". The dashboard keeps the alert view it has.
+      ...(fromAbove === null || scopedActive === null ? { emergencyStateUnknown: true } : {}),
       // 2026-10-05 — alert targeting. `emergencyStatus` only describes the
       // tenant-wide ("All screens") alert; a group or one-screen alert never
       // touches it. The dashboard decides whether to raise its emergency
       // overlay from THIS endpoint (the 30 s poll it already runs), so the
       // second fact rides here instead of in a new poller.
-      emergencyScopedAlertActive: await this.scopedEmergencyAlertActive(req.user, tenantId),
+      emergencyScopedAlertActive: scopedActive === true,
       emergencyEnabledEffective: effectiveEmergencyEnabled(vertical, row.emergencyEnabled),
       /** True for verticals that may never turn the capability off (K–12). */
       emergencyEnabledLocked: emergencyEnablementLocked(vertical),

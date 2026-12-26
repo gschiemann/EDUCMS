@@ -42,6 +42,8 @@ const FROM_ABOVE = tenantAlert({ raisedAbove: { tenantId: DISTRICT.id, tenantNam
 interface World {
   alerts: Record<string, unknown>[];
   clears: string[];
+  /** The server cannot read the organisations above. */
+  aboveUnknown?: boolean;
 }
 
 async function setUp(
@@ -84,11 +86,12 @@ async function setUp(
         ...SCHOOL, vertical: 'K12', panicLockdownPlaylistId: 'layout-lockdown',
         emergencyStatus: on ? 'CRITICAL' : 'INACTIVE', emergencyAlertId: on ? world.alerts[0].alertId : null,
         emergencyIsDrill: drill, emergencyScopedAlertActive: false, ...opts.tenant,
+        ...(world.aboveUnknown ? { emergencyStateUnknown: true } : {}),
       },
       '/tenants/accessible': { current: person.tenantId, tenants: [SCHOOL, DISTRICT] },
       '/tenants/children': { districtId: DISTRICT.id, children: [] },
       '/branding/me': { displayName: SCHOOL.name, ...(opts.colour ? { palette: { primary: opts.colour } } : {}) }, '/branding/context': {},
-      '/emergency/active': { alerts: world.alerts },
+      '/emergency/active': { alerts: world.alerts, ...(world.aboveUnknown ? { aboveUnknown: true } : {}) },
       '/emergency/targets': {
         tenantId: person.tenantId, tenantName: person.tenantName, allScreensCount: 24,
         groups: [{ id: 'g-gym', name: 'Gym', tenantId: person.tenantId, tenantName: person.tenantName, screenCount: 6 }], screens: [],
@@ -626,6 +629,20 @@ test.describe('the alert view: its controls are on screen', () => {
       });
     }
   }
+
+  test('a read of what is on above that failed never takes the view down; one that succeeds does', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(SIZES[0]);
+    const world = await open(page, [FROM_ABOVE]);
+    const answered = () => page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/api/v1/tenants'), { timeout: 45_000 });
+    world.aboveUnknown = true;
+    world.alerts = [];
+    await answered();
+    await page.waitForTimeout(1_000);
+    await expect(page.getByTestId('emergency-overlay')).toBeVisible();
+    world.aboveUnknown = false;
+    await expect(page.getByTestId('emergency-overlay')).toHaveCount(0, { timeout: 45_000 });
+  });
 
   test('the message that the own alert ended goes away by itself after about 20 seconds', async ({ page }) => {
     await page.setViewportSize(SIZES[0]);

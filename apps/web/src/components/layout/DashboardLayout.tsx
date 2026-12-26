@@ -23,6 +23,7 @@ import { TemplateBrandStyle } from '@/components/branding/TemplateBrandStyle';
 import { TrialStatusBar } from '@/components/billing/TrialStatusBar';
 import { installSpellcheckDefault } from '@/lib/spellcheck-default';
 import { useDashboardTitle } from '@/hooks/use-dashboard-title';
+import { tenantAlertOn } from '@/lib/emergency-target';
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const t = useTranslations();
@@ -54,10 +55,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   // trigger modal just recorded is not wiped by the next poll.
   useEffect(() => {
     if (tenant) {
-      const tenantWide = !!(tenant.emergencyStatus && tenant.emergencyStatus !== 'INACTIVE');
-      const targeted = (tenant as { emergencyScopedAlertActive?: boolean }).emergencyScopedAlertActive === true;
-      const active = tenantWide || targeted;
-      if (active !== useAppStore.getState().isEmergencyActive) setEmergencyActive(active);
+      const active = tenantAlertOn(tenant);
+      // Not known (2026-12-26): the view stays as it is until a read succeeds.
+      if (active !== null && active !== useAppStore.getState().isEmergencyActive) setEmergencyActive(active);
     }
   }, [tenant, setEmergencyActive]);
 

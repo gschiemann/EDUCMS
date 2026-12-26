@@ -3543,13 +3543,18 @@ export class EmergencyController {
     const tenants = new Map<string, any>((tenantRows as any[]).map((t) => [t.id, t]));
     // 2026-12-25 — the alerts of the organisations above, which these screens
     // show too. One read per level, none for an organisation with no parent.
-    // A failed read lists what this route always listed.
+    // A failed read lists what this route always listed, and says that what
+    // is on above is unknown (`aboveUnknown`): never the same as "none".
+    let aboveUnknown = false;
     const above = alertIdentityDisabled()
       ? []
       : await organisationsAbove(
           this.prisma.client.tenant,
           parentIdOf(tenants.get(rootId)),
-        ).catch(() => [] as OrganisationAbove[]);
+        ).catch(() => {
+          aboveUnknown = true;
+          return [] as OrganisationAbove[];
+        });
     const screenName = new Map<string, string>((screenRows as any[]).map((s) => [s.id, s.name]));
     const paintProof = new Map<string, PaintProofRow>((screenRows as any[]).map((s) => [s.id, s]));
     const isActive = (t: any) => !!t?.emergencyStatus && t.emergencyStatus !== 'INACTIVE';
@@ -3782,7 +3787,10 @@ export class EmergencyController {
       })
       .sort((x, y) => String(y.triggeredAt).localeCompare(String(x.triggeredAt)));
 
-    return { alerts: [...alerts, ...scopedAlerts] };
+    return {
+      alerts: [...alerts, ...scopedAlerts],
+      ...(aboveUnknown ? { aboveUnknown: true } : {}),
+    };
   }
 
   // SDW-01: an unpaired screen keeps this read; with no tenant it answers

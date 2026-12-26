@@ -18,6 +18,7 @@ import {
   groupTarget,
   isAllScreens,
   isSameAlert,
+  tenantAlertOn,
   listsSeveralTenantAlerts,
   screenTarget,
   targetChipLabel,
@@ -199,6 +200,16 @@ describe('small rules the surfaces lean on', () => {
     expect(allClearScopeOf(orphanGroup)).toEqual({ scopeType: 'device', scopeId: 's-1' });
     const normal: ActiveAlert = { ...orphanGroup, targetName: 'Gym', scopeId: 'g-gym', clearScopeType: undefined, clearScopeId: undefined };
     expect(allClearScopeOf(normal)).toEqual({ scopeType: 'group', scopeId: 'g-gym' });
+  });
+
+  it.each([
+    [{ emergencyStatus: 'CRITICAL' }, true],
+    [{ emergencyStatus: 'INACTIVE', emergencyScopedAlertActive: true }, true],
+    [{ emergencyStatus: 'INACTIVE' }, false],
+    [{ emergencyStatus: 'INACTIVE', emergencyStateUnknown: true }, null],
+    [{ emergencyStatus: 'CRITICAL', emergencyStateUnknown: true }, true],
+  ])('GET /tenants %j: is an alert on? %s (null = the server could not say)', (tenant, on) => {
+    expect(tenantAlertOn(tenant)).toBe(on);
   });
 
   it('recognises the alert a trigger just sent', () => {
