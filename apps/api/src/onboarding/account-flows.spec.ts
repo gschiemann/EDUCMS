@@ -12,6 +12,7 @@ import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { emailCodeEligibility, lastPasswordResetAt } from '../auth/mfa-email-code';
 import { EmailService } from '../email/email.service';
+import { CustomerConsoleService } from '../customers/customer-console.service';
 import { SsoService } from '../sso/sso.service';
 import { makeTwoTenantPrisma, type Row } from '../tenant-isolation/two-tenant-prisma';
 import { runWithSupportAccess } from '../support-access/support-access.context';
@@ -145,6 +146,28 @@ describe('inviting', () => {
     const row = await w.db.auditLog.findFirst({ where: { tenantId: 'shop', action: 'USER_INVITED' } });
     expect(row.userId).toBe(owner.id);
     expect(JSON.parse(row.details)).toMatchObject({ email: 'two@people.test', provisioning: true });
+  });
+
+  it('a new customer opens the set-up link, closes the tab, opens it again and finishes; then the link is used up', async () => {
+    const w = await world();
+    const owner = await w.person('venueos', AppRole.SUPER_ADMIN);
+    const console_ = new CustomerConsoleService({ client: w.db } as any, w.auth, {} as any, {} as any);
+    const token = (await console_.issueStarterLink('shop', owner.id)).url.split('/claim-account/')[1];
+
+    const first: any = await console_.claim(token);
+    await expect(console_.claimPreview(token)).resolves.toMatchObject({ organizationName: 'shop' });
+    const second: any = await console_.claim(token);
+    expect(second.user).toMatchObject({ id: first.user.id, tenantId: 'shop', mustSetupCredentials: true });
+    const session = new JwtService({ secret: 'flows' }).verify(second.access_token);
+    expect(session).toMatchObject({ sub: first.user.id, msc: true });
+    expect(session).not.toHaveProperty('rm');
+
+    const saved: any = await w.signedIn.completeSetup({ email: 'kim@people.test', password: OWN } as any, w.as(second.user));
+    expect(saved).toMatchObject({ success: true, email: 'kim@people.test' });
+
+    await expect(console_.claimPreview(token)).rejects.toMatchObject(refused('CLAIM_LINK_USED', 410));
+    await expect(console_.claim(token)).rejects.toMatchObject(refused('CLAIM_LINK_INVALID', 400));
+    expect(await w.auth.validateUser('kim@people.test', OWN)).toMatchObject({ id: first.user.id });
   });
 
   it('"Send again", once and twice: the newest link works, the older ones do not, the person stays one account', async () => {

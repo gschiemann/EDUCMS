@@ -889,7 +889,7 @@ export class CustomerConsoleService {
     return { url: claimUrlFor(token), expiresAt: expiresAt.toISOString() };
   }
 
-  // ─── Claim (public, single-use) ──────────────────────────────────────────
+  // ─── Claim (public; the link works until its account is finished) ───────
 
   private async findClaimable(token: string) {
     if (!token || token.length > 200) return null;
@@ -901,11 +901,29 @@ export class CustomerConsoleService {
     return invite;
   }
 
+  /**
+   * Is the account behind this link still waiting for its own email and password? A link that was
+   * replaced is no longer bound to an account, so it is not.
+   */
+  private awaitsSetup(invite: any): boolean {
+    const user = invite.user;
+    return (
+      !!user &&
+      !user.deletedAt &&
+      user.tenantId === invite.tenantId &&
+      String(user.email).toLowerCase() === String(invite.email).toLowerCase() &&
+      user.mustSetupCredentials === true &&
+      (user.status === 'INVITED' || user.status === 'ACTIVE')
+    );
+  }
+
   async claimPreview(token: string) {
     const invite = await this.findClaimable(token);
     const invalid = new HttpException({ code: 'CLAIM_LINK_INVALID', message: 'This link is not valid.' }, HttpStatus.NOT_FOUND);
     if (!invite) throw invalid;
-    if (invite.acceptedAt) throw new HttpException({ code: 'CLAIM_LINK_USED', message: 'This link has already been used.' }, HttpStatus.GONE);
+    // Used up = the account is finished, or the link was opened and can no longer be.
+    const finished = invite.user?.mustSetupCredentials === false;
+    if (finished || (invite.acceptedAt && !this.awaitsSetup(invite))) throw new HttpException({ code: 'CLAIM_LINK_USED', message: 'This link has already been used.' }, HttpStatus.GONE);
     if (invite.expiresAt.getTime() < Date.now()) {
       throw new HttpException({ code: 'CLAIM_LINK_EXPIRED', message: 'This link has expired. Ask VenueOS for a new one.' }, HttpStatus.GONE);
     }
@@ -913,30 +931,38 @@ export class CustomerConsoleService {
   }
 
   /**
-   * Redeem a starter-owner link: ONE sign-in, then first-login setup takes over (the session
-   * carries `msc`, so the API refuses everything but setup until the person has set their own
-   * email + password). Fail-closed: every mismatch is the same "no longer valid".
+   * Open a starter-owner link: a sign-in that first-login setup takes over (the session carries
+   * `msc`, so the API refuses everything but setup until the person has set their own email +
+   * password). The link carries on where the person left off, as often as they open it, until those
+   * are saved or it expires or is replaced; after that it never opens again. `acceptedAt` is the
+   * FIRST opening. Fail-closed: every mismatch is the same "no longer valid".
    */
   async claim(token: string) {
     const invite = await this.findClaimable(token);
     const invalid = new HttpException({ code: 'CLAIM_LINK_INVALID', message: 'This link is no longer valid.' }, HttpStatus.BAD_REQUEST);
     if (!invite) throw invalid;
-    if (invite.acceptedAt || invite.expiresAt.getTime() < Date.now()) throw invalid;
+    if (invite.expiresAt.getTime() < Date.now()) throw invalid;
+    if (!this.awaitsSetup(invite)) throw invalid;
     const user = invite.user;
-    if (!user || user.deletedAt) throw invalid;
-    if (user.tenantId !== invite.tenantId) throw invalid;
-    if (String(user.email).toLowerCase() !== String(invite.email).toLowerCase()) throw invalid;
-    if (!user.mustSetupCredentials) throw invalid;
-    if (user.status !== 'INVITED' && user.status !== 'ACTIVE') throw invalid;
 
     const live = await this.prisma.client.$transaction(async (tx: any) => {
-      // Single use, race-safe: only the request that flips acceptedAt from NULL wins.
-      const spent = await tx.userInvite.updateMany({
-        where: { id: invite.id, tenantId: invite.tenantId, acceptedAt: null },
-        data: { acceptedAt: new Date() },
+      // Race-safe: both writes ask again for what was read above, so a link that was replaced, or
+      // an account that was finished or switched off a moment ago, does not open.
+      const now = new Date();
+      const opened = await tx.userInvite.updateMany({
+        where: { id: invite.id, tenantId: invite.tenantId, userId: user.id, expiresAt: { gt: now } },
+        data: { acceptedAt: invite.acceptedAt ?? now },
       });
-      if (spent.count !== 1) throw invalid;
-      const u = await tx.user.update({ where: { id: user.id, tenantId: invite.tenantId }, data: { status: 'ACTIVE' } });
+      if (opened.count !== 1) throw invalid;
+      const activated = await tx.user.updateMany({
+        where: {
+          id: user.id, tenantId: invite.tenantId, email: user.email,
+          mustSetupCredentials: true, deletedAt: null, status: { in: ['INVITED', 'ACTIVE'] },
+        },
+        data: { status: 'ACTIVE' },
+      });
+      if (activated.count !== 1) throw invalid;
+      const u = await tx.user.findFirst({ where: { id: user.id, tenantId: invite.tenantId } });
       await tx.auditLog.create({
         data: {
           tenantId: invite.tenantId,
@@ -953,7 +979,15 @@ export class CustomerConsoleService {
     // documents — the starter account has no password anyone knows and no second factor yet, and
     // this page has no enrollment UI. The session is 1 hour, the API holds it to first-login setup
     // (msc), and `mfaRequired` on the row puts the very next sign-in through two-step enrollment.
-    return this.auth.login(live, false, { skipPolicyGate: true });
+    const session = await this.auth.login(live, false, { skipPolicyGate: true });
+    // Finishing the account ends every session made before it. One that was being made at that very
+    // moment is not handed out.
+    const waiting = await this.prisma.client.user.findFirst({
+      where: { id: user.id, tenantId: invite.tenantId, mustSetupCredentials: true, deletedAt: null },
+      select: { id: true },
+    });
+    if (!waiting) throw invalid;
+    return session;
   }
 
   // ─── Customer-facing billing account ─────────────────────────────────────
