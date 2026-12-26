@@ -326,6 +326,47 @@ describe('EmergencyOverlay — review round 2', () => {
     expect(allClearEmergency.mock.calls[1][0]).not.toHaveProperty('isDrill');
   });
 
+  describe('a third alert, before anything is typed again: the message stops naming the second', () => {
+    const FIRE = tenantAlert('ovr_fire', 'EVACUATE');
+    const refused = async () => {
+      fetchActiveAlerts.mockRejectedValue(new Error('/emergency/active failed: 503'));
+      mockTenant = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false, emergencyAlertId: 'ovr_hold' };
+      allClearEmergency.mockResolvedValueOnce(LOCKDOWN_409).mockResolvedValue({ success: true });
+      await renderOverlay();
+      await screen.findByText(/Couldn’t load the list of alerts/);
+      typeClear();
+      await terminate();
+      await screen.findByText(/a newer alert is now active \(Lockdown\)/);
+    };
+    const readAgain = () => act(async () => { await qc.refetchQueries({ queryKey: ['emergency-active'] }); });
+
+    it('named by GET /tenants, with the list still down', async () => {
+      await refused();
+      mockTenant = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false, emergencyAlertId: 'ovr_fire' };
+      await rerender();
+      expect(screen.queryByText(/\(Lockdown\)/)).toBeNull();
+      expect(screen.getByText(/Nothing was cleared: a newer alert is now active/)).toBeInTheDocument();
+      typeClear();
+      await terminate();
+      expect(allClearEmergency.mock.calls[1][0]).toMatchObject({ overrideId: 'ovr_fire', schoolId: 't1' });
+    });
+
+    it('in the list, which can be read again: it is named', async () => {
+      await refused();
+      fetchActiveAlerts.mockResolvedValue([FIRE]);
+      await readAgain();
+      expect(await screen.findByText(/a newer alert is now active \(Fire \/ Evacuate\)/)).toBeInTheDocument();
+      expect(screen.queryByText(/\(Lockdown\)/)).toBeNull();
+    });
+
+    it('the list still shows the second one: the message stays', async () => {
+      await refused();
+      fetchActiveAlerts.mockResolvedValue([LOCKDOWN]);
+      await readAgain();
+      expect(screen.getByText(/a newer alert is now active \(Lockdown\)/)).toBeInTheDocument();
+    });
+  });
+
   it('two tenant entries that share an id (an older server) are two rows, and picking the second ends the second', async () => {
     const ANNEX = { ...LOCKDOWN, scopeId: 'annex', tenantId: 'annex', targetName: 'Annex', tenantName: 'Annex' };
     fetchActiveAlerts.mockResolvedValueOnce([LOCKDOWN, ANNEX]).mockResolvedValue([]);
