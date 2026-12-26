@@ -255,6 +255,28 @@ test.describe('at the desk', () => {
     await shot(page, 'desk-changed', browserName);
   });
 
+  test('a design is shown with the files that are published behind it', async ({ page, browserName }) => {
+    await open(page, 'SCHOOL_ADMIN', '/reviews', DESK);
+    instead['/submissions/winter-request'] = () => ({ body: DESIGN });
+    await page.goto(`/${PLACE}/reviews?id=winter-request`);
+    await expect(page.getByText('The screens show this design, not the files below.')).toBeVisible();
+    for (const photo of PHOTOS.slice(0, 3)) await expect(page.getByRole('button', { name: `Open ${photo.originalName}` })).toBeVisible();
+    await shot(page, 'desk-design', browserName);
+  });
+
+  test('a list that cannot be loaded says so, and Try again loads it', async ({ page, browserName }) => {
+    await open(page, 'SCHOOL_ADMIN', '/dashboard', DESK);
+    let up = false;
+    instead['/submissions'] = () => (up ? { body: ROWS.slice(0, 1) } : { status: 500, body: { message: 'x' } });
+    await page.goto(`/${PLACE}/reviews`);
+    await expect(page.getByText('This list could not be loaded.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/^No .* submissions/)).toHaveCount(0);
+    await shot(page, 'desk-list-failed', browserName);
+    up = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('review-row')).toHaveCount(1);
+  });
+
   test('a newer version that arrives while the pointer is down on Approve is not approved', async ({ page, browserName }) => {
     await open(page, 'SCHOOL_ADMIN', '/reviews?id=winter-request', DESK);
     const approve = page.getByRole('button', { name: 'Approve & publish' });
@@ -282,6 +304,12 @@ test.describe('at the desk', () => {
     await expect(note).toHaveValue('Lovely');
     await expect(newPhoto).toHaveCount(0);
     await expect(show).toBeVisible();
+    await shot(page, 'desk-newer', browserName);
+    // Asked for, it is there, and only now it can be approved.
+    await show.click();
+    await expect(newPhoto).toBeVisible();
+    await approve.click();
+    await expect.poll(() => decided.map((d) => d.body.revision)).toEqual(['rev-7', 'rev-8']);
   });
 
   test('the second click of a double click does not decide the file that moved up', async ({ page }) => {
