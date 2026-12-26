@@ -982,6 +982,8 @@ export class CustomerConsoleService {
       comp: gov?.billingMode === 'COMP',
       poNumber: invoiceBilled ? gov?.poNumber ?? null : null,
       renewalDate: iso(renewalDateOf(gov)),
+      // The end of the plan; null when only a renewal date was typed.
+      expiresAt: iso(gov?.expiresAt),
       invoices: invoices.map((i: any) => ({
         id: i.id,
         attachment: i.pdfStoragePath ? { fileName: i.pdfFileName, sizeBytes: i.pdfSizeBytes, uploadedAt: iso(i.pdfUploadedAt) } : null,

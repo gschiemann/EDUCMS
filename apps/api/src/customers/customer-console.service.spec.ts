@@ -542,6 +542,15 @@ describe('CustomerConsoleService.billingAccount (the customer’s own Billing pa
     expect(acct.invoices.map((i) => i.number)).toEqual(['ARC-A1']);
   });
 
+  it('says when the plan ends, at a location too; a typed renewal date is not an end', async () => {
+    const { svc, db } = setup();
+    const lic = db.s.licenses.find((l) => l.tenantId === ORG_A)!;
+    Object.assign(lic, { renewalDate: new Date('2026-12-24T00:00:00Z') });
+    await expect(svc.billingAccount(SCHOOL_A1)).resolves.toMatchObject({ renewalDate: '2026-12-24T00:00:00.000Z', expiresAt: null });
+    Object.assign(lic, { expiresAt: new Date('2026-12-24T00:00:00Z') });
+    await expect(svc.billingAccount(SCHOOL_A1)).resolves.toMatchObject({ expiresAt: '2026-12-24T00:00:00.000Z' });
+  });
+
   it('a card customer keeps checkout and sees no ledger', async () => {
     const { svc } = setup();
     await expect(svc.billingAccount(ORG_CARD)).resolves.toMatchObject({ cardCheckout: true, invoiceBilled: false, invoices: [] });
