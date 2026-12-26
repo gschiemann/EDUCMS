@@ -447,6 +447,14 @@ describe('OnboardingService', () => {
       expect(result.access_token).toBe('signed.jwt');
       expect(state.tenants[0].slug).toBe('player-development-academy');
     });
+
+    it.each([
+      ['Taquería La Paloma', /^taqueria-la-paloma$/],
+      ['海港办公室', /^organization-[0-9a-f]{8}$/],
+    ])('derives a usable slug from "%s"', async (districtName, slug) => {
+      await service.signup({ districtName, adminEmail: 'a@a.com', password: 'password123' });
+      expect(state.tenants[0].slug).toMatch(slug);
+    });
   });
 
   describe('password reset', () => {

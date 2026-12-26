@@ -1,3 +1,4 @@
+import { slugFromName } from '@cms/api-types';
 /**
  * Location slug auto-derivation, shared by Settings → Locations
  * (`settings/cc/LocationsPage.tsx`) and the older `DistrictSchoolsCard`.
@@ -11,15 +12,6 @@
  * from the values at keystroke time, so it cannot be raced.
  */
 
-export function slugifyLocationName(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 60);
-}
-
 /**
  * The next slug + last-auto marker after the name changes. The slug follows
  * the name while it still equals the last value WE derived (or is empty); a
@@ -30,7 +22,7 @@ export function nextAutoSlug(
   lastAuto: string,
   nextName: string,
 ): { slug: string; lastAuto: string } {
-  const auto = slugifyLocationName(nextName);
+  const auto = slugFromName(nextName);
   if (!currentSlug || currentSlug === lastAuto) {
     return { slug: auto, lastAuto: auto };
   }

@@ -105,6 +105,7 @@ export class SampleDataService {
           providerId: 'custom-webhook',
           displayName,
           credentials: { webhookSecret: 'sample-' + randomBytes(16).toString('hex') },
+          sample: true,
         });
       } catch {
         return; // unique-constraint race or table-absent — skip silently
@@ -170,6 +171,7 @@ export class SampleDataService {
           providerId: 'custom-webhook',
           displayName,
           credentials: { webhookSecret: 'sample-' + randomBytes(16).toString('hex') },
+          sample: true,
         });
       } catch {
         return;

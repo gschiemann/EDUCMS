@@ -26,7 +26,7 @@ import { useTranslations } from 'next-intl';
 import { Loader2, AlertCircle, ArrowRight, Shield, Calendar, Palette, MonitorPlay, ChevronDown } from 'lucide-react';
 import { API_URL } from '@/lib/api-url';
 import { useUIStore } from '@/store/ui-store';
-import { VERTICALS, isVertical, type Vertical } from '@cms/api-types';
+import { VERTICALS, isVertical, slugFromName, type Vertical } from '@cms/api-types';
 import { BrandMark } from '@/components/marketing/BrandMark';
 import { AddressAutocomplete } from '@/components/ui/AddressAutocomplete';
 import { LanguageSwitcherInline } from '@/components/layout/LanguageMenu';
@@ -35,10 +35,6 @@ import { isSignupClosedAnswer, signupErrorFor, type SignupErrorKey } from './sig
 import { SIGNUP_OPEN, REQUEST_INFO_HREF } from '@/lib/signup-gate';
 
 const NAVY = '#070a14';
-
-function slugify(v: string) {
-  return v.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-}
 
 /**
  * Per-vertical example values for the two technical fields. They are format
@@ -171,7 +167,7 @@ function SignupForm({ onClosed }: { onClosed: () => void }) {
 
   const handleDistrictChange = (val: string) => {
     setDistrictName(val);
-    if (!slugTouched) setSlug(slugify(val));
+    if (!slugTouched) setSlug(slugFromName(val));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -298,7 +294,7 @@ function SignupForm({ onClosed }: { onClosed: () => void }) {
                       id={id}
                       required
                       value={slug}
-                      onChange={(e) => { setSlug(slugify(e.target.value)); setSlugTouched(true); }}
+                      onChange={(e) => { setSlug(slugFromName(e.target.value)); setSlugTouched(true); }}
                       placeholder={examples.slug}
                       className="flex-1 min-w-0 px-3 py-2.5 bg-transparent text-sm font-mono text-slate-900 placeholder:text-slate-400 outline-none"
                     />

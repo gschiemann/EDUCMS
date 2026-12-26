@@ -87,6 +87,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let expose = false; // whether to send `message` through to client
     let issues: unknown[] | undefined;
     const paymentFacts: Record<string, unknown> = {};
+    let retryAfterSeconds: number | null = null;
 
     const bodyParserRefusal = classifyBodyParserError(exception);
 
@@ -150,6 +151,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
           message = 'Resource not found';
           expose = true;
           break;
+        case 'P2028': // transaction timed out
+        case 'P2034': // write conflict or deadlock
+          // The transaction was rolled back, so trying again is right. Still
+          // logged and reported below: this is load, not a limit doing its job.
+          status = HttpStatus.SERVICE_UNAVAILABLE;
+          code = 'DATABASE_BUSY';
+          message = 'The server is busy. Nothing was saved. Please try again.';
+          expose = true;
+          retryAfterSeconds = 2;
+          break;
         default:
           status = HttpStatus.INTERNAL_SERVER_ERROR;
           code = 'DATABASE_ERROR';
@@ -183,6 +194,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     // ── Sentry capture for 5xx only ──
     const busy = exception instanceof ServiceBusyException ? exception : null;
+    if (busy) retryAfterSeconds = busy.retryAfterSeconds;
     let traceId: string | undefined;
     if (status >= 500 && !busy) {
       // SDE-05 (2026-08-04) — path only, never the query string.
@@ -234,7 +246,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     Object.assign(body, paymentFacts);
 
     if (res && !res.headersSent) {
-      if (busy) res.setHeader('Retry-After', String(busy.retryAfterSeconds));
+      if (retryAfterSeconds !== null) res.setHeader('Retry-After', String(retryAfterSeconds));
       res.status(status).json(body);
     }
   }

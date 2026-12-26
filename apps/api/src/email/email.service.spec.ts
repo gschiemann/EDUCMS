@@ -332,6 +332,19 @@ describe('EmailService — one-time link tokens are redacted in email_logs', () 
     expect(rows[0].body).toContain('/accept-invite/[redacted]');
   });
 
+  // The invite screen says the mail was not delivered; the log must agree.
+  it('no mail provider: the row stays QUEUED with no sent time, and the caller carries on', async () => {
+    delete process.env.RESEND_API_KEY;
+    await expect(
+      service().sendUserInvite({
+        to: 'a@b.test', inviterEmail: 'boss@b.test', tenantName: 'Acme', role: 'SCHOOL_ADMIN', inviteToken: 'invite-tok-0987654321',
+      }),
+    ).resolves.not.toBe('FAILED');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rows[0].status).toBe('QUEUED');
+    expect(rows[0].sentAt).toBeUndefined();
+  });
+
   it('starter owner claim link: sends the real link, stores the link with the token redacted', async () => {
     const token = 'claim-tok-abcDEF_123-xyz';
     await expect(
@@ -389,6 +402,21 @@ describe('EmailService — one-time link tokens are redacted in email_logs', () 
       expect(html).not.toContain('<Grill>');
       expect(html).not.toMatch(/<img|<script/i);
       expect(subject).toBe('Set up your Tom & Jerry <Grill> account');
+    });
+
+    it('greets by first name when one was given, in both parts, and is otherwise unchanged', async () => {
+      await service().sendStarterOwnerLink({
+        to: 'owner@harbor.test', orgName: 'Harbor Grill', claimUrl: url, expiresAt: '2026-12-12T06:12:08.170Z', firstName: ' María\n<b> ',
+      });
+      expect(payload().text.split('\n')[0]).toBe('Hello María <b>,');
+      expect(payload().html).toContain('Hello María &lt;b&gt;,');
+      const named = payload();
+      fetchMock.mockClear();
+      await send('2026-12-12T06:12:08.170Z');
+      expect(payload().text.split('\n')[0]).toBe('Hello,');
+      expect(payload().html).not.toContain('Hello');
+      expect(payload().text.split('\n').slice(1)).toEqual(named.text.split('\n').slice(1));
+      expect(payload().subject).toBe(named.subject);
     });
 
     it('stores neither the token nor the HTML part', async () => {

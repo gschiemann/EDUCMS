@@ -1,4 +1,4 @@
-import { availableOrganizationSlug, organizationSlug } from './tenant-slug';
+import { availableOrganizationSlug, organizationSlug, slugForNewTenant } from './tenant-slug';
 
 const tenantId = 'abcdef12-0000-4000-8000-000000000001';
 
@@ -33,6 +33,26 @@ describe('organizationSlug', () => {
 
   it('keeps a name that merely STARTS with a reserved word', () => {
     expect(organizationSlug('Player Development', tenantId)).toBe('player-development');
+  });
+});
+
+describe('slugForNewTenant', () => {
+  it.each([
+    ['Taquería La Paloma', 'taqueria-la-paloma'],
+    ['Señor', 'senor'],
+    ['Café Crème', 'cafe-creme'],
+  ])('%s -> %s', (name, slug) => {
+    expect(slugForNewTenant(name)).toBe(slug);
+  });
+
+  it('gives a neutral label, different each time, when the name yields no usable one', () => {
+    const labels = ['海港办公室', '海港办公室', '第3小学'].map(slugForNewTenant);
+    for (const label of labels) expect(label).toMatch(/^organization-[0-9a-f]{8}$/);
+    expect(new Set(labels).size).toBe(3);
+  });
+
+  it('leaves a reserved word for the caller to refuse', () => {
+    expect(slugForNewTenant('Player')).toBe('player');
   });
 });
 

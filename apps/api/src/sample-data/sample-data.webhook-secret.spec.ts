@@ -52,6 +52,14 @@ describe('sample-data webhook secrets', () => {
     expect(created[0].credentials.webhookSecret).toMatch(/^sample-[0-9a-f]{32}$/);
   });
 
+  // The dashboard's activity feed leaves these out: nobody connected anything.
+  it('marks both sample connections as sample data', async () => {
+    const { svc, created } = build();
+    await (svc as any)._seedRestaurantPos('tenant-1', 'user-1');
+    await (svc as any)._seedRetailPos('tenant-1', 'user-1');
+    expect(created.map((c) => c.sample)).toEqual([true, true]);
+  });
+
   it('never repeats a secret across tenants', async () => {
     const seen = new Set<string>();
     for (let i = 0; i < 20; i++) {

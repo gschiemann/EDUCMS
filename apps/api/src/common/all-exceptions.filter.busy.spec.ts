@@ -53,3 +53,43 @@ it('every other 503 is still reported and promises no time', () => {
   expect(sentry.withScope).toHaveBeenCalledTimes(1);
   expect(logged).toHaveBeenCalledTimes(1);
 });
+
+describe('a database that is busy', () => {
+  class PrismaClientKnownRequestError extends Error {
+    constructor(readonly code: string) {
+      super('Invalid prisma.screen.update() invocation: internal detail');
+    }
+  }
+  const nodeEnv = process.env.NODE_ENV;
+  afterEach(() => {
+    process.env.NODE_ENV = nodeEnv;
+  });
+
+  it.each([
+    ['P2034', 'production'],
+    ['P2034', 'test'],
+    ['P2028', 'production'],
+    ['P2028', 'test'],
+  ])('%s in %s: 503, Retry-After, words a person can act on', (code, env) => {
+    process.env.NODE_ENV = env;
+    const { res, body, logged } = run(new PrismaClientKnownRequestError(code));
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.setHeader).toHaveBeenCalledWith('Retry-After', '2');
+    expect(body).toMatchObject({
+      error: true,
+      code: 'DATABASE_BUSY',
+      message: 'The server is busy. Nothing was saved. Please try again.',
+    });
+    expect(JSON.stringify(body)).not.toContain('prisma');
+    // Still written to the log, where the Prisma text belongs.
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
+
+  it('any other database error is answered as before', () => {
+    process.env.NODE_ENV = 'production';
+    const { res, body } = run(new PrismaClientKnownRequestError('P2010'));
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.setHeader).not.toHaveBeenCalled();
+    expect(body).toMatchObject({ code: 'DATABASE_ERROR', message: 'Internal server error' });
+  });
+});

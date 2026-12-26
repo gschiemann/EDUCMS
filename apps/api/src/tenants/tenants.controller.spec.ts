@@ -625,4 +625,23 @@ describe('TenantsController.createChild — reserved URL labels', () => {
     await controller.createChild(req, { name: 'Player Development' });
     expect(created.map((row) => row.slug)).toEqual(['harbor-annex', 'player-development']);
   });
+
+  it('folds accents, and gives a name without Latin letters a neutral label', async () => {
+    const { controller, req, created } = childFixture();
+    await controller.createChild(req, { name: 'Taquería La Paloma' });
+    await controller.createChild(req, { name: '海港办公室' });
+    // The form sends the label it derived; here that is the lone digit.
+    await controller.createChild(req, { name: '第3小学', slug: '3' });
+    expect(created[0].slug).toBe('taqueria-la-paloma');
+    expect(created[1].slug).toMatch(/^organization-[0-9a-f]{8}$/);
+    expect(created[2].slug).toMatch(/^organization-[0-9a-f]{8}$/);
+  });
+
+  it('still refuses a chosen label that is too short', async () => {
+    const { controller, req, tenant } = childFixture();
+    await expect(controller.createChild(req, { name: 'Harbor Annex', slug: 'x' })).rejects.toMatchObject({
+      response: { code: 'TENANT_SLUG_TOO_SHORT' },
+    });
+    expect(tenant.create).not.toHaveBeenCalled();
+  });
 });

@@ -379,6 +379,16 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
     expect(starterBoard.seedForNewTenant).toHaveBeenCalledWith(out.id, owner.id, 'K12', 'Riverside Unified');
   });
 
+  it.each([
+    ['Taquería La Paloma', /^taqueria-la-paloma$/],
+    ['Señor', /^senor$/],
+    ['Café Crème', /^cafe-creme$/],
+    ['海港办公室', /^organization-[0-9a-f]{8}$/],
+  ])('gives "%s" a readable account URL', async (name, slug) => {
+    const { svc } = setup();
+    expect((await svc.createCustomer({ ...body, name }, SUPER)).slug).toMatch(slug);
+  });
+
   it('prebrands a new unclaimed customer with only a logo and audits the saved URL', async () => {
     const { svc, db } = setup();
     const logoUrl = 'https://brand.example/logo.png';
