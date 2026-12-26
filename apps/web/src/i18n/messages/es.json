@@ -1991,7 +1991,7 @@
         "listTitle": "Ubicaciones",
         "listDesc": "La estructura de tu organización. El estado de las pantallas está en Pantallas.",
         "structureTitle": "Estructura",
-        "structureDesc": "La cuenta principal y todas las ubicaciones activas que dependen de ella.",
+        "structureDesc": "La cuenta principal y todas las ubicaciones activas que dependen directamente de ella.",
         "add": "Añadir una ubicación",
         "nameLabel": "Nombre de la ubicación",
         "nameRequired": "Escribe un nombre de ubicación.",
@@ -2014,7 +2014,7 @@
         "loadFailed": "No se pudieron cargar las ubicaciones.",
         "countLabel": "Ubicaciones",
         "countValue": "{count, plural, one {# ubicación} other {# ubicaciones}}",
-        "countHelp": "La cuenta principal más todas las ubicaciones activas que dependen de ella.",
+        "countHelp": "La cuenta principal más todas las ubicaciones activas que dependen directamente de ella.",
         "scopeLabel": "Ámbito seleccionado",
         "allLocations": "Todas las ubicaciones",
         "screensLabel": "Pantallas",
@@ -10728,7 +10728,7 @@
     "yesterdayAt": "Ayer · {time}",
     "alertBlock": {
       "offline": "Sin conexión en la última comprobación",
-      "delivery": "VenueOS no puede enviar"
+      "delivery": "No se pueden enviar alertas"
     },
     "assurance": {
       "contentCurrent": "App al día",

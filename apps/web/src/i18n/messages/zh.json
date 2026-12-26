@@ -1991,7 +1991,7 @@
         "listTitle": "地点",
         "listDesc": "你的组织结构。屏幕运行状况请见“屏幕”页面。",
         "structureTitle": "结构",
-        "structureDesc": "主账户及其下所有活动地点。",
+        "structureDesc": "主账户及其直属的所有活动地点。",
         "add": "添加地点",
         "nameLabel": "地点名称",
         "nameRequired": "请输入地点名称。",
@@ -2014,7 +2014,7 @@
         "loadFailed": "无法加载地点列表。",
         "countLabel": "地点",
         "countValue": "{count, plural, other {# 个地点}}",
-        "countHelp": "主账户加上其下所有活动地点。",
+        "countHelp": "主账户加上其直属的所有活动地点。",
         "scopeLabel": "所选范围",
         "allLocations": "所有地点",
         "screensLabel": "屏幕",
@@ -10728,7 +10728,7 @@
     "yesterdayAt": "昨天 · {time}",
     "alertBlock": {
       "offline": "上次检查时离线",
-      "delivery": "VenueOS 无法发送"
+      "delivery": "警报无法发送"
     },
     "assurance": {
       "contentCurrent": "应用为最新",

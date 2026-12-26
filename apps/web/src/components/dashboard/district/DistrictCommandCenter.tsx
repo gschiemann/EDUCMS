@@ -453,7 +453,7 @@ function SchoolRow({
               {s.notPainting} not painting
             </Chip>
           )}
-          {s.readiness === 'NOT_CONFIGURED' && <Chip tone="rose" Icon={ShieldAlert}>{alertBlock === 'delivery' ? 'Alerts can’t send' : t('alertBlock.offline')}</Chip>}
+          {s.readiness === 'NOT_CONFIGURED' && <Chip tone="rose" Icon={ShieldAlert}>{t(alertBlock === 'delivery' ? 'alertBlock.delivery' : 'alertBlock.offline')}</Chip>}
           {s.readiness === 'NEEDS_ATTENTION' && (
             <Chip tone="amber" Icon={Siren}>
               Screens may miss alerts

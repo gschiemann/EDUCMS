@@ -1991,7 +1991,7 @@
         "listTitle": "Locations",
         "listDesc": "Your organization structure. Screen health lives on Screens.",
         "structureTitle": "Structure",
-        "structureDesc": "The primary account and every active location under it.",
+        "structureDesc": "The primary account and every active location directly under it.",
         "add": "Add a location",
         "nameLabel": "Location name",
         "nameRequired": "Enter a location name.",
@@ -2014,7 +2014,7 @@
         "loadFailed": "Could not load the locations.",
         "countLabel": "Locations",
         "countValue": "{count, plural, one {# location} other {# locations}}",
-        "countHelp": "The primary account plus every active location under it.",
+        "countHelp": "The primary account plus every active location directly under it.",
         "scopeLabel": "Selected scope",
         "allLocations": "All locations",
         "screensLabel": "Screens",
@@ -10728,7 +10728,7 @@
     "yesterdayAt": "Yesterday · {time}",
     "alertBlock": {
       "offline": "Offline at last check",
-      "delivery": "VenueOS can’t send"
+      "delivery": "Alerts can’t send"
     },
     "assurance": {
       "contentCurrent": "App current",
