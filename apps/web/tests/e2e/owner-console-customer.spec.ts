@@ -170,17 +170,19 @@ for (const [locale, sentence] of [['en', 'Paid for 12 months, until'], ['es', 'P
 test('back from a customer, the list is as it was left; the menu shows everyone', async ({ page }) => {
   await page.setViewportSize(SIZES.desktop);
   const server = await open(page, '/super/customers');
-  const status = page.getByRole('combobox', { name: 'Status', exact: true });
+  const status = page.locator('select[aria-label="Status"]');
   const words = page.getByRole('searchbox');
   const customer = page.getByRole('link', { name: 'Northstar Learning' }).first();
   const lists: string[] = [];
   page.on('request', (r) => { if (r.url().includes('/super/customers?')) lists.push(r.url()); });
   await expect(customer).toBeVisible({ timeout: 30_000 });
+  await page.getByText('Filters & sorting').click();
   await status.selectOption('past_due');
   await words.fill('north');
   await expect.poll(() => lists.at(-1)).toMatch(/q=north/);
   const asLeft = async () => {
     await expect(page).toHaveURL(/\/super\/customers$/);
+    await expect(status).toBeVisible();
     await expect(status).toHaveValue('past_due');
     await expect(words).toHaveValue('north');
   };
