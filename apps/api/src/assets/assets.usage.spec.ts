@@ -50,7 +50,9 @@ function makeController(over: Partial<Record<string, any>> = {}) {
       emergencyMessage: { findFirst: jest.fn(async () => over.liveMessage ?? null) },
       schedule: {
         findMany: jest.fn(async ({ where }: any) =>
-          where?.isActive === false ? [over.fallbackSchedule].filter(Boolean) : over.schedules ?? []),
+          where?.isActive === false
+            ? [over.fallbackSchedule].filter(Boolean)
+            : (over.schedules ?? []).filter((s: any) => !where?.id?.not || s.id !== where.id.not)),
         deleteMany: jest.fn(async () => ({ count: (over.schedules ?? []).length })),
         findFirst: jest.fn(async () => null),
         update: jest.fn(async () => ({})),

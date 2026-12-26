@@ -29,10 +29,11 @@
  * pins landing on another playlist's group rule leave it "active" but shadowed.
  *
  * THE INVARIANT: pressing a button on screen S must not change what any OTHER
- * screen shows. A pin outranks a group rule (effective-schedule.ts), so a
- * member M that is currently showing ANOTHER playlist's pin — the documented
- * "screen override coexists with a group rule" state — would, after a naive
- * split, have two competing pins, and the newer startTime would win. So for
+ * screen shows. A screen's own rule goes before its group's unless the group's
+ * began later (`orderRules`, @cms/api-types), so a member M that is currently
+ * showing ANOTHER playlist's pin — the documented "screen override coexists
+ * with a group rule" state — could, after a naive split, have two competing
+ * pins ranked on other grounds than before. So for
  * every other member each option (no new rule / an OFF rule / wake its parked
  * rule / an ON rule) is SIMULATED against that screen's own week with the real
  * `orderSchedulesForManifest` + `windowsCollide`, and the option that changes
@@ -42,7 +43,7 @@
  */
 
 import { orderSchedulesForManifest } from '../screens/effective-schedule';
-import { windowsCollide } from './schedule-window-overlap';
+import { isOnByDate, windowsCollide } from './schedule-window-overlap';
 
 /** The Schedule columns this module reads and copies. */
 export interface RuleRow {
@@ -128,26 +129,44 @@ const wraps = (r: RuleRow) => {
  * minute of each interval, on each day, is EXACT rather than a sample. The
  * ranking is the manifest's own (`orderSchedulesForManifest`) and "is this
  * window open" is the server's own (`windowsCollide`) — nothing is re-derived.
+ *
+ * Rules also come and go by DATE (a special for one day, a menu from January
+ * on), so the week is looked at as it is now and again after every start still
+ * ahead and every end. `frame` gives the times and dates to look at: two weeks
+ * are only comparable when both were asked the same questions.
  */
-export function weekGlass(covering: RuleRow[]): string[] {
+export function weekGlass(
+  covering: RuleRow[],
+  now: number = Date.now(),
+  frame: RuleRow[] = covering,
+): string[] {
   const live = covering.filter((r) => r.isActive && isReplace(r));
   const cuts = new Set<number>([0]);
-  for (const r of live) {
+  const moments = new Set<number>([now]);
+  for (const r of frame) {
+    if (!isReplace(r)) continue;
     for (const t of [toMin(r.timeStart), toMin(r.timeEnd)])
       if (t != null && t < 1440) cuts.add(t);
+    const start = new Date(r.startTime).getTime();
+    if (start > now) moments.add(start);
+    const end = r.endTime ? new Date(r.endTime).getTime() : null;
+    if (end != null && end >= now) moments.add(end + 1);
   }
   const out: string[] = [];
-  for (const day of DAYS) {
-    for (const c of Array.from(cuts).sort((x, y) => x - y)) {
-      const probe = {
-        daysOfWeek: day,
-        timeStart: hhmm(c),
-        timeEnd: hhmm(c + 1),
-      };
-      const open = live.filter((r) => windowsCollide(r, probe));
-      out.push(
-        open.length ? orderSchedulesForManifest(open)[0].playlistId : '',
-      );
+  for (const at of Array.from(moments).sort((x, y) => x - y)) {
+    const on = live.filter((r) => isOnByDate(r, at));
+    for (const day of DAYS) {
+      for (const c of Array.from(cuts).sort((x, y) => x - y)) {
+        const probe = {
+          daysOfWeek: day,
+          timeStart: hhmm(c),
+          timeEnd: hhmm(c + 1),
+        };
+        const open = on.filter((r) => windowsCollide(r, probe));
+        out.push(
+          open.length ? orderSchedulesForManifest(open)[0].playlistId : '',
+        );
+      }
     }
   }
   return out;
@@ -273,14 +292,14 @@ export function planScreenRuleChange(opts: {
       const parked = ownInWindow.filter((r) => !r.isActive);
       const wake = parked.length ? orderSchedulesForManifest(parked)[0] : null;
 
-      // A pin that is OLDER than this group rule beat it anyway (pin > group).
-      // Turn the group rule into a pin and the two are ranked on recency, so
-      // the newer one — this playlist — would take the overlap. Dating the new
-      // rule one second behind the oldest such pin keeps the ranking exactly
-      // as it was. Both dates are already in the past, so nothing about WHEN
-      // the rule plays changes; startTime here is only the tie-break it already
-      // is. (Priority is deliberately never touched: below zero it means
-      // "fallback tier" and changes how displacement treats the rule.)
+      // A pin can go before this group rule although it did not begin later
+      // (they began together, or it has the higher priority). Turn the group
+      // rule into a pin and the two are ranked on other grounds, and this
+      // playlist could take the overlap. Dating the new rule one second behind
+      // the oldest such pin keeps the ranking exactly as it was. Both dates are
+      // already in the past, so nothing about WHEN the rule plays changes.
+      // (Priority is deliberately never touched: below zero it means "fallback
+      // tier" and changes how displacement treats the rule.)
       const rivalPins = competitors.filter(
         (c) =>
           c.screenId === m &&
@@ -339,9 +358,9 @@ export function planScreenRuleChange(opts: {
         // Fall back to the one answer that can never take a screen dark.
         choice = options.find((o) => o.kind === (g.isActive ? 'on' : 'off'))!;
       } else {
-        const before = weekGlass(world);
+        const before = weekGlass(world, now);
         choice = options
-          .map((o) => ({ o, harm: glassHarm(before, weekGlass(o.after)) }))
+          .map((o) => ({ o, harm: glassHarm(before, weekGlass(o.after, now, world)) }))
           .reduce((best, x) => (x.harm < best.harm ? x : best)).o;
       }
 

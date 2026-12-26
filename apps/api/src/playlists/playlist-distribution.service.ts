@@ -7,7 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { lockScheduleTargets } from '../schedules/schedule-displacement';
+import { displaceCompetingActiveSchedules, lockScheduleTargets } from '../schedules/schedule-displacement';
 import { MediaPublicationService } from '../schedules/media-publication.service';
 
 /**
@@ -416,8 +416,9 @@ export class PlaylistDistributionService {
    *      removing its own prior rows can't leave the screen uncovered.
    *   2. CREATE the new schedule active FIRST. The screen is now covered by the
    *      new content.
-   *   3. Deactivate every OTHER active schedule on this screen (the previous
-   *      content) — only after the replacement is live.
+   *   3. Deactivate what the screen played until now — only after the
+   *      replacement is live. The same rule as a publish on that screen: its
+   *      fallback playlist and anything booked for a later date stay.
    * The old code did (deactivate-all) → (delete) → (create): a failure between
    * the deactivate and the create left the screen with NO active schedule —
    * dark. The transaction also makes the whole swap all-or-nothing, so a
@@ -462,24 +463,21 @@ export class PlaylistDistributionService {
       await tx.schedule.deleteMany({ where: { tenantId, playlistId, screenId } });
       // 2. Activate the new content BEFORE standing down the old — the screen is
       //    covered at every intermediate, committed state.
+      const nowMs = Date.now();
+      const incoming = { startTime: new Date(nowMs), endTime: null, priority: 0, mode: 'replace' };
       const created = await tx.schedule.create({
-        data: {
-          tenantId,
-          playlistId,
-          screenId,
-          startTime: new Date(),
-          endTime: null,
-          priority: 0,
-          mode: 'replace',
-          isActive: true,
-        },
+        data: { tenantId, playlistId, screenId, ...incoming, isActive: true },
         select: { id: true },
       });
-      // 3. Now stand down every OTHER active schedule on this screen (the
-      //    previous content). Excludes the row we just created.
-      await tx.schedule.updateMany({
-        where: { tenantId, screenId, isActive: true, id: { not: created.id } },
-        data: { isActive: false },
+      // 3. Now stand down the previous content. Excludes the row we just created.
+      await displaceCompetingActiveSchedules(tx, {
+        tenantId,
+        screenId,
+        screenGroupId: null,
+        excludeScheduleId: created.id,
+        incomingPlaylistId: playlistId,
+        incoming,
+        nowMs,
       });
     });
   }

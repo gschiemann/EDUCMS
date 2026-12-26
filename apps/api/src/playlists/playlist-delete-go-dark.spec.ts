@@ -254,6 +254,19 @@ describe('playlist delete — go-dark fallback (P0-1)', () => {
     expect(auditRows.some((a) => a.action === 'SCHEDULE_AUTO_REACTIVATED')).toBe(false);
   });
 
+  it('a playlist that was only booked for next week took nothing off the screen: nothing old comes back', async () => {
+    const inDays = (n: number) => new Date(Date.now() + n * 24 * 3_600_000);
+    const { controller, auditRows, scheduleRows } = makeController([
+      row({ id: 's-special', playlistId: 'pl-dying', screenId: 'scr1', isActive: true, startTime: inDays(7), endTime: inDays(8) }),
+      row({ id: 's-old', playlistId: 'pl-other', screenId: 'scr1' }),
+    ]);
+
+    await controller.remove(req as any, 'pl-dying', 'in-use');
+
+    expect(scheduleRows.map((r) => [r.id, r.isActive])).toEqual([['s-old', false]]);
+    expect(auditRows.some((a) => a.action === 'SCHEDULE_AUTO_REACTIVATED')).toBe(false);
+  });
+
   it('removes distributed child copies and restores each child screen independently', async () => {
     const { controller, scheduleRows, auditRows, client } = makeController([
       row({ id: 'child-active', tenantId: 't2', playlistId: 'child-copy', screenId: 'child-screen', isActive: true }),

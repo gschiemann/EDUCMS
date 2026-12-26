@@ -18,7 +18,7 @@ function setup(asset: any = video) {
       findMany: jest.fn().mockResolvedValue([]),
     },
     screen: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    auditLog: { create: jest.fn().mockResolvedValue({}) },
+    auditLog: { create: jest.fn().mockResolvedValue({}), findFirst: jest.fn().mockResolvedValue(null) },
   };
   const prisma = { client: {
     playlist: { findFirst: jest.fn().mockResolvedValue(playlist) },
@@ -180,9 +180,53 @@ describe('media publication gate', () => {
     expect(h.tx.schedule.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: { pendingMedia: false, pendingMediaError: null },
     }));
-    expect(h.tx.schedule.update).toHaveBeenCalledWith(expect.objectContaining({ data: { isActive: true } }));
+    // It begins the moment it goes on the air, not when it was sent to wait.
+    const { data } = h.tx.schedule.update.mock.calls[0][0];
+    expect(data).toEqual({ isActive: true, startTime: expect.any(Date) });
+    expect(Math.abs(data.startTime.getTime() - Date.now())).toBeLessThan(5_000);
     expect(h.tx.auditLog.create).toHaveBeenCalled();
     expect(h.redis.publish).toHaveBeenCalledWith('tenant:tenant', 'signed-sync');
+  });
+
+  describe('a held publish does what it would have done at once', () => {
+    const ready = { ...video, processingMeta: {
+      ...video.processingMeta,
+      renditions: { '1080p': { url: 'https://example.com/1080.mp4', sha256: 'a'.repeat(64), size: 40_000_000 } },
+    } };
+    const always = {
+      id: 'always', playlistId: 'house-loop', screenId: 'screen-1', screenGroupId: null, mode: 'replace', priority: 0,
+      daysOfWeek: null, timeStart: null, timeEnd: null, startTime: new Date('2026-10-01T00:00:00Z'), endTime: null,
+    };
+    const switchedOff = (h: any) => h.tx.schedule.updateMany.mock.calls
+      .filter(([a]: any[]) => a.data.isActive === false).flatMap(([a]: any[]) => a.where.id.in);
+    const keptAsFallback = (h: any) => h.tx.schedule.updateMany.mock.calls
+      .filter(([a]: any[]) => a.data.priority === -1).flatMap(([a]: any[]) => a.where.id.in);
+    const lunchLands = async (audit: { details: string } | null) => {
+      const h = setup(ready);
+      h.prisma.client.schedule.findMany.mockResolvedValueOnce([{
+        id: 'lunch', tenantId: 'tenant', playlistId: 'lunch-menu',
+        playlist: { items: [{ asset: ready }] }, screen: { resolution: '1920 x 1080' },
+        screenGroup: null, screenId: 'screen-1', screenGroupId: null,
+        mode: 'replace', daysOfWeek: null, timeStart: '11:00', timeEnd: '14:00', priority: 0,
+        startTime: new Date('2026-12-01T00:00:00Z'), endTime: null,
+      }]);
+      h.tx.schedule.findMany = jest.fn().mockResolvedValue([always]);
+      h.tx.auditLog.findFirst.mockResolvedValue(audit);
+      await h.service.sweep();
+      return h;
+    };
+
+    it('the playlist that plays all the time stays as the fallback', async () => {
+      const h = await lunchLands({ details: '{}' });
+      expect(keptAsFallback(h)).toEqual(['always']);
+      expect(switchedOff(h)).toEqual([]);
+    });
+
+    it('"Replace everything" is remembered', async () => {
+      const h = await lunchLands({ details: JSON.stringify({ replaceAlwaysOn: true }) });
+      expect(keptAsFallback(h)).toEqual([]);
+      expect(switchedOff(h)).toEqual(['always']);
+    });
   });
 
   it('answers per rule: only the rules whose target needs a copy wait', async () => {

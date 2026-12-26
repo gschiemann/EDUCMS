@@ -43,7 +43,7 @@ import {
   FALLBACK_PRIORITY,
   keepsAsFallback,
   shouldDisplace,
-  type WindowFields,
+  type RuleFields,
 } from './schedule-window-overlap';
 
 /** The target's own pin/group plus, for a group, every member screen's pins. */
@@ -78,7 +78,8 @@ async function competingTargetOr(
  * displacement that follows exempts the fallback tier, and the manifest ranks
  * it after every other replace rule. So the new playlist plays inside its
  * hours and the old one fills the rest: the screen is never blank evenings and
- * weekends.
+ * weekends. (A rule with hours of its own needs no tier: the displacement
+ * leaves it as it is, because the new one goes first while it is on.)
  *
  * Same target set and same transaction contract as the displacement below
  * (`tx` = the client or a `$transaction` handle). Filters in memory — the
@@ -94,11 +95,7 @@ export async function keepAlwaysOnAsFallback(
     screenGroupId: string | null;
     /** The playlist going live — its own rules are never kept as a fallback for itself. */
     incomingPlaylistId: string;
-    incoming: WindowFields & {
-      priority?: number | null;
-      startTime?: Date | string | null;
-      endTime?: Date | string | null;
-    };
+    incoming: RuleFields;
     nowMs?: number;
   },
 ): Promise<string[]> {
@@ -112,6 +109,7 @@ export async function keepAlwaysOnAsFallback(
     where: { tenantId, isActive: true, OR: replaceOr },
     select: {
       id: true, playlistId: true, mode: true,
+      startTime: true, endTime: true,
       daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
     },
   });
@@ -136,17 +134,18 @@ export async function displaceCompetingActiveSchedules(
     /** The row about to go live (or already live) — never deactivate it. */
     excludeScheduleId?: string | null;
     /**
-     * The window the incoming rule will occupy (2026-09-16). When supplied,
-     * only rows whose window OVERLAPS it are stood down — breakfast beside
-     * lunch on one screen is the SUPPORTED setup, not a clash. The fallback
-     * tier (always-on at a negative priority) is exempt in both directions.
+     * The hours AND dates the incoming rule will occupy (hours since
+     * 2026-09-16, dates since 2026-12-26). When supplied, only rows of which
+     * nothing is left are stood down: breakfast beside lunch is the SUPPORTED
+     * setup, and a special for one day never ends the daily menus
+     * (`ruleOutcome` in `@cms/api-types`).
      *
      * OMITTED keeps the pre-2026-09-16 behaviour EXACTLY (displace every
      * competing active), which is what both existing displacement specs and
      * the 2026-06-26 group-supersession fix rely on.
      */
-    incoming?: (WindowFields & { priority?: number | null }) | null;
-  },
+    incoming?: RuleFields | null;
+  } & DisplacementAnswer,
 ): Promise<number> {
   const { tenantId, screenId, screenGroupId, excludeScheduleId, incoming } = opts;
 
@@ -171,7 +170,7 @@ export async function displaceCompetingActiveSchedules(
   // one indexed read on an already-narrow target set, on a publish path that
   // runs once per operator click — not a hot path.
   if (incoming) {
-    const doomed = (await selectDisplacedByWindow(tx, where, incoming)).map((c) => c.id);
+    const doomed = (await selectDisplacedByWindow(tx, where, incoming, opts)).map((c) => c.id);
     if (!doomed.length) return 0;
     const res = await tx.schedule.updateMany({
       where: { id: { in: doomed } },
@@ -192,21 +191,45 @@ export interface DisplacedRule {
   screenGroupId: string | null;
 }
 
+/** What else decides whether a competing rule is stood down. */
+interface DisplacementAnswer {
+  /**
+   * The playlist going live. Its OWN other rules on the same screens give way
+   * wherever they share a moment with the new one: one playlist needs no
+   * second rule for the same time.
+   */
+  incomingPlaylistId?: string | null;
+  /** The operator answered "Replace everything". */
+  replaceEverything?: boolean;
+  /** One clock for the whole request. */
+  nowMs?: number;
+}
+
 /** The window-aware candidate read — shared by the write and the preview. */
 async function selectDisplacedByWindow(
   tx: any,
   where: any,
-  incoming: WindowFields & { priority?: number | null },
+  incoming: RuleFields,
+  answer: DisplacementAnswer,
 ): Promise<DisplacedRule[]> {
+  const nowMs = answer.nowMs ?? Date.now();
   const candidates = await tx.schedule.findMany({
     where,
     select: {
-      id: true, playlistId: true, screenId: true, screenGroupId: true,
+      id: true, playlistId: true, screenId: true, screenGroupId: true, mode: true,
+      startTime: true, endTime: true,
       daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
     },
   });
   return (candidates ?? [])
-    .filter((c: any) => shouldDisplace(c, incoming))
+    .filter((c: any) =>
+      shouldDisplace(c, incoming, {
+        nowMs,
+        replaceEverything:
+          !!answer.replaceEverything ||
+          (!!answer.incomingPlaylistId && c.playlistId === answer.incomingPlaylistId),
+      }),
+    )
     .map((c: any) => ({
       id: c.id,
       playlistId: c.playlistId,
@@ -229,13 +252,13 @@ export async function previewCompetingDisplacement(
     tenantId: string;
     screenId: string | null;
     screenGroupId: string | null;
-    incoming: WindowFields & { priority?: number | null };
-  },
+    incoming: RuleFields;
+  } & DisplacementAnswer,
 ): Promise<DisplacedRule[]> {
   const { tenantId, screenId, screenGroupId, incoming } = opts;
   const replaceOr = await competingTargetOr(tx, tenantId, screenId, screenGroupId);
   if (!replaceOr.length) return [];
-  return selectDisplacedByWindow(tx, { tenantId, isActive: true, OR: replaceOr }, incoming);
+  return selectDisplacedByWindow(tx, { tenantId, isActive: true, OR: replaceOr }, incoming, opts);
 }
 
 /** Postgres `lock_not_available` (55P03) — the `lock_timeout` set below fired. */

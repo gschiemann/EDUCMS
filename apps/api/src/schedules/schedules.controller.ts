@@ -31,9 +31,9 @@ import {
   type DisplacedRule,
 } from './schedule-displacement';
 import { fileSubmission } from '../submissions/submission-bundle';
-// 2026-09-16 — the shared overlap rule, ported from the web side so the server
-// stops promising one thing in the UI and doing another. See the file header.
-import { shouldDisplace } from './schedule-window-overlap';
+// The one rule for who plays when several schedules reach a screen, shared with
+// the dashboard. See the file header.
+import { isOnByDate, liveFrom, shouldDisplace, windowsCollide } from './schedule-window-overlap';
 // P5 — reject a "windowed" schedule (a time window with zero days
 // selected) at the API boundary; see schedule-window-validation.ts for
 // the full semantics. Mirrors the P7 client-side gate
@@ -269,11 +269,18 @@ export class SchedulesController {
     const tenantId = req.user.tenantId as string;
     const screenId = body.screenId || null;
     const screenGroupId = body.screenGroupId || null;
-    const scheduleWindow = {
+    // The rule as it will stand: its hours and its dates. A special for one day
+    // takes that day only, so the dates decide as much as the hours do
+    // (2026-12-26). One clock for the whole request.
+    const nowMs = Date.now();
+    const incoming = {
       daysOfWeek: body.daysOfWeek ?? null,
       timeStart: body.timeStart ?? null,
       timeEnd: body.timeEnd ?? null,
       priority: body.priority ?? 0,
+      mode,
+      startTime: body.startTime,
+      endTime: body.endTime ?? null,
     };
     // A live publish, or one held for a playback copy that goes live by itself
     // later, replaces what the screens play. A draft replaces nothing.
@@ -318,9 +325,19 @@ export class SchedulesController {
             screenId,
             screenGroupId,
             incomingPlaylistId: body.playlistId,
-            incoming: { ...scheduleWindow, startTime: body.startTime, endTime: body.endTime ?? null },
+            incoming,
+            nowMs,
           });
         }
+        const displacement = {
+          tenantId,
+          screenId,
+          screenGroupId,
+          incoming,
+          incomingPlaylistId: body.playlistId,
+          replaceEverything: body.replaceAlwaysOn === true,
+          nowMs,
+        };
 
         // THE SERVER HALF OF "ASKS BEFORE REPLACING" (2026-12-14). The dialog
         // decides from lists that may be stale; another operator's rule made in
@@ -333,7 +350,7 @@ export class SchedulesController {
         if (body.confirmedDisplacedScheduleIds !== undefined && replaces) {
           const confirmed = new Set(body.confirmedDisplacedScheduleIds);
           const displaced = (
-            await previewCompetingDisplacement(tx, { tenantId, screenId, screenGroupId, incoming: scheduleWindow })
+            await previewCompetingDisplacement(tx, displacement)
           ).filter((r) => r.playlistId !== body.playlistId);
           if (displaced.some((r) => !confirmed.has(r.id))) {
             const names = await tx.playlist.findMany({
@@ -355,20 +372,17 @@ export class SchedulesController {
           // THIS target's screens — for a group, the member screens' own pins
           // too (2026-06-26, "publish reaches only 1 of N posters"). Shared
           // with the approval path and the media sweep (2026-07-03). Only the
-          // rules whose window OVERLAPS this one are stood down (2026-09-16);
-          // the fallback tier is exempt in both directions.
-          await displaceCompetingActiveSchedules(tx, {
-            tenantId,
-            screenId,
-            screenGroupId,
-            incoming: scheduleWindow,
-          });
+          // rules of which nothing is left beside this one are stood down
+          // (hours 2026-09-16, dates 2026-12-26); the fallback tier is exempt
+          // in both directions.
+          await displaceCompetingActiveSchedules(tx, displacement);
         }
 
         // UPSERT, NOT APPEND (2026-05-05): each (playlist, target) resolves to
-        // at most one row whose window collides with the incoming one
-        // (window-aware since 2026-09-16), so a republish replaces its earlier
-        // row instead of piling up inactive duplicates. A DRAFT only ever
+        // at most one row for the same time (hours since 2026-09-16, dates since
+        // 2026-12-26: one playlist may be booked for two dates), so a republish
+        // replaces its earlier row instead of piling up inactive duplicates, and
+        // a row whose end has passed goes with it. A DRAFT only ever
         // collapses other drafts — never a live rule, which may belong to an
         // admin (2026-06-26 content-integrity guard). The AuditLog keeps the
         // history the deleted row carried.
@@ -381,10 +395,17 @@ export class SchedulesController {
               screenGroupId: screenGroupId ?? null,
               ...(activateNow ? {} : { isActive: false }),
             },
-            select: { id: true, daysOfWeek: true, timeStart: true, timeEnd: true, priority: true },
+            select: {
+              id: true, mode: true, startTime: true, endTime: true,
+              daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
+            },
           });
+          const isOver = (r: any) => !!r.endTime && new Date(r.endTime).getTime() < nowMs;
           const collapsing = (priorRows ?? [])
-            .filter((r: any) => shouldDisplace(r, scheduleWindow))
+            .filter((r: any) =>
+              isOver(r)
+                ? windowsCollide(r, incoming)
+                : shouldDisplace(r, incoming, { nowMs, replaceEverything: true }))
             .map((r: any) => r.id);
           if (collapsing.length) {
             await tx.schedule.deleteMany({ where: { tenantId, id: { in: collapsing } } });
@@ -398,6 +419,9 @@ export class SchedulesController {
             screenGroupId: screenGroupId || undefined,
             screenId: screenId || undefined,
             startTime: new Date(body.startTime),
+            // On the air now: its start is this moment, not a midnight already
+            // passed. The newest decision goes first (`orderRules`).
+            ...(activateNow ? liveFrom(incoming, nowMs) : {}),
             endTime: body.endTime ? new Date(body.endTime) : null,
             daysOfWeek: body.daysOfWeek || null,
             timeStart: body.timeStart || null,
@@ -716,6 +740,9 @@ export class SchedulesController {
         data.pendingMediaError = null;
       }
     }
+    // Switched on again: the newest decision, so it begins now (or on its own
+    // date when that is still ahead).
+    if (activatesDraft && data.isActive === true) Object.assign(data, liveFrom(schedule));
     if (schedule.pendingMedia && body.isActive === false) {
       data.pendingMedia = false;
       data.pendingMediaError = null;
@@ -752,7 +779,7 @@ export class SchedulesController {
 
         // Deactivating via PUT can take a screen off the air exactly like
         // /toggle or delete — apply the same fallback.
-        if (updated.isActive === false) {
+        if (updated.isActive === false && isOnByDate(schedule)) {
           await this.reactivateFallbackIfDark(tx, {
             tenantId: req.user.tenantId,
             userId: req.user.userId ?? null,
@@ -774,7 +801,8 @@ export class SchedulesController {
     // is precisely "who changed what is on that screen", so record the
     // before/after of every field the request actually touched. Skipped
     // when the PUT changed nothing but isActive (already audited above).
-    const changedFields = Object.keys(data).filter((k) => k !== 'isActive');
+    // (`startTime` is only ever written here together with the switch-on.)
+    const changedFields = Object.keys(data).filter((k) => k !== 'isActive' && k !== 'startTime');
     if (changedFields.length > 0) {
       await this.audit(req, 'SCHEDULE_UPDATED', id, {
         changedFields,
@@ -813,11 +841,14 @@ export class SchedulesController {
     // directly controls what every screen plays at a given time —
     // audit-worthy. Transactional with the update so a partial state
     // is impossible.
+    const goesLive = !schedule.isActive && !needsCopy && !cancelPending;
     const res = await this.prisma.client.$transaction(async (tx) => {
       const updated = await tx.schedule.update({
         where: { id, tenantId: req.user.tenantId },
         data: {
-          isActive: !schedule.isActive && !needsCopy && !cancelPending,
+          isActive: goesLive,
+          // Switched on again: the newest decision, so it begins now.
+          ...(goesLive ? liveFrom(schedule) : {}),
           pendingMedia: needsCopy,
           pendingMediaError: null,
         },
@@ -846,7 +877,7 @@ export class SchedulesController {
       // same way a delete can. If this deactivation left the target with no
       // active schedule, promote the next-best inactive one (same target)
       // so the screen never goes dark.
-      if (!updated.isActive) {
+      if (!updated.isActive && isOnByDate(schedule)) {
         await this.reactivateFallbackIfDark(tx, {
           tenantId: req.user.tenantId,
           userId: req.user.userId ?? null,
@@ -892,10 +923,10 @@ export class SchedulesController {
 
       // CC-2: if this delete just removed the LAST active schedule for the
       // target, promote the next-best inactive one so the screen never goes
-      // dark. Only matters when the deleted schedule was the live one —
-      // deleting a draft can't take a screen off the air. Same transaction,
-      // so the screen is never momentarily blank.
-      if (schedule.isActive) {
+      // dark. Only matters when the deleted schedule was on: a draft, or a
+      // special booked for next week, takes nothing off the air. Same
+      // transaction, so the screen is never momentarily blank.
+      if (schedule.isActive && isOnByDate(schedule)) {
         await this.reactivateFallbackIfDark(tx, {
           tenantId: req.user.tenantId,
           userId: req.user.userId ?? null,

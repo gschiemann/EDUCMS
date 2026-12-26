@@ -331,9 +331,8 @@ describe('a screen that is only on the playlist THROUGH A GROUP', () => {
 
 describe('THE INVARIANT — no other screen changes what it shows', () => {
   it("a member showing ANOTHER playlist's pin keeps showing it (its new rule lands OFF)", async () => {
-    // C is overridden: Q was pinned to it AFTER the group publish. A pin outranks
-    // a group rule, so C shows Q. Split naively and P's new pin — newer startTime
-    // here — would take C over because someone pressed a button on screen A.
+    // C is overridden: Q was pinned to it AFTER the group publish, so C shows Q
+    // and goes on showing it when someone presses a button on screen A.
     const h = makeHarness({
       schedules: [
         rule({
@@ -345,7 +344,7 @@ describe('THE INVARIANT — no other screen changes what it shows', () => {
           id: 'q',
           playlistId: 'Q',
           screenId: 'C',
-          startTime: new Date('2026-09-05T00:00:00Z'),
+          startTime: new Date('2026-09-12T00:00:00Z'),
         }),
       ],
     });
@@ -363,6 +362,20 @@ describe('THE INVARIANT — no other screen changes what it shows', () => {
       h.audit.find((a) => a.action === 'PLAYLIST_SCREEN_TOGGLED')!.details,
     ).groupRulesSplit[0];
     expect(split.shadowedScreenIds).toEqual(['C']);
+  });
+
+  it("a member whose older pin the group's rule took over goes on showing the group's playlist", async () => {
+    // Q was on C first; the group rule began later, so C shows P (2026-12-26).
+    const h = makeHarness({
+      schedules: [
+        rule({ id: 'g', screenGroupId: 'G1', startTime: new Date('2026-09-10T00:00:00Z') }),
+        rule({ id: 'q', playlistId: 'Q', screenId: 'C', startTime: new Date('2026-09-05T00:00:00Z') }),
+      ],
+    });
+    const before = glass(h.table, h.screens);
+    expect(before.C).toBe('P'.repeat(PROBES.length));
+    await h.controller.setScreenActive(req as any, 'P', 'A', { active: false } as any);
+    expect(others(glass(h.table, h.screens), 'A')).toEqual(others(before, 'A'));
   });
 
   it('a pin in a DIFFERENT window shadows nothing — breakfast and dinner coexist', async () => {

@@ -16,6 +16,7 @@ import { PlaylistDistributionService } from './playlist-distribution.service';
 // hard-deletes its schedules, which previously BYPASSED the fallback that
 // protects screens from going dark. Shared helper with schedules.controller.
 import { reactivateFallbackIfDark } from '../schedules/go-dark-fallback';
+import { isOnByDate, liveFrom } from '../schedules/schedule-window-overlap';
 import { planScreenRuleChange, type RuleRow, type ScreenRuleAction } from '../schedules/playlist-screen-rules';
 import { evaluateScheduleEligibility } from '../common/schedule-eligibility';
 // INJ-003 — the live-bound content gate (an Editor may not rewrite content
@@ -84,6 +85,23 @@ export class PlaylistsController {
       });
     }
     return held;
+  }
+
+  /**
+   * Rules switched on again begin now: the newest decision goes first on a
+   * screen. A date still ahead stays, and so does a rule that is over. Held
+   * rules get theirs when their copy lands (`pendingMedia` leaves them out).
+   */
+  private async beginNow(tx: any, tenantId: string, playlistId: string, switchedOn: RuleTarget[]) {
+    if (!switchedOn.length) return;
+    const now = new Date();
+    await tx.schedule.updateMany({
+      where: {
+        id: { in: switchedOn.map((r) => r.id) }, tenantId, playlistId, pendingMedia: false,
+        startTime: { lt: now }, OR: [{ endTime: null }, { endTime: { gte: now } }],
+      },
+      data: { startTime: now },
+    });
   }
 
   private async notifySync(tenantId: string) {
@@ -1088,6 +1106,7 @@ export class PlaylistsController {
           ? { isActive: true }
           : { isActive: false, pendingMedia: false, pendingMediaError: null },
       });
+      await this.beginNow(tx, req.user.tenantId, id, parked);
       return { result, held };
     });
     // Turning a playlist's schedules off takes its content OFF the wall —
@@ -1143,6 +1162,7 @@ export class PlaylistsController {
                 ? { isActive: true }
                 : { isActive: false, pendingMedia: false, pendingMediaError: null },
             });
+            await this.beginNow(tx, copy.tenantId, copy.id, copyParked);
             return { count: flipped.count, held: held.length };
           });
           cascadedSchedules += casc.count;
@@ -1354,7 +1374,13 @@ export class PlaylistsController {
             : { pendingMedia: false }) },
           data: hold
             ? { isActive: false, pendingMedia: true, pendingMediaError: null }
-            : { isActive: true, pendingMedia: false, pendingMediaError: null },
+            : {
+                isActive: true, pendingMedia: false, pendingMediaError: null,
+                // The pressed screen: the newest decision, so it begins now. A
+                // rule woken for ANOTHER screen keeps its start, because that
+                // screen must go on showing what it shows.
+                ...(before && pressedOwnIds.has(u.id) ? liveFrom(before) : {}),
+              },
         });
       }
       for (const r of cancelOwn) {
@@ -1373,6 +1399,7 @@ export class PlaylistsController {
               ...r,
               tenantId,
               startTime: new Date(r.startTime),
+              ...(r.screenId === screenId && r.isActive ? liveFrom(r) : {}),
               endTime: r.endTime ? new Date(r.endTime) : null,
               // The pressed screen's new rule waits for its copy like an own
               // rule would; everyone else's row is created exactly as planned.
@@ -1417,29 +1444,16 @@ export class PlaylistsController {
         },
       });
       if (takesOffAir) {
-        // Same "never go dark" protection the single-rule toggle has — but only
-        // when the screen really is dark. The shared helper looks at per-screen
-        // rules alone, so a screen still covered by ANOTHER playlist's active
-        // group rule would get a stale pin promoted over content that is
-        // already playing. And it must never re-promote this playlist.
-        const stillCovered = await tx.schedule.findFirst({
-          where: {
-            tenantId,
-            isActive: true,
-            OR: [{ screenId }, ...(groupId ? [{ screenId: null, screenGroupId: groupId }] : [])],
-          },
-          select: { id: true },
+        // Same "never go dark" protection the single-rule toggle has. It must
+        // never re-promote this playlist.
+        await reactivateFallbackIfDark(tx, {
+          tenantId,
+          userId: req.user.userId ?? req.user.id ?? null,
+          screenId,
+          screenGroupId: null,
+          removedScheduleId: plan.setActive[0]?.id ?? plan.deleteOwn[0] ?? plan.splits[0]?.groupRuleId ?? '',
+          excludePlaylistId: id,
         });
-        if (!stillCovered) {
-          await reactivateFallbackIfDark(tx, {
-            tenantId,
-            userId: req.user.userId ?? req.user.id ?? null,
-            screenId,
-            screenGroupId: null,
-            removedScheduleId: plan.setActive[0]?.id ?? plan.deleteOwn[0] ?? plan.splits[0]?.groupRuleId ?? '',
-            excludePlaylistId: id,
-          });
-        }
       }
     });
     this.notifySync(tenantId);
@@ -1639,7 +1653,8 @@ export class PlaylistsController {
         if (attachedSchedules.length) {
           await tx.schedule.deleteMany({ where: { tenantId: target.tenantId, playlistId: target.id } });
           for (const schedule of attachedSchedules) {
-            if (!schedule.isActive) continue;
+            // Something booked for later took nothing off the screen.
+            if (!schedule.isActive || !isOnByDate(schedule)) continue;
             await reactivateFallbackIfDark(tx, {
               tenantId: target.tenantId,
               userId: req.user.id ?? null,

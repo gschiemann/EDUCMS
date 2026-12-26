@@ -85,18 +85,28 @@ describe('orderSchedulesForManifest', () => {
     expect(orderSchedulesForManifest([group, windowedNegative])[0].id).toBe('aaa');
   });
 
-  it('nothing at a negative priority → the order is exactly what it always was', () => {
+  // Changed on purpose, 2026-12-26: a group rule that BEGAN LATER than the
+  // screen's own takes over there, as a group publish always has. It used to
+  // hold only at the moment of the click (the pins were switched off); a group
+  // publish booked for a later date must do it on that date.
+  it('a group rule that began later goes before the screen’s own, unless that one has the higher priority', () => {
     const a = { id: 'a', screenGroupId: 'g1', priority: 0, mode: 'replace', startTime: d('2026-08-01T00:00:00Z') };
     const b = { id: 'b', screenId: 's1', priority: 0, mode: 'replace', startTime: d('2026-07-01T00:00:00Z') };
     const c = { id: 'c', screenId: 's1', priority: 3, mode: 'replace', startTime: d('2026-06-01T00:00:00Z') };
-    expect(orderSchedulesForManifest([a, b, c]).map((s) => s.id)).toEqual(['c', 'b', 'a']);
+    expect(orderSchedulesForManifest([a, b, c]).map((s) => s.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('a screen’s own rule that began later than its group’s stays first', () => {
+    const group = { id: 'g', screenGroupId: 'g1', priority: 0, mode: 'replace', startTime: d('2026-07-01T00:00:00Z') };
+    const own = { id: 'o', screenId: 's1', priority: 0, mode: 'replace', startTime: d('2026-08-01T00:00:00Z') };
+    expect(orderSchedulesForManifest([group, own]).map((s) => s.id)).toEqual(['o', 'g']);
   });
 
   it('two fallbacks: the usual keys order them among themselves', () => {
     const groupFallback = { id: 'g', screenGroupId: 'g1', priority: -1, mode: 'replace', startTime: d('2026-08-01T00:00:00Z') };
     const pinFallback = { id: 'p', screenId: 's1', priority: -1, mode: 'replace', startTime: d('2026-07-01T00:00:00Z') };
     const daypart = { id: 'd', screenGroupId: 'g1', priority: 0, mode: 'replace', startTime: d('2026-06-01T00:00:00Z'), timeStart: '06:00', timeEnd: '10:00' };
-    expect(orderSchedulesForManifest([groupFallback, pinFallback, daypart]).map((s) => s.id)).toEqual(['d', 'p', 'g']);
+    expect(orderSchedulesForManifest([groupFallback, pinFallback, daypart]).map((s) => s.id)).toEqual(['d', 'g', 'p']);
   });
 
   it('does not mutate its input', () => {

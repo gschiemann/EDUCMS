@@ -226,7 +226,10 @@ function makeClient(w: World) {
       findMany: jest.fn(async ({ where }: any) => w.jobs.filter((j) => matches(j, where)).map((j) => ({ ...j }))),
       findFirst: jest.fn(async ({ where }: any) => w.jobs.find((j) => matches(j, where)) ?? null),
     },
-    auditLog: { create: jest.fn(async ({ data }: any) => { w.audit.push(data); return data; }) },
+    auditLog: {
+      create: jest.fn(async ({ data }: any) => { w.audit.push(data); return data; }),
+      findFirst: jest.fn(async ({ where }: any) => w.audit.find((a) => matches(a, where)) ?? null),
+    },
   };
   client.$transaction = jest.fn(async (arg: any) => (typeof arg === 'function' ? arg(client) : Promise.all(arg)));
   return client;

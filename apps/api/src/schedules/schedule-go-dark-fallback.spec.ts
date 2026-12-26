@@ -18,6 +18,9 @@
  *     fallback (no more /toggle-only inconsistency).
  *   - An Editor's draft that no admin approved is never the fallback
  *     (2026-12-26): waiting for review, rejected, or never sent.
+ *   - Dates count (2026-12-26): something booked for later neither covers a
+ *     screen now nor takes anything off it, a rule that is over is not brought
+ *     back, and a screen its group still plays on is not dark.
  *
  * Unit-level: the controller is constructed directly with a mocked Prisma
  * whose `$transaction` runs the callback against the same `tx` mocks, so we
@@ -38,6 +41,7 @@ type Row = {
   pendingMedia: boolean;
   priority: number;
   startTime: Date;
+  endTime?: Date | null;
 };
 
 /**
@@ -49,6 +53,7 @@ function makeController(
   rows: Row[],
   submissions: Array<{ status: string; scheduleIds: string }> = [],
   stagedByEditor: string[] = [],
+  groupOf: Record<string, string> = {},
 ) {
   const auditCreate = jest.fn().mockResolvedValue({});
 
@@ -76,6 +81,9 @@ function makeController(
 
   const tx = {
     schedule: scheduleClient,
+    screen: {
+      findFirst: jest.fn(async ({ where }: any) => ({ screenGroupId: groupOf[where.id] ?? null })),
+    },
     submission: {
       findMany: jest.fn(async ({ where }: any) =>
         submissions.filter((s) => where.OR.some((o: any) => s.scheduleIds.includes(o.scheduleIds.contains))),
@@ -123,6 +131,10 @@ function makeController(
 function matchWhere(r: Row, where: any): boolean {
   if (!where) return true;
   for (const [k, v] of Object.entries(where)) {
+    if (k === 'OR') {
+      if (!(v as any[]).some((w) => matchWhere(r, w))) return false;
+      continue;
+    }
     if (k === 'id' && v && typeof v === 'object' && 'not' in (v as any)) {
       if (r.id === (v as any).not) return false;
       continue;
@@ -266,6 +278,73 @@ describe('CC-2 — delete the active schedule promotes another so the screen nev
     expect(
       auditCreate.mock.calls.some((c) => c[0].data.action === 'SCHEDULE_AUTO_REACTIVATED'),
     ).toBe(false);
+  });
+});
+
+describe('dates count (2026-12-26)', () => {
+  const inDays = (n: number) => new Date(Date.now() + n * 24 * 3_600_000);
+  const promoted = (auditCreate: jest.Mock) =>
+    auditCreate.mock.calls.filter((c) => c[0].data.action === 'SCHEDULE_AUTO_REACTIVATED').map((c) => c[0].data.targetId);
+
+  it('taking away a special booked for next week brings nothing back', async () => {
+    const rows = [
+      row({ id: 'special', isActive: true, startTime: inDays(7), endTime: inDays(8) }),
+      row({ id: 'old' }),
+    ];
+    const { controller, auditCreate } = makeController(rows);
+    await controller.remove(adminReq as any, 'special');
+    expect(promoted(auditCreate)).toEqual([]);
+    expect(rows.find((r) => r.id === 'old')!.isActive).toBe(false);
+  });
+
+  it('a special booked for next week does not keep today’s screen lit', async () => {
+    const rows = [
+      row({ id: 'live', isActive: true }),
+      row({ id: 'special', isActive: true, startTime: inDays(7), endTime: inDays(8) }),
+      row({ id: 'old' }),
+    ];
+    const { controller, auditCreate } = makeController(rows);
+    await controller.remove(adminReq as any, 'live');
+    expect(promoted(auditCreate)).toEqual(['old']);
+    // Its own start stays, so the special still takes over on its date.
+    expect(rows.find((r) => r.id === 'old')!.startTime).toEqual(new Date('2026-06-01T00:00:00Z'));
+  });
+
+  it('a rule that is over is not brought back; the one before it is', async () => {
+    const rows = [
+      row({ id: 'live', isActive: true }),
+      row({ id: 'last-weeks-special', startTime: inDays(-8), endTime: inDays(-7) }),
+      row({ id: 'old' }),
+    ];
+    const { controller, auditCreate } = makeController(rows);
+    await controller.remove(adminReq as any, 'live');
+    expect(promoted(auditCreate)).toEqual(['old']);
+  });
+
+  it('a screen its group still plays on is not dark: no old rule goes over the group’s', async () => {
+    const rows = [
+      row({ id: 'live', isActive: true }),
+      row({ id: 'old' }),
+      row({ id: 'group', isActive: true, screenId: null, screenGroupId: 'g1' }),
+    ];
+    const { controller, auditCreate } = makeController(rows, [], [], { scr1: 'g1' });
+    await controller.remove(adminReq as any, 'live');
+    expect(promoted(auditCreate)).toEqual([]);
+  });
+
+  it('switched on again, a rule begins now; its date stays when that is still ahead', async () => {
+    const rows = [
+      row({ id: 'old' }),
+      row({ id: 'special', startTime: inDays(7), endTime: inDays(8) }),
+    ];
+    const booked = rows[1].startTime;
+    const { controller, auditCreate } = makeController(rows);
+    await controller.toggle(adminReq as any, 'old');
+    expect(Math.abs(rows[0].startTime.getTime() - Date.now())).toBeLessThan(5_000);
+    await controller.update(adminReq as any, 'special', { isActive: true } as any);
+    expect(rows[1]).toMatchObject({ isActive: true, startTime: booked });
+    // The start is part of the switch, not a field somebody edited.
+    expect(auditCreate.mock.calls.map((c) => c[0].data.action)).toEqual(['SCHEDULE_TOGGLED', 'SCHEDULE_TOGGLED']);
   });
 });
 

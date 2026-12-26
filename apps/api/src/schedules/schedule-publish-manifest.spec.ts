@@ -222,6 +222,10 @@ function resolveManifest(scheduleRows: ScheduleRow[], screen: ScreenRow, now: Da
 
 const admin = { user: { id: 'a1', userId: 'a1', role: AppRole.SCHOOL_ADMIN, tenantId: TENANT } };
 
+/** The next poll of a screen: what is live begins at the moment of the publish (2026-12-26). */
+const nextPoll = () => new Date(Date.now() + 1_000);
+const inAMonth = () => new Date(Date.now() + 30 * 24 * 3_600_000).toISOString();
+
 describe('SCHEDULE-PUBLISH → MANIFEST (publish a playlist to a screen, manifest reflects it)', () => {
   beforeEach(() => { seq = 0; });
 
@@ -245,7 +249,7 @@ describe('SCHEDULE-PUBLISH → MANIFEST (publish a playlist to a screen, manifes
     expect(live[0].playlistId).toBe(PLAYLIST.id);
 
     // Resolve the manifest the way the player's device fetch would.
-    const playlists = resolveManifest(scheduleRows, SCREEN, new Date('2026-06-15T12:00:00Z'));
+    const playlists = resolveManifest(scheduleRows, SCREEN, nextPoll());
 
     expect(playlists).toHaveLength(1);
     expect(playlists[0].id).toBe(PLAYLIST.id);
@@ -278,7 +282,7 @@ describe('SCHEDULE-PUBLISH → MANIFEST (publish a playlist to a screen, manifes
     expect(forTarget[0].isActive).toBe(true);
 
     // Manifest still resolves the playlist exactly once.
-    const playlists = resolveManifest(scheduleRows, SCREEN, new Date('2026-06-15T12:00:00Z'));
+    const playlists = resolveManifest(scheduleRows, SCREEN, nextPoll());
     expect(playlists).toHaveLength(1);
     expect(playlists[0].items).toHaveLength(2);
   });
@@ -294,7 +298,7 @@ describe('SCHEDULE-PUBLISH → MANIFEST (publish a playlist to a screen, manifes
     // Row exists but is a draft → manifest returns nothing for the screen.
     expect(scheduleRows).toHaveLength(1);
     expect(scheduleRows[0].isActive).toBe(false);
-    const playlists = resolveManifest(scheduleRows, SCREEN, new Date('2026-06-15T12:00:00Z'));
+    const playlists = resolveManifest(scheduleRows, SCREEN, nextPoll());
     expect(playlists).toHaveLength(0);
   });
 
@@ -303,12 +307,12 @@ describe('SCHEDULE-PUBLISH → MANIFEST (publish a playlist to a screen, manifes
     const { controller } = makeController(scheduleRows);
 
     await controller.create(admin as any, {
-      playlistId: PLAYLIST.id, screenId: SCREEN.id, startTime: '2026-12-25T00:00:00Z', mode: 'replace',
+      playlistId: PLAYLIST.id, screenId: SCREEN.id, startTime: inAMonth(), mode: 'replace',
     } as any);
 
-    // Live row, but its window hasn't opened yet for a mid-June poll.
+    // Live row, but its date is still ahead.
     expect(scheduleRows.filter((r) => r.isActive)).toHaveLength(1);
-    const playlists = resolveManifest(scheduleRows, SCREEN, new Date('2026-06-15T12:00:00Z'));
+    const playlists = resolveManifest(scheduleRows, SCREEN, nextPoll());
     expect(playlists).toHaveLength(0);
   });
 
@@ -324,7 +328,7 @@ describe('SCHEDULE-PUBLISH → MANIFEST (publish a playlist to a screen, manifes
       playlistId: PLAYLIST.id, screenGroupId: 'grpA', startTime: '2026-06-01T00:00:00Z', mode: 'replace',
     } as any);
 
-    const playlists = resolveManifest(scheduleRows, groupScreen, new Date('2026-06-15T12:00:00Z'));
+    const playlists = resolveManifest(scheduleRows, groupScreen, nextPoll());
     expect(playlists).toHaveLength(1);
     expect(playlists[0].id).toBe(PLAYLIST.id);
     expect(playlists[0].items).toHaveLength(2);

@@ -17,7 +17,8 @@ import { WebsocketSignerService } from '../security/websocket-signer.service';
 import { VideoTranscodeService } from '../storage/video-transcode/video-transcode.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { MediaOptimizationService } from '../storage/media-optimization.service';
-import { displaceCompetingActiveSchedules, lockScheduleTargets } from './schedule-displacement';
+import { displaceCompetingActiveSchedules, keepAlwaysOnAsFallback, lockScheduleTargets } from './schedule-displacement';
+import { liveFrom } from './schedule-window-overlap';
 import { PlaybackGateService, type PlaybackGateWarning } from './playback-gate.service';
 import { ScreenEventsService } from '../screens/events/screen-events.service';
 
@@ -494,6 +495,24 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Did the operator answer "Replace everything" when they published this rule?
+   * The rule itself does not say; the audit row its publish wrote does. Without
+   * that answer an always-on playlist is kept as the fallback, as it would be
+   * for a publish that goes live at once.
+   */
+  private async wasToReplaceEverything(tx: any, rule: { id: string; tenantId: string }): Promise<boolean> {
+    const made = await tx.auditLog.findFirst({
+      where: { tenantId: rule.tenantId, action: 'SCHEDULE_CREATED', targetId: rule.id },
+      select: { details: true },
+    });
+    try {
+      return JSON.parse(made?.details || '{}')?.replaceAlwaysOn === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * A held publish whose copy cannot be made: stamp the rule with words that
    * NAME the files and say what to do (the dashboard shows them on the rule),
    * and record the files — ids and names — in the audit log, which GET
@@ -592,20 +611,26 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
             data: { pendingMedia: false, pendingMediaError: null },
           });
           if (!claim.count) return false;
+          const nowMs = Date.now();
           if (rule.mode !== 'append') {
-            await displaceCompetingActiveSchedules(tx, {
+            const target = {
               tenantId: rule.tenantId,
               screenId: rule.screenId,
               screenGroupId: rule.screenGroupId,
-              incoming: {
-                daysOfWeek: rule.daysOfWeek,
-                timeStart: rule.timeStart,
-                timeEnd: rule.timeEnd,
-                priority: rule.priority,
-              },
-            });
+              incomingPlaylistId: rule.playlistId,
+              incoming: rule,
+              nowMs,
+            };
+            // What the publish itself would do if it went live now, the
+            // operator's "Replace everything" included.
+            const replaceEverything = await this.wasToReplaceEverything(tx, rule);
+            if (!replaceEverything) await keepAlwaysOnAsFallback(tx, target);
+            await displaceCompetingActiveSchedules(tx, { ...target, replaceEverything });
           }
-          await tx.schedule.update({ where: { id: rule.id, tenantId: rule.tenantId }, data: { isActive: true } });
+          await tx.schedule.update({
+            where: { id: rule.id, tenantId: rule.tenantId },
+            data: { isActive: true, ...liveFrom(rule, nowMs) },
+          });
           await tx.auditLog.create({
             data: {
               tenantId: rule.tenantId,

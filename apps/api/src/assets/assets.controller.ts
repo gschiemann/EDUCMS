@@ -51,6 +51,7 @@ import { isEligibleNow } from '../common/schedule-eligibility';
 import { isMintedUploadPath } from './upload-path';
 import { UploadSlotInterceptor, uploadLaneOf } from './upload-slots';
 import { reactivateFallbackIfDark } from '../schedules/go-dark-fallback';
+import { isOnByDate } from '../schedules/schedule-window-overlap';
 import { RedisService } from '../realtime/redis.service';
 import { WebsocketSignerService } from '../security/websocket-signer.service';
 import { withDbRetry } from '../prisma/with-db-retry';
@@ -2684,20 +2685,24 @@ export class AssetsController {
       const removedItems = await tx.playlistItem.deleteMany({
         where: { assetId: id, playlist: { tenantId: req.user.tenantId } },
       });
-      const removedSchedules: Array<{ id: string; playlistId: string; screenId: string | null; screenGroupId: string | null; isActive: boolean }> = [];
+      const removedSchedules: Array<{
+        id: string; playlistId: string; screenId: string | null; screenGroupId: string | null;
+        startTime: Date | null; endTime: Date | null; isActive: boolean;
+      }> = [];
       for (const playlist of playlists) {
         if (playlist.templateId) continue;
         const remaining = await tx.playlistItem.count({ where: { playlistId: playlist.id } });
         if (remaining) continue;
         const schedules = await tx.schedule.findMany({
           where: { tenantId: req.user.tenantId, playlistId: playlist.id },
-          select: { id: true, playlistId: true, screenId: true, screenGroupId: true, isActive: true },
+          select: { id: true, playlistId: true, screenId: true, screenGroupId: true, startTime: true, endTime: true, isActive: true },
         });
         if (!schedules.length) continue;
         await tx.schedule.deleteMany({ where: { tenantId: req.user.tenantId, playlistId: playlist.id } });
         removedSchedules.push(...schedules);
         for (const schedule of schedules) {
-          if (!schedule.isActive) continue;
+          // Something booked for later took nothing off the screen.
+          if (!schedule.isActive || !isOnByDate(schedule)) continue;
           await reactivateFallbackIfDark(tx, {
             tenantId: req.user.tenantId,
             userId: req.user.id,

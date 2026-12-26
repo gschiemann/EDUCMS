@@ -44,6 +44,7 @@ import {
 // schedule for the same target exactly as a direct publish does, or the player
 // interleaves the old + new playlists. (P1, 2026-07-03.)
 import { displaceCompetingActiveSchedules, isLockTimeout, keepAlwaysOnAsFallback, lockScheduleTargets } from '../schedules/schedule-displacement';
+import { liveFrom } from '../schedules/schedule-window-overlap';
 import { MediaPublicationService } from '../schedules/media-publication.service';
 import {
   bundleRevision,
@@ -523,13 +524,17 @@ export class SubmissionsController {
     // Append-mode schedules intentionally coexist, so they skip displacement
     // (mirrors create()'s `mode !== 'append'` gate). excludeScheduleId guards
     // the row itself (it's still a draft here, but be defensive about ordering).
+    const nowMs = Date.now();
     for (const s of schedules) {
       if (s.mode === 'append') continue;
-      const window = {
+      const incoming = {
         daysOfWeek: s.daysOfWeek ?? null,
         timeStart: s.timeStart ?? null,
         timeEnd: s.timeEnd ?? null,
         priority: s.priority ?? 0,
+        mode: s.mode,
+        startTime: s.startTime ?? null,
+        endTime: s.endTime ?? null,
       };
       // KEEP THE ALWAYS-ON PLAYLIST AS THE FALLBACK (2026-10-24, launch
       // QA U15) — the same default a direct publish applies: approving a
@@ -542,7 +547,8 @@ export class SubmissionsController {
         screenId: s.screenId,
         screenGroupId: s.screenGroupId,
         incomingPlaylistId: s.playlistId,
-        incoming: { ...window, startTime: s.startTime ?? null, endTime: s.endTime ?? null },
+        incoming,
+        nowMs,
       });
       if (heldIds.has(s.id)) continue;
       await displaceCompetingActiveSchedules(tx, {
@@ -550,16 +556,23 @@ export class SubmissionsController {
         screenId: s.screenId,
         screenGroupId: s.screenGroupId,
         excludeScheduleId: s.id,
-        incoming: window,
+        incoming,
+        incomingPlaylistId: s.playlistId,
+        nowMs,
       });
     }
     // Only ready drafts go live. Other approved drafts become durable
-    // pending publishes and the sweep activates them after encoding.
-    const ready = schedules.filter((s) => !heldIds.has(s.id)).map((s) => s.id);
-    if (ready.length) await tx.schedule.updateMany({
-      where: { id: { in: ready }, tenantId },
-      data: { isActive: true, pendingMedia: false, pendingMediaError: null },
-    });
+    // pending publishes and the sweep activates them after encoding. What goes
+    // on the air now begins now (the draft may be days old); a date still
+    // ahead stays.
+    const ready = schedules.filter((s) => !heldIds.has(s.id));
+    const live = { isActive: true, pendingMedia: false, pendingMediaError: null };
+    for (const [ids, data] of [
+      [ready.filter((s) => liveFrom(s, nowMs).startTime).map((s) => s.id), { ...live, startTime: new Date(nowMs) }],
+      [ready.filter((s) => !liveFrom(s, nowMs).startTime).map((s) => s.id), live],
+    ] as const) {
+      if (ids.length) await tx.schedule.updateMany({ where: { id: { in: ids }, tenantId }, data });
+    }
     if (heldIds.size) await tx.schedule.updateMany({
       where: { id: { in: [...heldIds] }, tenantId },
       data: { isActive: false, pendingMedia: true, pendingMediaError: null },
