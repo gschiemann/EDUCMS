@@ -8,25 +8,10 @@
  * The requests are cut from the server: GET /submissions and GET
  * /submissions/:id (`apps/api/src/submissions/submissions.controller.ts`).
  */
-import * as React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
-const listeners = new Set<() => void>();
-for (const name of ['pushState', 'replaceState'] as const) {
-  const original = window.history[name].bind(window.history);
-  // What Next's router does: a changed address re-renders useSearchParams.
-  window.history[name] = (...args: Parameters<History['pushState']>) => {
-    original(...args);
-    listeners.forEach((l) => l());
-  };
-}
 jest.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(
-    (jest.requireActual('react') as typeof React).useSyncExternalStore(
-      (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
-      () => window.location.search,
-    ),
-  ),
+  useSearchParams: () => (jest.requireActual('./reviews-fixtures') as typeof import('./reviews-fixtures')).useSearch(),
   useRouter: () => ({ push: jest.fn() }),
   usePathname: () => '/cafe/reviews',
 }));
@@ -49,38 +34,17 @@ jest.mock('@/hooks/use-api', () => ({
   },
   useSubmission: (id: string) => {
     const hit = details[id];
-    if (hit?.error) return { data: undefined, error: hit.error, refetch: jest.fn(), isFetching: false };
-    return { data: hit, error: null, refetch: jest.fn(), isFetching: false };
+    const refetch = async () => ({ isError: false, isFetching: false });
+    if (hit?.error) return { data: undefined, error: hit.error, refetch, isFetching: false };
+    return { data: hit, error: null, refetch, isFetching: false };
   },
   useDecideSubmission: () => ({ mutateAsync: decide, isPending: false, variables: undefined }),
   usePendingAssets: () => ({ data: queued }),
 }));
 
 import ReviewsPage from '../page';
+import { file, item, pageParams, rule, submission } from './reviews-fixtures';
 
-const file = (id: string, status = 'PUBLISHED', mimeType = 'image/jpeg') => ({
-  id, originalName: `${id}.jpg`, fileUrl: `https://files.example.test/${id}.jpg`, mimeType, status,
-});
-const item = (id: string, asset: any, over: any = {}) => ({
-  id: `item-${id}`, asset, templateId: null, template: null, durationMs: 10_000, daysOfWeek: null, timeStart: null, timeEnd: null, ...over,
-});
-const rule = (id: string, screenName: string, over: any = {}) => ({
-  id, playlistId: 'pl', mode: 'replace', startTime: '2026-01-01T00:00:00Z', endTime: null, daysOfWeek: null, timeStart: null, timeEnd: null,
-  screen: { id: screenName, name: screenName }, screenGroup: null, ...over,
-});
-function submission(over: any = {}) {
-  const row = {
-    id: 'sub-1', tenantId: 'cafe', submittedById: 'leo', submittedBy: { id: 'leo', email: 'leo.with.a.long.name@riverside-grill.example' }, status: 'PENDING',
-    note: null, reviewerNote: null, notifyUserIds: [], assetIds: [], playlistIds: ['pl'], scheduleIds: ['r1'],
-    decidedAt: null, decidedById: null, decidedBy: null, createdAt: '2026-12-26T09:00:00Z', playlistNames: ['Winter drinks'], ...over,
-  };
-  const detail = {
-    ...row, revision: 'rev-1', nothingToShowPlaylistIds: [], assets: [],
-    playlists: [{ id: 'pl', name: 'Winter drinks', template: null, items: [item('a', file('mulled-wine', 'PENDING_APPROVAL'))] }],
-    schedules: [rule('r1', 'Counter')], ...over,
-  };
-  return { row, detail };
-}
 function seed(...subs: Array<{ row: any; detail: any }>) {
   rows = subs.map((s) => s.row);
   details = Object.fromEntries(subs.map((s) => [s.row.id, s.detail]));
@@ -88,8 +52,7 @@ function seed(...subs: Array<{ row: any; detail: any }>) {
 
 const at = async (search = '') => {
   window.history.replaceState(null, '', `/cafe/reviews${search}`);
-  const params = Object.assign(Promise.resolve({ schoolId: 'cafe' }), { status: 'fulfilled', value: { schoolId: 'cafe' } });
-  await act(async () => { render(<ReviewsPage params={params} />); });
+  await act(async () => { render(<ReviewsPage params={pageParams()} />); });
 };
 const refused = (code: string, message = 'server words') => Object.assign(new Error(message), { code });
 
@@ -155,18 +118,14 @@ describe('a reviewer', () => {
     fireEvent.change(screen.getByLabelText('Note to submitter (optional)'), { target: { value: ' Lovely ' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Approve & publish' })); });
     expect(decide).toHaveBeenCalledWith({ id: 'sub-1', decision: 'approve', reviewerNote: 'Lovely', revision: 'rev-1' });
-    expect(toast.success).toHaveBeenCalledWith('Approved. It goes live by itself as soon as its video is ready.');
+    expect(toast.success).toHaveBeenCalledWith('Approved. It goes live by itself as soon as its video is ready.', { description: 'Winter drinks' });
     expect(window.location.search).toBe('');
   });
 
-  it('keeps the note and asks for another look when the submission changed meanwhile', async () => {
-    decide.mockRejectedValue(refused('SUBMISSION_CHANGED'));
+  it('hears that it was rejected, and no more than that: whether the message arrived is not known', async () => {
     await at('?id=sub-1');
-    fireEvent.change(screen.getByLabelText('Note to submitter (optional)'), { target: { value: 'Nice photo' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Approve & publish' })); });
-    expect(screen.getByRole('alert')).toHaveTextContent('This submission has changed since you opened it.');
-    expect(screen.getByLabelText('Note to submitter (optional)')).toHaveValue('Nice photo');
-    expect(window.location.search).toBe('?id=sub-1');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reject' })); });
+    expect(toast).toHaveBeenCalledWith('Rejected.', { description: 'Winter drinks' });
   });
 
   it.each([
@@ -184,7 +143,9 @@ describe('a reviewer', () => {
     decide.mockRejectedValue(refused('SUBMISSION_ALREADY_DECIDED'));
     await at('?id=sub-1');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reject' })); });
-    expect(toast).toHaveBeenCalledWith('Someone else has already decided this submission.');
+    expect(screen.getByRole('alert')).toHaveTextContent('This submission has already been decided.');
+    expect(screen.getByRole('button', { name: 'Show the new version' })).toBeInTheDocument();
+    expect(window.location.search).toBe('?id=sub-1');
   });
 
   it('cannot approve what would leave a screen black; the reason is there and Reject works', async () => {
@@ -236,7 +197,7 @@ describe('a reviewer', () => {
   it('is told when a submission is gone, and can try again when it only failed to load', async () => {
     details = { gone: { error: Object.assign(new Error('x'), { status: 404 }) }, down: { error: Object.assign(new Error('x'), { status: 500 }) } };
     await at('?id=gone');
-    expect(screen.getByRole('alert')).toHaveTextContent('This submission no longer exists.');
+    expect(screen.getByRole('alert')).toHaveTextContent('This submission is not available. It may have been deleted.');
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     act(() => window.history.pushState(null, '', '/cafe/reviews?id=down'));
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();

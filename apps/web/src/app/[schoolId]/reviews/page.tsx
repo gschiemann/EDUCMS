@@ -26,7 +26,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { ReviewDetail, ReviewStatusPill } from '@/components/reviews/ReviewDetail';
 import { submissionTitle } from '@/components/reviews/submissionTitle';
 import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
-import { usePendingAssets, useSubmission, useSubmissions, type SubmissionRow } from '@/hooks/use-api';
+import { usePendingAssets, useSubmissions, type SubmissionRow } from '@/hooks/use-api';
 import { useUIStore } from '@/store/ui-store';
 
 const REVIEWERS = ['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN'];
@@ -40,6 +40,11 @@ function choose(id: string | null) {
   const url = window.location.pathname + (qs ? `?${qs}` : '');
   if (id) window.history.pushState(null, '', url);
   else window.history.replaceState(null, '', url);
+}
+
+/** Close this submission. A decision may end when another one is open already; that one stays. */
+function close(id: string) {
+  if (new URLSearchParams(window.location.search).get('id') === id) choose(null);
 }
 
 export default function ReviewsPage({ params }: { params: Promise<{ schoolId: string }> }) {
@@ -65,8 +70,8 @@ function Reviews({ schoolId, reviewer }: { schoolId: string; reviewer: boolean }
   const selectedId = useSearchParams().get('id');
   const [chosenTab, setChosenTab] = useState<SubmissionRow['status']>('PENDING');
   // A notification may lead to a decided submission: the list shows the tab it is in.
-  const { data: selected } = useSubmission(selectedId ?? '');
-  const tab = selected?.status ?? chosenTab;
+  const [openStatus, setOpenStatus] = useState<SubmissionRow['status'] | null>(null);
+  const tab = openStatus ?? chosenTab;
   const { data: submissions, isLoading } = useSubmissions(reviewer ? { status: tab } : { mine: true });
   const { data: waitingFiles } = usePendingAssets(reviewer);
   const waiting = Array.isArray(waitingFiles) ? waitingFiles.length : 0;
@@ -134,7 +139,10 @@ function Reviews({ schoolId, reviewer }: { schoolId: string; reviewer: boolean }
       {/* The chosen one. */}
       <div className={`${selectedId ? '' : 'hidden md:block'} min-w-0 flex-1`}>
         {selectedId ? (
-          <ReviewDetail key={selectedId} id={selectedId} schoolId={schoolId} canDecide={reviewer} onBack={() => choose(null)} />
+          <ReviewDetail
+            key={selectedId} id={selectedId} schoolId={schoolId} canDecide={reviewer}
+            onBack={() => choose(null)} onDecided={close} onStatus={setOpenStatus}
+          />
         ) : (submissions || []).length > 0 && (
           <p className="rounded-xl border border-dashed border-slate-300 px-6 py-16 text-center text-sm text-slate-500">
             {t(reviewer ? 'selectSubmission' : 'mineSelect')}

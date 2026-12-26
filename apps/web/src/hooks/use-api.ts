@@ -5391,10 +5391,24 @@ export function useSubmissions(opts?: { status?: 'PENDING' | 'APPROVED' | 'REJEC
 
 export function useSubmission(id: string) {
   return useQuery<SubmissionDetail, Error & { status?: number }>({
-    queryKey: ['submissions', id],
-    queryFn: () => apiFetch(`/submissions/${id}`),
+    // The id comes from the address and can be anything; 'detail' keeps it apart
+    // from the other keys (`?id=pending-counts` was the dashboard's own).
+    queryKey: ['submissions', 'detail', id],
+    queryFn: async () => {
+      const answer = await apiFetch<SubmissionDetail | null>(`/submissions/${encodeURIComponent(id)}`);
+      if (![answer?.playlists, answer?.schedules, answer?.assets].every(Array.isArray)) {
+        throw Object.assign(new Error('Not a submission'), { status: 404 });
+      }
+      return answer as SubmissionDetail;
+    },
     enabled: !!id,
     retry: false, // apiFetch has already tried a server error again; the page offers Try again
+    // It is decided from this page, so it is read again whenever it is opened and
+    // when the reviewer comes back to the tab. No copy is kept for the next time:
+    // an old version would be the one that is looked at.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
   });
 }
 
