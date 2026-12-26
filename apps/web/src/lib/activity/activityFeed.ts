@@ -164,12 +164,14 @@ interface Rule {
    */
   form?: 'noun';
   /** The variant key under `a.<ACTION>`, when the action has more than one sentence. */
-  variant?: (g: ActivityGroup) => string;
+  variant?: (g: ActivityGroup, isViewer: boolean) => string;
   tone?: ActivityTone;
 }
 
 /** On / off / unknown — an unknown switch never reads as "on". */
 const onOff = (g: ActivityGroup) => (g.head.facts?.on === true ? 'on' : g.head.facts?.on === false ? 'off' : 'changed');
+/** "You … your account" on the reader's own row, "Maria … their account" on anyone else's. */
+const ownOr = (_g: ActivityGroup, isViewer: boolean) => (isViewer ? 'self' : 'other');
 const oneMany = (g: ActivityGroup) => (g.count > 1 ? 'many' : 'one');
 
 const RULES: Record<string, Rule> = {
@@ -265,7 +267,7 @@ const RULES: Record<string, Rule> = {
   // Team
   USER_INVITED: { icon: 'invite', noun: 'person' },
   INVITE_ACCEPTED: { icon: 'joined' },
-  USER_CREDENTIAL_SETUP_COMPLETED: { icon: 'joined' },
+  USER_CREDENTIAL_SETUP_COMPLETED: { icon: 'joined', variant: ownOr },
   USER_CREATED: { icon: 'invite', noun: 'person' },
   USER_CREATED_DIRECT: { icon: 'invite', noun: 'person' },
   USER_ROLE_CHANGED: { icon: 'role', noun: 'person', variant: (g) => (roleKey(g.head.facts?.role) ? 'to' : 'plain') },
@@ -282,8 +284,8 @@ const RULES: Record<string, Rule> = {
   MFA_EMAIL_CODE_SUCCESS: { icon: 'signIn', variant: (g) => (deviceKey(g.head.facts?.device) ? 'device' : 'plain') },
   PASSKEY_REGISTERED: { icon: 'key', variant: (g) => (g.head.facts?.label ? 'label' : 'plain') },
   PASSKEY_REMOVED: { icon: 'key' },
-  PASSWORD_CHANGED: { icon: 'key' },
-  PASSWORD_RESET_COMPLETED: { icon: 'key' },
+  PASSWORD_CHANGED: { icon: 'key', variant: ownOr },
+  PASSWORD_RESET_COMPLETED: { icon: 'key', variant: ownOr },
   // Sign-in rows have no actor: `{subject}` is the account (its email, or "a team member").
   AUTH_LOGIN_SUCCESS: { icon: 'signIn', noun: 'person' },
   AUTH_LOGIN_FAILED: { icon: 'signIn', noun: 'person', tone: 'amber' },
@@ -426,11 +428,13 @@ export interface DescribeOptions {
   viewerId?: string | null;
 }
 
+const isViewerRow = (i: ActivityItem, o: DescribeOptions) => !!i.actor?.userId && i.actor.userId === o.viewerId;
+
 /** Who did it, as the reader should see it. */
 function actorText(i: ActivityItem, o: DescribeOptions): string {
   const a = i.actor;
   if (!a) return o.t('actor.system');
-  if (a.userId && o.viewerId && a.userId === o.viewerId) return o.t('actor.you');
+  if (isViewerRow(i, o)) return o.t('actor.you');
   if (a.kind === 'support') return o.t('actor.support');
   if (a.kind === 'apiKey') return o.t('actor.apiKey');
   if (a.kind === 'person') return a.name ? a.name : o.t('actor.someone');
@@ -455,7 +459,7 @@ export function describeActivity(g: ActivityGroup, o: DescribeOptions): Activity
   const head = g.head;
   const rule = RULES[head.action];
   if (!rule) return null;
-  const key = `a.${head.action}${rule.variant ? `.${rule.variant(g)}` : ''}`;
+  const key = `a.${head.action}${rule.variant ? `.${rule.variant(g, isViewerRow(head, o))}` : ''}`;
 
   const alertKey = ALERT_KEYS[String(head.facts?.alertType ?? '').toUpperCase()];
   const values: Record<string, string | number> = {

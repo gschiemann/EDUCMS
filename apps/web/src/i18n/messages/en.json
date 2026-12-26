@@ -484,7 +484,7 @@
     "passkeyStepBusy": "Passkey sign-in is busy on this network right now. Use your password, or try your passkey again in a minute.",
     "cancel": "Cancel",
     "mfaSetupTitle": "Set up two-factor",
-    "mfaSetupSubtitle": "Your administrator requires two-factor authentication on this account.",
+    "mfaSetupSubtitle": "This account needs two-step sign-in. Set it up once to continue.",
     "mfaSetupStep1": "Open your authenticator app (Google Authenticator, 1Password, Authy…).",
     "mfaSetupStep2": "Scan this QR code, or enter the key by hand.",
     "mfaSetupStep3": "Type the 6-digit code it shows to finish signing in.",
@@ -581,7 +581,8 @@
     "setupDoneSignIn": "Your account is set up. Sign in with your new email and password.",
     "security": "Security",
     "requestInfo": "Request info",
-    "panicSignIn": "You’re signing in to use the emergency button on this phone. Tick “Keep me signed in” so it stays ready."
+    "panicSignIn": "You’re signing in to use the emergency button on this phone. Tick “Keep me signed in” so it stays ready.",
+    "mfaBackupMismatch": "That backup code did not match. Each code works once."
   },
   "account": {
     "title": "My account",
@@ -9191,7 +9192,10 @@
       "USER_CAN_TRIGGER_PANIC_CHANGED": "{actor} changed who can send alerts",
       "USER_INVITED": "{actor} invited {subject}",
       "INVITE_ACCEPTED": "{actor} joined the team",
-      "USER_CREDENTIAL_SETUP_COMPLETED": "{actor} finished setting up their account",
+      "USER_CREDENTIAL_SETUP_COMPLETED": {
+        "self": "{actor} finished setting up your account",
+        "other": "{actor} finished setting up their account"
+      },
       "USER_CREATED": "{actor} added {subject} to the team",
       "USER_CREATED_DIRECT": "{actor} added {subject} to the team",
       "USER_ROLE_CHANGED": {
@@ -9220,8 +9224,14 @@
         "plain": "{actor} added a passkey"
       },
       "PASSKEY_REMOVED": "{actor} removed a passkey",
-      "PASSWORD_CHANGED": "{actor} changed their password",
-      "PASSWORD_RESET_COMPLETED": "{actor} reset their password",
+      "PASSWORD_CHANGED": {
+        "self": "{actor} changed your password",
+        "other": "{actor} changed their password"
+      },
+      "PASSWORD_RESET_COMPLETED": {
+        "self": "{actor} reset your password",
+        "other": "{actor} reset their password"
+      },
       "AUTH_LOGIN_SUCCESS": "Sign-in with password: {subject}",
       "AUTH_LOGIN_FAILED": "Wrong password entered for {subject}",
       "AUTH_LOGIN_LOCKED": "Sign-in for {subject} paused for 15 minutes after too many wrong passwords",

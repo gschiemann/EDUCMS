@@ -38,6 +38,7 @@ jest.mock('qrcode', () => ({
 import LoginPage from '../page';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
+import en from '@/i18n/messages/en.json';
 
 type Reply = { ok?: boolean; status?: number; body?: any };
 
@@ -146,6 +147,28 @@ describe('LoginPage — ACC-03 forced-MFA enrollment', () => {
     });
     await waitFor(() => expect(push).toHaveBeenCalledWith('/school/dashboard'));
     expect(useUIStore.getState().token).toBe('real-session-token');
+  });
+
+  it('answers a wrong code from the catalog, never with the server sentence', async () => {
+    const calls = mockFetchByPath({
+      '/auth/login': ENROLL_REQUIRED_LOGIN,
+      '/auth/mfa/required/enroll': ENROLL_SECRET,
+      '/auth/mfa/required/verify': {
+        ok: false,
+        status: 401,
+        body: { code: 'MFA_INVALID_CODE', message: 'Code does not match. Try again from your Authenticator app.' },
+      },
+    });
+    render(<LoginPage />);
+    await signIn();
+    await screen.findByText('JBSWY3DPEHPK3PXP');
+    fireEvent.change(screen.getByLabelText(/Authentication code|Auth code/i), { target: { value: '123456' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Finish sign-in/i }));
+    });
+    expect(calls.some((c) => c.url.endsWith('/auth/mfa/required/verify'))).toBe(true);
+    expect(await screen.findByText(en.auth.mfaCodeMismatch)).toBeInTheDocument();
+    expect(screen.queryByText(/does not match/i)).not.toBeInTheDocument();
   });
 
   it('sends the operator back to the password step when the partial token expires', async () => {

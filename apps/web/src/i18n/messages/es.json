@@ -484,7 +484,7 @@
     "passkeyStepBusy": "El inicio de sesión con clave de acceso está ocupado en esta red ahora mismo. Usa tu contraseña o vuelve a intentarlo con tu clave de acceso en un minuto.",
     "cancel": "Cancelar",
     "mfaSetupTitle": "Configura la verificación en dos pasos",
-    "mfaSetupSubtitle": "Tu administrador exige verificación en dos pasos en esta cuenta.",
+    "mfaSetupSubtitle": "Esta cuenta necesita la verificación en dos pasos. Configúrala una vez para continuar.",
     "mfaSetupStep1": "Abre tu app de autenticación (Google Authenticator, 1Password, Authy…).",
     "mfaSetupStep2": "Escanea este código QR o introduce la clave a mano.",
     "mfaSetupStep3": "Escribe el código de 6 dígitos que muestre para terminar de entrar.",
@@ -581,7 +581,8 @@
     "setupDoneSignIn": "Tu cuenta está lista. Inicia sesión con tu correo y contraseña nuevos.",
     "security": "Seguridad",
     "requestInfo": "Solicitar información",
-    "panicSignIn": "Está iniciando sesión para usar el botón de emergencia en este teléfono. Marque «Mantener la sesión iniciada» para que quede listo."
+    "panicSignIn": "Está iniciando sesión para usar el botón de emergencia en este teléfono. Marque «Mantener la sesión iniciada» para que quede listo.",
+    "mfaBackupMismatch": "Ese código de respaldo no coincide. Cada código sirve una sola vez."
   },
   "account": {
     "title": "Mi cuenta",
@@ -9191,7 +9192,10 @@
       "USER_CAN_TRIGGER_PANIC_CHANGED": "{actor} cambió quién puede enviar alertas",
       "USER_INVITED": "{actor} invitó a {subject}",
       "INVITE_ACCEPTED": "{actor} se unió al equipo",
-      "USER_CREDENTIAL_SETUP_COMPLETED": "{actor} terminó de configurar su cuenta",
+      "USER_CREDENTIAL_SETUP_COMPLETED": {
+        "self": "{actor} terminó de configurar su cuenta",
+        "other": "{actor} terminó de configurar su cuenta"
+      },
       "USER_CREATED": "{actor} agregó a {subject} al equipo",
       "USER_CREATED_DIRECT": "{actor} agregó a {subject} al equipo",
       "USER_ROLE_CHANGED": {
@@ -9220,8 +9224,14 @@
         "plain": "{actor} agregó una clave de acceso"
       },
       "PASSKEY_REMOVED": "{actor} eliminó una clave de acceso",
-      "PASSWORD_CHANGED": "{actor} cambió su contraseña",
-      "PASSWORD_RESET_COMPLETED": "{actor} restableció su contraseña",
+      "PASSWORD_CHANGED": {
+        "self": "{actor} cambió su contraseña",
+        "other": "{actor} cambió su contraseña"
+      },
+      "PASSWORD_RESET_COMPLETED": {
+        "self": "{actor} restableció su contraseña",
+        "other": "{actor} restableció su contraseña"
+      },
       "AUTH_LOGIN_SUCCESS": "Inicio de sesión con contraseña: {subject}",
       "AUTH_LOGIN_FAILED": "Contraseña incorrecta para {subject}",
       "AUTH_LOGIN_LOCKED": "Inicio de sesión de {subject} en pausa durante 15 minutos tras demasiadas contraseñas incorrectas",

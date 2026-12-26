@@ -1219,7 +1219,9 @@ function LoginContent() {
         setError(t('mfaSetupTimedOut'));
       } else {
         clog.warn('auth', 'MFA challenge rejected', { status: res.status, code: data?.code });
-        setError(data?.message || t('mfaCodeMismatch'));
+        setError(data?.code === 'MFA_INVALID_CODE'
+          ? t(useBackupCode ? 'mfaBackupMismatch' : 'mfaCodeMismatch')
+          : data?.message || t('mfaCodeMismatch'));
       }
     } catch {
       setError(t('mfaVerifyUnreachable'));
@@ -2249,7 +2251,7 @@ function LoginContent() {
         return;
       }
       clog.warn('auth', 'Required-MFA verify rejected', { status: res.status, code: data?.code });
-      setError(data?.message || t('mfaCodeMismatch'));
+      setError(data?.code === 'MFA_INVALID_CODE' ? t('mfaCodeMismatch') : data?.message || t('mfaCodeMismatch'));
     } catch {
       setError(t('mfaVerifyUnreachable'));
     } finally {

@@ -484,7 +484,7 @@
     "passkeyStepBusy": "此网络上的通行密钥登录当前繁忙。请使用密码，或一分钟后再试通行密钥。",
     "cancel": "取消",
     "mfaSetupTitle": "设置双重验证",
-    "mfaSetupSubtitle": "管理员要求此账号启用双重验证。",
+    "mfaSetupSubtitle": "此账号需要双重验证。设置一次即可继续。",
     "mfaSetupStep1": "打开你的验证器应用（Google Authenticator、1Password、Authy 等）。",
     "mfaSetupStep2": "扫描此二维码，或手动输入密钥。",
     "mfaSetupStep3": "输入它显示的 6 位验证码以完成登录。",
@@ -581,7 +581,8 @@
     "setupDoneSignIn": "你的账户已设置完成。请用新的邮箱和密码登录。",
     "security": "安全",
     "requestInfo": "索取信息",
-    "panicSignIn": "您正在登录以在此手机上使用紧急按钮。请勾选“保持登录状态”，让它随时待命。"
+    "panicSignIn": "您正在登录以在此手机上使用紧急按钮。请勾选“保持登录状态”，让它随时待命。",
+    "mfaBackupMismatch": "备用码不匹配。每个备用码只能使用一次。"
   },
   "account": {
     "title": "我的账户",
@@ -9191,7 +9192,10 @@
       "USER_CAN_TRIGGER_PANIC_CHANGED": "{actor}更改了可发送警报的人员",
       "USER_INVITED": "{actor}邀请了{subject}",
       "INVITE_ACCEPTED": "{actor}加入了团队",
-      "USER_CREDENTIAL_SETUP_COMPLETED": "{actor}完成了账户设置",
+      "USER_CREDENTIAL_SETUP_COMPLETED": {
+        "self": "{actor}完成了账户设置",
+        "other": "{actor}完成了账户设置"
+      },
       "USER_CREATED": "{actor}将{subject}添加到团队",
       "USER_CREATED_DIRECT": "{actor}将{subject}添加到团队",
       "USER_ROLE_CHANGED": {
@@ -9220,8 +9224,14 @@
         "plain": "{actor}添加了通行密钥"
       },
       "PASSKEY_REMOVED": "{actor}删除了一个通行密钥",
-      "PASSWORD_CHANGED": "{actor}修改了密码",
-      "PASSWORD_RESET_COMPLETED": "{actor}重置了密码",
+      "PASSWORD_CHANGED": {
+        "self": "{actor}修改了密码",
+        "other": "{actor}修改了密码"
+      },
+      "PASSWORD_RESET_COMPLETED": {
+        "self": "{actor}重置了密码",
+        "other": "{actor}重置了密码"
+      },
       "AUTH_LOGIN_SUCCESS": "密码登录：{subject}",
       "AUTH_LOGIN_FAILED": "{subject}的密码输入错误",
       "AUTH_LOGIN_LOCKED": "{subject}因密码错误次数过多，登录已暂停15分钟",
