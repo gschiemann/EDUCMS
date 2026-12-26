@@ -426,18 +426,21 @@ export async function refuseOutdatedRules(
   tenantId: string,
   targets: Array<{ screenId: string | null; screenGroupId: string | null }>,
 ): Promise<void> {
-  const screens = { in: targets.flatMap((t) => (t.screenId ? [t.screenId] : [])) };
-  const groups = { in: targets.flatMap((t) => (t.screenGroupId ? [t.screenGroupId] : [])) };
+  const groupIds = targets.flatMap((t) => (t.screenGroupId ? [t.screenGroupId] : []));
+  // The screens themselves (their group's rules play there too) and the members of a group.
+  const screens: Array<{ id: string; screenGroupId: string | null }> = await tx.screen.findMany({
+    where: {
+      tenantId,
+      OR: [{ id: { in: targets.flatMap((t) => (t.screenId ? [t.screenId] : [])) } }, { screenGroupId: { in: groupIds } }],
+    },
+    select: { id: true, screenGroupId: true },
+  });
+  const theirGroups = screens.flatMap((s) => (s.screenGroupId ? [s.screenGroupId] : []));
   await tx.schedule.updateMany({
     where: {
       tenantId,
       isActive: true,
-      OR: [
-        { screenId: screens },
-        { screenGroupId: groups },
-        { screen: { screenGroupId: groups } },
-        { screenGroup: { screens: { some: { id: screens } } } },
-      ],
+      OR: [{ screenId: { in: screens.map((s) => s.id) } }, { screenGroupId: { in: [...new Set([...groupIds, ...theirGroups])] } }],
     },
     data: { isActive: true },
   });
