@@ -308,6 +308,8 @@ describe('PUT /playlists/:id/active — "Play everywhere"', () => {
     // One copy for the one asset, however many rules wait on it.
     expect(h.w.jobs).toEqual([expect.objectContaining({ tenantId: T1, assetId: 'v4k', status: 'queued' })]);
     expect(res).toMatchObject({ count: 1, active: true, heldForPlaybackCopy: 2 });
+    // Switched on and playing now: the wall. The two held rules are not named.
+    expect((res as any).started).toEqual(['r-wall']);
     const audit = h.w.audit.find((a) => a.action === 'PLAYLIST_SCHEDULES_TOGGLED')!;
     expect(JSON.parse(audit.details)).toMatchObject({ active: true, scheduleCount: 1, heldForPlaybackCopy: 2 });
     expect(h.notifySync).toHaveBeenCalledWith(T1);
@@ -496,6 +498,28 @@ describe('"Play" never wakes an Editor\'s draft nobody approved (2026-12-26)', (
     byEditor(h.w, 'was-approved');
     await h.controller.setActive(req as any, 'P', { active: true } as any);
     expect(byId(h.w, 'was-approved').isActive).toBe(true);
+  });
+
+  it("a draft's file never queues a copy and never refuses the Play of the other rules", async () => {
+    // The queue is down: preparing the draft's 1080p copy would answer 503.
+    const h = harness(makeWorld({ schedules: [rule({ id: 'mine', screenId: 'wall' }), rule({ id: 'draft', screenId: 'lcd' })] }), { queueFails: true });
+    h.w.submissions.push({ id: 's1', tenantId: T1, status: 'PENDING', scheduleIds: 'draft' });
+    const res: any = await h.controller.setActive(req as any, 'P', { active: true } as any);
+    expect(res).toMatchObject({ count: 1, started: ['mine'], waitingForReview: ['draft'] });
+    expect(h.jobs.enqueueForRendition).not.toHaveBeenCalled();
+    expect(h.w.jobs).toEqual([]);
+  });
+
+  it('a rule moved to another screen after its copy was asked for is left alone, and Stop names nothing as started', async () => {
+    const h = harness(makeWorld({ schedules: [rule({ id: 'mine', screenId: 'wall' }), rule({ id: 'moved', screenId: 'g2' })] }));
+    // Between the read and the transaction another door moves the rule to the 1080p screen.
+    const original = h.client.$transaction;
+    h.client.$transaction = jest.fn(async (arg: any) => { byId(h.w, 'moved').screenId = 'lcd'; return original(arg); });
+    const res: any = await h.controller.setActive(req as any, 'P', { active: true } as any);
+    expect(res.started).toEqual(['mine']);
+    expect(byId(h.w, 'moved')).toMatchObject({ isActive: false, pendingMedia: false });
+    h.client.$transaction = original;
+    expect(await h.controller.setActive(req as any, 'P', { active: false } as any)).not.toHaveProperty('started');
   });
 
   it('a draft that needs a 1080p copy is not held for it: the sweep would switch it on', async () => {

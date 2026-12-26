@@ -134,6 +134,11 @@ function makeHarness(opts: {
         Object.assign(r, data);
         return { ...r };
       }),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const hits = table.filter((x) => matches(x, where));
+        for (const r of hits) Object.assign(r, data);
+        return { count: hits.length };
+      }),
       delete: jest.fn(async ({ where }: any) => {
         const i = table.findIndex((x) => matches(x, where));
         if (i < 0) throw new Error('delete: row not found');
