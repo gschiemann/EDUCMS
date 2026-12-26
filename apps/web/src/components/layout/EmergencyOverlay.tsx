@@ -442,6 +442,12 @@ export function EmergencyOverlay() {
           if (token) await activeQuery.refetch().catch(() => null);
           return;
         }
+        // 2026-12-26 — the server could not tell whose alert it is, and
+        // cleared nothing. A second try is judged afresh.
+        if (result && result.success !== true && result.code === 'ALERT_RAISER_UNKNOWN') {
+          setClearError(t('emergency.overlay.clearFailed', { error: t('emergency.target.raiserUnknown') }));
+          return;
+        }
         // LIFE-SAFETY: the action reports failure in its RESULT. It used to
         // be ignored and the overlay closed anyway — telling the operator the
         // incident was over while every screen stayed locked down.

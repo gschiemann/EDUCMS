@@ -18,9 +18,12 @@
  * "Above" is read from the caller's own session and the organisation tree,
  * never from the request.
  *
- * FAILURE DIRECTION. When the organisations above cannot be read, nothing is
- * refused here: a person is never kept from ending their own alert by a failed
- * read, and a raised-above alert stays on the glass either way.
+ * FAILURE DIRECTION (2026-12-26): in doubt the alert stays. When it cannot be
+ * established whose alert it is (the organisations above could not be read),
+ * the all-clear is refused before anything is dispatched or written, 503
+ * `ALERT_RAISER_UNKNOWN`, audited, and the person can try again. Until then it
+ * went ahead: the signed push released the screens of an alert only the
+ * organisation above may end, until their next manifest raised it again.
  *
  * KILL SWITCH. `EMERGENCY_ALERT_IDENTITY_DISABLED` turns this off with the
  * rest of the alert-identity rule (tenant-alert-identity.ts).
@@ -30,6 +33,7 @@ import {
   Catch,
   type ExceptionFilter,
   ForbiddenException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { MAX_TENANT_TREE_DEPTH } from './tenant-hierarchy';
@@ -40,6 +44,9 @@ import {
 
 /** The code the dashboard and /panic route on. */
 export const ALERT_RAISED_ABOVE_CODE = 'ALERT_RAISED_ABOVE';
+
+/** Whose alert it is could not be read: nothing was cleared, and a retry may work. */
+export const ALERT_RAISER_UNKNOWN_CODE = 'ALERT_RAISER_UNKNOWN';
 
 /** An organisation above the caller, with the tenant-wide alert its row holds. */
 export interface OrganisationAbove extends TenantAlertState {
@@ -117,6 +124,17 @@ export function nearestAlertAbove(
   above: readonly OrganisationAbove[],
 ): OrganisationAbove | null {
   return above.find((org) => isTenantAlertActive(org)) ?? null;
+}
+
+/** The 503 an all-clear answers with when nobody can say whose alert it is. */
+export class AlertRaiserUnknown extends ServiceUnavailableException {
+  constructor() {
+    super({
+      code: ALERT_RAISER_UNKNOWN_CODE,
+      message:
+        'Could not confirm who raised this alert, so nothing was cleared and it is still on. Try again.',
+    });
+  }
 }
 
 /** The 403 an all-clear for an alert raised above answers with. */

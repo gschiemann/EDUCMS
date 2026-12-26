@@ -639,3 +639,15 @@ describe('EmergencyOverlay — an alert raised by an organisation above (2026-12
     });
   });
 });
+describe('EmergencyOverlay — the server could not confirm who raised the alert (2026-12-26)', () => {
+  it('says so in plain words, and the view stays', async () => {
+    fetchActiveAlerts.mockResolvedValue([HOLD]);
+    allClearEmergency.mockResolvedValue({ success: false, error: 'All clear failed: 503', code: 'ALERT_RAISER_UNKNOWN' });
+    await renderOverlay();
+    await screen.findByTestId('emergency-active-alerts');
+    typeClear();
+    await terminate();
+    expect(await screen.findByText('All-clear was NOT sent — the alert is still on screens. Could not confirm who raised this alert. Try again.')).toBeInTheDocument();
+    expect(useUIStore.getState().isEmergencyActive).toBe(true);
+  });
+});

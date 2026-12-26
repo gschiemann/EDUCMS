@@ -364,6 +364,8 @@
       "endBody": "Only the screens in this alert go back to normal. Any other alert stays on.",
       "endReachAll": "Ends at <b>{org}</b>: {count, plural, =0 {all screens} =1 {its only screen} other {all # screens}}",
       "endReachOne": "Ends at <b>{org}</b>: {count, plural, one {# screen} other {# screens}}",
+      "raiserUnknown": "Could not confirm who raised this alert. Try again.",
+      "endNoAnswer": "There was no answer. Try again.",
       "raisedAbove": "Raised by {organization}. Only they can end it.",
       "raisedAboveUnnamed": "Raised by an organization above yours. Only they can end it.",
       "holdToEnd": "Hold to send all-clear",

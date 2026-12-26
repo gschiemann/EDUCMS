@@ -602,6 +602,11 @@ export default function MobilePanicPage() {
       setActiveAlerts((prev) => fresh ?? prev?.map((a) => (alertKey(a) === alertKey(alert) ? { ...a, raisedAbove } : a)) ?? prev);
       return { ok: false, error: raisedAboveLine(t, raisedAbove.tenantName), raisedAbove };
     }
+    if (!result?.success && result?.code === 'ALERT_RAISER_UNKNOWN') {
+      // 2026-12-26 — the server could not tell whose alert it is, and cleared
+      // nothing. The next hold is judged afresh.
+      return { ok: false, error: t('emergency.target.raiserUnknown') };
+    }
     if (!result?.success) {
       const raw = result?.error || '';
       // The sheet itself says the all-clear was NOT sent; this is only why.
