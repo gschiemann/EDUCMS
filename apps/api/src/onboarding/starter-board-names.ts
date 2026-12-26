@@ -179,7 +179,7 @@ export function applyStarterBoardNames(
         .join(shown);
 
     if (entry.text && widgetType === 'EXTERNAL_HTML') {
-      const text: Record<string, string> = { ...(cfg.textOverrides || {}) };
+      const text = { ...(cfg.textOverrides as Record<string, string>) };
       for (const [field, template] of Object.entries(entry.text)) {
         // As typed: the board writes it with textContent, so it is never markup.
         text[field] = fill(template);
@@ -187,13 +187,11 @@ export function applyStarterBoardNames(
       const next: Record<string, any> = { ...cfg, textOverrides: text };
       const small = entry.smaller;
       if (small && widthOf(name) > small.over) {
-        const styles: Record<string, any> = { ...(cfg.textStyles || {}) };
-        for (const field of small.fields) {
-          styles[field] = {
-            ...(styles[field] || {}),
-            fontSize: small.fontSize,
-          };
-        }
+        const styles = {
+          ...(cfg.textStyles as Record<string, Record<string, unknown>>),
+        };
+        for (const field of small.fields)
+          styles[field] = { ...styles[field], fontSize: small.fontSize };
         next.textStyles = styles;
       }
       return next;
