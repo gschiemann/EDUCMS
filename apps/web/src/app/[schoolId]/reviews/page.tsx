@@ -23,6 +23,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ArrowRight, Inbox, Loader2 } from 'lucide-react';
 import { Segmented } from '@/components/ui/segmented';
+import { LoadFailed } from '@/components/reviews/LoadFailed';
 import { ReviewDetail, ReviewStatusPill } from '@/components/reviews/ReviewDetail';
 import { submissionTitle } from '@/components/reviews/submissionTitle';
 import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
@@ -72,8 +73,10 @@ function Reviews({ schoolId, reviewer }: { schoolId: string; reviewer: boolean }
   // A notification may lead to a decided submission: the list shows the tab it is in.
   const [openStatus, setOpenStatus] = useState<SubmissionRow['status'] | null>(null);
   const tab = openStatus ?? chosenTab;
-  const { data: submissions, isLoading } = useSubmissions(reviewer ? { status: tab } : { mine: true });
-  const { data: waitingFiles } = usePendingAssets(reviewer);
+  const list = useSubmissions(reviewer ? { status: tab } : { mine: true });
+  const submissions = Array.isArray(list.data) ? list.data : [];
+  // Only counted here; the shell keeps them fresh for its badge.
+  const { data: waitingFiles } = usePendingAssets(reviewer, { poll: false });
   const waiting = Array.isArray(waitingFiles) ? waitingFiles.length : 0;
 
   // The frame's own scroll area is the page's: a submission opens at its top,
@@ -125,15 +128,17 @@ function Reviews({ schoolId, reviewer }: { schoolId: string; reviewer: boolean }
             <ArrowRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
           </Link>
         )}
-        {isLoading && <div className="p-6 text-center text-xs text-slate-500"><Loader2 className="w-4 h-4 animate-spin inline-block" aria-hidden /></div>}
-        {!isLoading && (submissions || []).length === 0 && (
+        {submissions.length > 0 ? submissions.map((s) => (
+          <Row key={s.id} submission={s} reviewer={reviewer} selected={selectedId === s.id} onPick={pick} />
+        )) : list.isLoading ? (
+          <div className="p-6 text-center text-xs text-slate-500"><Loader2 className="w-4 h-4 animate-spin inline-block" aria-hidden /></div>
+        ) : list.isError || !list.data ? (
+          <LoadFailed text={t('listFailed')} onRetry={() => void list.refetch()} busy={list.isFetching} />
+        ) : (
           <div className="p-6 text-center text-[13px] leading-[18px] text-slate-500">
             {reviewer ? t('emptyStateList', { status: tab }) : t('mineEmpty')}
           </div>
         )}
-        {(submissions || []).map((s) => (
-          <Row key={s.id} submission={s} reviewer={reviewer} selected={selectedId === s.id} onPick={pick} />
-        ))}
       </div>
 
       {/* The chosen one. */}
@@ -143,7 +148,7 @@ function Reviews({ schoolId, reviewer }: { schoolId: string; reviewer: boolean }
             key={selectedId} id={selectedId} schoolId={schoolId} canDecide={reviewer}
             onBack={() => choose(null)} onDecided={close} onStatus={setOpenStatus}
           />
-        ) : (submissions || []).length > 0 && (
+        ) : submissions.length > 0 && (
           <p className="rounded-xl border border-dashed border-slate-300 px-6 py-16 text-center text-sm text-slate-500">
             {t(reviewer ? 'selectSubmission' : 'mineSelect')}
           </p>

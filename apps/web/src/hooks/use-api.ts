@@ -1769,12 +1769,15 @@ export function useRejectAsset() {
  * for the current tenant. Admin-only route. Polled every 30s so a
  * freshly-uploaded contributor asset shows up in the reviewer's queue
  * without a manual refresh.
+ *
+ * Every reader has a timer of its own. `poll: false` is for a page that only
+ * counts them: the shell's sidebar is mounted beside it and reads already.
  */
-export function usePendingAssets(enabled: boolean = true) {
+export function usePendingAssets(enabled: boolean = true, { poll = true }: { poll?: boolean } = {}) {
   return useQuery({
     queryKey: ['assets', 'pending'],
     queryFn: () => apiFetch<any[]>('/assets/pending'),
-    refetchInterval: 30_000,
+    refetchInterval: poll ? 30_000 : false,
     retry: false, // apiFetch has already tried a server error again; the queue offers Try again
     // 2026-06-16 mobile-perf: no focus-burst — the 30s interval keeps the
     // reviewer badge fresh while the tab is visible; firing an extra refetch
@@ -5382,6 +5385,7 @@ export function useSubmissions(opts?: { status?: 'PENDING' | 'APPROVED' | 'REJEC
   return useQuery<SubmissionRow[]>({
     queryKey: ['submissions', opts?.status || null, !!opts?.mine],
     queryFn: () => apiFetch(`/submissions${qs ? `?${qs}` : ''}`),
+    retry: false, // apiFetch has already tried a server error again; the page offers Try again
     // Gate non-admin / pre-mount calls so the sidebar badge can fire
     // this query only when the user is actually a reviewer (CONTRIBUTOR
     // / RESTRICTED_VIEWER would otherwise 403 every refresh). Defaults

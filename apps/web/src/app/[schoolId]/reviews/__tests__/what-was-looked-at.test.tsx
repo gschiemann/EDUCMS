@@ -260,6 +260,20 @@ it('reads the open submission again when it is opened from the list and when the
   expect(button(APPROVE)).toBeInTheDocument();
 });
 
+it.each(['SCHOOL_ADMIN', 'CONTRIBUTOR'])('a list that could not be loaded is not an empty one (%s)', async (who) => {
+  role = who;
+  const list = who === 'CONTRIBUTOR' ? '/submissions?mine=1' : '/submissions?status=PENDING';
+  const empty = who === 'CONTRIBUTOR' ? 'You have not sent anything for review yet.' : 'No pending submissions.';
+  server[list] = failure(500);
+  await at();
+  expect(await screen.findByRole('alert')).toHaveTextContent('This list could not be loaded.');
+  expect(screen.queryByText(empty)).toBeNull();
+  server[list] = [];
+  await press('Try again');
+  expect(await screen.findByText(empty)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 describe('a link that leads to no submission', () => {
   it('is not mistaken for another answer the app already holds', async () => {
     server['/submissions/pending-counts'] = { total: 2, byTenant: [{ tenantId: 'cafe', pending: 2 }] };
@@ -287,6 +301,15 @@ describe('a link that leads to no submission', () => {
     await screen.findByRole('alert');
     expect(read).toContain('/submissions/..%2Fassets%2Fpending');
   });
+});
+
+it('has no timer of its own for the files that wait: the shell reads them', async () => {
+  jest.useFakeTimers();
+  try {
+    await at();
+    await act(async () => { await jest.advanceTimersByTimeAsync(95_000); });
+    expect(read.filter((p) => p === '/assets/pending')).toHaveLength(1);
+  } finally { jest.useRealTimers(); }
 });
 
 it('says it of the playlist that no screen was chosen for', async () => {
