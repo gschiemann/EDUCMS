@@ -319,6 +319,109 @@ describe('GET /emergency/active for a school under a district alert', () => {
   });
 });
 
+/**
+ * The dashboard decides whether to show its alert view from GET /tenants. A
+ * school's own all-clear leaves the school's row calm, so while the district's
+ * alert was still on the school's screens the school's dashboard looked normal.
+ */
+describe('GET /tenants — the dashboard is told of an alert from above for as long as the screens show it', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { TenantsController } = require('../tenants/tenants.controller');
+  const infoFor = (w: World, who: any): Promise<any> =>
+    new TenantsController({ client: w.client }, {} as any, {} as any).getTenantInfo(who);
+
+  it.each([
+    ['a live alert', false],
+    ['a drill', true],
+  ])('%s from the district, the school raises its own and ends it: still active, until the district ends it', async (_n, isDrill) => {
+    const w = makeWorld();
+    const district: any = await w.emergency.triggerEmergency(body(DISTRICT, 'weather', isDrill), districtAdmin);
+    expect(await infoFor(w, schoolAdmin)).toMatchObject({ emergencyStatus: 'CRITICAL', emergencyIsDrill: isDrill });
+
+    const own: any = await w.emergency.triggerEmergency(body(SCHOOL, 'secure', isDrill), schoolAdmin);
+    expect(await infoFor(w, schoolAdmin)).toMatchObject({ emergencyStatus: 'CRITICAL', emergencyAlertId: own.overrideId });
+
+    await w.emergency.clearEmergency(
+      own.overrideId,
+      { ...clear('tenant', SCHOOL), ...(isDrill ? { isDrill: true } : {}) },
+      schoolAdmin,
+    );
+    // The school's own row is calm, and its screens are back on the district's alert.
+    expect(w.tenants.get(SCHOOL)!.emergencyStatus).toBe('INACTIVE');
+    for (const id of SCHOOL_IDS) expect((await w.manifest(id)).emergencyType).toBe('WEATHER');
+    for (const who of [schoolAdmin, delegatedStaff]) {
+      expect(await infoFor(w, who)).toMatchObject({
+        id: SCHOOL,
+        name: tenantRow(SCHOOL, DISTRICT).name,
+        emergencyStatus: 'CRITICAL',
+        emergencyIsDrill: isDrill,
+        emergencyAlertId: district.overrideId,
+        emergencyScopedAlertActive: false,
+      });
+    }
+    // Being told of it changes nothing about who may end it.
+    expect(w.tenants.get(SCHOOL)!.emergencyStatus).toBe('INACTIVE');
+    expect(
+      (await refusal(w.emergency.clearEmergency(district.overrideId, clear('tenant', SCHOOL), schoolAdmin))).code,
+    ).toBe(CODE);
+
+    await w.emergency.clearEmergency(
+      district.overrideId,
+      { ...clear('tenant', DISTRICT), ...(isDrill ? { isDrill: true } : {}) },
+      districtAdmin,
+    );
+    expect(await infoFor(w, schoolAdmin)).toMatchObject({ emergencyStatus: 'INACTIVE' });
+  });
+
+  it('a school created after the alert went out is told too', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(body(DISTRICT, 'evacuate'), districtAdmin);
+    w.tenants.set('late', tenantRow('late', DISTRICT));
+    const lateAdmin = { user: { id: 'u-late', role: 'SCHOOL_ADMIN', tenantId: 'late' } };
+    expect((await infoFor(w, lateAdmin)).emergencyStatus).toBe('CRITICAL');
+  });
+
+  it('a school’s alert is not the district’s, nor another school’s', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(body(SCHOOL, 'hold'), schoolAdmin);
+    expect((await infoFor(w, districtAdmin)).emergencyStatus).toBe('INACTIVE');
+    const siblingAdmin = { user: { id: 'u-sib', role: 'SCHOOL_ADMIN', tenantId: SIBLING } };
+    expect((await infoFor(w, siblingAdmin)).emergencyStatus).toBe('INACTIVE');
+  });
+
+  it('when the organisations above cannot be read it answers from its own row, never an error', async () => {
+    const w = makeWorld();
+    const real = w.client.tenant.findUnique.getMockImplementation()!;
+    w.client.tenant.findUnique.mockImplementation(async (a: any) => {
+      if (a.where.id === DISTRICT) throw new Error('pooler stall');
+      return real(a);
+    });
+    expect((await infoFor(w, schoolAdmin)).emergencyStatus).toBe('INACTIVE');
+  });
+
+  it('EMERGENCY_ALERT_IDENTITY_DISABLED: its own row only, like the alert list', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(body(DISTRICT, 'evacuate'), districtAdmin);
+    w.tenants.set('late', tenantRow('late', DISTRICT));
+    process.env.EMERGENCY_ALERT_IDENTITY_DISABLED = '1';
+    const lateAdmin = { user: { id: 'u-late', role: 'SCHOOL_ADMIN', tenantId: 'late' } };
+    expect((await infoFor(w, lateAdmin)).emergencyStatus).toBe('INACTIVE');
+  });
+
+  it('costs one read per level above, and none with nothing above or an alert of its own', async () => {
+    const w = makeWorld();
+    const reads = async (who: any) => {
+      w.client.tenant.findUnique.mockClear();
+      await infoFor(w, who);
+      return w.client.tenant.findUnique.mock.calls.length;
+    };
+    expect(await reads(districtAdmin)).toBe(1);
+    expect(await reads(schoolAdmin)).toBe(2);
+    await w.emergency.triggerEmergency(body(SCHOOL, 'hold'), schoolAdmin);
+    expect(await reads(schoolAdmin)).toBe(1);
+  });
+});
+
 describe('over real HTTP', () => {
   let app: INestApplication | undefined;
   afterEach(async () => {

@@ -29,6 +29,8 @@ import { tenantMfaEnforced } from '../auth/tenant-mfa-enforcement';
 import { randomBytes, createHash, createHmac, timingSafeEqual } from 'crypto';
 import { availableOrganizationSlug, slugForNewTenant, TenantUrlClaimConflict } from './tenant-slug';
 import { collectDescendantTenantIds } from '../emergency/tenant-hierarchy';
+import { nearestAlertAbove, organisationsAbove } from '../emergency/alert-raised-above';
+import { alertIdentityDisabled, isTenantAlertActive } from '../emergency/tenant-alert-identity';
 import { initializeEmergencyLocations } from './emergency-defaults';
 import { SupportAccessService } from '../support-access/support-access.service';
 import { buildAutoUpdateReport } from '../player-ota/auto-update-report';
@@ -999,6 +1001,37 @@ export class TenantsController {
     }
   }
 
+  /**
+   * The alert of an organisation above, for a location whose own row is calm
+   * (2026-12-25). Ending a location's own alert calms its row, and its screens
+   * go back to the alert above it (the manifest's inheritance). A dashboard
+   * reading only the row looked normal while that alert was still on them.
+   *
+   * Returned as the same four fields a district's send writes on the row, so
+   * the dashboard shows the one state it already knows. The same walk and kill
+   * switch as GET /emergency/active, which lists the alert, so the two agree.
+   * Read-only: no row changes, and only the raiser can end it
+   * (alert-raised-above.ts). One small read per level above; none for an
+   * organisation with nothing above it or with an alert of its own.
+   *
+   * FAIL-SOFT to nothing (the row alone), like the read above.
+   */
+  private async alertFromAbove(row: any): Promise<Record<string, unknown>> {
+    if (!row.parentId || isTenantAlertActive(row) || alertIdentityDisabled()) return {};
+    try {
+      const alert = nearestAlertAbove(await organisationsAbove(this.prisma.client.tenant as any, row.parentId));
+      if (!alert) return {};
+      return {
+        emergencyStatus: alert.emergencyStatus,
+        emergencyIsDrill: alert.emergencyIsDrill === true,
+        emergencyAlertId: alert.emergencyAlertId ?? null,
+        emergencyTriggeredAt: alert.emergencyTriggeredAt ?? null,
+      };
+    } catch {
+      return {};
+    }
+  }
+
   @Get()
   @UseGuards(DenyDevicePrincipalGuard) // tenant settings for the dashboard; no screen calls it
   async getTenantInfo(@Request() req: any) {
@@ -1081,6 +1114,7 @@ export class TenantsController {
     const vertical: unknown = row.vertical;
     return {
       ...row,
+      ...(await this.alertFromAbove(row)),
       // 2026-10-05 — alert targeting. `emergencyStatus` only describes the
       // tenant-wide ("All screens") alert; a group or one-screen alert never
       // touches it. The dashboard decides whether to raise its emergency
