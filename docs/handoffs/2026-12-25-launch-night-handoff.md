@@ -16,23 +16,22 @@ For whoever continues: ARC's team, or the next model. The launch gates are in
 | #524 | Google Slides plays, the approved templates for hotels, offices, gyms and clinics, and the last corrections of the night |
 | #525 | A sign-in code works once, and adding an authenticator app asks for the password |
 
-No release of this night changed how an alert is sent, delivered or shown, and none changed the
-database schema.
+No release up to #524 changed how an alert is sent, delivered or shown, and none changed the
+database schema. The alert changes came one night later, with the owner's written yes: see below.
 
 ## Open on purpose: do not merge without the owner's written go
 
 | Pull request | Why it waits |
 |---|---|
-| #522, alert page: finish a sign-in without leaving it | The alert page. Needs a review by a different vendor's model and a drill on one screen; the steps are in its description |
 | #380, #384 | Player changes on the alert path. They need a drill |
-
-The owner approved #522 in writing on 2026-12-25; it is in the release with the approved changes, below.
+| #528 | A screen reads its manifest once more after a failed read. That read carries the alert backstop |
 
 ## Owed
 
-- **A review by a different vendor's model** of the releases above. One vendor's model wrote and read
-  them. The other vendor's tool runs on the owner's own account, so it waits for the owner's word.
-- **A look at a real screen** for the brand colors of #521 and for what the last release adds.
+- **One drill on one bench screen** for the alert release (#534). The owner approved it; it needs their
+  sign-in, because an agent never triggers anything with its own credentials.
+- **A review by a different vendor's model** of the releases up to #533. #534 had one.
+- **A look at a real screen** for the brand colors of #521.
 
 ## After launch
 
@@ -60,23 +59,24 @@ found was fixed in batches, one pull request each:
 | #526 | Unfinished accounts open by their set-up link only |
 | #527 | A release read that never comes back no longer holds the update check |
 | #529 | Day parts and schedules, invoice billing (one payment gives 12 months), set-up, guide and help |
-| the one that adds this section | Languages; a plan that has ended is visible to the owner and to the customer; a location with paired screens is not removed; a district's Activity lists its schools' alerts; the link in alert e-mails |
-| The release with the approved changes (branch `claude/owner-yes-train`) | The alert changes with #522, sign-in (#525), setting up a customer nobody has signed in to yet, and four more outside services in Annex B of the DPA |
+| #530, #531, #532 | Languages; a plan that has ended is visible to the owner and to the customer; a location with paired screens is not removed; a district's Activity lists its schools' alerts; the link in alert e-mails; live menus reach the screens |
+| #533 | Owner console: the tools that did not work (customers, plans, invoices, bug reports, screen updates) |
+| #534 | The changes the owner approved in writing on 2026-12-25, a merge commit each, so one part can be reverted alone: the alert dialog, the alert page (with #522), the drill board and the organization an address opens; sign-in codes and wrong passwords (#525); setting up a customer that has no administrator yet. A second vendor's model reviewed it in six passes before the release |
+| #536 | Owner console: the app's menu, the page of one customer, small repairs |
 
-The owner approved these in writing on 2026-12-25. They are one release, a merge commit each, so one
-part can be reverted alone:
+After #534 went live on 2026-12-26, all 37 screens that report were heard again within four minutes,
+36 of them with a painted picture. A screen takes a new page in its own quiet hours.
 
-- `claude/alert-bundle-2`: the alert dialog, the alert page (with #522), the drill board, and which
-  organization a signed-in person works in when they open an address. Alert path: a second vendor's
-  review comes before the release, and a drill on one screen is owed; the steps are in #522.
-- `claude/sign-in-hardening` (#525): sign-in codes and wrong passwords.
-- `claude/unclaimed-customer-setup`: setting up a customer that has no administrator yet.
+Built and tested, not merged: `claude/board-offline-restart` (a ready-made board that did not load
+because the network was away is loaded again by itself). It changes the page every screen runs, so it
+waits for the owner's yes and one try on a bench screen.
 
-Built and tested, not merged; it waits for the owner's written go: #528 (a screen reads its manifest
-once more after a failed read).
+Not published: four more outside services for Annex B of the DPA. That list promises a contract and
+notice; those are public services without one, so a lawyer reads the text first.
 
-Held back on purpose: `claude/live-menu-on-screens` (a menu widget's live feed on a real screen).
-It was confirmed in a browser, and it waits for two follow-ups in the same area.
+The dependency scanner shows three moderate advisories (`glob`, `minimatch`). The versions concerned
+belong to test and build tools only (Jest 30, the Nest command line, Sentry's build plugin, ESLint);
+nothing that runs in production loads them. The fixes are new major versions of those tools.
 
 The rehearsal copy is not in this repository. It needs a local PostgreSQL and Redis, the API and
 web builds made with the local API address, and no mail, storage, payment or AI key.
