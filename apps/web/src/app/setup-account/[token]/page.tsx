@@ -22,7 +22,7 @@ import { API_URL } from '@/lib/api-url';
 import { useUIStore } from '@/store/ui-store';
 import { isTwoStepEnvelope, stashSetupTwoStep } from '@/lib/setup-two-step-handoff';
 
-type Preview = { email: string; firstName: string | null; organization: string | null; expiresAt: string };
+type Preview = { email: string; firstName: string | null; organization: string | null; expiresAt: string; /** True: the next page asks for a password only (the email stays). */ passwordOnly?: boolean };
 
 const ERROR_KEYS: Record<string, string> = {
   SETUP_LINK_INVALID: 'invalid',
@@ -142,7 +142,7 @@ export default function SetupAccountPage({ params }: { params: Promise<{ token: 
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{t('accountLabel')}</p>
                 <p className="text-sm font-mono text-slate-800 break-all">{preview.email}</p>
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">{t('explain')}</p>
+              <p className="text-xs text-slate-600 leading-relaxed">{t(preview.passwordOnly ? 'explainPassword' : 'explain')}</p>
               <button
                 type="button"
                 onClick={redeem}

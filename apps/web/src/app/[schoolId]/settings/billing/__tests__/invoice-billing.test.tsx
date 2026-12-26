@@ -193,6 +193,27 @@ it('settings search: "Invoices" lands on the invoice list, and is not offered to
   expect(anchors()).not.toContain('bill-invoices');
 });
 
+it('INVOICE: a moment pressed late in a Pacific afternoon is that day, as on the owner console', async () => {
+  const real = Date.prototype.toLocaleDateString;
+  const spy = jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, l?: any, o?: any) {
+    return real.call(this, l, { timeZone: 'America/Los_Angeles', ...o });
+  });
+  try {
+    account = {
+      billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: '2099-12-26T00:05:00.000Z', expiresAt: '2099-12-26T00:05:00.000Z',
+      invoices: [{ number: 'INV-1', amountCents: 48000, currency: 'usd', sentAt: '2026-12-26T00:05:00.000Z', dueAt: '2027-01-24T00:00:00.000Z', paidAt: '2026-12-26T00:05:00.000Z', status: 'PAID', overdue: false }],
+    };
+    renderPage();
+    const box = await screen.findByTestId('offline-billing');
+    expect(within(box).getByText('Dec 25, 2099')).toBeInTheDocument();
+    expect(within(box).getByText('Dec 25, 2026')).toBeInTheDocument();
+    expect(within(box).getByText('Jan 24, 2027')).toBeInTheDocument();
+    expect(box).not.toHaveTextContent('Dec 26');
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 it('COMP: complimentary, no checkout', async () => {
   account = { billingMode: 'COMP', cardCheckout: false, invoiceBilled: false, comp: true, poNumber: null, renewalDate: null, invoices: [] };
   renderPage();

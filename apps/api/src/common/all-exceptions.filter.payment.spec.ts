@@ -42,6 +42,13 @@ describe('AllExceptionsFilter — 402 facts', () => {
     expect(body).toMatchObject({ code: 'AI_PLAN_REQUIRED', aiAddonMonthlyCents: 500, byokAvailable: true });
   });
 
+  it('a pairing refusal carries the date the plan ended and the number of screens it covers', () => {
+    expect(run(new HttpException({ code: 'LICENSE_EXPIRED', message: 'm', tier: 'ANNUAL', expiresAt: '2026-12-24T00:00:00.000Z' }, 402)).body)
+      .toEqual({ error: true, code: 'LICENSE_EXPIRED', message: 'm', expiresAt: '2026-12-24T00:00:00.000Z' });
+    expect(run(new HttpException({ code: 'LICENSE_EXHAUSTED', message: 'm', seatLimit: 5, seatsUsed: 5 }, 402)).body)
+      .toEqual({ error: true, code: 'LICENSE_EXHAUSTED', message: 'm', seatLimit: 5 });
+  });
+
   it('any other status keeps the plain envelope', () => {
     const { body } = run(new HttpException({ code: 'X', message: 'm', unit: 'images', plan: 'ai' }, 409));
     expect(body).toEqual({ error: true, code: 'X', message: 'm' });

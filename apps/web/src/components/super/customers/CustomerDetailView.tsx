@@ -439,7 +439,9 @@ function LicenseCard({ c }: { c: CustomerDetail }) {
     if (cents === "invalid") return setError(t("detail.invalidPrice"));
     const body: Record<string, unknown> = {
       ...(!stripe ? { seatLimit: seats } : {}),
-      renewalDate: fromDateInput(renewal),
+      // Untouched, the stored moment goes back as it is: saving a note never moves the paid term.
+      renewalDate:
+        renewal === toDateInput(serverTerm) ? serverTerm : fromDateInput(renewal),
       poNumber: po,
       notes,
     };

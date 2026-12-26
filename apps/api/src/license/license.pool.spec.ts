@@ -32,6 +32,17 @@ describe('corporate reservations', () => {
     db.s.tenants[0].parentId = 'c6';
     await expect(customerTree(db.client, 'root')).rejects.toThrow('cyclic');
   });
+  it('an ended organization plan is refused with its code and the date it ended', async () => {
+    const db = new FakeDb();
+    db.addTenant({ id: 'root', name: 'Root' });
+    const expiresAt = new Date('2026-01-31T00:00:00.000Z');
+    db.addLicense({ tenantId: 'root', seatLimit: 5, pooledSeats: true, expiresAt });
+    const svc = new LicenseService({ client: db.client } as any);
+    await expect(svc.assertSeatAvailable('root', db.client)).rejects.toMatchObject({
+      status: 402,
+      response: { code: 'LICENSE_EXPIRED', message: 'The corporate license has expired.', expiresAt: expiresAt.toISOString() },
+    });
+  });
   it('enforces the root pool at the real pairing gate for a deeply nested location with no license', async () => {
     const db = new FakeDb();
     db.addTenant({ id: 'root', name: 'Root' });

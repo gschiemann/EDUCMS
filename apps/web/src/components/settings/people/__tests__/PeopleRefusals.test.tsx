@@ -109,7 +109,7 @@ describe('a person who also has access to another location', () => {
     }],
     ['making a setup link', STARTER, '/users/st/setup-link', async () => {
       const row = await openRow('starter@x.edu');
-      fireEvent.click(within(row).getByRole('button', { name: /setup link/i }));
+      fireEvent.click(within(row).getByRole('button', { name: /set-up link/i }));
       fireEvent.change(within(row).getByLabelText('Your password'), { target: { value: 'my-own-pw' } });
       fireEvent.click(within(row).getByRole('button', { name: /make link/i }));
     }],

@@ -993,7 +993,7 @@
           "checking": "正在检查…",
           "emergencyReady": "已就绪",
           "emergencyAttention": "需要处理",
-          "emergencyNotSet": "未设置",
+          "emergencyNotSet": "未就绪",
           "emergencyOff": "已关闭",
           "trial": "免费试用 · 剩余 {days} 天",
           "trialEnded": "免费试用已结束",
@@ -1787,7 +1787,7 @@
         "setupLinkHasTwoStep": "此账户已设置两步登录。请先重置其两步登录，再生成设置链接。",
         "setupLinkNotApplicable": "此账户已由所有人完成设置。请改用密码重置。",
         "setupLinkInactive": "此账户已停用。请先启用。",
-        "setupLinksTitle": "首次登录链接",
+        "setupLinksTitle": "设置链接",
         "setupLinksDescription": "本组织及其门店中尚未由所有人完成设置的账户。每个账户会得到一个只能使用一次、7 天后失效的链接——它将取代初始密码。",
         "setupLinksEmpty": "这里的所有人都已完成账户设置。",
         "setupLinksCount": "{count, plural, other {还有 # 个账户需要首次登录。}}",
@@ -2423,7 +2423,7 @@
       "days": "{count, plural, other {# 天}}",
       "actionOffline": "{count, plural, other {# 块屏幕离线}}——请检查电源和网络。",
       "actionDark": "{count, plural, other {# 块屏幕超过 5 分钟未确认画面}}。",
-      "actionEmergency": "{count, plural, other {# 个地点}}尚无法显示紧急警报。",
+      "actionEmergency": "{count, plural, other {# 个地点}}有屏幕可能收不到紧急警报。",
       "actionDrift": "{count, plural, other {# 块屏幕尚未确认已发送的更新。}}",
       "allGood": "一切正常播放，目前无需处理。",
       "noScreens": "这里还没有屏幕。",
@@ -3041,7 +3041,7 @@
       "timeZoneOptionLocation": "位置的设置（{zone}）",
       "timeZoneSaved": "时区已更新。",
       "removeTitle": "移除“{name}”？",
-      "removeMessage": "它将不再接收内容，并从此列表中移除。重新配对即可恢复。",
+      "removeMessage": "重新配对之前，它将不再显示内容，也不会再接收紧急警报。它也会从此列表中移除。",
       "removeConfirm": "移除屏幕",
       "thisScreen": "此屏幕",
       "trustHint": "缓存内容可能继续播放。恢复信任后，屏幕才能恢复已验证的状态上报。",
@@ -3190,7 +3190,7 @@
       },
       "device": "设备",
       "removeButton": "移除此屏幕",
-      "removeSub": "停止内容并将其与此地点解除配对。",
+      "removeSub": "停止内容和紧急警报，直到重新配对。",
       "historyTitle": "发生了什么",
       "historyHint": "此屏幕经历事件的通俗记录。",
       "historyLoading": "正在加载最近活动",
@@ -6996,11 +6996,11 @@
       "starterSetUp": "已由 {email} 完成设置。",
       "starterSetUpNoEmail": "已由客户完成设置。",
       "starterExpired": "上一个链接在使用前已过期。",
-      "starterNone": "尚无所有者链接。",
+      "starterNone": "尚无设置链接。",
       "expiresOn": "{date} 过期",
-      "newLink": "创建新的所有者链接",
+      "newLink": "创建新的设置链接",
       "newLinkHint": "创建一次性链接。此所有者之前的链接将全部失效。",
-      "linkReady": "一次性所有者链接——请发送给客户：",
+      "linkReady": "一次性设置链接——请发送给客户的所有者：",
       "copy": "复制链接",
       "copied": "已复制",
       "linkSingleUse": "仅可使用一次，{date} 过期。客户将设置自己的电子邮件、密码和两步验证，并成为所有者。",
@@ -7082,6 +7082,9 @@
       }
     },
     "support": {
+      "kindInvite": "由客户授予",
+      "kindRequestOnly": "VenueOS 请求",
+      "kindRequest": "VenueOS 请求，由客户批准",
       "title": "支持访问",
       "explain": "VenueOS 对客户数据没有长期访问权。切换到这个组织并读取或更改其屏幕、内容、人员、警报、设置或日志，需要客户批准的有效授权。",
       "loadFailed": "无法加载支持访问。",
@@ -7160,16 +7163,17 @@
     "claimIntro": "请选择你登录时使用的邮箱和密码。登录验证码和密码重置邮件都会发到这个邮箱，你的所有操作也会记录在你的名下。"
   },
   "accountSetupLink": {
+    "explainPassword": "接下来你将设置自己的密码，并使用上方的邮箱登录。如果你的账户需要两步登录，也会一并设置。此链接只能使用一次。",
     "title": "设置你的账户",
     "forOrg": "此链接用于设置 {organization} 的账户。",
     "accountLabel": "账户",
-    "explain": "接下来你将设置自己的邮箱和密码，然后设置两步登录。此链接只能使用一次。",
+    "explain": "接下来你将设置自己的邮箱和密码。如果你的账户需要两步登录，也会一并设置。此链接只能使用一次。",
     "expires": "此链接将于 {date} 失效。",
     "continue": "继续",
     "working": "正在打开…",
     "invalid": "此设置链接无效。请向管理员索取新链接。",
     "expired": "此设置链接已过期。请向管理员索取新链接。",
-    "used": "此设置链接已被使用。请用你设置的邮箱和密码登录，或向管理员索取新链接。",
+    "used": "此设置链接已被使用。请用你的邮箱和你设置的密码登录，或向管理员索取新链接。",
     "replaced": "已为此账户发送了更新的设置链接，请使用最新的链接。",
     "tooMany": "此网络尝试次数过多。请稍等一分钟后重试。",
     "failed": "打开此链接时出错，请重试。",
@@ -7234,6 +7238,18 @@
       "pricesWithAi": "每块屏幕每月 {monthly} 或每年 {annual}；含 AI 为 {aiMonthly} / {aiAnnual}。"
     },
     "pair": {
+      "fullSelfServe": "如需添加此屏幕，请移除一块不再使用的屏幕，或在“套餐与账单”页面更改方案。",
+      "locationContact": "如需添加此屏幕，请让您组织的管理员为此地点预留更多屏幕。",
+      "fullContact": "如需添加此屏幕，请移除一块不再使用的屏幕，或发邮件至",
+      "contact": "如需添加此屏幕，请发邮件至",
+      "keepsWorking": "此屏幕未添加。已添加的屏幕会继续播放，紧急警报仍然有效。",
+      "locationFullTitle": "此地点已用完为其预留的屏幕数量。",
+      "fullNoCountTitle": "您方案中的屏幕均已使用。",
+      "fullTitle": "{count, plural, other {您的方案包含 # 块屏幕，均已使用或预留。}}",
+      "pausedTitle": "您组织的账户已暂停。",
+      "inactiveTitle": "您的方案目前未启用。",
+      "endedNoDateTitle": "您的方案已到期。",
+      "endedTitle": "您的方案已于 {date} 到期。",
       "planFullTitle": "您的方案包含 {count, plural, other {# 块屏幕}}",
       "planFullBody": "再添加一块只需 {price}——按比例计入下一张发票。",
       "addAndPair": "添加 1 块屏幕（{price}）并配对",
@@ -7698,10 +7714,10 @@
       "unconfirmed": "{count} 块未确认画面"
     },
     "fix": {
+      "openAlertSettings": "打开警报设置",
       "aria": "此处需要处理的问题",
       "title": "在这里处理",
-      "emergencyGap": "此地点尚无法显示紧急警报。",
-      "addAlertContent": "添加警报内容",
+      "emergencyGap": "此处的屏幕可能收不到紧急警报。",
       "askAdmin": "此操作需要管理员——请联系管理员处理。",
       "offlineTitle": "{count, plural, other {# 块屏幕离线}}",
       "lastAnswered": "最后响应于 {ago}前",
@@ -8633,9 +8649,9 @@
       "exercise": "上次演习"
     },
     "detail": {
-      "content_allOwn": "全部 {total} 种警报类型都使用您自己的图片或视频。",
-      "content_someStandard": "{total} 种警报类型中有 {own} 种使用您自己的图片或视频，其余显示标准消息。",
-      "content_allStandard": "全部 {total} 种警报类型都已就绪，显示标准消息。",
+      "content_allOwn": "{total, plural, =6 {全部 6 种警报类型都使用您自己的图片或视频。} other {针对您所在行业检查的 # 种警报类型都使用您自己的图片或视频。其他类型如未添加自有内容，则显示标准消息。}}",
+      "content_someStandard": "{total, plural, =6 {6 种警报类型中有 {own} 种使用您自己的图片或视频，其余显示标准消息。} other {针对您所在行业检查的 # 种警报类型中有 {own} 种使用您自己的图片或视频。没有自有内容的类型显示标准消息。}}",
+      "content_allStandard": "所有警报类型都已就绪。没有您自己的图片或视频的类型会显示标准消息。",
       "delivery_ok": "即时送达、备用检查和消息签名均正常工作。",
       "delivery_fallback": "即时送达处于备用模式——警报仍会送达，但需约 20 秒而非即时。",
       "delivery_down": "警报目前无法送达。这是 VenueOS 的问题，不是您的设置问题——请联系支持人员。",
@@ -10708,14 +10724,9 @@
       "d": "{n} 天前"
     },
     "yesterdayAt": "昨天 · {time}",
-    "alertType": {
-      "lockdown": "封锁",
-      "evacuate": "火警 / 疏散",
-      "hold": "原地待命",
-      "secure": "安全戒备",
-      "weather": "恶劣天气",
-      "shelter": "避难",
-      "medical": "医疗急救"
+    "alertBlock": {
+      "offline": "上次检查时离线",
+      "delivery": "VenueOS 无法发送"
     },
     "assurance": {
       "contentCurrent": "应用为最新",
@@ -10728,7 +10739,7 @@
       "contentCurrent": "已使用最新应用且没有待处理更新的屏幕。",
       "online": "当前已连接的屏幕。",
       "pushLive": "即时接收更改的屏幕。其他屏幕会在约 10 秒内更新。",
-      "emergencyReady": "已配置正确警报内容且屏幕在线的{places}。不检查每台设备是否已缓存最新的警报素材。“已关闭”表示所有地点都关闭了紧急警报——可在“设置 → 紧急”中开启。",
+      "emergencyReady": "已开启警报且所有屏幕均在线的{places}。警报会显示你自己的图片或视频；如未添加，则显示标准消息。不检查每台设备是否已缓存最新的警报素材。“已关闭”表示所有地点都关闭了紧急警报——可在“设置 → 紧急”中开启。",
       "showingContent": "最近报告过画面的屏幕。"
     },
     "pill": {
@@ -10751,7 +10762,7 @@
       "setup": "需要设置"
     },
     "short": {
-      "emergency": "未配置警报内容",
+      "emergency": "目前无法显示警报",
       "not-painting": "未确认画面",
       "offline": "离线",
       "content-behind": "内容未更新",
@@ -10761,12 +10772,13 @@
       "setup": "尚未设置屏幕"
     },
     "row": {
+      "noScreenOnlineDetail": "警报消息已就绪，但屏幕必须在线才能显示。你也可以在“设置 → 紧急”中添加自己的图片或视频。",
+      "noScreenOnline": "{name}：上次警报检查时没有屏幕在线",
+      "cantAlertDetail": "这是 VenueOS 的问题，不是你的设置问题。请联系支持人员。",
       "moreAt": "{name}还有 {count} 个",
       "industryUnset": "{name}：未设置行业——紧急警报默认开启",
       "industryUnsetDetail": "请在“设置 → 组织”中设置行业，或在“设置 → 紧急”中关闭警报。",
-      "cantAlert": "{name}无法显示紧急警报",
-      "cantAlertTypes": "以下类型未配置内容：{types}。",
-      "cantAlertNone": "未配置警报内容。",
+      "cantAlert": "紧急警报目前无法送达{name}",
       "notPainting": {
         "headline": "{name} · 未确认画面",
         "detail": "有响应，但已超过 5 分钟未确认画面。",
@@ -10804,9 +10816,10 @@
       }
     },
     "worst": {
+      "noScreenOnline": "上次警报检查时没有屏幕在线",
       "noScreens": "尚未设置屏幕",
       "industryUnset": "未设置行业——警报按学校标准评估",
-      "cantAlert": "无法显示紧急警报",
+      "cantAlert": "警报目前无法送达",
       "noPicture": "{count} 块未确认画面",
       "offline": "{count} 块离线",
       "behind": "{count} 块内容未更新"
@@ -10913,7 +10926,6 @@
     "cachedOf": "{total} 块屏幕中的 {n} 块",
     "ready": "就绪",
     "gaps": "有缺口",
-    "notSetUp": "未设置",
     "viewAllCount": "查看全部（{count}）",
     "tileOpen": "{name}——打开此屏幕",
     "unmapped": {
