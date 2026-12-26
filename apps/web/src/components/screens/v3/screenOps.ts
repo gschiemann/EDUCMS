@@ -63,7 +63,8 @@ import { nativeReportAsleep, sleepingReason, type SleepingReason } from '../slee
 import { templatePosterUrl } from '@/lib/template-poster';
 import { templatePreviewOf, type TemplatePreview } from '@/lib/template-preview';
 import {
-  HARDWARE_CATALOG, PLAYBACK_HITCHING_PCT, PLAYBACK_STALL_HITCHING_MS, gradePlaybackSample, resolveHardwareModel,
+  HARDWARE_CATALOG, PLAYBACK_HITCHING_PCT, PLAYBACK_STALL_HITCHING_MS, gradePlaybackSample, isOnByDate, orderRules,
+  resolveHardwareModel,
 } from '@cms/api-types';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1119,12 +1120,10 @@ export function renderProofMatches(signature: string | null, proof: string | nul
 /**
  * Which playlist is scheduled to be on this screen right now.
  *
- * Mirrors `apps/api/src/screens/effective-schedule.ts::orderSchedulesForManifest`
- * EXACTLY — replace rows before append, screen-pin before group, higher
- * priority, newest startTime, stable id — and then applies the player's own
- * rule: the first replace winner whose window is open. Two implementations of
- * one precedence is how a dashboard ends up naming content the glass never
- * shows, so if that file changes, change this in the same commit.
+ * The rules the manifest sends (begun and not over), in the order it sends them
+ * (`orderRules`, @cms/api-types: one text for both apps), and then the player's
+ * own rule: the first replace winner whose window is open. A special booked for
+ * next week is not expected today.
  */
 export function deriveExpectedContent(
   screen: OpsScreen,
@@ -1144,40 +1143,14 @@ export function deriveExpectedContent(
   const mine = schedules.filter(
     (s) =>
       s.isActive !== false &&
+      isOnByDate(s, now) &&
       (!screen.tenantId || !s.tenantId || s.tenantId === screen.tenantId) &&
       ((s.screenId && s.screenId === screen.id) ||
         (s.screenGroupId && screen.screenGroupId && s.screenGroupId === screen.screenGroupId)),
   );
   if (!mine.length) return NOTHING_SCHEDULED;
 
-  const startMs = (s: OpsSchedule) => msOf(s.startTime) ?? 0;
-  // The fallback tier (always-on at a negative priority — a time-limited
-  // publish keeps the always-on playlist it landed on as the fallback outside
-  // its hours, launch QA U15) rides after every other replace rule, exactly as
-  // effective-schedule.ts key 0 orders it.
-  const isFallbackTier = (s: OpsSchedule) =>
-    (s.priority ?? 0) < 0 && !s.daysOfWeek && !s.timeStart && !s.timeEnd;
-  const ranked = [...mine].sort((a, b) => {
-    const aAppend = (a.mode ?? 'replace') === 'append' ? 1 : 0;
-    const bAppend = (b.mode ?? 'replace') === 'append' ? 1 : 0;
-    if (aAppend !== bAppend) return aAppend - bAppend;
-    if (!aAppend) {
-      const aFallback = isFallbackTier(a) ? 1 : 0;
-      const bFallback = isFallbackTier(b) ? 1 : 0;
-      if (aFallback !== bFallback) return aFallback - bFallback;
-    }
-    const aPin = a.screenId ? 0 : 1;
-    const bPin = b.screenId ? 0 : 1;
-    if (aPin !== bPin) return aPin - bPin;
-    const ap = a.priority ?? 0;
-    const bp = b.priority ?? 0;
-    if (ap !== bp) return bp - ap;
-    const at = startMs(a);
-    const bt = startMs(b);
-    if (at !== bt) return bt - at;
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
-
+  const ranked = orderRules(mine);
   const nowDate = new Date(now);
   const replaceRows = ranked.filter((s) => (s.mode ?? 'replace') !== 'append');
   const open = replaceRows.find((s) => isWindowOpen(s, nowDate));

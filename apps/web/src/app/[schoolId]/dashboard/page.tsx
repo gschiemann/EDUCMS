@@ -56,6 +56,7 @@ import Link from 'next/link';
 import { usePathname, useParams } from 'next/navigation';
 import { useEffect, useState, useMemo } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { isOnByDate } from '@cms/api-types';
 import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import { clockTime } from '@/lib/clock-time';
 import { canSeeSettings } from '@/components/settings/shell/registry';
@@ -293,13 +294,15 @@ export default function DashboardPage() {
     return (schedules || [])
       .filter((s: any) => {
         if (s.isActive === false) return false;
+        // Booked for another date, or over: not today's.
+        if (now && !isOnByDate(s, now.getTime())) return false;
         const days = String(s.daysOfWeek || '')
           .split(',').map((d: string) => d.trim()).filter(Boolean);
         if (days.length > 0 && todayTok && !days.includes(todayTok)) return false;
         return true;
       })
       .sort((a: any, b: any) => String(a.timeStart || '').localeCompare(String(b.timeStart || '')));
-  }, [schedules, todayTok]);
+  }, [schedules, todayTok, now]);
 
   // ── Today's Schedule, grouped (2026-08-31 operator ask) ─────────────
   // The same playlist scheduled across N devices in the same window is ONE
