@@ -21,7 +21,7 @@
     "state": {
       "loading": "Loading…",
       "failedTitle": "This could not be loaded",
-      "failedBody": "The server did not answer. Nothing was changed. Try again in a moment.",
+      "failedBody": "Nothing was changed. Try again in a moment.",
       "retry": "Try again",
       "customerMissingTitle": "There is no customer at this address",
       "customerMissingBody": "The link may be old or mistyped.",

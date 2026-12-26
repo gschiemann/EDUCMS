@@ -7,6 +7,7 @@ import { Loader2, AlertTriangle, CheckCircle2, TrendingUp, Database, Zap, Activi
 import { useAppStore } from '@/lib/store';
 import { apiFetch } from '@/lib/api-client';
 import { CapacityCard } from './CapacityCard';
+import { ConsoleFailed } from '@/components/super/ConsoleState';
 
 interface RouteRow {
   route: string;
@@ -192,11 +193,8 @@ export default function EfficiencyPage() {
           </div>
         )}
 
-        {error && (
-          <div className="bg-rose-50 border border-rose-200 rounded-xl p-4">
-            <p className="text-sm text-rose-700 font-medium">{error}</p>
-          </div>
-        )}
+        {error && !data && <ConsoleFailed onRetry={() => void load()} busy={loading} />}
+        {error && data && <p role="alert" className="text-sm font-medium text-rose-700">{error}</p>}
 
         {loading && !data && (
           <div className="flex items-center justify-center py-20">

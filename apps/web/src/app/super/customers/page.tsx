@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/lib/store";
 import { useCustomerList } from "@/hooks/use-customer-console";
+import { ConsoleFailed, ConsoleLoading } from "@/components/super/ConsoleState";
 import {
   BILLING_MODES,
   CUSTOMER_STATUSES,
@@ -301,20 +302,10 @@ function CustomersRoster({ query }: { query: string }) {
           )}
         </section>
 
-        {list.isError ? (
-          <p
-            role="alert"
-            className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-4"
-          >
-            {t("loadFailed")}
-          </p>
+        {list.isError && !data ? (
+          <ConsoleFailed onRetry={() => void list.refetch()} busy={list.isFetching} />
         ) : !data ? (
-          <div className="flex justify-center py-10">
-            <Loader2
-              className="w-6 h-6 animate-spin text-slate-400"
-              aria-hidden
-            />
-          </div>
+          <ConsoleLoading />
         ) : (
           <>
             <p className="text-sm text-slate-500" aria-live="polite">

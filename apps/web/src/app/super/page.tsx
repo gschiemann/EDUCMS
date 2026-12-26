@@ -11,6 +11,7 @@ import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
 import { apiFetch } from '@/lib/api-client';
 import { useBusinessHydrated } from '@/hooks/use-customer-console';
 import { BusinessOverview } from '@/components/super/BusinessOverview';
+import { ConsoleFailed } from '@/components/super/ConsoleState';
 import { OPEN_PLATFORM_TOOLS } from '@/components/super/console-menu';
 import ActivationFunnelPanel from './ActivationFunnelPanel';
 import { SelectionCheckbox, selectAllTitle, selectionState } from '@/components/common/SelectionCheckbox';
@@ -52,7 +53,7 @@ export default function SuperPage() {
     requestAnimationFrame(() => toolsRef.current?.scrollIntoView?.({ block: 'start' }));
   };
   const user = useAppStore(s => s.user);
-  const { data: tenants, isLoading } = useSuperTenants();
+  const { data: tenants, isLoading, isError, isFetching, refetch } = useSuperTenants();
   const comp = useCompSeats();
   const upsert = useUpsertLicense();
   const [actingId, setActingId] = useState<string | null>(null);
@@ -217,14 +218,14 @@ export default function SuperPage() {
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center sm:flex-wrap shrink-0">
-            <Stat label="Tenants" value={String(totalTenants)} />
-            <Stat label="Paired screens" value={String(totalSeats)} />
+            <Stat label="Tenants" value={tenants ? String(totalTenants) : '—'} />
+            <Stat label="Paired screens" value={tenants ? String(totalSeats) : '—'} />
             {/* Phase B closeout — fleet health rollups across every
                 tenant. Sums new server-side fields. Falls back to 0
                 if an older API version hasn't surfaced them yet. */}
             <Stat
               label="Online now"
-              value={String(visibleTenants.reduce((n, t) => n + (t.screensOnline ?? 0), 0))}
+              value={tenants ? String(visibleTenants.reduce((n, t) => n + (t.screensOnline ?? 0), 0)) : '—'}
               accent
             />
             {(() => {
@@ -332,6 +333,8 @@ export default function SuperPage() {
 
         {isLoading ? (
           <Loader2 className="w-6 h-6 animate-spin text-slate-400 mx-auto" />
+        ) : isError && !tenants ? (
+          <ConsoleFailed onRetry={() => void refetch()} busy={isFetching} />
         ) : visibleTenants.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-12 text-center">
             <Filter className="w-8 h-8 text-slate-300 mx-auto mb-2" />

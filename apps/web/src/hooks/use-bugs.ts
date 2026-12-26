@@ -96,6 +96,8 @@ export function useBugList(filters: BugListFilters = {}) {
       return apiFetch<BugListItem[]>(`/bugs${suffix ? `?${suffix}` : ''}`);
     },
     staleTime: 5_000,
+    // apiFetch has already tried a server error again; the page offers Try again.
+    retry: false,
     refetchInterval: (query) => {
       const list = query.state.data;
       if (!Array.isArray(list)) return false;
@@ -103,6 +105,16 @@ export function useBugList(filters: BugListFilters = {}) {
       return pending ? 15_000 : false;
     },
     refetchOnWindowFocus: true,
+  });
+}
+
+/** How the page's own read of one report is going, without reading it: asks only when `refetch` is called. */
+export function useBugDetailState(id: string) {
+  return useQuery<BugDetail>({
+    queryKey: DETAIL_KEY(id),
+    queryFn: () => apiFetch<BugDetail>(`/bugs/${id}`),
+    enabled: false,
+    retry: false,
   });
 }
 
@@ -114,6 +126,8 @@ export function useBugDetail(id: string | undefined) {
     queryFn: () => apiFetch<BugDetail>(`/bugs/${id}`),
     enabled: !!id,
     staleTime: 5_000,
+    // apiFetch has already tried a server error again; the page offers Try again.
+    retry: false,
     refetchInterval: (query) => {
       const bug = query.state.data;
       if (!bug) return false;

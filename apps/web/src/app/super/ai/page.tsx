@@ -22,6 +22,7 @@ import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, Cpu, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { apiFetch } from '@/lib/api-client';
+import { ConsoleFailed, ConsoleLoading } from '@/components/super/ConsoleState';
 
 type Provider = 'anthropic' | 'openai' | 'google';
 type Tier = 'standard' | 'balanced' | 'premium';
@@ -283,14 +284,11 @@ export default function SuperAiPage() {
           </div>
         </header>
 
-        {error && <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-sm text-rose-700">{error}</div>}
+        {error && !catalog && !loading && <ConsoleFailed onRetry={() => void load()} />}
+        {error && catalog && <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-sm text-rose-700">{error}</div>}
         {notice && <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-sm text-emerald-800">{notice}</div>}
 
-        {loading && !catalog && (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
-          </div>
-        )}
+        {loading && !catalog && <ConsoleLoading />}
 
         {catalog && (
           <>

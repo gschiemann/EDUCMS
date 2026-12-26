@@ -21,7 +21,7 @@
     "state": {
       "loading": "Cargando…",
       "failedTitle": "No se pudo cargar",
-      "failedBody": "El servidor no respondió. No se cambió nada. Inténtalo de nuevo en un momento.",
+      "failedBody": "No se cambió nada. Inténtalo de nuevo en un momento.",
       "retry": "Intentar de nuevo",
       "customerMissingTitle": "No hay ningún cliente en esta dirección",
       "customerMissingBody": "Puede que el enlace sea antiguo o esté mal escrito.",

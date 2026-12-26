@@ -4470,6 +4470,7 @@ export function useSuperTenants() {
   return useQuery<SuperTenantRow[]>({
     queryKey: ['super', 'tenants'],
     queryFn: () => apiFetch('/super/tenants'),
+    retry: false, // apiFetch has already tried a server error again; the page offers Try again
   });
 }
 export function useUpsertLicense() {
@@ -5810,11 +5811,13 @@ export function useUpdateScreenEmergencyContent() {
 // stats / celebration cue). The PUBLIC board page does NOT use these
 // hooks — it polls the un-authed /sports/board/:id endpoint directly.
 
-export function useGames() {
+/** `retry: false` for a page that offers Try again itself. */
+export function useGames(options?: { retry?: boolean }) {
   return useQuery({
     queryKey: ['sports-games'],
     queryFn: () => apiFetch('/sports/games'),
     refetchInterval: 15_000,
+    ...options,
   });
 }
 
@@ -5859,7 +5862,7 @@ export function useCtsSimulator(gameId: string | undefined) {
   });
 }
 
-export function useGame(id: string | undefined) {
+export function useGame(id: string | undefined, options?: { retry?: boolean }) {
   // ── Refuter fix C4 (2026-08-09) — queued-delta display overlay ─────
   // While score DELTAS sit in the offline op queue, the 4s background
   // refetch below overwrites the cache with server truth that EXCLUDES
@@ -5911,6 +5914,7 @@ export function useGame(id: string | undefined) {
     refetchInterval: 4_000,
     staleTime: 0,
     select,
+    ...options,
   });
 }
 

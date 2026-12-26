@@ -21,7 +21,7 @@
     "state": {
       "loading": "正在加载…",
       "failedTitle": "无法加载",
-      "failedBody": "服务器没有响应。没有任何更改。请稍后再试。",
+      "failedBody": "没有任何更改。请稍后再试。",
       "retry": "重试",
       "customerMissingTitle": "此地址没有对应的客户",
       "customerMissingBody": "链接可能已过期或输入有误。",

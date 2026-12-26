@@ -27,6 +27,8 @@ import {
   Trophy, Volume2, UserX, Timer, Zap, Radio,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
+import { useTranslations } from 'next-intl';
+import { ConsoleEmpty, ConsoleFailed, ConsoleLoading } from '@/components/super/ConsoleState';
 import { useGames, useGame, useCtsSimulator, type CtsSimSnapshot } from '@/hooks/use-api';
 
 type Game = {
@@ -108,7 +110,8 @@ export default function CtsSimulatorPage() {
 // ─── Game picker ────────────────────────────────────────────────
 
 function GamePicker({ onPick }: { onPick: (id: string) => void }) {
-  const { data, isLoading } = useGames();
+  const t = useTranslations('ownerShell.state');
+  const { data, isLoading, isError, isFetching, refetch } = useGames({ retry: false });
   const games: Game[] = Array.isArray(data) ? (data as Game[]) : [];
 
   // Surface water polo + every game with a CTS-capable sport. The
@@ -124,14 +127,11 @@ function GamePicker({ onPick }: { onPick: (id: string) => void }) {
           Pick a game to drive
         </h2>
         {isLoading ? (
-          <div className="flex h-32 items-center justify-center text-slate-500">
-            <Loader2 className="h-5 w-5 animate-spin" />
-          </div>
+          <ConsoleLoading />
+        ) : isError && !data ? (
+          <ConsoleFailed onRetry={() => void refetch()} busy={isFetching} />
         ) : ctsGames.length === 0 && otherGames.length === 0 ? (
-          <p className="rounded border border-slate-800 bg-slate-900 p-6 text-sm text-slate-400">
-            No games found. Create a water-polo game first via the operator
-            console at <code className="text-slate-200">/[schoolId]/sports</code>.
-          </p>
+          <ConsoleEmpty icon={Trophy} title={t('noGamesTitle')} body={t('noGamesBody')} />
         ) : (
           <div className="space-y-4">
             {ctsGames.length > 0 && (
@@ -193,7 +193,7 @@ function SimulatorPanel({
   gameId: string;
   onChangeGame: () => void;
 }) {
-  const { data, isLoading } = useGame(gameId);
+  const { data, isError, isFetching, refetch } = useGame(gameId, { retry: false });
   const game = data as Game | undefined;
   const sim = useCtsSimulator(gameId);
   const [scriptRunning, setScriptRunning] = useState(false);
@@ -374,12 +374,8 @@ function SimulatorPanel({
 
   // ── Render ───────────────────────────────────────────────────
 
-  if (isLoading || !game) {
-    return (
-      <div className="flex h-64 items-center justify-center text-slate-500">
-        <Loader2 className="h-6 w-6 animate-spin" />
-      </div>
-    );
+  if (!game) {
+    return isError ? <ConsoleFailed onRetry={() => void refetch()} busy={isFetching} /> : <ConsoleLoading />;
   }
 
   const tenantSlug = (game.stats?.tenantSlug as string) ?? '';

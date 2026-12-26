@@ -31,6 +31,7 @@ import {
 import { useAppStore } from '@/lib/store';
 import { FilterMenu } from '@/components/ui/filter-menu';
 import { useBugList, useEmailConfigured, type BugListFilters } from '@/hooks/use-bugs';
+import { ConsoleEmpty, ConsoleFailed, ConsoleLoading } from '@/components/super/ConsoleState';
 import type { BugStatus } from '@cms/api-types';
 
 const STATUS_FILTERS: Array<{ key: 'ALL' | BugStatus; label: string }> = [
@@ -52,7 +53,7 @@ export default function SuperBugsPage() {
   useEffect(() => { setMounted(true); }, []);
 
   const filters: BugListFilters = activeStatus === 'ALL' ? {} : { status: activeStatus };
-  const { data: bugs, isLoading, error } = useBugList(filters);
+  const { data: bugs, isLoading, error, isFetching, refetch } = useBugList(filters);
   // Surface "outbound email isn't configured" so the owner knows why the
   // "new bug filed" + "fix shipped" notification emails aren't arriving.
   // Only banner on an explicit false — undefined (loading / probe error)
@@ -152,22 +153,15 @@ export default function SuperBugsPage() {
           )}
         </div>
 
-        {error ? (
-          <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-sm text-rose-700">
-            Couldn&apos;t load bug list: {error.message}
-          </div>
+        {error && !bugs ? (
+          <ConsoleFailed onRetry={() => void refetch()} busy={isFetching} />
         ) : isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-          </div>
+          <ConsoleLoading />
         ) : !bugs || bugs.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-12 text-center">
-            <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-3" />
-            <h2 className="text-base font-extrabold text-slate-800">No bugs in this view</h2>
-            <p className="text-sm text-slate-500 mt-1">
-              {activeStatus === 'ALL' ? 'Inbox is clear — nothing has been reported yet.' : `No bugs in ${activeStatus} state.`}
-            </p>
-          </div>
+          <ConsoleEmpty
+            title="No bugs in this view"
+            body={activeStatus === 'ALL' ? 'Inbox is clear — nothing has been reported yet.' : `No bugs in ${activeStatus} state.`}
+          />
         ) : (
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <table className="w-full text-xs">
