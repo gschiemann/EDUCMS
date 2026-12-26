@@ -22,16 +22,23 @@ export interface EmergencyTargetBarProps {
   disabled?: boolean;
   /** 'light' = the dashboard's own card/field style (broadcast composer); default stays dark for /panic + modal. */
   variant?: 'dark' | 'light';
+  /**
+   * 2026-12-25 — /panic: the organisation and the screens an alert reaches, on
+   * a line of its own under "Send to". '' keeps the line's place while that is
+   * being read, so the buttons below do not move when it arrives; null = not
+   * known, no line.
+   */
+  reach?: React.ReactNode;
 }
 
-export function EmergencyTargetBar({ target, onChoose, onReset, disabled, variant = 'dark' }: EmergencyTargetBarProps) {
+export function EmergencyTargetBar({ target, onChoose, onReset, disabled, variant = 'dark', reach }: EmergencyTargetBarProps) {
   const t = useTranslations();
   const all = isAllScreens(target);
   const light = variant === 'light';
   const Icon = target.scopeType === 'group' ? Users : MonitorSmartphone;
   return (
     <div
-      className={`flex items-center gap-2 border px-3 py-2 min-h-[56px] ${light ? `rounded-xl ${all ? 'border-slate-200 bg-white' : 'border-red-300 bg-red-50'}` : 'rounded-2xl'}`}
+      className={`flex items-center border px-3 min-h-[56px] ${reach == null ? 'gap-2 py-2' : 'flex-wrap gap-x-2 py-1'} ${light ? `rounded-xl ${all ? 'border-slate-200 bg-white' : 'border-red-300 bg-red-50'}` : 'rounded-2xl'}`}
       style={light ? undefined : {
         background: all ? 'rgba(255,255,255,0.03)' : 'rgba(239,68,68,0.12)',
         borderColor: all ? 'rgba(255,255,255,0.10)' : 'rgba(248,113,113,0.70)',
@@ -68,6 +75,11 @@ export function EmergencyTargetBar({ target, onChoose, onReset, disabled, varian
         >
           <X className="w-4 h-4" aria-hidden />
         </button>
+      )}
+      {reach != null && (
+        <p className="basis-full min-h-4 text-xs leading-4 text-white/80 break-words" data-testid={reach === '' ? undefined : 'panic-reach'}>
+          {reach}
+        </p>
       )}
     </div>
   );

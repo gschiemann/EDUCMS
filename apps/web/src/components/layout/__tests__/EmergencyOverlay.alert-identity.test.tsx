@@ -33,9 +33,18 @@ jest.mock('@/lib/emergency-api', () => ({
   fetchActiveAlerts: (...args: unknown[]) => fetchActiveAlerts(...args),
   fetchEmergencyTargets: jest.fn(async () => ({ tenantId: 't1', tenantName: null, allScreensCount: 0, groups: [], screens: [] })),
 }));
+const SCHOOL_ORG = { id: 't1', name: 'Lincoln High', slug: 'lincoln-high', parentId: 'd1' };
+const DISTRICT_ORG = { id: 'd1', name: 'Lincoln District', slug: 'lincoln-district', parentId: null };
+let mockAccessible: () => { data?: { current: string; tenants: Record<string, unknown>[] } };
 let mockTenant: Record<string, unknown> = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false };
 jest.mock('@/hooks/use-api', () => ({
   useTenantStatus: () => ({ data: mockTenant }),
+  useAccessibleTenants: () => mockAccessible(),
+}));
+const switchToTenant = jest.fn();
+let mockSwitch: { switchingId: string | null; error: string | null } = { switchingId: null, error: null };
+jest.mock('@/hooks/use-tenant-switch', () => ({
+  useTenantSwitch: () => ({ switchToTenant, clearError: jest.fn(), ...mockSwitch }),
 }));
 jest.mock('@sentry/nextjs', () => ({ captureException: jest.fn() }));
 const toastWarning = jest.fn();
@@ -82,6 +91,9 @@ beforeEach(() => {
   allClearEmergency.mockReset();
   fetchActiveAlerts.mockReset();
   toastWarning.mockReset();
+  switchToTenant.mockReset().mockResolvedValue({ ok: true });
+  mockSwitch = { switchingId: null, error: null };
+  mockAccessible = () => ({ data: { current: 't1', tenants: [SCHOOL_ORG] } });
   mockTenant = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false };
   useUIStore.setState({
     token: 'tok',
@@ -378,5 +390,217 @@ describe('EmergencyOverlay — review round 2', () => {
     typeClear();
     await terminate();
     expect(toastWarning).not.toHaveBeenCalled();
+  });
+});
+
+describe('EmergencyOverlay — whose alert it is, seen from the district (2026-12-25)', () => {
+  const GYM = { ...tenantAlert('ovr_gym', 'LOCKDOWN'), scopeType: 'group', scopeId: 'g1', targetName: 'Gym', screenCount: 6 };
+  const OF_DISTRICT = { ...HOLD, alertId: 'ovr_d', scopeId: 'd1', targetName: 'Lincoln District', tenantId: 'd1', tenantName: 'Lincoln District', screenCount: 90 };
+  const listed = async (alerts: unknown[], tenantId: string) => {
+    useUIStore.setState({ user: { id: 'u1', email: 'a@b.test', role: 'DISTRICT_ADMIN', tenantId } as never });
+    fetchActiveAlerts.mockResolvedValue(alerts as never);
+    await renderOverlay();
+    return screen.findByTestId('emergency-active-alerts');
+  };
+
+  it('a school’s alert carries the school’s name', async () => {
+    expect(await listed([LOCKDOWN], 'd1')).toHaveTextContent('Lockdown — Lincoln High, 24 screens');
+  });
+
+  it('so does its group alert, beside the group', async () => {
+    expect(await listed([GYM], 'd1')).toHaveTextContent('Lockdown — Gym group (Lincoln High), 6 screens');
+  });
+
+  it('an alert of the reader’s own organisation reads as before', async () => {
+    expect(await listed([OF_DISTRICT], 'd1')).toHaveTextContent('Hold — all 90 screens');
+    expect(screen.getByTestId('emergency-active-alerts')).not.toHaveTextContent('Lincoln District');
+  });
+
+  it('one raised above is unchanged: its own words, and who raised it', async () => {
+    const list = await listed([{ ...LOCKDOWN, raisedAbove: { tenantId: 'd1', tenantName: 'Lincoln District' } }], 't1');
+    expect(list).toHaveTextContent('Lockdown — all 24 screens');
+    expect(list).toHaveTextContent('Raised by Lincoln District. Only they can end it.');
+  });
+});
+
+describe('EmergencyOverlay — an alert raised by an organisation above (2026-12-25)', () => {
+  const NOT_YOURS = 'Raised by Lincoln District. Only they can end it.';
+  const DISTRICT_ALERT = { ...tenantAlert('ovr_district', 'WEATHER'), raisedAbove: { tenantId: 'd1', tenantName: 'Lincoln District' } };
+
+  it('says who raised it and offers no way to end it', async () => {
+    fetchActiveAlerts.mockResolvedValue([DISTRICT_ALERT]);
+    await renderOverlay();
+    expect(await screen.findByTestId('emergency-alert-raised-above')).toHaveTextContent(NOT_YOURS);
+    expect(screen.queryByPlaceholderText('Type CLEAR')).toBeNull();
+    expect(screen.queryByTestId('emergency-overlay-terminate')).toBeNull();
+    expect(screen.getByTestId('emergency-overlay')).toBeInTheDocument();
+  });
+
+  it('CLEAR ends the school’s own alert only, and says the district’s is still on', async () => {
+    fetchActiveAlerts.mockResolvedValueOnce([HOLD, DISTRICT_ALERT]).mockResolvedValue([DISTRICT_ALERT]);
+    allClearEmergency.mockResolvedValue({ success: true });
+    await renderOverlay();
+    await screen.findByTestId('emergency-alert-raised-above');
+    typeClear();
+    await terminate();
+    expect(allClearEmergency).toHaveBeenCalledTimes(1);
+    expect(allClearEmergency).toHaveBeenCalledWith(expect.objectContaining({ overrideId: 'ovr_hold' }));
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
+    expect(String(toastWarning.mock.calls[0][0])).toContain(NOT_YOURS);
+    expect(useUIStore.getState().isEmergencyActive).toBe(true);
+  });
+
+  it.each([true, false])('a refusal says who must end it, keeps the lock and takes the control away (list readable: %s)', async (readable) => {
+    fetchActiveAlerts.mockResolvedValueOnce([{ ...DISTRICT_ALERT, raisedAbove: undefined }]);
+    if (readable) fetchActiveAlerts.mockResolvedValue([DISTRICT_ALERT]);
+    else fetchActiveAlerts.mockRejectedValue(new Error('offline'));
+    allClearEmergency.mockResolvedValue({
+      success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1',
+    });
+    await renderOverlay();
+    await screen.findByTestId('emergency-active-alerts');
+    typeClear();
+    await terminate();
+    expect(await screen.findByText(`All-clear was NOT sent — the alert is still on screens. ${NOT_YOURS}`)).toHaveAttribute('role', 'alert');
+    expect(screen.queryByPlaceholderText('Type CLEAR')).toBeNull();
+    expect(useUIStore.getState().isEmergencyActive).toBe(true);
+  });
+
+  describe('the way to the organisation that raised it', () => {
+    const alsoInDistrict = (extra: Record<string, unknown> = {}) => {
+      mockAccessible = () => ({ data: { current: 't1', tenants: [SCHOOL_ORG, { ...DISTRICT_ORG, ...extra }] } });
+    };
+    const buttons = () => screen.queryAllByTestId('emergency-switch-to-raiser');
+
+    it('someone who also works there gets a button after the sentence, and lands on that dashboard', async () => {
+      alsoInDistrict();
+      fetchActiveAlerts.mockResolvedValue([DISTRICT_ALERT]);
+      await renderOverlay();
+      const item = await screen.findByTestId('emergency-alert-raised-above');
+      // Once: where the all-clear control would stand, not in the list as well.
+      expect(buttons()).toHaveLength(1);
+      const [inBlock] = buttons();
+      expect(item).not.toContainElement(inBlock);
+      expect(inBlock).toHaveAccessibleName('Switch to Lincoln District');
+      expect(screen.getByTestId('emergency-overlay-not-yours').compareDocumentPosition(inBlock)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(inBlock.tabIndex).toBe(0);
+      // Nothing outside the dialog has the keyboard.
+      expect(screen.getByTestId('emergency-overlay').contains(document.activeElement)).toBe(true);
+
+      await act(async () => {
+        fireEvent.click(inBlock);
+      });
+      expect(switchToTenant).toHaveBeenCalledTimes(1);
+      const [org, destination] = switchToTenant.mock.calls[0];
+      expect(org).toEqual({ id: 'd1', slug: 'lincoln-district' });
+      expect(destination()).toBe('/lincoln-district/dashboard');
+      expect(allClearEmergency).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the organisation is not in their list', () => undefined],
+      ['the list says the switch would be refused', () => alsoInDistrict({ supportAccess: null })],
+      ['the list could not be read', () => { mockAccessible = () => ({}); }],
+      ['the button cannot be drawn', () => { mockAccessible = () => { throw new Error('no list'); }; }],
+    ])('the sentence only, when %s', async (_n, arrange) => {
+      const quiet = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      arrange();
+      fetchActiveAlerts.mockResolvedValue([DISTRICT_ALERT]);
+      await renderOverlay();
+      expect(await screen.findByTestId('emergency-alert-raised-above')).toHaveTextContent(NOT_YOURS);
+      expect(buttons()).toHaveLength(0);
+      quiet.mockRestore();
+    });
+
+    it('the sentence only, from an API that does not send the id', async () => {
+      alsoInDistrict();
+      fetchActiveAlerts.mockResolvedValue([{ ...DISTRICT_ALERT, raisedAbove: { tenantName: 'Lincoln District' } }]);
+      await renderOverlay();
+      await screen.findByTestId('emergency-alert-raised-above');
+      expect(buttons()).toHaveLength(0);
+    });
+
+    it('beside the school’s own alert, CLEAR stays and the button is in the list', async () => {
+      alsoInDistrict();
+      fetchActiveAlerts.mockResolvedValue([HOLD, DISTRICT_ALERT]);
+      await renderOverlay();
+      await screen.findByTestId('emergency-alert-raised-above');
+      expect(buttons()).toHaveLength(1);
+      expect(screen.getByPlaceholderText('Type CLEAR')).toBeInTheDocument();
+    });
+
+    describe('one button per organisation', () => {
+      const STATE_ORG = { id: 'st1', name: 'State Office', slug: 'state', parentId: null };
+      const SECOND = { ...tenantAlert('ovr_district_2', 'HOLD'), raisedAbove: DISTRICT_ALERT.raisedAbove };
+      const STATE_ALERT = { ...tenantAlert('ovr_state', 'EVACUATE'), raisedAbove: { tenantId: 'st1', tenantName: 'State Office' } };
+      const names = () => buttons().map((b) => b.textContent);
+      const show = async (alerts: unknown[]) => {
+        mockAccessible = () => ({ data: { current: 't1', tenants: [SCHOOL_ORG, DISTRICT_ORG, STATE_ORG] } });
+        fetchActiveAlerts.mockResolvedValue(alerts as never);
+        await renderOverlay();
+        return screen.findAllByTestId('emergency-alert-raised-above');
+      };
+
+      it('two alerts of the same organisation: one button, in the block below', async () => {
+        const items = await show([DISTRICT_ALERT, SECOND]);
+        expect(names()).toEqual(['Switch to Lincoln District']);
+        for (const item of items) expect(item).not.toContainElement(buttons()[0]);
+      });
+
+      it('two organisations: the first in the block below, the other with its own alert', async () => {
+        const items = await show([DISTRICT_ALERT, STATE_ALERT]);
+        expect(names().sort()).toEqual(['Switch to Lincoln District', 'Switch to State Office']);
+        expect(items[0]).not.toHaveTextContent('Switch to');
+        expect(items[1]).toHaveTextContent('Switch to State Office');
+      });
+
+      it('beside an alert this organisation can end, each organisation has its button in the list', async () => {
+        const items = await show([HOLD, DISTRICT_ALERT, STATE_ALERT]);
+        expect(names()).toEqual(['Switch to Lincoln District', 'Switch to State Office']);
+        expect(items[0]).toHaveTextContent('Switch to Lincoln District');
+        expect(items[1]).toHaveTextContent('Switch to State Office');
+        expect(screen.getByPlaceholderText('Type CLEAR')).toBeInTheDocument();
+      });
+    });
+
+    it('after a refused all-clear whose list cannot be read again, the button is there', async () => {
+      alsoInDistrict();
+      fetchActiveAlerts.mockResolvedValueOnce([{ ...DISTRICT_ALERT, raisedAbove: undefined }]).mockRejectedValue(new Error('offline'));
+      allClearEmergency.mockResolvedValue({
+        success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1',
+      });
+      await renderOverlay();
+      await screen.findByTestId('emergency-active-alerts');
+      expect(buttons()).toHaveLength(0);
+      typeClear();
+      await terminate();
+      expect(buttons()).toHaveLength(1);
+    });
+
+    it('while the switch runs every such button is disabled, and it says so', async () => {
+      alsoInDistrict();
+      fetchActiveAlerts.mockResolvedValue([DISTRICT_ALERT]);
+      mockSwitch = { switchingId: 'd1', error: null };
+      await renderOverlay();
+      await screen.findByTestId('emergency-alert-raised-above');
+      for (const b of buttons()) {
+        expect(b).toBeDisabled();
+        expect(b).toHaveTextContent('Opening Lincoln District');
+      }
+    });
+
+    it('a switch that did not go through says where the person still is', async () => {
+      alsoInDistrict();
+      fetchActiveAlerts.mockResolvedValue([DISTRICT_ALERT]);
+      mockSwitch = { switchingId: null, error: 'Forbidden' };
+      await renderOverlay();
+      await screen.findByTestId('emergency-alert-raised-above');
+      const said = screen.getAllByTestId('emergency-switch-to-raiser-failed')[0];
+      expect(said).toHaveAttribute('role', 'alert');
+      expect(said).toHaveTextContent('Lincoln High');
+      expect(buttons()[0]).toBeEnabled();
+    });
   });
 });

@@ -169,12 +169,14 @@ import { CustomerAlertEmailsService } from '../notifications/customer-alerts/cus
 // 2026-11-14 — panic phones: a trigger sent with one names it on its audit
 // row. Empty for every other caller (the row is unchanged for a session).
 import { panicDeviceAuditFields } from './panic-device/panic-device.policy';
+import { requestOriginAuditFields } from './request-origin-audit';
 // 2026-11-21 (EMG-01) — the tenant-wide alert carries an id, and the tenant
 // all-clear is a compare-and-set on it. See the module header for the rule.
 import {
   CLEAR_REFUSED_ACTION,
   alertChangedBody,
   alertIdentityDisabled,
+  describeTenantAlert,
   isRecordNotFound,
   isTenantAlertActive,
   namedAlertId,
@@ -189,6 +191,16 @@ import {
   TenantAlertChangedConflict,
   TenantAlertChangedConflictFilter,
 } from './tenant-alert-changed.filter';
+// 2026-12-25 — an alert raised by an organisation above the caller is theirs to end.
+import {
+  ALERT_RAISED_ABOVE_CODE,
+  AlertRaisedAbove,
+  AlertRaisedAboveFilter,
+  nearestAlertAbove,
+  organisationsAbove,
+  raiserAbove,
+  type OrganisationAbove,
+} from './alert-raised-above';
 import { withTimeout } from '../health/with-timeout';
 // SDW-01 (2026-11-23): metadata only. The two device emergency reads keep
 // answering a screen with no tenant exactly as before ("nothing active").
@@ -1432,6 +1444,7 @@ export class EmergencyController {
                 originTenantId: scopeId,
                 propagatedFromTenantId: isOriginTenant ? null : scopeId,
                 subtreeTenantCount: affectedTenantIds.length,
+                ...requestOriginAuditFields(req),
                 // Sent with a panic phone: which one, and from where.
                 ...panicDeviceAuditFields(req.user),
               }),
@@ -1571,6 +1584,7 @@ export class EmergencyController {
               affectedScreenIds: affectedIds,
               replacedAlertIds,
               triggeredByTenant: req.user?.tenantId,
+              ...requestOriginAuditFields(req),
               // Sent with a panic phone: which one, and from where.
               ...panicDeviceAuditFields(req.user),
             }),
@@ -1761,10 +1775,7 @@ export class EmergencyController {
             scopeType: 'tenant',
             scopeId: args.scopeId,
             triggeredByTenant: user?.tenantId,
-            // The immediate caller's address as Express resolves it (`req.ip`).
-            // Dashboard and /panic sends come from the operator's browser
-            // since 2026-12-05; a panic phone's arrive through the web server.
-            requestIp: typeof args.req?.ip === 'string' ? args.req.ip : null,
+            ...requestOriginAuditFields(args.req),
             ...panicDeviceAuditFields(user),
           }),
         },
@@ -1786,6 +1797,94 @@ export class EmergencyController {
     throw new TenantAlertChangedConflict(body);
   }
 
+  /**
+   * The organisations above the CALLER's own, nearest first, with the alert
+   * each holds (alert-raised-above.ts). The caller's organisation comes from
+   * the session, never from the request. Bounded, and empty when it cannot be
+   * read: the all-clear then goes ahead as it always did.
+   */
+  private async organisationsAboveCaller(
+    user: any,
+  ): Promise<OrganisationAbove[]> {
+    const callerTenantId = this.callerTenantIdOf(user);
+    if (!callerTenantId) return [];
+    try {
+      return await withTimeout(
+        (async () => {
+          const own = await this.prisma.client.tenant.findUnique({
+            where: { id: callerTenantId },
+            select: { parentId: true },
+          });
+          return organisationsAbove(this.prisma.client.tenant, parentIdOf(own));
+        })(),
+        this.districtPreReadBudgetMs,
+      );
+    } catch (e) {
+      console.warn(
+        `[Emergency] the organisations above ${callerTenantId} could not be read; the all-clear goes ahead: ${String(e)}`,
+      );
+      return [];
+    }
+  }
+
+  /**
+   * Refuse an all-clear for an alert raised above the caller's organisation:
+   * audited on the trail of the organisation it was sent for, nothing
+   * dispatched, nothing else written. A failed audit write never turns the
+   * refusal into an all-clear.
+   */
+  private async refuseClearOfAlertAbove(args: {
+    raiser: OrganisationAbove;
+    ownedTenantId: string;
+    scopeType: string;
+    scopeId: string;
+    overrideId: string;
+    drillIntent: boolean;
+    req: any;
+  }): Promise<never> {
+    const { raiser, req } = args;
+    const raisedByName = raiser.name ?? null;
+    try {
+      await this.prisma.client.auditLog.create({
+        data: {
+          action: CLEAR_REFUSED_ACTION,
+          targetType: args.scopeType,
+          targetId: args.scopeId,
+          tenantId: args.ownedTenantId,
+          userId: req?.user?.id,
+          details: JSON.stringify({
+            reason: ALERT_RAISED_ABOVE_CODE,
+            requestedAlertId: args.overrideId,
+            alertId: raiser.emergencyAlertId ?? null,
+            type: raiser.emergencyType ?? null,
+            severity: raiser.emergencyStatus ?? null,
+            isDrill: raiser.emergencyIsDrill === true,
+            raisedByTenantId: raiser.id,
+            raisedByName,
+            drillIntent: args.drillIntent,
+            scopeType: args.scopeType,
+            scopeId: args.scopeId,
+            triggeredByTenant: req?.user?.tenantId,
+            ...requestOriginAuditFields(req),
+            ...panicDeviceAuditFields(req?.user),
+          }),
+        },
+      });
+    } catch (e) {
+      Sentry.withScope((s) => {
+        s.setTag('emergency.action', 'all-clear.refused.audit');
+        s.setUser({ id: req?.user?.id });
+        s.setExtra('tenantId', args.ownedTenantId);
+        s.setExtra('requestedAlertId', args.overrideId);
+        Sentry.captureException(e);
+      });
+      console.warn(
+        `[Emergency] audit row for a refused all-clear could not be written: ${String(e)}`,
+      );
+    }
+    throw new AlertRaisedAbove(raisedByName, raiser.id);
+  }
+
   @Post(':overrideId/all-clear')
   @AllowPanicBypass()
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
@@ -1793,7 +1892,8 @@ export class EmergencyController {
   // newer alert's id, type, drill flag, raise time); every other error from
   // this handler keeps the global envelope. Pinned over real HTTP by
   // tenant-alert-changed.http.spec.ts.
-  @UseFilters(TenantAlertChangedConflictFilter)
+  // 2026-12-25 — and the 403 ALERT_RAISED_ABOVE (the raiser's name).
+  @UseFilters(TenantAlertChangedConflictFilter, AlertRaisedAboveFilter)
   async clearEmergency(
     @Param('overrideId') overrideId: string,
     @Body(new ZodValidationPipe(ClearEmergencyInputSchema)) body: ClearEmergencyInput,
@@ -1849,6 +1949,15 @@ export class EmergencyController {
     const identityOff = scopeType === 'tenant' && alertIdentityDisabled();
     const expectedAlertId =
       scopeType === 'tenant' && !identityOff ? namedAlertId(overrideId) : null;
+    // 2026-12-25 — an alert an organisation ABOVE the caller raised is theirs
+    // to end (alert-raised-above.ts). Group / device scope ends alerts by the
+    // id it is given, so only a request that names one can reach such an alert
+    // (its per-screen rows); tenant scope is judged by what the row holds too.
+    const namedId = alertIdentityDisabled() ? null : namedAlertId(overrideId);
+    const aboveRead: Promise<OrganisationAbove[]> =
+      alertIdentityDisabled() || (scopeType !== 'tenant' && !namedId)
+        ? Promise.resolve([])
+        : this.organisationsAboveCaller(req.user);
     // EMG-01 review round 2 — the subtree walk does not depend on the root
     // read, so it runs beside it instead of after it: a tenant all-clear
     // reaches its dispatch one round trip sooner than before EMG-01, which
@@ -1861,11 +1970,11 @@ export class EmergencyController {
         ? collectDescendantTenantIds(this.prisma.client.tenant as any, scopeId)
         : null;
     descendantsRead?.catch(() => undefined);
-    // The same single read as before (now also the alert's identity), plus a
-    // read for an "End Drill" that names its drill — before the dispatch, so
-    // a refused all-clear pushes nothing to any screen.
+    // The same single read as before (now also the alert's identity), and for
+    // an "End Drill" too — before the dispatch, so a refused all-clear pushes
+    // nothing to any screen.
     let rootState: TenantAlertState | null = null;
-    if (scopeType === 'tenant' && (!drillIntent || expectedAlertId)) {
+    if (scopeType === 'tenant') {
       try {
         rootState = (await this.prisma.client.tenant.findUnique({
           where: { id: scopeId },
@@ -1889,6 +1998,26 @@ export class EmergencyController {
         rootState = null;
         if (!drillIntent) clearingDrill = false;
       }
+    }
+    // The alert on these screens was raised above the caller's organisation:
+    // ending it here would end nothing on the glass. First, because the 409
+    // below tells the operator to end the current alert, and this one they
+    // cannot.
+    const above = await aboveRead;
+    const raiser =
+      (isTenantAlertActive(rootState)
+        ? raiserAbove(above, rootState?.emergencyAlertId)
+        : null) ?? raiserAbove(above, namedId);
+    if (raiser) {
+      await this.refuseClearOfAlertAbove({
+        raiser,
+        ownedTenantId,
+        scopeType,
+        scopeId,
+        overrideId,
+        drillIntent,
+        req,
+      });
     }
     // A newer alert replaced the one this all-clear names: refuse with 409
     // before anything is dispatched or written, and audit the refusal.
@@ -2127,6 +2256,7 @@ export class EmergencyController {
                 overrideId,
                 isDrill: clearingDrill,
                 triggeredByTenant: req.user?.tenantId,
+                ...requestOriginAuditFields(req),
                 originTenantId: scopeId,
                 propagatedFromTenantId: tid === scopeId ? null : scopeId,
                 subtreeTenantCount: affectedTenantIds.length,
@@ -2306,6 +2436,7 @@ export class EmergencyController {
               clearedScreenCount: plan.clearedScreenIds.length,
               restoredScreenIds: plan.restoredScreenIds,
               triggeredByTenant: req.user?.tenantId,
+              ...requestOriginAuditFields(req),
             }),
           },
         }),
@@ -3358,6 +3489,15 @@ export class EmergencyController {
     ]);
 
     const tenants = new Map<string, any>((tenantRows as any[]).map((t) => [t.id, t]));
+    // 2026-12-25 — the alerts of the organisations above, which these screens
+    // show too. One read per level, none for an organisation with no parent.
+    // A failed read lists what this route always listed.
+    const above = alertIdentityDisabled()
+      ? []
+      : await organisationsAbove(
+          this.prisma.client.tenant,
+          parentIdOf(tenants.get(rootId)),
+        ).catch(() => [] as OrganisationAbove[]);
     const screenName = new Map<string, string>((screenRows as any[]).map((s) => [s.id, s.name]));
     const paintProof = new Map<string, PaintProofRow>((screenRows as any[]).map((s) => [s.id, s]));
     const isActive = (t: any) => !!t?.emergencyStatus && t.emergencyStatus !== 'INACTIVE';
@@ -3431,6 +3571,7 @@ export class EmergencyController {
       const t = tenants.get(tid);
       const raisedAt = t?.emergencyTriggeredAt;
       const reached = subtreeScreenIds(tid);
+      const raiser = raiserAbove(above, alertIdOf(t));
       alerts.push({
         // 2026-11-21 (EMG-01) — the trigger's overrideId, written with the
         // status. The dashboard and /panic send it back on the all-clear, and
@@ -3460,6 +3601,52 @@ export class EmergencyController {
             : typeof raisedAt === 'string'
               ? raisedAt
               : null,
+        // 2026-12-25 — raised above the caller: shown here, ended there.
+        ...(raiser
+          ? {
+              raisedAbove: {
+                tenantId: raiser.id,
+                tenantName: raiser.name ?? null,
+              },
+            }
+          : {}),
+      });
+    }
+    // An alert raised above that this organisation's own row does not carry:
+    // the row is calm (created after the send, or cleared), or holds an alert
+    // of its own. The screens go back to the one above when their own ends, so
+    // it is listed all along.
+    const inherited = nearestAlertAbove(above);
+    if (
+      inherited &&
+      root &&
+      !(isActive(root) && alertIdOf(root) === alertIdOf(inherited))
+    ) {
+      const reached = subtreeScreenIds(rootId);
+      const at = describeTenantAlert(rootId, inherited).triggeredAt;
+      const raiser = raiserAbove(above, alertIdOf(inherited)) ?? inherited;
+      alerts.push({
+        alertId: alertIdOf(inherited),
+        scopeType: 'tenant',
+        scopeId: rootId,
+        targetName: root.name ?? null,
+        tenantId: rootId,
+        tenantName: root.name ?? null,
+        type: inherited.emergencyType ?? null,
+        severity: inherited.emergencyStatus ?? null,
+        isDrill: inherited.emergencyIsDrill === true,
+        screenCount: reached.length,
+        showingCount: null,
+        // Under an alert of their own the screens' paint proofs are about that
+        // one, so nothing is claimed for this one.
+        confirmedCount: isActive(root)
+          ? null
+          : confirmedShowingCount(reached, paintProof, at),
+        triggeredAt: at,
+        raisedAbove: {
+          tenantId: raiser.id,
+          tenantName: raiser.name ?? null,
+        },
       });
     }
 

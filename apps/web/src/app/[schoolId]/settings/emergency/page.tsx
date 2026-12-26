@@ -104,6 +104,7 @@ import {
 } from '@/components/settings/shell';
 import { appAlert, appConfirm } from '@/components/ui/app-dialog';
 import { Button, Field, SelectInput } from '@/components/settings/shell/kit';
+import { askForPracticeOpen } from '@/lib/emergency-target';
 
 const CONFIG_ROLES = new Set(['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN']);
 /** Roles allowed to see the raw delivery-path health report (§7.5 rail). */
@@ -266,13 +267,17 @@ function EmergencyEditor({ schoolId }: { schoolId: string }) {
           title={t('settings.cc.emergency.practice.title')}
           description={t('settings.cc.emergency.practice.desc')}
         >
-          <Button
-            href={`/panic?schoolId=${encodeURIComponent(schoolId)}`}
-            data-testid="emergency-practice-link"
-            icon={FlaskConical}
-          >
-            {t('settings.cc.emergency.practice.action')}
-          </Button>
+          {/* The link asks the trigger page for DRILL once (askForPracticeOpen);
+              the address stays the plain one, so nothing bookmarkable opens in DRILL. */}
+          <span className="contents" data-testid="emergency-practice-ask" onClickCapture={() => askForPracticeOpen()}>
+            <Button
+              href={`/panic?schoolId=${encodeURIComponent(schoolId)}`}
+              data-testid="emergency-practice-link"
+              icon={FlaskConical}
+            >
+              {t('settings.cc.emergency.practice.action')}
+            </Button>
+          </span>
         </EditorSection>
       )}
 
@@ -918,6 +923,11 @@ function DrillLog() {
                     {e.endedBy === 'live-alert' && (
                       <span className="ml-1.5 text-[10px] font-semibold text-red-700" data-testid="emergency-drill-log-ended-by-live">
                         {t('settings.cc.emergency.drill.log.endedByLive')}
+                      </span>
+                    )}
+                    {e.endedBy === 'replaced' && (
+                      <span className="ml-1.5 text-[10px] font-semibold text-indigo-700" data-testid="emergency-drill-log-replaced">
+                        {t('settings.cc.emergency.drill.log.replaced')}
                       </span>
                     )}
                   </td>

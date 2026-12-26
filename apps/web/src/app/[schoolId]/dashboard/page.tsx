@@ -680,7 +680,7 @@ export default function DashboardPage() {
       {emergencyActive && emergencyDrill && (
         <div
           data-testid="dashboard-drill-card"
-          className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-700 to-indigo-500 text-white shadow-lg shadow-indigo-500/30 border border-indigo-400/50"
+          className="drill-palette relative overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-700 to-indigo-500 text-white shadow-lg shadow-indigo-500/30 border border-indigo-400/50"
         >
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,255,255,0.2),transparent)]" />
           <div className="relative p-5 flex items-center gap-4">

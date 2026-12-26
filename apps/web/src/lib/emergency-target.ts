@@ -25,6 +25,42 @@ export type EmergencyScopeType = 'tenant' | 'group' | 'device';
 export type EmergencyMode = 'live' | 'drill';
 export const DEFAULT_EMERGENCY_MODE: EmergencyMode = 'live';
 
+/**
+ * "Practice with a drill" (Settings → Emergency) opens the trigger page set to
+ * DRILL, ONCE. Before this the link opened the page in LIVE and trusted the
+ * person to flip the switch: a first practice could send a real alert.
+ *
+ * The request is not the mode and is not kept: it is a time stamp in THIS
+ * tab's session storage, taken (and removed) by the first trigger page that
+ * opens within PRACTICE_HANDOFF_MS. It is never in the address, so a bookmark
+ * or a shared link of the trigger page always opens in LIVE, and it cannot
+ * wait in a tab and turn a later, real press into a drill. Blocked storage, a
+ * new tab or a late arrival all end the same way: the page opens in LIVE.
+ */
+const PRACTICE_REQUEST_KEY = 'venueos.panic.practice';
+export const PRACTICE_HANDOFF_MS = 60_000;
+
+export function askForPracticeOpen(now: number = Date.now()): void {
+  try {
+    window.sessionStorage.setItem(PRACTICE_REQUEST_KEY, String(now));
+  } catch {
+    /* no storage: the page opens in LIVE, as it always did */
+  }
+}
+
+/** True once, for a request made in the last minute. Always removes the request. */
+export function takePracticeOpen(now: number = Date.now()): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(PRACTICE_REQUEST_KEY);
+    if (raw === null) return false;
+    window.sessionStorage.removeItem(PRACTICE_REQUEST_KEY);
+    const asked = Number(raw);
+    return raw.trim() !== '' && Number.isFinite(asked) && asked <= now && now - asked <= PRACTICE_HANDOFF_MS;
+  } catch {
+    return false;
+  }
+}
+
 /** Who an alert goes to. `tenant` = All screens, the default. */
 export interface EmergencyTarget {
   scopeType: EmergencyScopeType;
@@ -101,6 +137,38 @@ export interface ActiveAlert {
    */
   clearScopeType?: EmergencyScopeType;
   clearScopeId?: string;
+  /**
+   * 2026-12-25 — an organisation above this one raised the alert, and only
+   * they can end it (the server refuses anyone below, 403 ALERT_RAISED_ABOVE).
+   * Absent = this organisation's own to end. `tenantId` is absent from an API
+   * older than this page: the raiser is then named, and no way to it offered.
+   */
+  raisedAbove?: { tenantId?: string | null; tenantName: string | null };
+}
+
+/** The alerts this person can end; the others are listed without an end control. */
+export function endableAlerts(alerts: readonly ActiveAlert[]): ActiveAlert[] {
+  return alerts.filter((a) => !a.raisedAbove);
+}
+
+/**
+ * The listed alerts whose entry carries the "Switch to {organisation}" button:
+ * the first one of each organisation, leaving out one that has its button
+ * elsewhere on the same surface. One organisation, one button.
+ */
+export function alertsOfferingSwitch(
+  alerts: readonly ActiveAlert[],
+  offeredElsewhere?: string | null,
+): ReadonlySet<ActiveAlert> {
+  const offered = new Set<string>(offeredElsewhere ? [offeredElsewhere] : []);
+  const carriers = new Set<ActiveAlert>();
+  for (const alert of alerts) {
+    const raiser = alert.raisedAbove?.tenantId;
+    if (!raiser || offered.has(raiser)) continue;
+    offered.add(raiser);
+    carriers.add(alert);
+  }
+  return carriers;
 }
 
 /** The scope an alert's all-clear is sent to (see `ActiveAlert.clearScopeType`). */
@@ -223,6 +291,13 @@ export function groupDisplayName(t: Translate, name: string): string {
   return /\bgroup\s*$/i.test(name.trim()) ? name.trim() : t('emergency.target.groupName', { name });
 }
 
+/** "Raised by {organization}. Only they can end it." */
+export function raisedAboveLine(t: Translate, organization: string | null | undefined): string {
+  return organization
+    ? t('emergency.target.raisedAbove', { organization })
+    : t('emergency.target.raisedAboveUnnamed');
+}
+
 /** The target's name as an operator reads it — no count. */
 export function targetName(t: Translate, target: EmergencyTarget): string {
   if (isAllScreens(target)) return t('emergency.target.allScreens');
@@ -271,26 +346,35 @@ export function targetChipLabel(t: Translate, target: EmergencyTarget): string {
  * entries cannot be told apart, so the caller asks for the location's name
  * then: "Lockdown — Lincoln High, 24 screens" (the same words a group entry
  * uses). With a single tenant-wide entry the label is exactly as before.
+ *
+ * 2026-12-25 — `homeTenantId`: the reader's own organisation. An alert that
+ * belongs to another one (a school's, read from its district) always carries
+ * that organisation's name, also when it is the only one listed: "Lockdown —
+ * Lincoln High, 24 screens", "Lockdown — Gym group (Lincoln High), 6 screens".
+ * One raised above keeps its words: "Raised by ..." stands beside it.
  */
 export function activeAlertLabel(
   t: Translate,
   typeName: string,
   alert: ActiveAlert,
-  opts: { nameLocation?: boolean } = {},
+  opts: { nameLocation?: boolean; homeTenantId?: string | null } = {},
 ): string {
+  const elsewhere = !!opts.homeTenantId && !alert.raisedAbove && alert.tenantId !== opts.homeTenantId;
+  const location = alert.targetName ?? alert.tenantName;
+  const at = elsewhere && alert.tenantName ? ` (${alert.tenantName})` : '';
   const label =
     alert.scopeType === 'tenant'
-      ? opts.nameLocation && alert.targetName
-        ? t('emergency.target.activeOne', { type: typeName, name: alert.targetName, count: alert.screenCount })
+      ? (opts.nameLocation || elsewhere) && location
+        ? t('emergency.target.activeOne', { type: typeName, name: location, count: alert.screenCount })
         : t('emergency.target.activeAll', { type: typeName, count: alert.screenCount })
       : t('emergency.target.activeOne', {
           type: typeName,
           name:
-            alert.scopeType === 'group'
+            (alert.scopeType === 'group'
               ? alert.targetName
                 ? groupDisplayName(t, alert.targetName)
                 : t('emergency.target.deletedGroup')
-              : alert.targetName ?? t('emergency.target.unnamedScreen'),
+              : alert.targetName ?? t('emergency.target.unnamedScreen')) + at,
           count: alert.screenCount,
         });
   // A drill is named as one everywhere it is listed: "Drill: Lockdown — …".

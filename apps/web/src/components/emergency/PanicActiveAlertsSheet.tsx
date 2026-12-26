@@ -18,18 +18,61 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CheckCircle2, Loader2, ShieldAlert, X } from 'lucide-react';
-import type { ActiveAlert } from '@/lib/emergency-target';
+import { alertsOfferingSwitch, endableAlerts, raisedAboveLine, type ActiveAlert } from '@/lib/emergency-target';
+import { SwitchToRaiser } from '@/components/emergency/SwitchToRaiser';
 import { HoldAlternativeConfirm, useHoldAlternative } from '@/components/emergency/HoldAlternative';
 
 const HOLD_TO_END_MS = 3000;
+
+/**
+ * The hold completes with the finger still down. When the sheet closes then,
+ * lifting that finger can click whatever is behind it (Chromium on a phone):
+ * a trigger button, or LIVE | DRILL. That one click is dropped. The next press
+ * of any kind ends this at once, so nothing a person starts is ever ignored.
+ */
+function dropTheReleaseClick() {
+  let timer: ReturnType<typeof setTimeout>;
+  const stop = () => {
+    clearTimeout(timer);
+    window.removeEventListener('click', drop, true);
+    window.removeEventListener('pointerdown', stop, true);
+    window.removeEventListener('keydown', stop, true);
+    window.removeEventListener('pointerup', lifted, true);
+    window.removeEventListener('pointercancel', stop, true);
+  };
+  const drop = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    stop();
+  };
+  // The click follows its release at once.
+  const lifted = () => {
+    clearTimeout(timer);
+    timer = setTimeout(stop, 400);
+  };
+  timer = setTimeout(stop, 10_000);
+  window.addEventListener('click', drop, true);
+  window.addEventListener('pointerdown', stop, true);
+  window.addEventListener('keydown', stop, true);
+  window.addEventListener('pointerup', lifted, true);
+  window.addEventListener('pointercancel', stop, true);
+}
 
 export interface PanicActiveAlertsSheetProps {
   alerts: ActiveAlert[];
   labelOf: (alert: ActiveAlert) => string;
   keyOf: (alert: ActiveAlert) => string;
   /** Send the all-clear for one alert. Resolves with the server's verdict. */
-  onEnd: (alert: ActiveAlert) => Promise<{ ok: boolean; error?: string }>;
+  onEnd: (alert: ActiveAlert) => Promise<{ ok: boolean; error?: string; raisedAbove?: ActiveAlert['raisedAbove'] }>;
+  /**
+   * 2026-12-25 — this page works on a dashboard session, so a person who also
+   * works in the organisation that raised an alert can switch to it here and
+   * end the alert there. The page reads the alerts again under the new session.
+   */
+  maySwitch?: boolean;
   onClose: () => void;
+  /** The server confirmed an end from here and no alert is left: close, and say what ended. */
+  onAllEnded: (label: string) => void;
   announce: (text: string) => void;
   /**
    * 2026-11-14 — a panic phone can raise, never release: when set, the alerts
@@ -39,21 +82,34 @@ export interface PanicActiveAlertsSheetProps {
   endBlocked?: { message: string; signInLabel: string; onSignIn: () => void };
 }
 
-export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose, announce, endBlocked }: PanicActiveAlertsSheetProps) {
+export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitch, onClose, onAllEnded, announce, endBlocked }: PanicActiveAlertsSheetProps) {
   const t = useTranslations();
-  const [selectedKey, setSelectedKey] = useState<string | null>(alerts.length === 1 ? keyOf(alerts[0]) : null);
+  // An alert an organisation above raised is listed, never offered to end.
+  const endable = endableAlerts(alerts);
+  // One "Switch to ..." per organisation: in the list, and beside a refusal
+  // only while the list does not offer that organisation.
+  const switchInList = alertsOfferingSwitch(alerts);
+  const listOffers = (raiser: ActiveAlert['raisedAbove'] | null) =>
+    [...switchInList].some((a) => a.raisedAbove?.tenantId === raiser?.tenantId);
+  const [selectedKey, setSelectedKey] = useState<string | null>(endable.length === 1 ? keyOf(endable[0]) : null);
   const [holding, setHolding] = useState(false);
   const [progress, setProgress] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  /** With a refusal that named the organisation above: who that is. */
+  const [errorRaiser, setErrorRaiser] = useState<ActiveAlert['raisedAbove'] | null>(null);
+  const [switching, setSwitching] = useState(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  /** The alert the server just confirmed ended, until the list has caught up. */
+  const endedRef = useRef<{ key: string; label: string } | null>(null);
+  const fingerDownRef = useRef(false);
 
   // The list can change under the sheet (another device cleared one). A
   // selection that vanished is dropped; a single remaining alert is THE one.
   const selected =
-    alerts.find((a) => keyOf(a) === selectedKey) ?? (alerts.length === 1 ? alerts[0] : null);
+    endable.find((a) => keyOf(a) === selectedKey) ?? (endable.length === 1 ? endable[0] : null);
 
   const clearTimers = () => {
     if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null; }
@@ -69,18 +125,73 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
     stopHold();
     setSending(true);
     setError('');
+    setErrorRaiser(null);
     announce(t('emergency.target.ending'));
+    const label = labelOf(alert);
     const result = await onEnd(alert);
+    if (result.ok) endedRef.current = { key: keyOf(alert), label };
     setSending(false);
     if (!result.ok) {
       const msg = result.error || t('emergency.panic.errGeneric');
       setError(msg);
+      setErrorRaiser(result.raisedAbove ?? null);
       announce(t('emergency.target.endFailed', { error: msg }));
       return;
     }
-    announce(t('emergency.target.ended', { label: labelOf(alert) }));
+    announce(t('emergency.target.ended', { label }));
     setSelectedKey(null);
   };
+
+  // 2026-12-25 — ended, and nothing else is on: the sheet is done. Only after
+  // the server's own yes and a list read without that alert; a refusal, an
+  // error, or another alert still on keeps it open.
+  useEffect(() => {
+    const ended = endedRef.current;
+    if (!ended || sending || alerts.some((a) => keyOf(a) === ended.key)) return;
+    endedRef.current = null;
+    if (alerts.length > 0) return;
+    if (fingerDownRef.current) dropTheReleaseClick();
+    onAllEnded(ended.label);
+  });
+
+  // The hold button can be gone before the finger lifts: watch the window.
+  useEffect(() => {
+    const lifted = () => { fingerDownRef.current = false; };
+    window.addEventListener('pointerup', lifted, true);
+    window.addEventListener('pointercancel', lifted, true);
+    return () => {
+      window.removeEventListener('pointerup', lifted, true);
+      window.removeEventListener('pointercancel', lifted, true);
+    };
+  }, []);
+
+  // 2026-12-25 — whose screens this all-clear reaches, by name.
+  const reachWords = (a: ActiveAlert): React.ReactNode => {
+    if (!a.tenantName) return null;
+    const b = (chunks: React.ReactNode) => <strong className="font-bold text-white">{chunks}</strong>;
+    return a.scopeType === 'tenant'
+      ? t.rich('emergency.target.endReachAll', { org: a.tenantName, count: a.screenCount, b })
+      : t.rich('emergency.target.endReachOne', { org: a.tenantName, count: a.screenCount, b });
+  };
+
+  const switchTo = (raisedAbove: ActiveAlert['raisedAbove'] | null, className: string) =>
+    maySwitch ? (
+      <SwitchToRaiser
+        raisedAbove={raisedAbove}
+        // The same page, under the other organisation.
+        destination={() => `/panic${window.location.search}`}
+        replace
+        disabled={switching || sending || holding}
+        onBusyChange={setSwitching}
+        onSwitched={() => {
+          setError('');
+          setErrorRaiser(null);
+          // The button goes; the reader stays in the sheet.
+          sheetRef.current?.focus();
+        }}
+        className={className}
+      />
+    ) : null;
 
   // Same 3-second press-and-hold as the trigger buttons on /panic.
   const startHold = () => {
@@ -145,7 +256,9 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
       >
         <div className="flex items-center justify-between gap-3 mb-3">
           <h2 id="panic-alerts-title" className="text-lg font-black tracking-tight">
-            {alerts.length > 1 ? t('emergency.target.activeTitle') : t('emergency.target.endTitle')}
+            {alerts.length > 1 || (alerts.length === 1 && endable.length === 0)
+              ? t('emergency.target.activeTitle')
+              : t('emergency.target.endTitle')}
           </h2>
           <button
             type="button"
@@ -165,6 +278,25 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
         ) : (
           <ul className="space-y-2 mb-4">
             {alerts.map((a) => {
+              if (a.raisedAbove) {
+                return (
+                  <li
+                    key={keyOf(a)}
+                    data-testid="panic-alert-raised-above"
+                    data-drill={a.isDrill === true ? 'true' : 'false'}
+                    className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-white/10 bg-white/[0.03] flex items-center gap-3 text-left"
+                  >
+                    <ShieldAlert className={`w-5 h-5 shrink-0 ${a.isDrill ? 'text-[#a5b4fc]' : 'text-red-300'}`} aria-hidden />
+                    <div className="flex-1 min-w-0 text-sm font-semibold">
+                      {labelOf(a)}
+                      <span className="block mt-0.5 font-normal text-white/75">
+                        {raisedAboveLine(t, a.raisedAbove.tenantName)}
+                      </span>
+                      {switchInList.has(a) && switchTo(a.raisedAbove, 'mt-2')}
+                    </div>
+                  </li>
+                );
+              }
               const on = selected !== null && keyOf(selected) === keyOf(a);
               return (
                 <li key={keyOf(a)}>
@@ -173,15 +305,16 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
                     onClick={() => { if (!sending) { stopHold(); setSelectedKey(keyOf(a)); setError(''); } }}
                     aria-pressed={on}
                     data-testid={`panic-alert-${keyOf(a)}`}
+                    data-drill={a.isDrill === true ? 'true' : 'false'}
                     className="w-full min-h-[56px] px-4 py-2 rounded-xl border flex items-center gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                     style={{
-                      background: on ? 'rgba(239,68,68,0.18)' : 'rgba(255,255,255,0.03)',
-                      borderColor: on ? 'rgba(248,113,113,0.85)' : 'rgba(255,255,255,0.10)',
+                      background: !on ? 'rgba(255,255,255,0.03)' : a.isDrill ? 'rgba(99,102,241,0.22)' : 'rgba(239,68,68,0.18)',
+                      borderColor: !on ? 'rgba(255,255,255,0.10)' : a.isDrill ? 'rgba(129,140,248,0.85)' : 'rgba(248,113,113,0.85)',
                     }}
                   >
-                    <ShieldAlert className="w-5 h-5 shrink-0 text-red-300" aria-hidden />
+                    <ShieldAlert className={`w-5 h-5 shrink-0 ${a.isDrill ? 'text-[#a5b4fc]' : 'text-red-300'}`} aria-hidden />
                     <span className="flex-1 min-w-0 text-sm font-semibold">{labelOf(a)}</span>
-                    {alerts.length > 1 && (
+                    {endable.length > 1 && (
                       <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-white/70">
                         {t('emergency.target.endAlert')}
                       </span>
@@ -192,6 +325,15 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
             })}
           </ul>
         )}
+
+        {/* Outside the end control: a refusal can take that control away
+            (the alert turned out to be raised above) and must still be read. */}
+        {error && (
+          <p role="alert" className="mb-3 text-sm font-semibold text-red-100 rounded-xl border border-red-400/60 bg-red-900/50 p-3">
+            {t('emergency.target.endFailed', { error })}
+          </p>
+        )}
+        {error && !listOffers(errorRaiser) && switchTo(errorRaiser, 'mb-3')}
 
         {selected && endBlocked && (
           <div className="space-y-3" data-testid="panic-end-blocked">
@@ -208,12 +350,10 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
 
         {selected && !endBlocked && (
           <div className="space-y-3">
-            <p className="text-sm text-white/70">{t('emergency.target.endBody')}</p>
-            {error && (
-              <p role="alert" className="text-sm font-semibold text-red-100 rounded-xl border border-red-400/60 bg-red-900/50 p-3">
-                {t('emergency.target.endFailed', { error })}
-              </p>
+            {selected.tenantName && (
+              <p className="text-sm text-white/90 break-words" data-testid="panic-end-reach">{reachWords(selected)}</p>
             )}
+            <p className="text-sm text-white/70">{t('emergency.target.endBody')}</p>
             <button
               type="button"
               data-testid="panic-hold-to-end"
@@ -223,6 +363,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
                 e.preventDefault();
                 try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* old WebView */ }
                 holdAlt.notePress('end');
+                fingerDownRef.current = true;
                 startHold();
               }}
               // The click this release produces is the end of the hold, however
@@ -288,6 +429,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
           readyText={t('emergency.holdAlt.ready')}
           confirmLabel={t('emergency.holdAlt.sendAllClear')}
           cancelLabel={t('emergency.holdAlt.cancel')}
+          reach={reachWords(holdAlt.armed)}
           ready={holdAlt.ready}
           onConfirm={() => {
             const alert = holdAlt.take();

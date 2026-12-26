@@ -18,7 +18,9 @@
  *   4. no remembered session at all — the panic sign-in screen, which says
  *      what it is for; sign-in only on a tap.
  */
-import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
+import { __setTestLocale } from '../../../../test-mocks/next-intl';
+import es from '../../../i18n/messages/es.json';
 
 const push = jest.fn();
 const replace = jest.fn();
@@ -49,13 +51,32 @@ jest.mock('@/lib/emergency-api', () => ({
   fetchEmergencyTargets: (...a: unknown[]) => (fetchEmergencyTargets as any)(...a),
 }));
 
+// The person's own organisations, and the switch call: the real switch hook runs.
+let mockOrgs: Record<string, unknown>[] = [];
+jest.mock('@/hooks/use-api', () => ({
+  useAccessibleTenants: () => ({ data: { current: 't1', tenants: mockOrgs } }),
+}));
+const apiFetch = jest.fn();
+jest.mock('@/lib/api-client', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
+const mockQueryClient = { clear: jest.fn() };
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => mockQueryClient,
+}));
+
+// The setup step's exits through sign-in are full navigations (jsdom has none).
+const hardNavigate = jest.fn();
+jest.mock('@/lib/hard-navigate', () => ({ hardNavigate: (url: string) => hardNavigate(url) }));
+
 import MobilePanicPage from '../page';
 import { usePanicLayout, PANIC_WIDE_LANDSCAPE_QUERY, type PanicLayout } from '@/hooks/use-panic-layout';
 import { SHORT_LANDSCAPE_QUERY } from '@/hooks/use-short-landscape';
 import { SHORT_PANIC_SCREEN_QUERY } from '@/hooks/use-short-panic-screen';
 import { useUIStore } from '@/store/ui-store';
 import type { ActiveAlert } from '@/lib/emergency-target';
+import { PRACTICE_HANDOFF_MS, askForPracticeOpen } from '@/lib/emergency-target';
 import { __resetSessionRefreshState } from '@/lib/session-client';
+import { isSignInFormAsked } from '@/lib/panic-auth';
 
 const TEACHER = {
   id: 'u-teacher',
@@ -68,8 +89,11 @@ const TEACHER = {
 
 type Handler = () => Promise<any> | any;
 let onRefresh: Handler;
-let onMe: Handler;
+/** `GET /users/me`; gets the bearer it was asked with. */
+let onMe: (bearer: string | null) => Promise<any> | any;
 let onPanic: (action: string, init: any) => any;
+/** The two first-login setup calls: asking for the emailed code, and saving. */
+let onSetup: (call: 'email-code' | 'save', body: any) => Promise<any> | any;
 const res = (status: number, body: unknown = {}) => ({
   ok: status >= 200 && status < 300,
   status,
@@ -81,7 +105,10 @@ function routeFetch() {
     const url = String(input);
     if (url === '/api/session/refresh') return onRefresh();
     if (url.startsWith('/api/panic/')) return onPanic(url.slice('/api/panic/'.length), init);
-    if (url.endsWith('/users/me')) return onMe();
+    if (url.endsWith('/users/me')) return onMe(String(init?.headers?.Authorization ?? '').replace(/^Bearer /, '') || null);
+    if (url.endsWith('/security/csrf')) return res(200, { token: 'csrf' });
+    if (url.endsWith('/auth/complete-setup/email-code')) return onSetup('email-code', JSON.parse(init.body));
+    if (url.endsWith('/auth/complete-setup')) return onSetup('save', JSON.parse(init.body));
     throw new Error(`unexpected fetch ${url}`);
   });
 }
@@ -134,6 +161,10 @@ beforeEach(() => {
   });
   onMe = () => res(200, TEACHER);
   onRefresh = () => res(401, { refreshed: false, reason: 'no-cookie' });
+  onSetup = (call) => {
+    throw new Error(`unexpected setup call ${call}`);
+  };
+  hardNavigate.mockReset();
   routeFetch();
 });
 
@@ -311,6 +342,17 @@ describe('4 — no remembered session at all: sign-in, made clear it is for the 
 
     fireEvent.click(screen.getByTestId('panic-sign-in-button'));
     expect(push).toHaveBeenCalledWith('/login?redirect=/panic&reason=panic');
+  });
+
+  it('the tap asks /login for its form, until this page opens again', async () => {
+    const { unmount } = render(<MobilePanicPage />);
+    await flush();
+    expect(isSignInFormAsked()).toBe(false);
+    fireEvent.click(screen.getByTestId('panic-sign-in-button'));
+    unmount();
+    expect(isSignInFormAsked()).toBe(true);
+    render(<MobilePanicPage />);
+    expect(isSignInFormAsked()).toBe(false);
   });
 });
 
@@ -560,6 +602,591 @@ describe('6 — ending an alert that was replaced meanwhile', () => {
 // floor emergency-targeting.spec.ts holds them to). Under 800 px tall the row
 // now follows the grid; 800 px and taller is unchanged. jsdom has no layout,
 // so this pins the DOM order; the geometry is the e2e spec's.
+// 2026-12-25 — an alert an organisation ABOVE raised: listed, never offered to
+// end, and "All Clear" is never said for it.
+describe('6b — an alert raised by an organisation above', () => {
+  const DISTRICT_ALERT: ActiveAlert = {
+    ...LIVE_TENANT_ALERT, alertId: 'ovr_district', type: 'WEATHER', raisedAbove: { tenantId: 'd1', tenantName: 'Lincoln District' },
+  };
+  const OWN: ActiveAlert = { ...LIVE_TENANT_ALERT, alertId: 'ovr_own', type: 'HOLD' };
+  const NOT_YOURS = 'Raised by Lincoln District. Only they can end it.';
+  let defaultActive: ReturnType<typeof fetchActiveAlerts.getMockImplementation>;
+  let listed: ActiveAlert[];
+  beforeEach(() => {
+    defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => listed);
+  });
+  afterEach(() => {
+    if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+  });
+  async function open() {
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+  }
+  async function holdToEnd() {
+    fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await flush(10);
+  }
+
+  it('shows who raised it and no control to end it', async () => {
+    listed = [DISTRICT_ALERT];
+    await open();
+    expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+    expect(screen.getByTestId('panic-active-alerts')).not.toHaveTextContent('End alert');
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    expect(screen.getByTestId('panic-alerts-sheet')).toHaveTextContent(NOT_YOURS);
+    expect(screen.queryByTestId('panic-hold-to-end')).toBeNull();
+  });
+
+  it('with the school’s own alert also on: only that one is offered, and the district’s stays listed after it ends', async () => {
+    listed = [OWN, DISTRICT_ALERT];
+    await open();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    allClearEmergency.mockImplementation(async () => {
+      listed = [DISTRICT_ALERT];
+      return { success: true };
+    });
+    await holdToEnd();
+    expect(allClearEmergency).toHaveBeenCalledTimes(1);
+    expect(allClearEmergency.mock.calls[0][0]).toMatchObject({ overrideId: 'ovr_own' });
+    expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+  });
+
+  it.each([
+    ['the list says so when it is read again', true],
+    ['the list cannot be read again', false],
+  ])('a refused attempt says who must end it and takes the control away: %s', async (_n, readable) => {
+    // An older list: it did not say yet who raised the alert.
+    listed = [{ ...DISTRICT_ALERT, raisedAbove: undefined }];
+    await open();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    allClearEmergency.mockImplementation(async () => {
+      listed = [DISTRICT_ALERT];
+      if (!readable) (fetchActiveAlerts as jest.Mock).mockRejectedValue(new Error('offline'));
+      return { success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1' };
+    });
+    await holdToEnd();
+    const sheet = screen.getByTestId('panic-alerts-sheet');
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(
+      `All-clear was NOT sent — the alert is still on screens. ${NOT_YOURS}`,
+    );
+    expect(screen.queryByTestId('panic-hold-to-end')).toBeNull();
+    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+    expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+  });
+
+  describe('the way to the organisation that raised it', () => {
+    const SCHOOL_ORG = { id: 't1', name: 'Lincoln High', slug: 'lincoln', parentId: 'd1' };
+    const DISTRICT_ORG = { id: 'd1', name: 'Lincoln District', slug: 'district', parentId: null };
+    const LOBBY = { id: 's1', name: 'Lobby', location: null, tenantId: 't1', tenantName: 'Lincoln High', online: true };
+    const buttons = () => screen.queryAllByTestId('emergency-switch-to-raiser');
+    beforeEach(() => {
+      mockOrgs = [SCHOOL_ORG, DISTRICT_ORG];
+      apiFetch.mockReset();
+      listed = [DISTRICT_ALERT];
+    });
+    afterEach(() => {
+      mockOrgs = [];
+      fetchEmergencyTargets.mockImplementation(async () => TARGETS);
+    });
+    const openSheet = async () => {
+      await open();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    };
+
+    it('switches here, stays on /panic, and the alert is then theirs to end', async () => {
+      fetchEmergencyTargets.mockResolvedValue({ ...TARGETS, screens: [LOBBY] } as never);
+      await open();
+      // A screen chosen in the school does not follow to the district.
+      fireEvent.click(screen.getByTestId('emergency-choose-screens'));
+      fireEvent.click(screen.getByTestId('target-option-screen-s1'));
+      await flush();
+      expect(screen.getByTestId('emergency-target-label')).toHaveTextContent('Lobby');
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      expect(buttons()).toHaveLength(1);
+      expect(buttons()[0]).toHaveAccessibleName('Switch to Lincoln District');
+
+      const answer = deferred<any>();
+      apiFetch.mockReturnValue(answer.promise);
+      fireEvent.click(buttons()[0]);
+      await flush();
+      expect(buttons()[0]).toBeDisabled();
+      expect(buttons()[0]).toHaveTextContent('Opening Lincoln District');
+      expect(apiFetch).toHaveBeenCalledWith('/tenants/switch', expect.objectContaining({ body: JSON.stringify({ tenantId: 'd1' }) }));
+
+      const OWN_NOW: ActiveAlert = { ...DISTRICT_ALERT, scopeId: 'd1', tenantId: 'd1', tenantName: 'Lincoln District', raisedAbove: undefined };
+      listed = [OWN_NOW];
+      fetchEmergencyTargets.mockResolvedValue({ ...TARGETS, tenantId: 'd1', tenantName: 'Lincoln District', allScreensCount: 90 } as never);
+      await act(async () => {
+        answer.resolve({ access_token: 'district.jwt', user: { ...TEACHER, tenantId: 'd1', tenantSlug: 'district' } });
+      });
+      await flush(10);
+
+      // The same page, never a dashboard and never sign-in.
+      expect(push).not.toHaveBeenCalled();
+      expect(replace.mock.calls.map((c) => c[0])).toEqual(['/panic']);
+      expect(fetchActiveAlerts).toHaveBeenLastCalledWith('district.jwt', expect.anything());
+      expect(buttons()).toHaveLength(0);
+      const sheet = screen.getByTestId('panic-alerts-sheet');
+      expect(sheet).not.toHaveTextContent(NOT_YOURS);
+      expect(sheet).toHaveFocus();
+      expect(allClearEmergency).not.toHaveBeenCalled();
+      expect(screen.getByTestId('emergency-target-label')).toHaveTextContent('All screens (90)');
+
+      // Ending it still takes its own hold.
+      allClearEmergency.mockImplementation(async () => { listed = []; return { success: true }; });
+      await holdToEnd();
+      expect(allClearEmergency.mock.calls[0][0]).toMatchObject({ overrideId: 'ovr_district', schoolId: 'd1', token: 'district.jwt' });
+    });
+
+    it('someone who does not work there sees the sentence only', async () => {
+      mockOrgs = [SCHOOL_ORG];
+      await openSheet();
+      expect(screen.getByTestId('panic-alerts-sheet')).toHaveTextContent(NOT_YOURS);
+      expect(buttons()).toHaveLength(0);
+    });
+
+    it('two alerts of the same organisation: one button; another organisation has its own', async () => {
+      mockOrgs = [SCHOOL_ORG, DISTRICT_ORG, { id: 'st1', name: 'State Office', slug: 'state', parentId: null }];
+      listed = [
+        OWN,
+        DISTRICT_ALERT,
+        { ...DISTRICT_ALERT, alertId: 'ovr_district_2' },
+        { ...DISTRICT_ALERT, alertId: 'ovr_state', raisedAbove: { tenantId: 'st1', tenantName: 'State Office' } },
+      ];
+      await openSheet();
+      expect(screen.getAllByTestId('panic-alert-raised-above')).toHaveLength(3);
+      expect(buttons().map((b) => b.textContent)).toEqual(['Switch to Lincoln District', 'Switch to State Office']);
+      expect(screen.getByTestId('panic-hold-to-end')).toBeInTheDocument();
+    });
+
+    it('a refusal whose organisation the list does not offer: the button stands beside the error', async () => {
+      listed = [{ ...DISTRICT_ALERT, raisedAbove: undefined }];
+      await openSheet();
+      allClearEmergency.mockImplementation(async () => ({
+        // The list read again still does not say who raised it.
+        success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1',
+      }));
+      await holdToEnd();
+      const said = within(screen.getByTestId('panic-alerts-sheet')).getByRole('alert');
+      expect(buttons()).toHaveLength(1);
+      expect(said.compareDocumentPosition(buttons()[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('after a refused attempt the button is in the list, not beside the error as well', async () => {
+      listed = [{ ...DISTRICT_ALERT, raisedAbove: undefined }];
+      await openSheet();
+      expect(buttons()).toHaveLength(0);
+      allClearEmergency.mockImplementation(async () => {
+        listed = [DISTRICT_ALERT];
+        return { success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1' };
+      });
+      await holdToEnd();
+      expect(within(screen.getByTestId('panic-alerts-sheet')).getByRole('alert')).toHaveTextContent('NOT sent');
+      expect(buttons()).toHaveLength(1);
+      expect(screen.getByTestId('panic-alert-raised-above')).toContainElement(buttons()[0]);
+    });
+
+    it('a refused switch says so and changes nothing: same session, same page', async () => {
+      apiFetch.mockRejectedValue(new Error('Forbidden'));
+      await openSheet();
+      fireEvent.click(buttons()[0]);
+      await flush(10);
+      expect(screen.getByTestId('emergency-switch-to-raiser-failed')).toHaveTextContent('Lincoln High');
+      expect(buttons()[0]).toBeEnabled();
+      expect(useUIStore.getState().token).toBe('tab.jwt');
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it('the sheet closed before the answer came: the session stays where it was', async () => {
+      const answer = deferred<any>();
+      apiFetch.mockReturnValue(answer.promise);
+      await openSheet();
+      fireEvent.click(buttons()[0]);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('panic-alerts-sheet')).toBeNull();
+      await act(async () => {
+        answer.resolve({ access_token: 'district.jwt', user: { ...TEACHER, tenantId: 'd1' } });
+      });
+      await flush();
+      expect(useUIStore.getState().token).toBe('tab.jwt');
+      expect(replace).not.toHaveBeenCalled();
+    });
+  });
+
+  it('the alert sent from this phone ended while the district’s is on: back to the panel, never "All Clear"', async () => {
+    listed = [];
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_own' });
+    await open();
+    listed = [OWN, DISTRICT_ALERT];
+    await hold(lockdown());
+    await flush();
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+    listed = [DISTRICT_ALERT];
+    for (let i = 0; i < 4; i++) {
+      // eslint-disable-next-line no-await-in-loop
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      // eslint-disable-next-line no-await-in-loop
+      await flush();
+      // It shows for 2.5 s only: look after every poll, not at the end.
+      expect(document.body).not.toHaveTextContent(/all clear/i);
+    }
+    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+    expect(screen.queryByText(/Broadcasted/i)).toBeNull();
+    expect(lockdown()).toBeInTheDocument();
+    expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+  });
+
+  it('the same for a one-screen alert sent from this phone: that screen goes back to the district’s, not to "All Clear"', async () => {
+    const LOBBY = { id: 's1', name: 'Lobby', location: null, tenantId: 't1', tenantName: 'Lincoln High', online: true };
+    fetchEmergencyTargets.mockResolvedValue({ ...TARGETS, screens: [LOBBY] } as never);
+    const OWN_LOBBY: ActiveAlert = { ...OWN, alertId: 'ovr_lobby', type: 'LOCKDOWN', scopeType: 'device', scopeId: 's1', targetName: 'Lobby', screenCount: 1 };
+    listed = [DISTRICT_ALERT];
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_lobby' });
+    try {
+      await open();
+      fireEvent.click(screen.getByTestId('emergency-choose-screens'));
+      fireEvent.click(screen.getByTestId('target-option-screen-s1'));
+      await flush();
+      listed = [OWN_LOBBY, DISTRICT_ALERT];
+      await hold(lockdown());
+      await flush();
+      expect(broadcastEmergency.mock.calls[0][0]).toMatchObject({ target: { scopeType: 'device', scopeId: 's1' } });
+      expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+      listed = [DISTRICT_ALERT];
+      for (let i = 0; i < 4; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await act(async () => {
+          jest.advanceTimersByTime(5000);
+        });
+        // eslint-disable-next-line no-await-in-loop
+        await flush();
+        // It shows for 2.5 s only: look after every poll, not at the end.
+        expect(document.body).not.toHaveTextContent(/all clear/i);
+      }
+      expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+      expect(screen.queryByText(/Broadcasted/i)).toBeNull();
+      expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+    } finally {
+      fetchEmergencyTargets.mockImplementation(async () => TARGETS);
+    }
+  });
+});
+
+// 2026-12-25 — the confirm step names the organisation the action reaches.
+describe('6c — the confirm step names the organisation', () => {
+  const signIn = async () => {
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+  };
+
+  describe('before a button is pressed', () => {
+    const LOBBY = { id: 's1', name: 'Lobby', location: null, tenantId: 't1', tenantName: 'Lincoln High', online: true, displayScreenCount: 1 };
+    const AT_CEDAR = { ...LOBBY, id: 's2', name: 'Office', tenantId: 'c1', tenantName: 'Cedar Elementary' };
+    const GYM = { id: 'g1', name: 'Gym', tenantId: 't1', tenantName: 'Lincoln High', screenCount: 6 };
+    const line = () => screen.queryByTestId('panic-reach');
+    afterEach(() => {
+      fetchEmergencyTargets.mockImplementation(async () => TARGETS);
+    });
+
+    it('the page names the organisation and the screens, and follows the choice of screens', async () => {
+      fetchEmergencyTargets.mockResolvedValue({ ...TARGETS, groups: [GYM], screens: [LOBBY, AT_CEDAR] } as never);
+      await signIn();
+      expect(line()).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+      expect(screen.getByTestId('emergency-target-bar')).toContainElement(line());
+      const choose = async (option: string) => {
+        fireEvent.click(screen.getByTestId('emergency-choose-screens'));
+        fireEvent.click(screen.getByTestId(option));
+        await flush();
+      };
+      await choose('target-option-group-g1');
+      expect(line()).toHaveTextContent('Goes to Lincoln High: Gym group · 6 screens');
+      await choose('target-option-screen-s2');
+      expect(line()).toHaveTextContent('Goes to Lincoln High: Office · 1 screen, at Cedar Elementary');
+      // The line that shows while a button is held says the same thing.
+      fireEvent.keyDown(lockdown(), { key: ' ' });
+      expect(screen.getByTestId('panic-hold-reach').textContent).toBe(line()!.textContent);
+      fireEvent.keyUp(lockdown(), { key: ' ' });
+      fireEvent.click(screen.getByTestId('emergency-target-reset'));
+      expect(line()).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+    });
+
+    it('screens that cannot be read: no line, and the alert still sends', async () => {
+      fetchEmergencyTargets.mockRejectedValue(new Error('offline'));
+      broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_1' });
+      await signIn();
+      expect(line()).toBeNull();
+      expect(document.body).not.toHaveTextContent('Goes to');
+      await hold(lockdown());
+      await flush();
+      expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    });
+
+    it('after a switch of organisation: no name until the new one’s screens are read, and a late answer for the old one changes nothing', async () => {
+      const late = deferred<unknown>();
+      const district = deferred<unknown>();
+      await signIn();
+      expect(line()).toHaveTextContent('Lincoln High');
+      const switchTo = async (tenantId: string, token: string) => {
+        onMe = () => res(200, { ...TEACHER, tenantId });
+        act(() => {
+          useUIStore.setState({ token, user: { ...TEACHER, tenantId } as never });
+        });
+        await flush();
+      };
+      fetchEmergencyTargets.mockReturnValueOnce(late.promise as never);
+      await switchTo('c1', 'cedar.jwt');
+      expect(line()).toBeNull();
+      fetchEmergencyTargets.mockReturnValueOnce(district.promise as never);
+      await switchTo('d1', 'district.jwt');
+      expect(line()).toBeNull();
+      expect(document.body).not.toHaveTextContent('Goes to');
+      await act(async () => {
+        district.resolve({ ...TARGETS, tenantId: 'd1', tenantName: 'Lincoln District', allScreensCount: 90 });
+      });
+      expect(line()).toHaveTextContent('Goes to Lincoln District: all 90 screens');
+      await act(async () => {
+        late.resolve({ ...TARGETS, tenantId: 'c1', tenantName: 'Cedar Elementary', allScreensCount: 3 });
+      });
+      expect(line()).toHaveTextContent('Goes to Lincoln District: all 90 screens');
+      expect(screen.getByTestId('emergency-target-label')).toHaveTextContent('All screens (90)');
+    });
+  });
+
+  it('while a button is held, the hint’s place says where the alert goes; released, the hint is back', async () => {
+    await signIn();
+    const hint = screen.getByTestId('panic-hold-hint');
+    const idle = hint.innerHTML;
+    fireEvent.keyDown(lockdown(), { key: ' ' });
+    expect(screen.getByTestId('panic-hold-reach')).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+    fireEvent.keyUp(lockdown(), { key: ' ' });
+    expect(hint.innerHTML).toBe(idle);
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+  });
+
+  it('the confirmation a screen reader opens names it, and reads it out', async () => {
+    await signIn();
+    fireEvent.click(lockdown());
+    expect(screen.getByTestId('panic-confirm-reach')).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/Goes to Lincoln High: all 24 screens/);
+  });
+
+  it('with no targets answer nothing is claimed, and the hold still sends', async () => {
+    fetchEmergencyTargets.mockRejectedValueOnce(new Error('offline'));
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_1' });
+    await signIn();
+    fireEvent.keyDown(lockdown(), { key: ' ' });
+    expect(screen.queryByTestId('panic-hold-reach')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await flush();
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+  });
+
+  it('ending names it too, in the sheet and in its confirmation', async () => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_1' }]);
+    try {
+      await signIn();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      expect(screen.getByTestId('panic-end-reach')).toHaveTextContent('Ends at Lincoln High: all 24 screens');
+      fireEvent.click(screen.getByTestId('panic-hold-to-end'));
+      expect(screen.getByTestId('panic-end-confirm-reach')).toHaveTextContent('Ends at Lincoln High: all 24 screens');
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+    }
+  });
+});
+
+// 2026-12-25 — the list of alerts that are on, and what it does once one ends.
+describe('6d — the active alerts: ended, drawn as what they are, and named', () => {
+  const OWN: ActiveAlert = { ...LIVE_TENANT_ALERT, alertId: 'ovr_own' };
+  const GYM: ActiveAlert = {
+    ...LIVE_TENANT_ALERT, alertId: 'ovr_gym', scopeType: 'group', scopeId: 'g1', targetName: 'Gym', type: 'HOLD', screenCount: 6,
+  };
+  const FROM_ABOVE: ActiveAlert = { ...OWN, alertId: 'ovr_d', type: 'WEATHER', raisedAbove: { tenantId: 'd1', tenantName: 'Lincoln District' } };
+  let defaultActive: ReturnType<typeof fetchActiveAlerts.getMockImplementation>;
+  let listed: ActiveAlert[];
+  beforeEach(() => {
+    defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => listed);
+  });
+  afterEach(() => {
+    if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+  });
+  const banner = () => screen.getByTestId('panic-active-alerts');
+  const sheet = () => screen.queryByTestId('panic-alerts-sheet');
+  const wait = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+    await flush(10);
+  };
+  async function open(alerts: ActiveAlert[], user: Record<string, unknown> = TEACHER) {
+    listed = alerts;
+    onMe = () => res(200, user);
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: user as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    fireEvent.click(banner());
+  }
+  const endByKey = async () => {
+    fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+    await wait(3000);
+  };
+  const ends = (left: ActiveAlert[]) =>
+    allClearEmergency.mockImplementation(async () => {
+      listed = left;
+      return { success: true };
+    });
+
+  describe('ending', () => {
+    it('the last alert ended: the sheet closes, the page says what ended, and the panel is usable at once', async () => {
+      await open([OWN]);
+      ends([]);
+      await endByKey();
+      expect(allClearEmergency).toHaveBeenCalledTimes(1);
+      expect(sheet()).toBeNull();
+      expect(screen.getByTestId('panic-ended')).toHaveTextContent('All-clear sent: Lockdown — all 24 screens');
+      expect(screen.getAllByRole('status').some((el) => el.textContent === 'All-clear sent: Lockdown — all 24 screens')).toBe(true);
+      fireEvent.click(screen.getByTestId('emergency-mode-drill'));
+      expect(screen.getByTestId('emergency-mode-switch')).toHaveAttribute('data-mode', 'drill');
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+    });
+
+    it('the note goes by itself, and a press on a button takes its place', async () => {
+      await open([OWN]);
+      ends([]);
+      await endByKey();
+      fireEvent.keyDown(lockdown(), { key: ' ' });
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+      expect(screen.getByTestId('panic-hold-reach')).toBeInTheDocument();
+      fireEvent.keyUp(lockdown(), { key: ' ' });
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+    });
+
+    it.each([
+      ['another alert of this organisation', GYM],
+      ['an alert raised above', FROM_ABOVE],
+    ])('%s is still on: the sheet stays and lists it', async (_n, left) => {
+      await open([OWN, left]);
+      if (!left.raisedAbove) fireEvent.click(screen.getByTestId('panic-alert-tenant:t1:ovr_own'));
+      ends([left]);
+      await endByKey();
+      expect(allClearEmergency).toHaveBeenCalledTimes(1);
+      expect(sheet()).toHaveTextContent(left.raisedAbove ? 'Raised by Lincoln District' : 'Gym group');
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+    });
+
+    it.each([
+      ['a refusal', async () => ({ success: false, error: 'All clear failed: 403' })],
+      ['a network error', async () => ({ success: false, error: 'Network error' })],
+    ])('%s keeps it open, also when the list then comes back empty', async (_n, answer) => {
+      await open([OWN]);
+      allClearEmergency.mockImplementation(answer);
+      await endByKey();
+      expect(within(sheet()!).getByRole('alert')).toHaveTextContent('NOT sent');
+      listed = [];
+      await wait(5000);
+      expect(sheet()).toBeInTheDocument();
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+    });
+
+    it('the list cannot be read after the end: it closes only once a read says the alert is gone', async () => {
+      await open([OWN]);
+      allClearEmergency.mockImplementation(async () => {
+        (fetchActiveAlerts as jest.Mock).mockRejectedValue(new Error('offline'));
+        return { success: true };
+      });
+      await endByKey();
+      expect(sheet()).toBeInTheDocument();
+      (fetchActiveAlerts as jest.Mock).mockImplementation(async () => []);
+      await wait(5000);
+      expect(sheet()).toBeNull();
+      expect(screen.getByTestId('panic-ended')).toBeInTheDocument();
+    });
+
+    it('the finger that held it lifts over a trigger button: nothing is armed; the next real click is', async () => {
+      await open([OWN]);
+      ends([]);
+      fireEvent.pointerDown(screen.getByTestId('panic-hold-to-end'), { pointerId: 1 });
+      await wait(3000);
+      expect(sheet()).toBeNull();
+      await wait(2000);
+      fireEvent.pointerUp(lockdown(), { pointerId: 1 });
+      fireEvent.click(lockdown());
+      expect(screen.queryByTestId('panic-confirm')).toBeNull();
+      fireEvent.click(lockdown());
+      expect(screen.getByTestId('panic-confirm')).toBeInTheDocument();
+    });
+
+    it('…and a press right after it is never dropped', async () => {
+      await open([OWN]);
+      ends([]);
+      fireEvent.pointerDown(screen.getByTestId('panic-hold-to-end'), { pointerId: 1 });
+      await wait(3000);
+      const drill = screen.getByTestId('emergency-mode-drill');
+      fireEvent.pointerDown(drill, { pointerId: 2 });
+      fireEvent.click(drill);
+      expect(screen.getByTestId('emergency-mode-switch')).toHaveAttribute('data-mode', 'drill');
+    });
+  });
+
+  it('a drill has the drill colour, a live alert the live one, and both together are live', async () => {
+    await open([{ ...OWN, isDrill: true }]);
+    expect(banner()).toHaveAttribute('data-drill', 'true');
+    expect(banner().style.background).toBe('rgba(99, 102, 241, 0.18)');
+    const item = () => screen.getByTestId('panic-alert-tenant:t1:ovr_own');
+    expect(item().style.background).toBe('rgba(99, 102, 241, 0.22)');
+    listed = [{ ...OWN, isDrill: true }, GYM];
+    await wait(5000);
+    expect(banner()).toHaveAttribute('data-drill', 'false');
+    expect(banner().style.background).toBe('rgba(239, 68, 68, 0.14)');
+    expect(item()).toHaveAttribute('data-drill', 'true');
+    expect(screen.getByTestId('panic-alert-ovr_gym')).toHaveAttribute('data-drill', 'false');
+    listed = [OWN];
+    await wait(5000);
+    expect(banner()).toHaveAttribute('data-drill', 'false');
+    expect(item().style.background).toBe('rgba(239, 68, 68, 0.18)');
+  });
+
+  describe('named, seen from the district', () => {
+    const DANA = { ...TEACHER, role: 'DISTRICT_ADMIN', tenantId: 'd1' };
+    it('a school’s only alert carries the school’s name, in the banner and in the list', async () => {
+      await open([{ ...OWN, isDrill: true, screenCount: 1 }], DANA);
+      expect(banner()).toHaveTextContent('Drill: Lockdown — Lincoln High, 1 screen');
+      expect(screen.getByTestId('panic-alert-tenant:t1:ovr_own')).toHaveTextContent('Drill: Lockdown — Lincoln High, 1 screen');
+    });
+
+    it('so does a school’s group alert beside the district’s own', async () => {
+      await open([{ ...OWN, alertId: 'ovr_d', scopeId: 'd1', tenantId: 'd1', tenantName: 'Lincoln District', targetName: 'Lincoln District' }, GYM], DANA);
+      expect(screen.getByTestId('panic-alert-ovr_gym')).toHaveTextContent('Hold — Gym group (Lincoln High), 6 screens');
+      expect(screen.getByTestId('panic-alert-tenant:d1:ovr_d')).toHaveTextContent('Lockdown — all 24 screens');
+    });
+
+    it('at the school itself the words are as before', async () => {
+      await open([OWN, GYM]);
+      expect(screen.getByTestId('panic-alert-tenant:t1:ovr_own')).toHaveTextContent('Lockdown — all 24 screens');
+      expect(screen.getByTestId('panic-alert-ovr_gym')).toHaveTextContent('Hold — Gym group, 6 screens');
+    });
+  });
+});
+
 describe('7 — short screens: the panic-phone row follows the buttons', () => {
   const SHORT = '(max-height: 799px)';
   const DEVICE_STATUS = { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: TEACHER };
@@ -716,12 +1343,12 @@ describe('8 — phone landscape and short portrait: one panel, four shapes', () 
   const DEVICE_STATUS = { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: TEACHER };
 
   // The panel's classes as they were before this change (claude/panic-short-screen):
-  // 'tall' must render exactly these.
+  // 'tall' must render exactly these. (drill-palette, later, only sets colours.)
   const TALL = {
-    root: 'fixed top-0 right-0 bottom-0 left-0 text-white flex flex-col overscroll-none select-none',
-    header: 'flex justify-between items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3',
+    root: 'drill-palette fixed top-0 right-0 bottom-0 left-0 text-white flex flex-col overscroll-none select-none',
+    header: 'flex justify-between items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-2',
     signInLine: 'mx-5 mb-1 flex items-center justify-center gap-2 rounded-xl bg-white/[0.04] ring-1 ring-white/10 px-3 py-2 text-[11px] font-semibold text-white/75',
-    titleBlock: 'px-5 pb-2 text-center',
+    titleBlock: 'px-5 pb-1 text-center',
     title: 'text-[1.35rem] font-black tracking-tight text-white',
     hint: 'text-[11px] mt-1 text-white/60',
     controls: 'px-5 pb-1 space-y-2',
@@ -877,10 +1504,10 @@ describe('8 — phone landscape and short portrait: one panel, four shapes', () 
       expect(b.className).not.toContain('max-h-[156px]');
     }
     expect(p.header.className).toContain('pt-[max(0.5rem,env(safe-area-inset-top))] pb-1');
-    expect(p.titleBlock.className).toBe('px-5 pb-1 text-center');
+    expect(p.titleBlock.className).toBe('px-5 pb-0.5 text-center');
     expect(p.title.className).toContain('leading-tight');
     expect(p.hint.className).toContain('mt-0.5');
-    expect(p.controls.className).toBe('px-5 pb-1 space-y-1.5');
+    expect(p.controls.className).toBe('px-5 pb-1 space-y-1');
 
     const card = screen.getByTestId('panic-keep-ready');
     for (const b of p.buttons) expect(follows(b, card)).toBe(true);
@@ -927,7 +1554,7 @@ describe('8 — phone landscape and short portrait: one panel, four shapes', () 
       );
       for (const b of p.buttons) expect(b.className).toContain('max-h-[var(--panic-btn-max)]');
       expect(p.header.className).toContain('pb-1');
-      expect(p.controls.className).toBe('px-5 pb-1 space-y-1.5');
+      expect(p.controls.className).toBe('px-5 pb-1 space-y-1');
 
       const card = screen.getByTestId('panic-keep-ready');
       expect(follows(screen.getByTestId('emergency-target-bar'), card)).toBe(true);
@@ -1165,7 +1792,7 @@ describe('9 — a click with no press of its own: arm, then confirm', () => {
     fireEvent.click(screen.getByTestId('emergency-mode-drill'));
     fireEvent.click(screen.getByRole('button', { name: /^Start Hold drill/ }));
     expect(confirmDialog()).toHaveAccessibleName('Start this drill?');
-    expect(confirmDialog()).toHaveTextContent('Screens will say DRILL');
+    expect(confirmDialog()).toHaveTextContent('The standard message says DRILL; your own pictures and videos play as they are.');
     await wait(3000);
     fireEvent.click(confirmButton());
     await flush(10);
@@ -1371,5 +1998,481 @@ describe('10 — how far the alert got', () => {
     });
     await flush();
     expect(fetchActiveAlerts).toHaveBeenCalledTimes(1);
+  });
+});
+
+// 2026-12-25 — an account that has not finished its first-login setup (a
+// starter password, or a temporary one an admin set). The API refuses every
+// alert from it, and goes on doing so. The page used to show buttons that
+// could not send, and then said the person had lost their authority. It now
+// shows the set-up step first, the dashboard's own screen, and comes back here.
+describe('11 — account setup is not finished: the set-up step first, then the buttons', () => {
+  // The two fields the sign-in answer and GET /users/me carry (users.controller.ts).
+  const UNFINISHED = { ...TEACHER, mustSetupCredentials: true, setupPasswordOnly: true };
+  const FINISHED = { ...TEACHER, mustSetupCredentials: false, setupPasswordOnly: false };
+  /** What emergency-send makes of the API's refusal (jwt-auth.guard.ts). */
+  const SETUP_REFUSAL = {
+    success: false,
+    error: 'Emergency broadcast failed: 403 — Finish setting up your account before using VenueOS.',
+    code: 'SETUP_REQUIRED',
+  };
+  const setupStep = () => screen.queryByTestId('panic-setup');
+  const triggers = () => screen.queryAllByRole('button', { name: /^Trigger .* emergency/ });
+
+  function signedIn(user: Record<string, unknown> = UNFINISHED) {
+    act(() => {
+      useUIStore.setState({ token: 'starter.jwt', user: user as never });
+    });
+  }
+  async function open() {
+    render(<MobilePanicPage />);
+    await flush();
+  }
+  async function wait(ms: number) {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+    await flush();
+  }
+  async function choosePassword(password = 'my-own-password-1') {
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: password } });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: password } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    });
+    await flush(12);
+  }
+  const setVisibility = (v: 'visible' | 'hidden') => {
+    Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+  };
+  async function comeBack() {
+    setVisibility('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    setVisibility('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await flush(12);
+  }
+  afterEach(() => setVisibility('visible'));
+
+  it('11.1 shows the step in place of buttons that cannot send, says what to do in an emergency now, and asks for nothing the server would refuse', async () => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    await open();
+
+    expect(setupStep()).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Choose your own password' })).toBeInTheDocument();
+    expect(triggers()).toHaveLength(0);
+    expect(screen.getByTestId('setup-notice')).toHaveTextContent(/In an emergency right now, NOTIFY SECURITY MANUALLY/);
+    // The root layout is already this page's main landmark (RootContentFrame).
+    expect(screen.queryByRole('main')).toBeNull();
+    // The panel is not announced as ready while it is not there.
+    expect(screen.queryByText(/Emergency trigger panel ready/)).toBeNull();
+
+    await wait(30_000);
+    expect(fetchActiveAlerts).not.toHaveBeenCalled();
+    expect(fetchEmergencyTargets).not.toHaveBeenCalled();
+    // Never an automatic trip to the sign-in page.
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(hardNavigate).not.toHaveBeenCalled();
+  });
+
+  it('11.2 finishing it brings the buttons back on the same page, and a hold sends with the new session', async () => {
+    signedIn();
+    onMe = (bearer) => res(200, bearer === 'own.jwt' ? FINISHED : UNFINISHED);
+    const saved: unknown[] = [];
+    onSetup = (call, body) => {
+      saved.push([call, body]);
+      return res(200, { success: true, access_token: 'own.jwt', sessionsRevoked: true, user: FINISHED });
+    };
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_own' });
+    await open();
+    await choosePassword();
+
+    expect(saved).toEqual([['save', { password: 'my-own-password-1' }]]);
+    expect(setupStep()).toBeNull();
+    expect(triggers()).toHaveLength(6);
+    expect(screen.getByText(/Emergency trigger panel ready/)).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    expect(hardNavigate).not.toHaveBeenCalled();
+
+    await hold(lockdown());
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(broadcastEmergency.mock.calls[0][0]).toMatchObject({ token: 'own.jwt', type: 'lockdown', schoolId: 't1' });
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'two-step sign-in comes next',
+      { mfaRequired: true, mfaEnrollmentRequired: true, mfaMethods: [], mfaToken: 'after-setup' },
+      '/login?redirect=/panic&reason=setup-two-step',
+    ],
+    ['a new sign-in is needed', { signInAgain: true }, '/login?redirect=/panic&reason=setup-done'],
+  ])('11.3 when %s, the sign-in page is told to come back here', async (_name, answer, url) => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    onSetup = () => res(200, { success: true, sessionsRevoked: true, email: TEACHER.email, ...answer });
+    await open();
+    await choosePassword();
+    expect(hardNavigate.mock.calls).toEqual([[url]]);
+    expect(useUIStore.getState().token).toBeNull();
+  });
+
+  it('11.4 "Not your account? Sign out" leads to the sign-in for the emergency button, not to the dashboard', async () => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Not your account? Sign out' }));
+    expect(useUIStore.getState().token).toBeNull();
+    expect(hardNavigate.mock.calls).toEqual([['/login?redirect=/panic&reason=panic']]);
+  });
+
+  it('11.5 a send the server refuses for this reason says so, and leads to the step instead of a sign-in that comes straight back', async () => {
+    // The check at open could not be made (a deploy overlap), and the cached
+    // copy of the person says nothing about setup: the buttons are there.
+    signedIn(TEACHER);
+    onMe = () => res(503, {});
+    broadcastEmergency.mockResolvedValue(SETUP_REFUSAL);
+    await open();
+    expect(triggers()).toHaveLength(6);
+    await hold(lockdown());
+    await flush(10);
+
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('FAILED')).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Your account isn’t set up yet\. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast\./).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/no longer has emergency-trigger authority/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Re-Login/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Try Again/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish setting up' }));
+    await flush();
+    expect(setupStep()).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('11.6 a cached "not finished" the server did not confirm never hides the buttons, and a press still gets through', async () => {
+    // Setup was finished on another device, which ended this tab's session;
+    // the copy kept here is old and the server cannot be asked right now.
+    signedIn();
+    onMe = () => {
+      throw new TypeError('offline');
+    };
+    broadcastEmergency
+      .mockResolvedValueOnce({ success: false, error: 'Emergency broadcast failed: 401 — Unauthorized' })
+      .mockResolvedValue({ success: true, overrideId: 'ovr_restored' });
+    onRefresh = () => refreshed('kept.jwt', FINISHED);
+    await open();
+    expect(setupStep()).toBeNull();
+    expect(triggers()).toHaveLength(6);
+
+    await hold(lockdown());
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(2);
+    expect(broadcastEmergency.mock.calls[1][0]).toMatchObject({ token: 'kept.jwt' });
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  });
+
+  it('11.7 a button being pressed is never taken away: released early, nothing is sent and only then the step shows', async () => {
+    const check = deferred<any>();
+    signedIn();
+    onMe = () => check.promise;
+    await open();
+    const pressed = lockdown();
+    fireEvent.pointerDown(pressed, { pointerId: 1 });
+    await wait(1000);
+    await act(async () => {
+      check.resolve(res(200, UNFINISHED));
+    });
+    await flush();
+    // The same button, still under the finger.
+    expect(lockdown()).toBe(pressed);
+    expect(setupStep()).toBeNull();
+
+    fireEvent.pointerUp(pressed, { pointerId: 1 });
+    // A phone's browser now clicks whatever has taken the button's place: for
+    // a moment the step takes no touches, or that click could be "Sign out".
+    expect(setupStep()).toHaveClass('pointer-events-none');
+    await wait(500);
+    expect(setupStep()).not.toHaveClass('pointer-events-none');
+    await wait(4000);
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+    expect(setupStep()).toBeInTheDocument();
+  });
+
+  it('11.8 a press held to the end is sent, and the server is the one that refuses it', async () => {
+    const check = deferred<any>();
+    signedIn();
+    onMe = () => check.promise;
+    broadcastEmergency.mockResolvedValue(SETUP_REFUSAL);
+    await open();
+    fireEvent.keyDown(lockdown(), { key: ' ' });
+    await wait(1000);
+    await act(async () => {
+      check.resolve(res(200, UNFINISHED));
+    });
+    await flush();
+    await wait(2000);
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('FAILED')).toBeInTheDocument();
+    expect(screen.getAllByText(/Your account isn’t set up yet/).length).toBeGreaterThan(0);
+  });
+
+  it('11.9 the confirmation a screen reader opened stays until it is answered', async () => {
+    const check = deferred<any>();
+    signedIn();
+    onMe = () => check.promise;
+    await open();
+    fireEvent.click(lockdown());
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await act(async () => {
+      check.resolve(res(200, UNFINISHED));
+    });
+    await flush();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(setupStep()).toBeNull();
+    fireEvent.click(screen.getByTestId('panic-confirm-cancel'));
+    await wait(1000);
+    expect(setupStep()).toBeInTheDocument();
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+  });
+
+  it('11.10 an account without emergency authority is told that first: setup would not give it any', async () => {
+    const viewer = { ...UNFINISHED, canTriggerPanic: false };
+    signedIn(viewer);
+    onMe = () => res(200, viewer);
+    await open();
+    expect(screen.getByText(/No Trigger Authority/i)).toBeInTheDocument();
+    expect(setupStep()).toBeNull();
+  });
+
+  it('11.11 a session that ended while the step was open goes to sign-in, never a form that cannot be saved', async () => {
+    let alive = true;
+    signedIn();
+    onMe = () => (alive ? res(200, UNFINISHED) : res(401, { code: 'UNAUTHORIZED' }));
+    onSetup = () => {
+      alive = false;
+      return res(401, { code: 'UNAUTHORIZED', message: 'Invalid or expired authentication token' });
+    };
+    await open();
+    await choosePassword();
+    expect(setupStep()).toBeNull();
+    expect(screen.getByTestId('panic-sign-in')).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('11.12 setup finished elsewhere: the save says so, and the buttons come back', async () => {
+    let done = false;
+    signedIn();
+    onMe = () => res(200, done ? FINISHED : UNFINISHED);
+    onSetup = () => {
+      done = true;
+      return res(403, { code: 'SETUP_NOT_REQUIRED', message: 'This account is already set up.' });
+    };
+    await open();
+    await choosePassword();
+    expect(setupStep()).toBeNull();
+    expect(triggers()).toHaveLength(6);
+  });
+
+  it('11.13 coming back to the step asks again without losing what was typed, and it steps aside once it is out of date', async () => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    await open();
+    const typed = () => (screen.getByLabelText('New password') as HTMLInputElement).value;
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'half-typed' } });
+
+    await comeBack();
+    expect(typed()).toBe('half-typed');
+    // No signal is not an answer.
+    onMe = () => {
+      throw new TypeError('offline');
+    };
+    await comeBack();
+    expect(typed()).toBe('half-typed');
+
+    // Finished in another tab, with "Keep me signed in": this tab's session is
+    // over and the remembered one takes its place.
+    onMe = (bearer) => (bearer === 'starter.jwt' ? res(401, {}) : res(200, FINISHED));
+    onRefresh = () => refreshed('kept.jwt', FINISHED);
+    await comeBack();
+    expect(setupStep()).toBeNull();
+    expect(triggers()).toHaveLength(6);
+  });
+
+  it('11.14 a screen reader gets the notice in the person’s language, also when that loads after the step', async () => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    const { rerender } = render(<MobilePanicPage />);
+    await flush();
+    const said = () => within(setupStep()!).getAllByRole('status')[0].textContent;
+    expect(said()).toMatch(/^In an emergency right now/);
+    try {
+      __setTestLocale('es', es);
+      rerender(<MobilePanicPage />);
+      await flush();
+      expect(said()).toMatch(/^Si hay una emergencia ahora mismo/);
+    } finally {
+      __setTestLocale('en');
+    }
+  });
+});
+
+// 2026-12-25 — a 403 has more than one reason. Every one of them used to be
+// shown as "Your account no longer has emergency-trigger authority".
+describe('12 — a refused alert says why it was refused', () => {
+  const AUTHORITY = /no longer has emergency-trigger authority/;
+  const NOT_SENT = /NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast\./;
+
+  /** Hold Lockdown and get `result` back; returns the reason line's text. */
+  async function refusedWith(result: { error: string; code?: string }) {
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    broadcastEmergency.mockResolvedValue({ success: false, ...result });
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(lockdown());
+    await flush(10);
+    expect(screen.getByText('FAILED')).toBeInTheDocument();
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    return screen.getByTestId('panic-error-reason').textContent ?? '';
+  }
+
+  // code + message exactly as the API answers them.
+  it.each([
+    ['an unconfirmed email', 'EMAIL_VERIFICATION_REQUIRED', 'Confirm your email address with the code we sent before using VenueOS.', /^Your email address isn’t confirmed yet\./],
+    ['a location taken away', 'LOCATION_ACCESS_REVOKED', 'You no longer have access to this location. Switch to one of your locations.', /^You no longer have access to this location\./],
+    ['an archived workspace', 'FORBIDDEN', 'This workspace is archived. Restore it before triggering emergency actions.', /^The server refused it: “This workspace is archived\. Restore it before triggering emergency actions\.”/],
+    ['a screen out of reach', 'FORBIDDEN', 'You do not have permission to trigger emergency actions for this scope.', /^The server refused it: “You do not have permission to trigger emergency actions for this scope\.”/],
+  ])('%s is named, and nothing claims the authority is gone', async (_name, code, message, expected) => {
+    const reason = await refusedWith({ error: `Emergency broadcast failed: 403 — ${message}`, code });
+    expect(reason).toMatch(expected);
+    expect(reason).toMatch(NOT_SENT);
+    expect(reason).not.toMatch(AUTHORITY);
+    // Both ways on are still there.
+    expect(screen.getByRole('button', { name: /Try Again/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Re-Login/i })).toBeInTheDocument();
+  });
+
+  it('the role check’s own refusal still says the authority is gone, in the words it always had', async () => {
+    const reason = await refusedWith({
+      error: "Emergency broadcast failed: 403 — You don't have permission to do this. Ask an administrator if you need access.",
+      code: 'FORBIDDEN',
+    });
+    expect(reason).toBe(
+      'Your account no longer has emergency-trigger authority. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast.',
+    );
+  });
+
+  it('a 403 with nothing in it (a web filter in between) is not given a reason nobody stated', async () => {
+    const reason = await refusedWith({ error: 'Emergency broadcast failed: 403' });
+    expect(reason).toBe('The server refused it and gave no reason. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast.');
+  });
+
+  it('a ready phone whose sending is switched off says so, and that a sign-in sends', async () => {
+    document.cookie = 'venueos_pm=1; Path=/';
+    onPanic = (action) => {
+      if (action === 'status') return res(200, { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: TEACHER });
+      if (action === 'trigger') return res(403, { ok: false, reason: 'unavailable' });
+      if (action === 'active') return res(200, { alerts: [] });
+      return res(200, TARGETS);
+    };
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(lockdown());
+    await flush(10);
+    const reason = screen.getByTestId('panic-error-reason').textContent ?? '';
+    expect(reason).toMatch(/^Sending from this phone without signing in isn’t available right now\. Sign in to send\./);
+    expect(reason).toMatch(NOT_SENT);
+    expect(reason).not.toMatch(AUTHORITY);
+  });
+
+  it.each([
+    ['refused for one of these reasons names it', { error: 'All clear failed: 403', code: 'LOCATION_ACCESS_REVOKED' }, 'You no longer have access to this location.'],
+    ['whose session has ended asks for a new sign-in', { error: 'All clear failed: 401' }, 'Please log in again.'],
+  ])('an all-clear %s, and never says an alert was not sent', async (_name, answer, expected) => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_on' }]);
+    // After the 401 the remembered session cannot be asked for either.
+    onRefresh = () => {
+      throw new TypeError('offline');
+    };
+    allClearEmergency.mockResolvedValue({ success: false, ...answer });
+    try {
+      act(() => {
+        useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+      });
+      render(<MobilePanicPage />);
+      await flush();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      await flush(10);
+      const sheet = screen.getByTestId('panic-alerts-sheet');
+      expect(sheet).toHaveTextContent('All-clear was NOT sent — the alert is still on screens.');
+      expect(sheet).toHaveTextContent(expected);
+      expect(sheet).not.toHaveTextContent(AUTHORITY);
+      expect(sheet).not.toHaveTextContent(/your alert was NOT broadcast/);
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+      allClearEmergency.mockReset();
+    }
+  });
+});
+
+describe('2026-12-25 — "Practice with a drill" opens this page in DRILL, once', () => {
+  const modeOnPage = () => screen.getByTestId('emergency-mode-switch').getAttribute('data-mode');
+
+  it('nobody asked for practice: the page opens in LIVE', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+  });
+
+  it('right after the practice link the page is in DRILL; the next time it opens it is in LIVE', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    askForPracticeOpen();
+    const first = render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('drill');
+    for (const b of screen.getAllByRole('button', { name: /^Start .* drill/ })) expect(b).toBeInTheDocument();
+    first.unmount();
+
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+  });
+
+  it('a practice request more than a minute old is ignored: the page opens in LIVE', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    askForPracticeOpen(Date.now() - PRACTICE_HANDOFF_MS - 1);
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+  });
+
+  it('a drill sent from a practice visit goes out as a drill, and the page is back in LIVE after it', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_practice' });
+    askForPracticeOpen();
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(screen.getByRole('button', { name: /^Start Lockdown drill/i }));
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(broadcastEmergency.mock.calls[0][0]).toMatchObject({ type: 'lockdown', isDrill: true });
   });
 });

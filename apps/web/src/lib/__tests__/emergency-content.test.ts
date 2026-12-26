@@ -1,4 +1,4 @@
-import { ALERT_CONTENT_FIELDS, hasAlertContent, showsAlertTrigger } from '../emergency-content';
+import { ALERT_CONTENT_FIELDS, hasAlertContent, showsAlertSetup, showsAlertTrigger } from '../emergency-content';
 
 /**
  * "Has alert content" counts all six types and their portrait twins. The
@@ -44,10 +44,32 @@ describe('hasAlertContent', () => {
 });
 
 describe('showsAlertTrigger', () => {
-  it('someone who can set alerts up sees the trigger once any content exists, the setup link before', () => {
-    expect(showsAlertTrigger({ panicSecurePortraitPlaylistId: 'p' }, true)).toBe(true);
-    expect(showsAlertTrigger({}, true)).toBe(false);
-    expect(showsAlertTrigger(undefined, true)).toBe(false);
+  const NEW_SCHOOL = {
+    ...Object.fromEntries(ALERT_CONTENT_FIELDS.map((f) => [f, null])),
+    emergencyEnabledEffective: true,
+  };
+
+  it('a new school has the trigger before anyone opened Emergency settings, and the setup link with it', () => {
+    expect(showsAlertTrigger(NEW_SCHOOL, true)).toBe(true);
+    expect(showsAlertSetup(NEW_SCHOOL, true)).toBe(true);
+  });
+
+  it('a missing or failed tenant answer never takes the trigger away', () => {
+    expect(showsAlertTrigger(undefined, true)).toBe(true);
+    expect(showsAlertTrigger(null, true)).toBe(true);
+    expect(showsAlertTrigger({}, true)).toBe(true);
+    expect(showsAlertSetup(undefined, true)).toBe(false);
+  });
+
+  it('alerts switched off: only the setup link, unless content is set up', () => {
+    expect(showsAlertTrigger({ emergencyEnabledEffective: false }, true)).toBe(false);
+    expect(showsAlertSetup({ emergencyEnabledEffective: false }, true)).toBe(true);
+    expect(showsAlertTrigger({ emergencyEnabledEffective: false, panicSecurePortraitPlaylistId: 'p' }, true)).toBe(true);
+  });
+
+  it('the setup link goes once any content exists, and is never for delegated staff', () => {
+    expect(showsAlertSetup({ panicSecurePortraitPlaylistId: 'p' }, true)).toBe(false);
+    expect(showsAlertSetup(NEW_SCHOOL, false)).toBe(false);
   });
 
   it('delegated staff, who cannot open Emergency settings, always see the trigger', () => {

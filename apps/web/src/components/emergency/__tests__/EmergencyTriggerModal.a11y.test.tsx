@@ -30,6 +30,7 @@ jest.mock('@/lib/emergency-api', () => ({
 }));
 jest.mock('@/hooks/use-api', () => ({
   useTenantStatus: () => ({ data: { emergencyStatus: 'CRITICAL', emergencyScopedAlertActive: false } }),
+  useAccessibleTenants: () => ({ data: undefined }),
 }));
 jest.mock('@sentry/nextjs', () => ({ captureException: jest.fn() }));
 

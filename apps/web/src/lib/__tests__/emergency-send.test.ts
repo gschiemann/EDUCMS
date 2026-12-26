@@ -166,6 +166,17 @@ describe('allClearEmergency', () => {
   // EMG-01 (2026-11-21) — the server refuses an all-clear naming an alert a
   // newer one replaced. The action passes the code and the newer alert's type
   // through, and keeps the "All clear failed: <status>" head the surfaces route on.
+  it('a 403 ALERT_RAISED_ABOVE is reported with its code and who raised the alert', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({ error: true, code: 'ALERT_RAISED_ABOVE', message: 'm', raisedByName: 'Lincoln District', raisedById: 'd1' }),
+    });
+    expect(
+      await allClearEmergency({ overrideId: 'ovr_1', scopeType: 'tenant', scopeId: 't1', clearedBy: 'u1', token: 'tok' } as never),
+    ).toMatchObject({ success: false, code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1' });
+  });
+
   it('a 409 ALERT_CHANGED is reported with its code and the type of the alert that is live now', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: false,

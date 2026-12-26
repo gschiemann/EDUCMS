@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check, Loader2, MonitorSmartphone, Search, Users, X } from 'lucide-react';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
+import { stepFocus } from '@/hooks/use-bottom-sheet';
 import { SelectionCheckbox, SELECTED_TILE_CLASS } from '@/components/common/SelectionCheckbox';
 import {
   filterTargets,
@@ -111,6 +112,11 @@ export function EmergencyTargetPicker({
       if (e.key === 'Escape') {
         e.stopPropagation();
         closeRef.current();
+      }
+      // Tab stays in the picker: the page and the dialog behind it are covered.
+      if (e.key === 'Tab' && dialogRef.current) {
+        e.preventDefault();
+        stepFocus(dialogRef.current, e.shiftKey);
       }
     };
     document.addEventListener('keydown', onKey);

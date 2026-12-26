@@ -139,6 +139,21 @@ export function getFocusable(container: HTMLElement): HTMLElement[] {
   );
 }
 
+/**
+ * Tab / Shift+Tab inside `container`: moves to the next control in it, round
+ * from the last to the first, and in from anywhere outside it. Moved by hand
+ * rather than left to the browser, because Safari's Tab skips buttons and so
+ * walks out past the end. False when there is nothing in it to focus.
+ */
+export function stepFocus(container: HTMLElement, back: boolean): boolean {
+  const list = getFocusable(container);
+  if (list.length === 0) return false;
+  const idx = list.indexOf(document.activeElement as HTMLElement);
+  if (back) (idx <= 0 ? list[list.length - 1] : list[idx - 1]).focus();
+  else (idx === -1 || idx === list.length - 1 ? list[0] : list[idx + 1]).focus();
+  return true;
+}
+
 function isJsdom(): boolean {
   return typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
 }

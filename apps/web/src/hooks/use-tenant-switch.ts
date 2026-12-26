@@ -47,6 +47,21 @@ interface SwitchResult {
   ok: boolean;
   /** Set if the API call or navigation threw. */
   error?: string;
+  /** The API's own code for a refusal, when it sent one. */
+  code?: string;
+  /** `isCurrent` said no by the time the answer came: nothing was changed. */
+  superseded?: boolean;
+}
+
+interface SwitchOptions {
+  /** Take the current history entry's place instead of adding one. */
+  replace?: boolean;
+  /**
+   * Asked once, when the API has answered and before anything is applied. A
+   * switch nobody clicked (`SessionFollowsAddress`) can outlive the address
+   * it was for — Back, a sign-out — and must then change nothing.
+   */
+  isCurrent?: () => boolean;
 }
 
 export function useTenantSwitch() {
@@ -64,7 +79,9 @@ export function useTenantSwitch() {
   const switchToTenant = useCallback(
     async (
       tenant: SwitchTarget,
-      destinationPath?: string,
+      /** A function is read at the moment of navigation, not before the call. */
+      destinationPath?: string | (() => string),
+      options?: SwitchOptions,
     ): Promise<SwitchResult> => {
       setSwitchingId(tenant.id);
       setError(null);
@@ -77,6 +94,8 @@ export function useTenantSwitch() {
           method: 'POST',
           body: JSON.stringify({ tenantId: tenant.id }),
         });
+
+        if (options?.isCurrent && !options.isCurrent()) return { ok: false, superseded: true };
 
         // A switch changes scope, not the operator's durability choice.
         // Keep the original HttpOnly session cookie: switched tokens cannot
@@ -102,13 +121,17 @@ export function useTenantSwitch() {
         // 6. Finally navigate. Default destination is the new tenant's
         //    dashboard but the caller can override (e.g. swap only the
         //    first path segment so you stay on /screens after a switch).
-        router.push(destinationPath || `/${tenant.slug}/dashboard`);
+        const destination =
+          (typeof destinationPath === 'function' ? destinationPath() : destinationPath) || `/${tenant.slug}/dashboard`;
+        if (options?.replace) router.replace(destination, { scroll: false });
+        else router.push(destination);
 
         return { ok: true };
       } catch (e: any) {
+        if (options?.isCurrent && !options.isCurrent()) return { ok: false, superseded: true };
         const msg = e?.message || 'Failed to switch.';
         setError(msg);
-        return { ok: false, error: msg };
+        return { ok: false, error: msg, ...(typeof e?.code === 'string' ? { code: e.code } : {}) };
       } finally {
         setSwitchingId(null);
       }

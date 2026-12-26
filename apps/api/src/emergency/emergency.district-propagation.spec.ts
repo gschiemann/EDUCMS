@@ -657,15 +657,22 @@ describe('District-wide emergency propagation (fan-out + manifest inheritance)',
   it('one school clearing itself does NOT cancel a district-wide lockdown', async () => {
     await emergency.triggerEmergency(lockdown(DISTRICT) as any, districtAdmin);
 
-    // A school admin hits all-clear for their own building.
-    await emergency.clearEmergency(
-      'o-district', { scopeType: 'tenant', scopeId: SCHOOL_A } as any, schoolAAdmin,
-    );
-    expect(tenants.get(SCHOOL_A)!.emergencyStatus).toBe('INACTIVE');
+    // A school admin hits all-clear for their own building. Until 2026-12-25
+    // this was answered "success" while the screens stayed locked down; it is
+    // refused now, and the school's row keeps the alert its screens show.
+    await expect(
+      emergency.clearEmergency(
+        'o-district', { scopeType: 'tenant', scopeId: SCHOOL_A } as any, schoolAAdmin,
+      ),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'ALERT_RAISED_ABOVE' } });
+    expect(tenants.get(SCHOOL_A)!.emergencyStatus).toBe('CRITICAL');
+    expect((await manifestFor('scr-a1')).isEmergency).toBe(true);
 
-    // The district incident is still live, so the school's screens stay
-    // locked down via inheritance. One building's admin does not get to
-    // cancel a district-wide incident.
+    // A row that went calm some other way changes nothing on the glass: the
+    // district incident is still live, so the screens stay locked down via
+    // inheritance. One building does not get to cancel a district incident.
+    Object.assign(tenants.get(SCHOOL_A)!, { emergencyStatus: 'INACTIVE', emergencyType: null });
+    invalidateTenantState(SCHOOL_A);
     const m = await manifestFor('scr-a1');
     expect(m.isEmergency).toBe(true);
     expect(m.emergencyInheritedFromTenantId).toBe(DISTRICT);
