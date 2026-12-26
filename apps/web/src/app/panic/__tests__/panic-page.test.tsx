@@ -1146,6 +1146,24 @@ describe('6d — the active alerts: ended, drawn as what they are, and named', (
       expect(screen.getByTestId('emergency-mode-switch')).toHaveAttribute('data-mode', 'drill');
     });
   });
+
+  it('a drill has the drill colour, a live alert the live one, and both together are live', async () => {
+    await open([{ ...OWN, isDrill: true }]);
+    expect(banner()).toHaveAttribute('data-drill', 'true');
+    expect(banner().style.background).toBe('rgba(99, 102, 241, 0.18)');
+    const item = () => screen.getByTestId('panic-alert-tenant:t1:ovr_own');
+    expect(item().style.background).toBe('rgba(99, 102, 241, 0.22)');
+    listed = [{ ...OWN, isDrill: true }, GYM];
+    await wait(5000);
+    expect(banner()).toHaveAttribute('data-drill', 'false');
+    expect(banner().style.background).toBe('rgba(239, 68, 68, 0.14)');
+    expect(item()).toHaveAttribute('data-drill', 'true');
+    expect(screen.getByTestId('panic-alert-ovr_gym')).toHaveAttribute('data-drill', 'false');
+    listed = [OWN];
+    await wait(5000);
+    expect(banner()).toHaveAttribute('data-drill', 'false');
+    expect(item().style.background).toBe('rgba(239, 68, 68, 0.18)');
+  });
 });
 
 describe('7 — short screens: the panic-phone row follows the buttons', () => {

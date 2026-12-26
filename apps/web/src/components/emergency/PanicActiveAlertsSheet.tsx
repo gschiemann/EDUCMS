@@ -283,9 +283,10 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
                   <li
                     key={keyOf(a)}
                     data-testid="panic-alert-raised-above"
+                    data-drill={a.isDrill === true ? 'true' : 'false'}
                     className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-white/10 bg-white/[0.03] flex items-center gap-3 text-left"
                   >
-                    <ShieldAlert className="w-5 h-5 shrink-0 text-red-300" aria-hidden />
+                    <ShieldAlert className={`w-5 h-5 shrink-0 ${a.isDrill ? 'text-indigo-300' : 'text-red-300'}`} aria-hidden />
                     <div className="flex-1 min-w-0 text-sm font-semibold">
                       {labelOf(a)}
                       <span className="block mt-0.5 font-normal text-white/75">
@@ -304,13 +305,14 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
                     onClick={() => { if (!sending) { stopHold(); setSelectedKey(keyOf(a)); setError(''); } }}
                     aria-pressed={on}
                     data-testid={`panic-alert-${keyOf(a)}`}
+                    data-drill={a.isDrill === true ? 'true' : 'false'}
                     className="w-full min-h-[56px] px-4 py-2 rounded-xl border flex items-center gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                     style={{
-                      background: on ? 'rgba(239,68,68,0.18)' : 'rgba(255,255,255,0.03)',
-                      borderColor: on ? 'rgba(248,113,113,0.85)' : 'rgba(255,255,255,0.10)',
+                      background: !on ? 'rgba(255,255,255,0.03)' : a.isDrill ? 'rgba(99,102,241,0.22)' : 'rgba(239,68,68,0.18)',
+                      borderColor: !on ? 'rgba(255,255,255,0.10)' : a.isDrill ? 'rgba(129,140,248,0.85)' : 'rgba(248,113,113,0.85)',
                     }}
                   >
-                    <ShieldAlert className="w-5 h-5 shrink-0 text-red-300" aria-hidden />
+                    <ShieldAlert className={`w-5 h-5 shrink-0 ${a.isDrill ? 'text-indigo-300' : 'text-red-300'}`} aria-hidden />
                     <span className="flex-1 min-w-0 text-sm font-semibold">{labelOf(a)}</span>
                     {endable.length > 1 && (
                       <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-white/70">

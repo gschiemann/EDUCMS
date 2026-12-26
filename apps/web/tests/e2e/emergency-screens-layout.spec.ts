@@ -278,6 +278,23 @@ test.describe('/panic', () => {
     });
   }
 
+  test('a drill is drawn as a drill, a live alert as live, and both together as live', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const world = await open(page, { alerts: [DRILL] });
+    const banner = page.getByTestId('panic-active-alerts');
+    await expect(banner).toHaveAttribute('data-drill', 'true');
+    await look(page, 'panic-drill-banner');
+    const drillColour = await banner.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await banner.click();
+    await expect(page.getByTestId('panic-alerts-sheet')).toBeVisible();
+    await look(page, 'panic-drill-sheet');
+    await page.keyboard.press('Escape');
+    world.alerts = [DRILL, tenantAlert({ alertId: 'ovr_2', scopeType: 'group', scopeId: 'g-gym', targetName: 'Gym', screenCount: 6 })];
+    await expect(banner).toHaveAttribute('data-drill', 'false', { timeout: 10_000 });
+    expect(await banner.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(drillColour);
+    await look(page, 'panic-live-and-drill-banner');
+  });
+
   for (const size of [{ width: 390, height: 844 }, SIZES[0]]) {
     test(`${size.width}x${size.height}: the list closes once the last alert ended, and the panel works at once`, async ({ page }) => {
       await page.setViewportSize(size);

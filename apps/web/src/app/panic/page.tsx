@@ -50,6 +50,7 @@ import {
   DEFAULT_EMERGENCY_MODE,
   takePracticeOpen,
   activeAlertLabel,
+  allAlertsAreDrills,
   allClearScopeOf,
   allScreensTarget,
   endableAlerts,
@@ -356,6 +357,9 @@ export default function MobilePanicPage() {
   // district's and a school's own), each is named by its location.
   const nameLocation = listsSeveralTenantAlerts(activeAlerts ?? []);
   const alertLabel = (a: ActiveAlert) => activeAlertLabel(t, alertTypeName(a.type), a, { nameLocation });
+
+  // The dashboard overlay's rule: indigo only when every alert on is a drill.
+  const onlyDrillsOn = allAlertsAreDrills(activeAlerts ?? []);
 
   // A11y audit (2026-05-25): update the live region so a screen reader
   // follows the trigger lifecycle.
@@ -1418,16 +1422,21 @@ export default function MobilePanicPage() {
             onClick={() => setAlertsSheetOpen(true)}
             disabled={phase === 'triggering'}
             data-testid="panic-active-alerts"
+            data-drill={onlyDrillsOn ? 'true' : 'false'}
             className="w-full min-h-[48px] px-3 rounded-2xl flex items-center gap-2 text-left border disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-            style={{ background: 'rgba(239,68,68,0.14)', borderColor: 'rgba(248,113,113,0.55)' }}
+            style={
+              onlyDrillsOn
+                ? { background: 'rgba(99,102,241,0.18)', borderColor: 'rgba(129,140,248,0.60)' }
+                : { background: 'rgba(239,68,68,0.14)', borderColor: 'rgba(248,113,113,0.55)' }
+            }
           >
-            <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-red-400 motion-safe:animate-pulse" aria-hidden />
+            <span className={`w-2.5 h-2.5 shrink-0 rounded-full ${onlyDrillsOn ? 'bg-indigo-400' : 'bg-red-400'} motion-safe:animate-pulse`} aria-hidden />
             <span className="flex-1 min-w-0 text-[13px] font-semibold text-white truncate">
               {activeAlerts.length === 1
                 ? alertLabel(activeAlerts[0])
                 : t('emergency.target.activeCount', { count: activeAlerts.length })}
             </span>
-            <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-red-100">
+            <span className={`shrink-0 text-[11px] font-bold uppercase tracking-wider ${onlyDrillsOn ? 'text-indigo-100' : 'text-red-100'}`}>
               {activeAlerts.length === 1 && endableAlerts(activeAlerts).length === 1
                 ? t('emergency.target.endAlert')
                 : t('emergency.target.viewAlerts')}
