@@ -73,7 +73,7 @@ function SaveHarness() {
   const { page } = useSettingsShell();
   if (!page?.save) return null;
   return (
-    <button type="button" data-testid="shell-save" onClick={() => page.save?.onSave?.()}>
+    <button type="button" data-testid="shell-save" onClick={() => { /* as SettingsSaveBar: a refused save is not an unhandled rejection */ void Promise.resolve(page.save?.onSave?.()).catch(() => {}); }}>
       {`dirty:${page.save.dirty} saving:${page.save.saving ? 'yes' : 'no'}`}
     </button>
   );

@@ -8,7 +8,7 @@
  */
 import Link from "next/link";
 import { useBusinessHydrated } from "@/hooks/use-customer-console";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AlertCircle, ArrowLeft, Loader2 } from "lucide-react";
 import { useAppStore } from "@/lib/store";
@@ -28,7 +28,15 @@ const INPUT =
 const LABEL =
   "block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1";
 
+/** "Create another" mounts a NEW form, so no field can keep the last customer's value. */
 export default function NewCustomerPage() {
+  const [round, setRound] = useState(0);
+  return (
+    <NewCustomerForm key={round} onAnother={() => setRound((n) => n + 1)} />
+  );
+}
+
+function NewCustomerForm({ onAnother }: { onAnother: () => void }) {
   const t = useTranslations("customerConsole");
   const tb = useTranslations("businessConsole");
   const user = useAppStore((s) => s.user);
@@ -57,6 +65,11 @@ export default function NewCustomerPage() {
   const [primary, setPrimary] = useState("#1d4ed8");
   const [accent, setAccent] = useState("#f59e0b");
   const [error, setError] = useState("");
+  // One customer per form: held from the first press until the invitation has
+  // been sent too. The ref stops a second press in the same moment, before the
+  // button has been drawn as switched off.
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [done, setDone] = useState<{
     id: string;
     name: string;
@@ -84,6 +97,7 @@ export default function NewCustomerPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlight.current) return;
     setError("");
     if (!name.trim()) return setError(t("create.nameRequired"));
     if (!/^\d+$/.test(seatLimit.trim()))
@@ -102,6 +116,8 @@ export default function NewCustomerPage() {
       }
     }
     setDelivery(null);
+    inFlight.current = true;
+    setBusy(true);
     try {
       const out = await create.mutateAsync({
         name: name.trim(),
@@ -152,6 +168,9 @@ export default function NewCustomerPage() {
           ? err.message
           : t("detail.genericError"),
       );
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
   };
 
@@ -202,13 +221,7 @@ export default function NewCustomerPage() {
               </Link>
               <button
                 type="button"
-                onClick={() => {
-                  setDone(null);
-                  setName("");
-                  setSlug("");
-                  setOwnerEmail("");
-                  setDelivery(null);
-                }}
+                onClick={onAnother}
                 className="inline-flex items-center min-h-10 px-4 rounded-lg border border-slate-300 bg-white text-sm font-semibold"
               >
                 {t("create.createAnother")}
@@ -456,10 +469,10 @@ export default function NewCustomerPage() {
             )}
             <button
               type="submit"
-              disabled={create.isPending}
+              disabled={busy}
               className="inline-flex items-center justify-center gap-2 min-h-11 px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-50"
             >
-              {create.isPending ? (
+              {busy ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden />{" "}
                   {t("create.creating")}

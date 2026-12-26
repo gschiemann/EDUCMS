@@ -37,7 +37,7 @@ function allowed(name: string, role: AppRole, method: string): boolean {
 describe('BugsController roles', () => {
   it('lists the routes this file is about', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, BugsController)).toEqual([JwtAuthGuard, RbacGuard]);
-    expect(ROUTES.sort()).toEqual(['approve', 'create', 'detail', 'iterate', 'list', 'manualAnalysis', 'reject']);
+    expect(ROUTES.sort()).toEqual(['approve', 'close', 'create', 'detail', 'iterate', 'list', 'manualAnalysis', 'reject', 'reopen']);
     for (const name of ROUTES) expect(Reflect.getMetadata(METHOD_METADATA, proto[name])).toBeDefined();
   });
 
@@ -66,6 +66,8 @@ describe('BugsController roles', () => {
       () => controller.detail(req, 'bug-1'),
       () => controller.approve(req, 'bug-1', {}),
       () => controller.reject(req, 'bug-1', { reason: 'x' }),
+      () => controller.close(req, 'bug-1', { note: 'x' }),
+      () => controller.reopen(req, 'bug-1'),
       () => controller.iterate(req, 'bug-1', { notes: 'x' }),
       () => controller.manualAnalysis(req, 'bug-1', { analysis: {} as any }),
     ];

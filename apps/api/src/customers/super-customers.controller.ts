@@ -44,6 +44,10 @@ export class SuperCustomersController {
   @Get('invoices')
   invoices(@Query() query: Record<string, unknown>) { return this.business!.listInvoices(query ?? {}); }
 
+  /** An invoice opened by its own address, without the customer in it. */
+  @Get('invoices/:invoiceId/document')
+  invoiceDocumentById(@Param('invoiceId', new ParseUUIDPipe()) invoiceId: string) { return this.business!.invoiceDocumentById(invoiceId); }
+
   @Post(':id/card-seats')
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   cardSeats(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() req: any) { return this.business!.cardSeats(id, body, req.user); }

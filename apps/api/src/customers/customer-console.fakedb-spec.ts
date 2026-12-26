@@ -53,6 +53,9 @@ function cmp(value: any, cond: any): boolean {
       case 'gt':
         if (!isDate(value) || value.getTime() <= (arg as Date).getTime()) return false;
         break;
+      case 'lt':
+        if (!(value instanceof Date) || value.getTime() >= (arg as Date).getTime()) return false;
+        break;
       default:
         return false;
     }
@@ -65,6 +68,8 @@ export function matches(row: Row, where: Row | undefined): boolean {
   for (const [k, cond] of Object.entries(where)) {
     if (k === 'OR') {
       if (!(cond as Row[]).some((c) => matches(row, c))) return false;
+    } else if (k === 'AND') {
+      if (!(cond as Row[]).every((c) => matches(row, c))) return false;
     } else if (k === 'NOT') {
       if (matches(row, cond)) return false;
     } else if (!cmp(row[k], cond)) return false;
@@ -170,8 +175,9 @@ export class FakeDb {
         count: async ({ where }: any) => s().screens.filter((r) => matches(r, where)).length,
       },
       customerInvoice: {
+        count: async ({ where }: any = {}) => s().invoices.filter((r) => matches(r, where)).length,
         findMany: async ({ where }: any = {}) =>
-          s().invoices.filter((r) => matches(r, where)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map((r) => ({ ...r })),
+          s().invoices.filter((r) => matches(r, where)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map((r) => ({ ...r, tenant: s().tenants.find((t) => t.id === r.tenantId) })),
         findFirst: async ({ where }: any) => {
           const r = s().invoices.find((x) => matches(x, where));
           return r ? { ...r } : null;

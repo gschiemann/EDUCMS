@@ -9,6 +9,8 @@
  *   GET   /api/v1/bugs/:id                   (SUPER_ADMIN: detail)
  *   POST  /api/v1/bugs/:id/approve           (SUPER_ADMIN: open PR, mark APPROVED)
  *   POST  /api/v1/bugs/:id/reject            (SUPER_ADMIN: REJECTED or DUPLICATE)
+ *   POST  /api/v1/bugs/:id/close             (SUPER_ADMIN: fixed, with a note; no analysis needed)
+ *   POST  /api/v1/bugs/:id/reopen            (SUPER_ADMIN: a closed report goes back in the queue)
  *   POST  /api/v1/bugs/:id/iterate           (SUPER_ADMIN: re-run AI with notes)
  *   POST  /api/v1/bugs/:id/manual-analysis   (SUPER_ADMIN: write an analysis back)
  *
@@ -54,6 +56,7 @@ import type {
   BugListItem,
   BugServerContext,
   BugStatus,
+  CloseBugRequest,
   CreateBugResponse,
   IterateBugRequest,
   RejectBugRequest,
@@ -62,13 +65,16 @@ import {
   BUG_CAPTURED_CONTEXT_MAX_BYTES,
   BUG_SCREENSHOT_MAX_BYTES,
   BUG_SUBMIT_RATE_LIMIT_PER_USER_PER_HOUR,
+  BUG_TERMINAL_STATUSES,
 } from '@cms/api-types';
 import { AppRole } from '@cms/database';
+import type { Bug, Prisma } from '@cms/database';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
+import { SYSTEM_TENANT_ID, ensureSystemTenant } from '../security/system-tenant';
 import { replaceBlocks, replaceTags } from '../common/html-scan';
 import { PrismaService } from '../prisma/prisma.service';
 import { BugAnalyzerService } from './bug-analyzer.service';
@@ -108,6 +114,8 @@ const RejectBugSchema = z
     duplicateOfBugId: z.string().min(1).max(128).optional(),
   })
   .passthrough();
+
+const CloseBugSchema = z.object({ note: z.string().trim().min(1).max(5_000) });
 
 const IterateBugSchema = z
   .object({
@@ -686,6 +694,64 @@ export class BugsController {
     return this.withSignedScreenshot(this.toDetail(updated));
   }
 
+  // ─── POST /api/v1/bugs/:id/close + /reopen ──────────────────
+  //
+  // 2026-12-25: a report could only leave the queue through an AI analysis.
+  // Staff close one as fixed with a note. SHIPPED is the status the close-out
+  // script uses too; a row closed here has no fixCommitSha. Mails nobody:
+  // "it's fixed, refresh" goes out only from scripts/auto-close-bug.ts.
+
+  @Post(':id/close')
+  @RequireRoles(AppRole.SUPER_ADMIN)
+  async close(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(CloseBugSchema)) body: CloseBugRequest,
+  ): Promise<BugDetail> {
+    const bug = await this.loadBugWithRbac(req, id);
+    if ((BUG_TERMINAL_STATUSES as readonly string[]).includes(bug.status)) {
+      throw new HttpException(
+        { message: `Bug is already closed (status '${bug.status}').`, code: 'BUG_CLOSED' },
+        HttpStatus.CONFLICT,
+      );
+    }
+    // The note itself stays off the customer's activity log, like a rejection's reason.
+    const updated = await this.decide(
+      req,
+      bug,
+      { status: 'SHIPPED', shippedAt: new Date(), rejectedReason: body.note },
+      'BUG_CLOSED_FIXED',
+      { noteChars: body.note.length },
+    );
+    return this.withSignedScreenshot(this.toDetail(updated));
+  }
+
+  @Post(':id/reopen')
+  @RequireRoles(AppRole.SUPER_ADMIN)
+  async reopen(@Request() req: any, @Param('id') id: string): Promise<BugDetail> {
+    const bug = await this.loadBugWithRbac(req, id);
+    if (!(BUG_TERMINAL_STATUSES as readonly string[]).includes(bug.status)) {
+      throw new HttpException(
+        { message: `Bug is already open (status '${bug.status}').`, code: 'BUG_NOT_CLOSED' },
+        HttpStatus.CONFLICT,
+      );
+    }
+    const analysis = bug.aiAnalysis as { error?: string } | null;
+    const updated = await this.decide(
+      req,
+      bug,
+      {
+        status: analysis && !analysis.error ? 'PROPOSED' : 'NEW',
+        shippedAt: null,
+        // Closed before the analysis came back: say so, or the page waits for one for ever.
+        ...(analysis ? {} : { aiAnalysis: { kind: 'none', error: 'This report was closed before an analysis was made.' } }),
+      },
+      'BUG_REOPENED',
+      {},
+    );
+    return this.withSignedScreenshot(this.toDetail(updated));
+  }
+
   // ─── POST /api/v1/bugs/:id/iterate ──────────────────────────
 
   @Post(':id/iterate')
@@ -940,13 +1006,63 @@ export class BugsController {
   }
 
   /**
+   * A staff decision on a report and its audit row: both are written, or
+   * neither. A report that belongs to no organisation is recorded under the
+   * platform's own record, so no decision goes unrecorded. If the report
+   * changed after it was read, nothing is written and the answer is 409.
+   */
+  private async decide(
+    req: any,
+    bug: Pick<Bug, 'id' | 'tenantId' | 'status'>,
+    data: Prisma.BugUpdateInput,
+    action: 'BUG_CLOSED_FIXED' | 'BUG_REOPENED',
+    details: Record<string, unknown>,
+  ) {
+    const adminUserId: string | null = req.user?.id ?? null;
+    try {
+      return await this.prisma.client.$transaction(async (tx) => {
+        const updated = await tx.bug.update({
+          where: { id: bug.id, tenantId: bug.tenantId, status: bug.status },
+          data,
+        });
+        if (!bug.tenantId) await ensureSystemTenant(tx);
+        await tx.auditLog.create({
+          data: {
+            action,
+            targetType: 'bug',
+            targetId: bug.id,
+            tenantId: bug.tenantId ?? SYSTEM_TENANT_ID,
+            userId: adminUserId,
+            details: JSON.stringify({ adminUserId, previousStatus: bug.status, ...details }),
+          },
+        });
+        return updated;
+      });
+    } catch (e: any) {
+      if (e?.code === 'P2025') {
+        throw new HttpException(
+          { message: 'This report was changed in the meantime. Reload it and try again.', code: 'BUG_CHANGED' },
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw e;
+    }
+  }
+
+  /**
    * Write a tenant-scoped AuditLog row. Skipped (with a debug log) when
    * tenantId is null — AuditLog.tenantId is a non-null FK and we'd
    * rather drop a row than fabricate a fake tenant.
    */
   private async writeAuditLog(
     tenantId: string | null,
-    action: 'BUG_APPROVED' | 'BUG_REJECTED' | 'BUG_AI_RE_ANALYZED' | 'BUG_ANALYZED',
+    action:
+      | 'BUG_APPROVED'
+      | 'BUG_REJECTED'
+      | 'BUG_CLOSED_FIXED'
+      | 'BUG_REOPENED'
+      | 'BUG_AI_RE_ANALYZED'
+      | 'BUG_ANALYZED',
     bugId: string,
     details: Record<string, unknown>,
   ): Promise<void> {

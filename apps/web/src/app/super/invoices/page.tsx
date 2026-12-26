@@ -248,7 +248,10 @@ function InvoiceRow({
         <p
           className={`mt-1 text-xs ${invoice.overdue ? "font-semibold text-amber-700" : "text-slate-500"}`}
         >
-          {tc(`detail.invoiceStatus.${invoice.status}`)} · {tc("detail.due")}{" "}
+          {invoice.overdue && invoice.status === "SENT"
+            ? tc("detail.overdue")
+            : tc(`detail.invoiceStatus.${invoice.status}`)}{" "}
+          · {tc("detail.due")}{" "}
           {formatDate(invoice.dueAt, locale)}
         </p>
       </div>

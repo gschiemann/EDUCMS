@@ -41,7 +41,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { ArrowLeft, ChevronRight, Search, Loader2, UserRound, CircleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Search, Loader2, UserRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/store/ui-store';
 import { registerBugReportSlot } from '@/components/bug-reporter/report-slot';
@@ -63,7 +63,8 @@ import {
 import { SettingsIndex } from './SettingsIndex';
 import { SettingsCommandPalette } from './SettingsCommandPalette';
 import { Button, SelectInput, SettingsKitScope } from './kit';
-import { isDirty, useSettingsShell } from './SettingsShellContext';
+import { SettingsLeavePrompt, SettingsSaveBar, saveBarShown } from './SettingsSaveBar';
+import { useSettingsShell } from './SettingsShellContext';
 // Bundle, not behaviour: every Settings page draws with the primitives. While
 // the shell (the layout's chunk) imports them they are shipped once; without
 // this line each page's chunk carries its own copy — measured on a production
@@ -107,7 +108,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   const role = useUIStore((s) => s.user?.role as string | undefined);
   const isMobile = useIsMobile();
   const { vertical } = useTenantCopy();
-  const { page, navigate, dirtyPrompt, resolveDirtyPrompt, save, saveFailed, saveAll, discardAll, paletteOpen, setPaletteOpen } = useSettingsShell();
+  const { page, navigate, save, saveFailed, paletteOpen, setPaletteOpen } = useSettingsShell();
   const searchButtonRef = useRef<HTMLButtonElement>(null);
 
   const isHome = isHomePath(pathname);
@@ -128,12 +129,6 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   const title = isHome
     ? t('settings.shell.overview')
     : route ? t(titleKey(route, vertical)) : page?.title ?? t('nav.settings');
-  const dirty = isDirty(save);
-  const saving = !!save?.saving;
-  const saveLabel = save && typeof save.dirty === 'number' && save.dirty > 0
-    ? t('settings.shell.saveCount', { count: save.dirty })
-    : t('settings.shell.save');
-
   // ⌘K / Ctrl+K opens search anywhere in Settings.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -177,47 +172,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
   }
 
   const home = settingsHomeHref(schoolId);
-  const showBar = !!save && (dirty || saving || saveFailed);
-
-  // A page's onSave may REJECT on purpose (the leave-page prompt needs the
-  // rejection to stay put); the page renders its own message next to the
-  // field and the bar says the save did not go through. Swallow here so a
-  // failed save is not an unhandled promise rejection.
-  const onSaveClick = () => { void saveAll().catch(() => {}); };
-
-  const saveBar = showBar ? (
-    <div
-      role="region"
-      aria-label={t('settings.shell.saveBarLabel')}
-      data-testid="settings-save-bar"
-      data-state={saveFailed ? 'failed' : saving ? 'saving' : 'dirty'}
-      className={cn(
-        'z-[100] bg-white border-slate-200 flex items-center gap-3',
-        isMobile
-          ? 'fixed left-0 right-0 bottom-0 border-t px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+12px)] flex-wrap justify-end'
-          : 'sticky bottom-4 mt-5 rounded-[14px] border px-4 py-3 shadow-[0_10px_30px_rgba(15,23,42,.14)]',
-      )}
-    >
-      <p
-        // The failure is announced; the plain count is not (it changes on every keystroke).
-        role={saveFailed ? 'alert' : undefined}
-        data-testid={saveFailed ? 'settings-save-error' : 'settings-save-status'}
-        className={cn(
-          'min-w-0 flex-1 basis-[180px] text-[13px] leading-[18px] inline-flex items-start gap-1.5',
-          saveFailed ? 'font-medium text-red-700' : 'text-slate-600',
-        )}
-      >
-        {saveFailed && <CircleAlert className="w-4 h-4 mt-px shrink-0" aria-hidden />}
-        <span>{saveFailed ? t('settings.shell.saveFailedBar') : t('settings.shell.unsaved')}</span>
-      </p>
-      <Button onClick={discardAll} disabled={saving || !dirty} data-testid="settings-discard">
-        {t('settings.shell.discard')}
-      </Button>
-      <Button variant="primary" onClick={onSaveClick} loading={saving} disabled={!dirty} data-testid="settings-save">
-        {saving ? t('settings.common.saving') : saveFailed ? t('settings.shell.saveRetry') : saveLabel}
-      </Button>
-    </div>
-  ) : null;
+  const showBar = saveBarShown(save, saveFailed);
 
   const searchButton = (
     <button
@@ -395,32 +350,13 @@ export function SettingsShell({ children }: { children: ReactNode }) {
             {pageEnd}
           </section>
 
-          {saveBar}
+          <SettingsSaveBar />
         </div>
       </div>
 
       {reportSlot}
 
-      {/* Leave-page prompt */}
-      {dirtyPrompt && (
-        <div className="fixed top-0 right-0 bottom-0 left-0 z-[130] grid place-items-center px-4 bg-slate-900/40">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="sv-dirty-title" aria-describedby="sv-dirty-body" className="w-full max-w-[420px] rounded-[14px] bg-white border border-slate-200 shadow-2xl p-5">
-            <h2 id="sv-dirty-title" className="text-[15px] font-medium text-slate-900">{t('settings.shell.dirtyTitle')}</h2>
-            <p id="sv-dirty-body" className="mt-1.5 text-[13px] text-slate-600">{t('settings.shell.dirtyBody')}</p>
-            <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <Button autoFocus onClick={() => resolveDirtyPrompt('stay')}>
-                {t('settings.shell.dirtyStay')}
-              </Button>
-              <Button variant="danger" onClick={() => resolveDirtyPrompt('discard')}>
-                {t('settings.shell.dirtyDiscard')}
-              </Button>
-              <Button variant="primary" onClick={() => resolveDirtyPrompt('save')}>
-                {t('settings.shell.dirtySave')}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <SettingsLeavePrompt />
 
       {palette}
     </SettingsKitScope>
