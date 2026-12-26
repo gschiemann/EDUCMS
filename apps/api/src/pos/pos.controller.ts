@@ -7,11 +7,13 @@
  *   DELETE /api/v1/pos/connections/:id        — disconnect
  *   POST   /api/v1/pos/connections/:id/sync   — trigger manual sync
  *   GET    /api/v1/pos/items                  — synced menu items
+ *   GET    /api/v1/pos/menu                   — the menu as a screen shows it (builder preview)
  *
  * Sprint 8d (2026-05-03). Locked to ADMIN+ for write ops.
  */
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Request, UseGuards } from '@nestjs/common';
 import { PosService } from './pos.service';
+import { wantsUnavailable } from './menu-feed';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
@@ -89,6 +91,21 @@ export class PosController {
     @Query('providerId') providerId?: string,
   ) {
     return this.svc.listMenuItems(req.user.tenantId, { connectionId, category, locationId, providerId });
+  }
+
+  // The builder's preview of a live menu: what a screen of this tenant shows.
+  @Get('menu')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN, AppRole.CONTRIBUTOR, AppRole.RESTRICTED_VIEWER)
+  async previewMenu(
+    @Request() req: any,
+    @Query('connectionId') connectionId?: string,
+    @Query('category') category?: string,
+    @Query('providerId') providerId?: string,
+    @Query('includeUnavailable') includeUnavailable?: string,
+  ) {
+    return this.svc.previewMenu(req.user.tenantId, {
+      connectionId, category, providerId, includeUnavailable: wantsUnavailable(includeUnavailable),
+    });
   }
 
   // Sprint 8d follow-up (2026-05-03) — distinct categories + item counts

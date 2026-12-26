@@ -23,6 +23,10 @@ const apiFetch = jest.fn(async (path: string, init?: any) => {
 jest.mock('@/lib/api-client', () => ({ apiFetch: (path: string, init?: any) => apiFetch(path, init) }));
 jest.mock('next/navigation', () => ({ useParams: () => ({ schoolId: 'taco' }), usePathname: () => '/taco/dashboard' }));
 
+import { __setTestLocale } from '../../../../test-mocks/next-intl';
+import en from '@/i18n/messages/en.json';
+import es from '@/i18n/messages/es.json';
+import zh from '@/i18n/messages/zh.json';
 import { TrialStatusBar } from '../TrialStatusBar';
 import { SeatLimitNotice } from '../SeatLimitNotice';
 import { BillingStatusCard } from '../BillingStatusCard';
@@ -54,7 +58,7 @@ beforeEach(() => {
   hrefSetter.mockReset();
   try { window.localStorage.clear(); } catch { /* */ }
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); __setTestLocale('en'); });
 
 describe('TrialStatusBar', () => {
   it('trial: "12 days left · Add payment" → sheet with Annual pre-selected, the saving, trial days kept → Stripe', async () => {
@@ -231,6 +235,44 @@ describe('SeatLimitNotice (pairing dialog)', () => {
     expect(await screen.findByText('Your free trial has ended')).toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('seat-add-payment'));
     expect(await screen.findByTestId('add-payment-dialog')).toBeInTheDocument();
+  });
+
+  describe('a refusal only a person can settle', () => {
+    const show = (code: string, body?: object) =>
+      renderWithClient(<SeatLimitNotice error={{ code, body }} onRetry={jest.fn()} />).container;
+
+    beforeEach(() => { summary = { ...base, billingReady: false, canCheckout: false, state: 'none' }; });
+
+    it('an ended plan: the date in words, what keeps working, who to write to', () => {
+      const box = show('LICENSE_EXPIRED', { tier: 'ANNUAL', expiresAt: '2026-12-24T00:00:00.000Z' });
+      expect(box).toHaveTextContent('Your plan ended on December 24, 2026.');
+      expect(box).toHaveTextContent('Screens you already added keep playing, and emergency alerts keep working.');
+      expect(screen.getByRole('link', { name: 'support@venue-os.app' })).toHaveAttribute('href', 'mailto:support@venue-os.app');
+    });
+
+    it('a full plan with no one-tap fix, organization-wide or for one location', () => {
+      expect(show('LICENSE_EXHAUSTED', { tier: 'ANNUAL', seatLimit: 5, seatsUsed: 5 })).toHaveTextContent('Your plan covers 5 screens, and all of them are in use or set aside.');
+      expect(show('CUSTOMER_POOL_EXHAUSTED', { seatLimit: 8 })).toHaveTextContent('Your plan covers 8 screens');
+      expect(show('LOCATION_ALLOCATION_EXHAUSTED')).toHaveTextContent('ask your organization’s administrator to set aside more screens');
+    });
+
+    it('a customer who can pay by card is sent to Plan & billing for a full plan', async () => {
+      summary = { ...base, state: 'active', cardOnFile: true, canCheckout: false };
+      show('LICENSE_EXHAUSTED', { seatLimit: 5 });
+      expect(await screen.findByText(/change your plan on the Plan & billing page/)).toBeInTheDocument();
+    });
+
+    it('every refusal is in the person’s language, without license jargon', () => {
+      for (const [locale, messages] of [['en', en], ['es', es], ['zh', zh]] as const) {
+        __setTestLocale(locale, messages as never);
+        for (const code of ['LICENSE_EXPIRED', 'LICENSE_INACTIVE', 'ORG_SUSPENDED', 'LICENSE_EXHAUSTED', 'CUSTOMER_POOL_EXHAUSTED', 'LOCATION_ALLOCATION_EXHAUSTED']) {
+          const box = show(code, { tier: 'ANNUAL', status: 'PAST_DUE', seatLimit: 5, expiresAt: '2026-12-24T00:00:00.000Z' });
+          expect(box.textContent).not.toMatch(/ANNUAL|claim|licen[sc]|corporate|renew|billingTrial\.|\{/i);
+          expect(box.textContent!.length).toBeGreaterThan(20);
+          cleanup();
+        }
+      }
+    });
   });
 
   it('any other pairing error is left to the caller', () => {

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api-client';
-import { fetchDeviceMenu, MENU_NO_SOURCE_RETRY_MS, MENU_POLL_INTERVAL_MS } from './device-menu';
+import { fetchDeviceMenu, isNoMenuSourceAnswer, MENU_NO_SOURCE_RETRY_MS, MENU_POLL_INTERVAL_MS } from './device-menu';
 
 /**
  * PosMenuItem — the lowest-common-denominator shape every menu / drink
@@ -40,8 +40,8 @@ export interface PosMenuItem {
  *   • Real player (device token + screenId resolvable) → the device-authed
  *     GET /screens/:id/menu, which the server resolves to THIS screen's
  *     location (per-location prices + auto-86 applied server-side).
- *   • Dashboard preview (user session, no device token) → the legacy
- *     /pos/items so editing + preview stay unchanged.
+ *   • Dashboard preview (user session, no device token) → /pos/menu, which
+ *     the server resolves with the same code, so the preview shows the wall.
  *
  * Re-renders on a poll (every MENU_POLL_INTERVAL_MS) so a price edit or
  * an 86 reaches the wall without a manual refresh. On any error it KEEPS
@@ -50,7 +50,9 @@ export interface PosMenuItem {
  *
  * A screen with no menu source behind it (no point-of-sale connection) asks
  * again after MENU_NO_SOURCE_RETRY_MS; an answer from a source puts it back on
- * the normal interval.
+ * the normal interval, a failure does not. "No source" is returned as null, the
+ * same as "nothing loaded": the caller shows the items the operator typed. An
+ * EMPTY list from a configured source stays an empty list.
  */
 export function usePosMenuItems(
   enabled: boolean,
@@ -70,6 +72,8 @@ export function usePosMenuItems(
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let controller: AbortController | null = null;
+    // Was the last real answer "no source"? A failure keeps that pace.
+    let waitingForSource = false;
 
     const tick = async () => {
       controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -84,11 +88,18 @@ export function usePosMenuItems(
       if (cancelled) return;
       // A 404 after a menu has loaded is an interruption, not "no source".
       if (!Array.isArray(next) && hasLoadedRef.current) noSource = false;
+      if (noSource) waitingForSource = true;
+      else if (Array.isArray(next)) waitingForSource = false;
       // 2026-09-11 — an EMPTY result is data, a NULL is a failure. This used
       // to gate on `next.length > 0`, so a category whose every item had been
       // removed or sold out looked exactly like a dropped connection and the
       // board kept showing the old items, with their prices, indefinitely.
-      if (Array.isArray(next)) {
+      if (isNoMenuSourceAnswer(next)) {
+        // The API answered that no source is configured. That is "no live
+        // menu", not an empty one: hand the board back to its typed items.
+        hasLoadedRef.current = false;
+        setItems(null);
+      } else if (Array.isArray(next)) {
         // Success — including an empty menu, which must CLEAR the old list.
         hasLoadedRef.current = true;
         setItems(next as PosMenuItem[]);
@@ -99,7 +110,7 @@ export function usePosMenuItems(
         setItems(null);
       }
       if (!cancelled) {
-        timer = setTimeout(tick, noSource ? MENU_NO_SOURCE_RETRY_MS : MENU_POLL_INTERVAL_MS);
+        timer = setTimeout(tick, waitingForSource ? MENU_NO_SOURCE_RETRY_MS : MENU_POLL_INTERVAL_MS);
       }
     };
 

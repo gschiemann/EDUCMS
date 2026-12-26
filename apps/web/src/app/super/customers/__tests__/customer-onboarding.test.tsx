@@ -43,7 +43,7 @@ it('preserves created customer and copyable link when email delivery fails', asy
   mount();
   fireEvent.click(screen.getByRole('button', { name: 'Create customer' }));
   await screen.findByTestId('customer-created');
-  expect(screen.getByText('Customer created. The invitation email could not be delivered; share the setup link below.')).toBeInTheDocument();
+  expect(screen.getByText('Customer created. The invitation email could not be delivered; share the set-up link below.')).toBeInTheDocument();
   expect(screen.getByDisplayValue('https://example.invalid/claim-account/created')).toBeInTheDocument();
   expect(calls.filter(c => c.path === '/super/customers')).toHaveLength(1);
 });

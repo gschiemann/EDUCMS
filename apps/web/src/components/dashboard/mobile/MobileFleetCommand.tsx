@@ -12,6 +12,7 @@ import {
   worstLine, locationTone, worstPath,
   type ExceptionRow, type LocationRow, type AssurancePill,
 } from '@/components/dashboard/district/fleetCommand';
+import { countPlaces } from '@/components/dashboard/district/districtRollup';
 import { useFleetText } from '@/components/dashboard/district/fleetText';
 import { cn } from '@/lib/utils';
 import { useDeployedBundle } from '@/hooks/use-deployed-bundle';
@@ -109,7 +110,10 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
 
   const exceptions = fc.inboxAll;
   const top = exceptions[0] ?? null;
-  const healthyLocations = fc.locations.filter((l) => locationTone(l) === 'ok');
+  // The organization's own row is not one of its locations.
+  const healthyCount = countPlaces(fc.locations.filter((l) => locationTone(l) === 'ok'));
+  // Its screens do count for alerts, so then the total is locations, not schools.
+  const ownRowGraded = fc.locations.some((l) => l.isSelf && l.hasScreens && l.readiness !== 'DISABLED');
   const troubled = fc.locations.filter((l) => locationTone(l) !== 'ok');
 
   return (
@@ -160,7 +164,7 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
           label={assuranceLabel('emergencyReady', t)}
           pill={fc.assurance.emergencyReady}
           Icon={ShieldCheck}
-          unit={nounMany}
+          unit={ownRowGraded ? t('place.many') : nounMany}
         />
       </div>
 
@@ -172,9 +176,9 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
           {troubled.map((loc) => (
             <LocationCard key={loc.tenantId} row={loc} exceptions={exceptions} />
           ))}
-          {healthyLocations.length > 0 && (
+          {healthyCount > 0 && (
             <p className="px-1 text-[12px] font-semibold text-slate-500" data-testid="healthy-collapsed">
-              {t('phone.nothingWrong', { count: healthyLocations.length })}
+              {t('phone.nothingWrong', { count: healthyCount })}
             </p>
           )}
         </section>

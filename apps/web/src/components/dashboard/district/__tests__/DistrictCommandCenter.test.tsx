@@ -113,9 +113,17 @@ describe('DistrictCommandCenter — THE MORNING WALKTHROUGH', () => {
   it('leads with the school that CANNOT run a lockdown, naming it', () => {
     setup();
     expect(rtl.getByText('1 school can’t run a lockdown')).toBeInTheDocument();
-    expect(
-      rtl.getByText(/Alerts can’t reach School C’s screens right now/),
-    ).toBeInTheDocument();
+    expect(rtl.getByText(/Alert messages are ready, but a screen has to be online/)).toBeInTheDocument();
+    expect(rtl.queryByText(/VenueOS problem/)).toBeNull();
+  });
+
+  it('blames VenueOS only when VenueOS cannot send', () => {
+    render(
+      <DistrictCommandCenter fleet={fleet} approvals={noApprovals}
+        readiness={{ ...readiness, delivery: { ...readiness.delivery, status: 'missing' } }} />,
+    );
+    expect(rtl.getByText(/Alerts can’t reach School C’s screens right now/)).toBeInTheDocument();
+    expect(rtl.getByText('Alerts can’t send')).toBeInTheDocument();
   });
 
   it('reports the two offline screens and says they are all at School B', () => {
@@ -165,7 +173,7 @@ describe('DistrictCommandCenter — THE MORNING WALKTHROUGH', () => {
     expect(switchToTenant).toHaveBeenCalledWith({ id: 'school-b', slug: 'school-b' }, '/school-b/screens');
 
     const rowC = rtl.getAllByRole('listitem')[0];
-    expect(within(rowC).getByText('Alerts can’t send')).toBeInTheDocument();
+    expect(within(rowC).getByText('Offline at last check')).toBeInTheDocument();
     expect(within(rowC).getByRole('button', { name: 'School C: Open alerts' })).toBeInTheDocument();
   });
 
@@ -187,7 +195,7 @@ describe('DistrictCommandCenter — the calm morning', () => {
 
   it('collapses to ONE line when every counter is zero', () => {
     render(<DistrictCommandCenter fleet={fleet} readiness={readiness} approvals={noApprovals} />);
-    expect(rtl.getByText('All 4 schools are healthy — nothing needs you right now.')).toBeInTheDocument();
+    expect(rtl.getByText('All 3 schools are healthy — nothing needs you right now.')).toBeInTheDocument();
     expect(rtl.queryByText('Needs action')).toBeNull();
   });
 

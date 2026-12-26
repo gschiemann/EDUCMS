@@ -44,9 +44,11 @@ import { useTenantSwitch } from '@/hooks/use-tenant-switch';
 import { VERTICAL_LABELS, VERTICAL_EMERGENCY_TYPES, normalizeVertical } from '@cms/api-types';
 import type { FleetResponse, DistrictReadinessResponse, DistrictPendingApprovals } from '@/hooks/use-api';
 import {
-  buildDistrictRollup, filterScorecards,
+  buildDistrictRollup, countPlaces, filterScorecards,
   type SchoolScorecard,
 } from './districtRollup';
+import { alertBlockOf, type AlertBlock } from './fleetCommand';
+import { useFleetText } from './fleetText';
 
 /** Which needs-action dimension the list below is currently filtered to.
  *  `noLockdown` and `alertGaps` are kept SEPARATE (not one 'emergency' key)
@@ -86,6 +88,7 @@ export function DistrictCommandCenter({
   districtName?: string | null;
 }) {
   const { switchToTenant, switchingId } = useTenantSwitch();
+  const { t } = useFleetText();
   const [focus, setFocus] = useState<Focus>(null);
   const [q, setQ] = useState('');
   const [showHealthy, setShowHealthy] = useState(false);
@@ -104,6 +107,8 @@ export function DistrictCommandCenter({
 
   const { needsAction: na, coverage } = rollup;
   const schoolCount = rollup.schools.length;
+  /** What the page says: the locations below the organization. */
+  const placeCount = countPlaces(rollup.schools);
 
   // Vertical-aware nouns + anchor verb (2026-08-30 — operator: a GYM
   // district read "schools can't run a lockdown"). The root tenant's
@@ -141,9 +146,12 @@ export function DistrictCommandCenter({
       headline: `${hit.length} ${n(hit.length)} can’t ${anchorVerb}`,
       // 2026-10-26 — standard wording: every alert type now has a standard
       // message when a school has no content of its own, so content can no
-      // longer make a school NOT_CONFIGURED. Only a broken delivery chain
-      // (database / message signer — a platform fault) still does.
-      detail: hit.length === 1
+      // longer make a school NOT_CONFIGURED. A broken delivery chain
+      // (database / message signer — a platform fault) does, and so does
+      // having no screen online.
+      detail: alertBlockOf('NOT_CONFIGURED', readiness?.delivery?.status) === 'offline'
+        ? t('row.noScreenOnlineDetail')
+        : hit.length === 1
         ? `Alerts can’t reach ${hit[0].name}’s screens right now. This is a VenueOS problem, not your setup — contact support.`
         : 'Alerts can’t reach these screens right now. This is a VenueOS problem, not your setup — contact support.',
       schools: hit, path: 'settings/emergency',
@@ -234,7 +242,7 @@ export function DistrictCommandCenter({
           {districtName || fleet.root?.name || 'District'} — every {nounOne}, one view
         </h2>
         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 ml-auto">
-          {schoolCount} {n(schoolCount)} · {fleet.stats.total} screens
+          {placeCount} {n(placeCount)} · {fleet.stats.total} screens
         </span>
       </div>
 
@@ -246,7 +254,7 @@ export function DistrictCommandCenter({
             <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3.5">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden />
               <p className="text-sm font-bold text-emerald-900">
-                All {schoolCount} {n(schoolCount)} {schoolCount === 1 ? 'is' : 'are'} healthy — nothing needs you right now.
+                All {placeCount} {n(placeCount)} {placeCount === 1 ? 'is' : 'are'} healthy — nothing needs you right now.
               </p>
             </div>
           ) : (
@@ -354,11 +362,13 @@ export function DistrictCommandCenter({
           <div className={schoolCount > 12 ? 'max-h-[560px] overflow-y-auto' : ''}>
             <ul className="divide-y divide-slate-50">
               {attention.map((s) => (
-                <SchoolRow key={s.tenantId} school={s} switchingId={switchingId} onEnter={enter} />
+                <SchoolRow key={s.tenantId} school={s} switchingId={switchingId} onEnter={enter}
+                  alertBlock={alertBlockOf(s.readiness, readiness?.delivery?.status)} />
               ))}
               {!collapseHealthy &&
                 healthy.map((s) => (
-                  <SchoolRow key={s.tenantId} school={s} switchingId={switchingId} onEnter={enter} />
+                  <SchoolRow key={s.tenantId} school={s} switchingId={switchingId} onEnter={enter}
+                  alertBlock={alertBlockOf(s.readiness, readiness?.delivery?.status)} />
                 ))}
             </ul>
             {collapseHealthy && (
@@ -369,7 +379,7 @@ export function DistrictCommandCenter({
               >
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden />
                 <span className="text-[13px] font-semibold text-emerald-900">
-                  {healthy.length} other {nounMany} are healthy
+                  {countPlaces(healthy)} other {countPlaces(healthy) === 1 ? `${nounOne} is` : `${nounMany} are`} healthy
                 </span>
                 <ChevronDown className="w-4 h-4 text-emerald-600 ml-auto" aria-hidden />
               </button>
@@ -388,12 +398,14 @@ export function DistrictCommandCenter({
  * school's worst problem is fixed, not on a generic dashboard.
  */
 function SchoolRow({
-  school: s, switchingId, onEnter,
+  school: s, switchingId, onEnter, alertBlock,
 }: {
+  alertBlock: AlertBlock | null;
   school: SchoolScorecard;
   switchingId: string | null;
   onEnter: (s: SchoolScorecard, path: string) => void;
 }) {
+  const { t } = useFleetText();
   const dest = destinationFor(s);
   const switching = switchingId === s.tenantId;
   const dot =
@@ -441,7 +453,7 @@ function SchoolRow({
               {s.notPainting} not painting
             </Chip>
           )}
-          {s.readiness === 'NOT_CONFIGURED' && <Chip tone="rose" Icon={ShieldAlert}>Alerts can’t send</Chip>}
+          {s.readiness === 'NOT_CONFIGURED' && <Chip tone="rose" Icon={ShieldAlert}>{t(alertBlock === 'delivery' ? 'alertBlock.delivery' : 'alertBlock.offline')}</Chip>}
           {s.readiness === 'NEEDS_ATTENTION' && (
             <Chip tone="amber" Icon={Siren}>
               Screens may miss alerts

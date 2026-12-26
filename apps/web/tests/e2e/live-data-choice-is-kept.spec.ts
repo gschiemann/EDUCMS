@@ -341,7 +341,7 @@ async function bootScreen(page: Page, zones: Zone[], kind: 'template' | 'slide')
   });
   await page.route('**/api/v1/auth/csrf', (route) => ok(route, { token: 'e2e-csrf' }));
   await page.route(`**/api/v1/screens/${FAKE_SCREEN_ID}/menu*`, (route) => { seen.menu += 1; return ok(route, []); });
-  await page.route('**/api/v1/pos/items*', (route) => { seen.menu += 1; return ok(route, []); });
+  await page.route('**/api/v1/pos/menu*', (route) => { seen.menu += 1; return ok(route, []); });
   await page.route('**/api/v1/screens/register', (route) => ok(route, { screenId: FAKE_SCREEN_ID, deviceToken: BOOT_TOKEN, paired: true, tenantId: FAKE_TENANT_ID, tenantName: 'Live Tenant', status: 'ONLINE' }));
   await page.route(`**/api/v1/screens/${FAKE_SCREEN_ID}/manifest*`, (route) => ok(route, {
     screenId: FAKE_SCREEN_ID, screenName: 'Live Screen', tenantId: FAKE_TENANT_ID, tenantName: 'Live Tenant',

@@ -26,9 +26,9 @@
  *      (the key the player mints + caches at /register time) or the
  *      `?token=` URL param (same precedence the player itself uses).
  *   3. Calls `/screens/:id/menu` with `Authorization: Bearer <jwt>`.
- *   4. Falls back to the legacy session path `/pos/items` so the
- *      DASHBOARD PREVIEW (no device token, but a user session) keeps
- *      working unchanged.
+ *   4. In the DASHBOARD PREVIEW (no device token, but a user session)
+ *      asks `/pos/menu`, which the server resolves with the same code as
+ *      the screen's route, so the preview shows what the wall shows.
  *
  * Forward-compatible: the moment the API agent's `/screens/:id/menu`
  * lands, the player path lights up. Until then, the dashboard preview
@@ -42,9 +42,8 @@ import type { MenuBoardItem } from '@/components/widgets/restaurant/MenuBoardWid
 const LS_DEVICE_TOKEN = 'edu_device_token';
 const LS_MANIFEST_CACHE = 'edu_manifest_cache_v1';
 
-/** Shape of one item returned by either menu source. Both the device
- *  endpoint and the legacy `/pos/items` endpoint return this superset;
- *  we map it to the widget's MenuBoardItem. */
+/** Shape of one item in the answer of either route (`/screens/:id/menu`,
+ *  `/pos/menu`); we map it to the widget's MenuBoardItem. */
 interface RawMenuItem {
   externalId?: string;
   category?: string;
@@ -69,6 +68,34 @@ interface RawMenuItem {
 const sourceConfiguredByRows = new WeakMap<object, boolean>();
 export function menuSourceConfigured(rows: object | null): boolean | undefined {
   return rows ? sourceConfiguredByRows.get(rows) : undefined;
+}
+
+/** True when this answer means "there is no live menu", not "the menu is empty". */
+export function isNoMenuSourceAnswer(rows: object | null): boolean {
+  return menuSourceConfigured(rows) === false;
+}
+
+/** Read one 200 answer, the same way for a screen and for the preview: a bare
+ *  list or `{ sourceConfigured, items }`. A body with no list is a failure
+ *  (null), never an empty menu. */
+function readMenuAnswer(body: unknown, opts: FetchMenuOptions): MenuBoardItem[] | null {
+  const envelope = body as { items?: unknown; sourceConfigured?: unknown } | null;
+  const rows = Array.isArray(body) ? body : envelope?.items;
+  if (!Array.isArray(rows)) return null;
+  const mapped = mapRawItems(rows as RawMenuItem[], { keepUnavailable: !!opts.includeUnavailable });
+  sourceConfiguredByRows.set(mapped, envelope?.sourceConfigured !== false);
+  return mapped;
+}
+
+/** The query both routes read. */
+function menuQuery(opts: FetchMenuOptions): string {
+  const params = new URLSearchParams();
+  if (opts.category) params.set('category', opts.category);
+  if (opts.connectionId) params.set('connectionId', opts.connectionId);
+  else if (opts.providerId) params.set('providerId', opts.providerId);
+  if (opts.includeUnavailable) params.set('includeUnavailable', '1');
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
 }
 
 function getQueryParam(name: string): string | null {
@@ -146,8 +173,13 @@ function getApiRoot(): string {
   // path. Found independently by two review agents on the same day; the
   // player's own getApiRoot (app/player/page.tsx) already strips the suffix
   // — this one now does the same, and the test pins the built URL.
-  const fromEnv =
-    (typeof process !== 'undefined' && (process as any).env?.NEXT_PUBLIC_API_URL) || '';
+  //
+  // ── THE LITERAL (2026-12-25) ───────────────────────────────────────
+  // Next.js bakes the address in only where the source says exactly
+  // `process.env.NEXT_PUBLIC_API_URL`. Any other spelling (a cast, optional
+  // chaining, a computed key) stays a run-time read of an empty object, and
+  // every screen then asked the WEB address, which has no menu route.
+  const fromEnv = process.env.NEXT_PUBLIC_API_URL || '';
   const root = fromEnv || (typeof window !== 'undefined' ? window.location.origin : '');
   return root.replace(/\/$/, '').replace(/\/api\/v1$/, '');
 }
@@ -220,8 +252,8 @@ export interface FetchMenuOptions {
  *
  * On a real player: `GET /api/v1/screens/:id/menu` with the device JWT
  * (location-resolved server-side). On the dashboard preview (no device
- * context): falls back to the legacy session-authed `/pos/items`, which
- * `apiFetchFallback` is responsible for (we inject it to avoid a hard
+ * context): the session-authed `/pos/menu` — the same answer for the signed-in
+ * user's location — through `apiFetchFallback` (injected to avoid a hard
  * dependency cycle with api-client and to keep this module player-safe).
  *
  * Returns `null` for a FAILURE (network error, non-200, nothing configured) and
@@ -244,37 +276,21 @@ export async function fetchDeviceMenu(
   // ── Player path: device-authed /screens/:id/menu ──
   if (screenId && deviceToken) {
     try {
-      const params = new URLSearchParams();
-      if (opts.category) params.set('category', opts.category);
-      if (opts.connectionId) params.set('connectionId', opts.connectionId);
-      else if (opts.providerId) params.set('providerId', opts.providerId);
-      if (opts.includeUnavailable) params.set('includeUnavailable', '1');
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const url = `${getApiRoot()}/api/v1/screens/${encodeURIComponent(screenId)}/menu${qs}`;
+      const url = `${getApiRoot()}/api/v1/screens/${encodeURIComponent(screenId)}/menu${menuQuery(opts)}`;
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${deviceToken}` },
         cache: 'no-store',
         signal: opts.signal,
       });
       if (res.ok) {
-        const body = await res.json();
-        // Accept either a bare array OR { items: [...] } so we match
-        // whichever envelope the API agent ships.
-        const rows: RawMenuItem[] = Array.isArray(body)
-          ? body
-          : Array.isArray(body?.items)
-            ? body.items
-            : [];
-        const mapped = mapRawItems(rows, { keepUnavailable: !!opts.includeUnavailable });
-        const configured = body?.sourceConfigured !== false;
-        sourceConfiguredByRows.set(mapped, configured);
-        if (!configured && isScreenPage() && opts.onNoSource) opts.onNoSource();
         // Empty is a SUCCESSFUL answer — the category really has nothing in it.
-        // Returning null here is what put sold-out items back on the board.
-        return mapped;
+        // Returning null for it is what put sold-out items back on the board.
+        const menu = readMenuAnswer(await res.json(), opts);
+        if (isNoMenuSourceAnswer(menu) && isScreenPage() && opts.onNoSource) opts.onNoSource();
+        return menu;
       }
       // 404 = no menu behind this screen. On the screen itself that is the
-      // answer: `/pos/items` is a signed-in user's route and can only refuse
+      // answer: `/pos/menu` is a signed-in user's route and can only refuse
       // a device. In a dashboard browser, fall through to the session path so
       // the preview still works.
       if (res.status !== 404) return null;
@@ -291,24 +307,9 @@ export async function fetchDeviceMenu(
   // A screen without its credential yet has no session either.
   if (isScreenPage()) return null;
 
-  // ── Dashboard-preview path: legacy session-authed /pos/items ──
+  // ── Dashboard-preview path: session-authed /pos/menu ──
   try {
-    const params = new URLSearchParams();
-    if (opts.category) params.set('category', opts.category);
-    if (opts.connectionId) params.set('connectionId', opts.connectionId);
-    else if (opts.providerId) params.set('providerId', opts.providerId);
-    const path = `/pos/items${params.toString() ? `?${params}` : ''}`;
-    const rows = await apiFetchFallback(path, { signal: opts.signal });
-    // Not an array = malformed/failed. An EMPTY array is a real, empty menu.
-    if (!Array.isArray(rows)) return null;
-    if (rows.length === 0) {
-      const empty: MenuBoardItem[] = [];
-      sourceConfiguredByRows.set(empty, false);
-      return empty;
-    }
-    const mapped = mapRawItems(rows as RawMenuItem[]);
-    sourceConfiguredByRows.set(mapped, mapped.length > 0);
-    return mapped.length > 0 ? mapped : null;
+    return readMenuAnswer(await apiFetchFallback(`/pos/menu${menuQuery(opts)}`, { signal: opts.signal }), opts);
   } catch {
     return null;
   }

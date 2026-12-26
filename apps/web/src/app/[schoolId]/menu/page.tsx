@@ -70,12 +70,6 @@ export default function MenuConsolePage() {
     staleTime: 15_000,
   });
 
-  // The join key the boards use is the item NAME (see lib/menu/menu-matching).
-  const catalogNames = useMemo(
-    () => (catalogQ.data || []).map((c) => c.name).filter(Boolean),
-    [catalogQ.data],
-  );
-
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   // Region scope for bulk edits: '' = all locations, else a single
@@ -204,7 +198,7 @@ export default function MenuConsolePage() {
           {/* Where these prices actually go. The console was a dead end:
               an operator added items and nothing said what happens next —
               not what they are for, not which boards read them. */}
-          <MenuReachPanel schoolId={schoolId} catalogNames={catalogNames} />
+          <MenuReachPanel schoolId={schoolId} items={catalogQ.data || []} />
 
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-3">

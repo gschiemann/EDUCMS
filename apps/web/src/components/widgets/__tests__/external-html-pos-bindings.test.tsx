@@ -27,14 +27,14 @@ class FakeResizeObserver { observe() {} unobserve() {} disconnect() {} }
 
 const apiFetchMock = apiFetch as unknown as jest.Mock;
 
-/** `/pos/items` rows, as the session (builder-preview) path returns them. */
+/** `/pos/menu` rows, as the session (builder-preview) path returns them. */
 const MENU_ROWS = [
   { externalId: 'oysters', name: 'Carolina oysters', priceCents: 2400, category: 'Starters', available: true },
   { externalId: 'special', name: "Chef's special", priceCents: 3100, category: 'Mains', available: true },
 ];
 
 function menuCalls(): string[] {
-  return apiFetchMock.mock.calls.map((c) => String(c[0])).filter((p) => p.startsWith('/pos/items'));
+  return apiFetchMock.mock.calls.map((c) => String(c[0])).filter((p) => p.startsWith('/pos/menu'));
 }
 
 function decodeParam(src: string, name: string): Record<string, unknown> | null {
@@ -67,7 +67,7 @@ async function renderAndLoad(config: Record<string, unknown>, opts: { freeze?: b
 
 beforeEach(() => {
   apiFetchMock.mockReset();
-  apiFetchMock.mockImplementation(async (path: string) => (String(path).startsWith('/pos/items') ? MENU_ROWS : []));
+  apiFetchMock.mockImplementation(async (path: string) => (String(path).startsWith('/pos/menu') ? MENU_ROWS : []));
 });
 
 describe('a binding token never reaches a board', () => {
@@ -117,7 +117,7 @@ describe('the menu feed runs for exactly the boards that can use it', () => {
 
   it('a kept POS-bound AI board starts it', async () => {
     await renderAndLoad({ html: '<html><body></body></html>', posSync: true, dataSource: 'POS', posProvider: 'toast', posConnectionId: 'conn-1', posItemBindings: { 'item.0': 'special' } });
-    await waitFor(() => expect(menuCalls()).toEqual(['/pos/items?connectionId=conn-1']));
+    await waitFor(() => expect(menuCalls()).toEqual(['/pos/menu?connectionId=conn-1&includeUnavailable=1']));
   });
 
   it('a packaged board with its own menu runtime starts it (unchanged)', async () => {
@@ -144,7 +144,7 @@ describe('the menu feed runs for exactly the boards that can use it', () => {
       posCategory: 'Starters',
       posItemBindings: { 'i.0.0.p': { externalId: 'special', field: 'price' } },
     });
-    await waitFor(() => expect(menuCalls()).toEqual(['/pos/items']));
+    await waitFor(() => expect(menuCalls()).toEqual(['/pos/menu?includeUnavailable=1']));
     load();
     await waitFor(() => expect(messages.some((m) => m.menu)).toBe(true));
     const menu = messages.find((m) => m.menu)!.menu as { items: Array<{ name: string }> };

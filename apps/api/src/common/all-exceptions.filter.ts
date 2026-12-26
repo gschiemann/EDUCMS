@@ -59,6 +59,9 @@ const PAYMENT_REQUIRED_FIELDS = [
   'purchaseEnabled',
   'aiAddonMonthlyCents',
   'byokAvailable',
+  // Pairing refusals (license.service.ts): when the plan ended, how many screens it covers.
+  'expiresAt',
+  'seatLimit',
 ] as const;
 
 /**

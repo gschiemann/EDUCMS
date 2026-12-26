@@ -101,12 +101,12 @@ export function ComboCarouselWidget({
   // Live POS feed. When posSync is on, map each PosMenuItem to a
   // ComboItem. The mapping/fallback pattern mirrors TapListWidget
   // and CocktailMenuWidget exactly. Null before first load; array on
-  // success. We only switch away from the static list when we have
-  // live items, so a POS outage falls back to the operator's OWN combos
+  // success, also an EMPTY one: then the frame and title stay with no combo
+  // in them. A POS outage (null) falls back to the operator's OWN combos
   // (never to invented ones — see the §19 note above).
   const posItems = usePosMenuItems(!!c.posSync, c.posCategory);
   const liveCombos: ComboItem[] | null =
-    c.posSync && posItems && posItems.length > 0
+    c.posSync && posItems
       ? posItems.map(posItemToCombo)
       : null;
 
@@ -129,7 +129,7 @@ export function ComboCarouselWidget({
     };
   }, [live, combos.length, rotationMs]);
 
-  if (combos.length === 0) {
+  if (combos.length === 0 && !liveCombos) {
     return (
       <WidgetEmptyState
         eyebrow="COMBOS"
@@ -141,7 +141,7 @@ export function ComboCarouselWidget({
     );
   }
 
-  const current = combos[Math.min(idx, combos.length - 1)] || combos[0];
+  const current: ComboItem | undefined = combos[Math.min(idx, combos.length - 1)] || combos[0];
 
   return (
     <div className="rcc-root" style={{ ['--rcc-accent' as string]: accent } as React.CSSProperties}>
@@ -164,7 +164,7 @@ export function ComboCarouselWidget({
         )}
       </div>
 
-      <div className="rcc-stage">
+      {current && <div className="rcc-stage">
         {/* Big image / emoji tile */}
         <div className="rcc-tile" style={{ background: current.tileBg || '#7a1f1f' }}>
           {current.imageUrl ? (
@@ -204,7 +204,7 @@ export function ComboCarouselWidget({
             <div className="rcc-price-value">{current.price}</div>
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

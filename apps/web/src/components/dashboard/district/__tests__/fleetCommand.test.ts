@@ -35,7 +35,7 @@ function readiness(tenantId: string, name: string, slug: string, verdict: 'READY
   return {
     tenantId, name, slug, isSelf: false, verdict,
     contentWired: verdict === 'READY' ? 3 : 0, contentTotal: 3,
-    lockdownWired: false, missingTypes: verdict === 'READY' ? [] : ['Fire / Evacuate'],
+    lockdownWired: false, missingTypes: [],
     screensTotal: 1, screensOnline: 1,
   };
 }
@@ -378,7 +378,7 @@ describe('buildFleetCommand — per-screen inbox granularity', () => {
     );
     const emergency = fc.inbox.filter((r) => r.kind === 'emergency');
     expect(emergency).toHaveLength(1);
-    expect(emergency[0].headline).toBe('Peak West can’t display an emergency alert');
+    expect(emergency[0].headline).toBe('Peak West: no screen was online at the last alert check');
     expect(emergency[0].screenId).toBeUndefined();
     const approvalRows = fc.inbox.filter((r) => r.kind === 'approvals');
     expect(approvalRows).toHaveLength(1);
@@ -593,7 +593,7 @@ describe('buildFleetCommand — emergency alerts OFF (DISABLED)', () => {
     expect(worstPath(east)).toBe('dashboard');
   });
 
-  it('an armed location with nothing wired still alarms — turning alerts off is the only thing that silences it', () => {
+  it('an armed location with no screen online still alarms — turning alerts off is the only thing that silences it', () => {
     const fc = build([screen(), screen({ id: 'b', sourceTenant: T2 })], {
       readiness: [readiness('t1', 'Peak West', 'west', 'READY'), readiness('t2', 'Peak East', 'east', 'NOT_CONFIGURED')],
     });
@@ -607,5 +607,46 @@ describe('buildFleetCommand — emergency alerts OFF (DISABLED)', () => {
     });
     expect(fc.assurance.emergencyReady).toMatchObject({ n: 0, total: 0, state: 'off' });
     expect(fc.inbox.some((r) => r.kind === 'emergency')).toBe(false);
+  });
+});
+
+// ─── Why a location cannot show an alert ─────────────────────────────
+// Every alert type has a standard message, so "no alert content" is never the
+// reason. What is: no screen online, or VenueOS itself unable to send.
+describe('buildFleetCommand — the reason behind "cannot show an alert"', () => {
+  const at = (over: object, delivery = 'ok') => buildFleetCommand({
+    t,
+    screens: [screen({ status: 'OFFLINE' })],
+    deployedSha: 'aaaaaaaaaaaa',
+    rollupInput: {
+      locations: [T1], rootId: null, screens: [screen({ status: 'OFFLINE' })] as any,
+      readiness: { delivery: { status: delivery }, schools: [{ ...readiness('t1', 'Peak West', 'west', 'NOT_CONFIGURED'), ...over }] } as any,
+      approvals: { byTenant: [] } as any,
+    },
+  });
+
+  it('armed, no content of its own, screens online → nothing to report (the standard message shows)', () => {
+    const fc = build([screen()], { readiness: [{ ...readiness('t1', 'Peak West', 'west', 'READY'), contentWired: 0 }] });
+    expect(fc.inboxAll.some((r) => r.kind === 'emergency')).toBe(false);
+    expect(fc.assurance.emergencyReady.state).toBe('ok');
+  });
+
+  it('no screen online → says that, says the messages are ready, and only suggests own content', () => {
+    const fc = at({});
+    const row = fc.inboxAll.find((r) => r.kind === 'emergency')!;
+    expect(fc.locations[0].alertBlock).toBe('offline');
+    expect(row.headline).toBe('Peak West: no screen was online at the last alert check');
+    expect(row.detail).toMatch(/^Alert messages are ready, but a screen has to be online/);
+    expect(row.detail).toMatch(/You can also add your own/);
+    expect(worstLine(fc.locations[0], t)?.text).toBe('No screen online at the last alert check');
+  });
+
+  it('VenueOS cannot send → names VenueOS, even where the industry was never stated', () => {
+    const fc = at({ verticalStated: false }, 'missing');
+    const row = fc.inboxAll.find((r) => r.kind === 'emergency')!;
+    expect(fc.locations[0].alertBlock).toBe('delivery');
+    expect(row.headline).toBe('Emergency alerts can’t reach Peak West right now');
+    expect(row.detail).toMatch(/VenueOS problem, not your setup/);
+    expect(worstLine(fc.locations[0], t)?.text).toBe('Alerts can’t reach it right now');
   });
 });
