@@ -7234,6 +7234,18 @@
       "pricesWithAi": "每块屏幕每月 {monthly} 或每年 {annual}；含 AI 为 {aiMonthly} / {aiAnnual}。"
     },
     "pair": {
+      "fullSelfServe": "如需添加此屏幕，请移除一块不再使用的屏幕，或在“套餐与账单”页面更改方案。",
+      "locationContact": "如需添加此屏幕，请让您组织的管理员为此地点预留更多屏幕。",
+      "fullContact": "如需添加此屏幕，请移除一块不再使用的屏幕，或发邮件至",
+      "contact": "如需添加此屏幕，请发邮件至",
+      "keepsWorking": "此屏幕未添加。已添加的屏幕会继续播放，紧急警报仍然有效。",
+      "locationFullTitle": "此地点已用完为其预留的屏幕数量。",
+      "fullNoCountTitle": "您方案中的屏幕均已使用。",
+      "fullTitle": "{count, plural, other {您的方案包含 # 块屏幕，均已使用或预留。}}",
+      "pausedTitle": "您组织的账户已暂停。",
+      "inactiveTitle": "您的方案目前未启用。",
+      "endedNoDateTitle": "您的方案已到期。",
+      "endedTitle": "您的方案已于 {date} 到期。",
       "planFullTitle": "您的方案包含 {count, plural, other {# 块屏幕}}",
       "planFullBody": "再添加一块只需 {price}——按比例计入下一张发票。",
       "addAndPair": "添加 1 块屏幕（{price}）并配对",

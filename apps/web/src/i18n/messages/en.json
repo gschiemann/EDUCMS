@@ -7234,6 +7234,18 @@
       "pricesWithAi": "{monthly} per screen a month or {annual} a year — {aiMonthly} / {aiAnnual} with AI."
     },
     "pair": {
+      "fullSelfServe": "To add this screen, remove one you no longer use, or change your plan on the Plan & billing page.",
+      "locationContact": "To add this screen, ask your organization’s administrator to set aside more screens for this location.",
+      "fullContact": "To add this screen, remove one you no longer use, or write to",
+      "contact": "To add this screen, write to",
+      "keepsWorking": "This screen was not added. Screens you already added keep playing, and emergency alerts keep working.",
+      "locationFullTitle": "This location is using all the screens set aside for it.",
+      "fullNoCountTitle": "Every screen in your plan is in use.",
+      "fullTitle": "{count, plural, one {Your plan covers # screen, and it is in use.} other {Your plan covers # screens, and all of them are in use or set aside.}}",
+      "pausedTitle": "Your organization’s account is paused.",
+      "inactiveTitle": "Your plan is not active right now.",
+      "endedNoDateTitle": "Your plan has ended.",
+      "endedTitle": "Your plan ended on {date}.",
       "planFullTitle": "Your plan covers {count, plural, one {# screen} other {# screens}}",
       "planFullBody": "Add one more for {price} — prorated on your next invoice.",
       "addAndPair": "Add 1 screen ({price}) and pair",

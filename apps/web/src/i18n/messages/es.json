@@ -7234,6 +7234,18 @@
       "pricesWithAi": "{monthly} por pantalla al mes o {annual} al año; con IA, {aiMonthly} / {aiAnnual}."
     },
     "pair": {
+      "fullSelfServe": "Para agregar esta pantalla, quita una que ya no uses o cambia tu plan en la página Plan y facturación.",
+      "locationContact": "Para agregar esta pantalla, pide al administrador de tu organización que reserve más pantallas para esta ubicación.",
+      "fullContact": "Para agregar esta pantalla, quita una que ya no uses o escribe a",
+      "contact": "Para agregar esta pantalla, escribe a",
+      "keepsWorking": "Esta pantalla no se agregó. Las pantallas que ya agregaste siguen reproduciendo y las alertas de emergencia siguen funcionando.",
+      "locationFullTitle": "Esta ubicación ya usa todas las pantallas que tiene reservadas.",
+      "fullNoCountTitle": "Todas las pantallas de tu plan están en uso.",
+      "fullTitle": "{count, plural, one {Tu plan cubre # pantalla y ya está en uso.} other {Tu plan cubre # pantallas y todas están en uso o reservadas.}}",
+      "pausedTitle": "La cuenta de tu organización está en pausa.",
+      "inactiveTitle": "Tu plan no está activo en este momento.",
+      "endedNoDateTitle": "Tu plan terminó.",
+      "endedTitle": "Tu plan terminó el {date}.",
       "planFullTitle": "Tu plan cubre {count, plural, one {# pantalla} other {# pantallas}}",
       "planFullBody": "Agrega una más por {price}, prorrateado en tu próxima factura.",
       "addAndPair": "Agregar 1 pantalla ({price}) y vincular",
