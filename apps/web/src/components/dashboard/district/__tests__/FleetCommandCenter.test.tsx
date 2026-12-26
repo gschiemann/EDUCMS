@@ -13,6 +13,9 @@ import type {
   FleetResponse, DistrictReadinessResponse, DistrictPendingApprovals, DeploymentRow,
   FleetPulseResponse,
 } from '@/hooks/use-api';
+import { __setTestLocale, createTestTranslator } from '../../../../../test-mocks/next-intl';
+import zh from '@/i18n/messages/zh.json';
+import es from '@/i18n/messages/es.json';
 
 const mockRouterPush = jest.fn();
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockRouterPush }) }));
@@ -1146,10 +1149,11 @@ describe('map mode keeps Recent activity (operator, 2026-08-31)', () => {
 describe('activityStamp — day-aware timestamps (operator: "this shit need dates")', () => {
   const { activityStamp } = jest.requireActual('../FleetCommandCenter');
   const now = new Date('2026-08-31T20:00:00');
+  const t = createTestTranslator('fleetCommand');
   it('today keeps the bare clock; yesterday and older name the day', () => {
-    expect(activityStamp(new Date('2026-08-31T07:46:00').getTime(), now)).not.toMatch(/·/);
-    expect(activityStamp(new Date('2026-08-30T13:49:00').getTime(), now)).toMatch(/^Yesterday · /);
-    expect(activityStamp(new Date('2026-08-28T08:32:00').getTime(), now)).toMatch(/^Aug 28 · /);
+    expect(activityStamp(new Date('2026-08-31T07:46:00').getTime(), t, now)).not.toMatch(/·/);
+    expect(activityStamp(new Date('2026-08-30T13:49:00').getTime(), t, now)).toMatch(/^Yesterday · /);
+    expect(activityStamp(new Date('2026-08-28T08:32:00').getTime(), t, now)).toMatch(/^Aug 28 · /);
   });
 });
 
@@ -1236,4 +1240,72 @@ it('combines two locations while excluding a third from assurance counts and scr
   fireEvent.click(rtl.getByRole('tab', { name: 'map' }));
   expect(within(rtl.getByRole('group', { name: 'Fleet totals' })).getByRole('link', { name: /Screens/ }))
     .toHaveAttribute('href', '/hq/screens?scope=company&location=hq&location=west');
+});
+
+describe('the page speaks the operator’s language', () => {
+  afterEach(() => __setTestLocale('en'));
+
+  /** Everything a person can read or hear: text, tooltips, spoken labels. */
+  const wording = (root: ParentNode = document.body) =>
+    [root.textContent ?? '', ...Array.from(root.querySelectorAll('[title],[aria-label],[placeholder]'))
+      .flatMap((el) => ['title', 'aria-label', 'placeholder'].map((a) => el.getAttribute(a) ?? ''))].join('\n');
+  /** What is left in Latin letters once the fixture's own names are removed. */
+  const latinLeft = (text: string) =>
+    text
+      .replace(/Iron Peak HQ|Iron Peak|Peak (West|East)|Walnut Creek|Healthy|No picture|Dark|Calm|Screen|Promo|west|hq|east/g, '')
+      .match(/[A-Za-z]{3,}/g) ?? [];
+
+  const push = {
+    id: 'd1', tenantId: 'west', label: 'Promo', createdAt: new Date().toISOString(), valueMs: 5, targetCount: 3,
+    convergence: { converged: 1, painting: 1, done: false },
+  } as unknown as DeploymentRow;
+
+  it('Chinese: no English on the list view, its push banner and its table', () => {
+    __setTestLocale('zh', zh);
+    render(
+      <FleetCommandCenter
+        fleet={{ ...fleet, locations: [...fleet.locations, { id: 'east', name: 'Peak East', slug: 'east' }] }}
+        readiness={readiness} approvals={approvals} orgName="Iron Peak" deployments={{ deployments: [push] }}
+      />,
+    );
+    expect(rtl.getByRole('heading', { name: '概览' })).toBeInTheDocument();
+    expect(latinLeft(wording())).toEqual([]);
+  });
+
+  it('Chinese: no English on the map view with a location open', () => {
+    __setTestLocale('zh', zh);
+    render(<FleetCommandCenter fleet={atlasFleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />);
+    fireEvent.click(rtl.getByRole('tab', { name: '地图' }));
+    act(() => lastMapClick!('west'));
+    expect(latinLeft(wording())).toEqual([]);
+  });
+
+  it('Spanish names a location with the one noun its sentences agree with', () => {
+    __setTestLocale('es', es);
+    render(<FleetCommandCenter fleet={fleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />);
+    expect(rtl.getAllByText('Todas las ubicaciones').length).toBeGreaterThan(0);
+    expect(document.body).toHaveTextContent('Iron Peak · 2 ubicaciones');
+    expect(document.body).toHaveTextContent('Peak West no puede mostrar una alerta de emergencia');
+  });
+});
+
+describe('a location without screens is a setup step, not an incident', () => {
+  const empty: FleetResponse = { ...fleet, screens: [], stats: { total: 0, online: 0, offline: 0, locationCount: 2 } };
+
+  it('day one: the setup rows are listed, and nothing is counted as an incident', () => {
+    render(<FleetCommandCenter fleet={empty} readiness={null} approvals={null} orgName="Iron Peak" />);
+    expect(rtl.getByText('Peak West has no screens set up yet')).toBeInTheDocument();
+    expect(rtl.queryByText(/incident/i)).not.toBeInTheDocument();
+    expect(rtl.getByRole('heading', { name: 'Needs attention' }).parentElement).toHaveTextContent(/^Needs attention$/);
+  });
+
+  it('a real problem beside a setup row is the only one counted', () => {
+    render(
+      <FleetCommandCenter
+        fleet={{ ...fleet, screens: [scr('hq', { status: 'OFFLINE' })] }}
+        readiness={null} approvals={null} orgName="Iron Peak"
+      />,
+    );
+    expect(rtl.getByRole('heading', { name: 'Needs attention' }).parentElement).toHaveTextContent(/^Needs attention1$/);
+  });
 });

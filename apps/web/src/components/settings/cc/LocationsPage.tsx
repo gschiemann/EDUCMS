@@ -229,7 +229,7 @@ export function SettingsLocationsPage() {
                     type="text"
                     value={name}
                     onChange={(e) => onNameChange(e.target.value)}
-                    placeholder={sample.exampleName}
+                    placeholder={locale === 'en' ? sample.exampleName : t('settings.cc.locations.nameExample')}
                     className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
                   />
                 </div>

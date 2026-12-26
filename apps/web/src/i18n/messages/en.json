@@ -1,6 +1,11 @@
 {
   "language": {
-    "label": "Language"
+    "label": "Language",
+    "loadFailed": {
+      "en": "Could not load English. Check your connection and try again.",
+      "es": "Could not load Spanish. Check your connection and try again.",
+      "zh": "Could not load Chinese. Check your connection and try again."
+    }
   },
   "nav": {
     "home": "Home",
@@ -479,7 +484,7 @@
     "passkeyStepBusy": "Passkey sign-in is busy on this network right now. Use your password, or try your passkey again in a minute.",
     "cancel": "Cancel",
     "mfaSetupTitle": "Set up two-factor",
-    "mfaSetupSubtitle": "Your administrator requires two-factor authentication on this account.",
+    "mfaSetupSubtitle": "This account needs two-step sign-in. Set it up once to continue.",
     "mfaSetupStep1": "Open your authenticator app (Google Authenticator, 1Password, Authy…).",
     "mfaSetupStep2": "Scan this QR code, or enter the key by hand.",
     "mfaSetupStep3": "Type the 6-digit code it shows to finish signing in.",
@@ -576,7 +581,9 @@
     "setupDoneSignIn": "Your account is set up. Sign in with your new email and password.",
     "security": "Security",
     "requestInfo": "Request info",
-    "panicSignIn": "You’re signing in to use the emergency button on this phone. Tick “Keep me signed in” so it stays ready."
+    "panicSignIn": "You’re signing in to use the emergency button on this phone. Tick “Keep me signed in” so it stays ready.",
+    "mfaBackupMismatch": "That backup code did not match. Each code works once.",
+    "brandTagline": "Every screen, every venue — one platform."
   },
   "account": {
     "title": "My account",
@@ -1889,7 +1896,9 @@
         "roleRankRefused": "You can only give a role below your own. Choose another role.",
         "hasOtherLocations": "This person also has access to another location. Ask a Super Admin in your organization to do this.",
         "inviteAddressLimit": "Several invitations went to this address in the last hour. Ask them to use the newest one, or try again in an hour.",
-        "inviteDailyLimit": "Your organization has sent as many invitations as it can in one day. Try again tomorrow, or contact VenueOS support."
+        "inviteDailyLimit": "Your organization has sent as many invitations as it can in one day. Try again tomorrow, or contact VenueOS support.",
+        "emailExample": "colleague@yourcompany.com",
+        "emailExampleSchool": "teacher@school.edu"
       },
       "overview": {
         "readinessTitle": "Configuration readiness",
@@ -2010,7 +2019,8 @@
         "screensLabel": "Screens",
         "screensHelp": "Screens are managed per location. Open a location to work on its screens.",
         "manageScreens": "Manage screens",
-        "requiresPrimaryAdmin": "A primary-account administrator"
+        "requiresPrimaryAdmin": "A primary-account administrator",
+        "nameExample": "Downtown Office"
       },
       "integrations": {
         "editorTitle": "What you can connect",
@@ -2523,7 +2533,9 @@
       "someSlow": "Screens online, some slow to check in"
     },
     "sitesSub": "{count, plural, =0 {No screens yet} one {# screen} other {# screens}}",
-    "sitesUngrouped": "Not in a group"
+    "sitesUngrouped": "Not in a group",
+    "greetingHello": "Hello",
+    "greetingLate": "Working late"
   },
   "screens": {
     "title": "Screens",
@@ -4126,8 +4138,8 @@
     "retryUpload": "Retry upload",
     "uploadSelected": "Upload {count, plural, one {# file} other {# files}}",
     "title": "Assets",
-    "subtitle": "{count} assets — drag files or click to upload",
-    "subtitleScope": "{assets} assets across {folders} folders",
+    "subtitle": "{count, plural, one {# asset} other {# assets}} — drag files or click to upload",
+    "subtitleScope": "{assets, plural, one {# asset} other {# assets}} across {folders, plural, one {# folder} other {# folders}}",
     "storageUsed": "{total} used",
     "storageVideos": "videos {size} ({count})",
     "storageUsage": "Storage: {used} of {total}",
@@ -8447,7 +8459,10 @@
     "tryAgain": "Try again",
     "companyLoading": "Loading company locations…",
     "pairQrAlt": "QR code to pair screen with phone",
-    "pairQrHint": "On your phone, open <code>/pair</code> and scan this code."
+    "pairQrHint": "On your phone, open <code>/pair</code> and scan this code.",
+    "groupNeedsAttention": "{count, plural, one {# needs attention} other {# need attention}}",
+    "groupAllCurrent": "All screens current",
+    "groupNoAction": "No action needed"
   },
   "templatesPage": {
     "summaryYours": "{count, plural, one {# template} other {# templates}} · {owned, plural, one {# is yours} other {# are yours}}",
@@ -9190,7 +9205,10 @@
       "USER_CAN_TRIGGER_PANIC_CHANGED": "{actor} changed who can send alerts",
       "USER_INVITED": "{actor} invited {subject}",
       "INVITE_ACCEPTED": "{actor} joined the team",
-      "USER_CREDENTIAL_SETUP_COMPLETED": "{actor} finished setting up their account",
+      "USER_CREDENTIAL_SETUP_COMPLETED": {
+        "self": "{actor} finished setting up your account",
+        "other": "{actor} finished setting up their account"
+      },
       "USER_CREATED": "{actor} added {subject} to the team",
       "USER_CREATED_DIRECT": "{actor} added {subject} to the team",
       "USER_ROLE_CHANGED": {
@@ -9219,8 +9237,14 @@
         "plain": "{actor} added a passkey"
       },
       "PASSKEY_REMOVED": "{actor} removed a passkey",
-      "PASSWORD_CHANGED": "{actor} changed their password",
-      "PASSWORD_RESET_COMPLETED": "{actor} reset their password",
+      "PASSWORD_CHANGED": {
+        "self": "{actor} changed your password",
+        "other": "{actor} changed their password"
+      },
+      "PASSWORD_RESET_COMPLETED": {
+        "self": "{actor} reset your password",
+        "other": "{actor} reset their password"
+      },
       "AUTH_LOGIN_SUCCESS": "Sign-in with password: {subject}",
       "AUTH_LOGIN_FAILED": "Wrong password entered for {subject}",
       "AUTH_LOGIN_LOCKED": "Sign-in for {subject} paused for 15 minutes after too many wrong passwords",
@@ -9818,7 +9842,41 @@
   "helpDrawer": {
     "playerApp": "Get the player app (APK)",
     "playerAppHint": "The installer for an Android display or TV box.",
-    "setUpInOneSitting": "Set up your {vertical, select, K12 {school} RESTAURANT {restaurant} QSR {restaurant} GYM {gym} FITNESS {gym} RETAIL {store} WORSHIP {parish} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clinic} CORPORATE {office} FASHION {boutique} other {venue}} in one sitting"
+    "setUpInOneSitting": "Set up your {vertical, select, K12 {school} RESTAURANT {restaurant} QSR {restaurant} GYM {gym} FITNESS {gym} RETAIL {store} WORSHIP {parish} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clinic} CORPORATE {office} FASHION {boutique} other {venue}} in one sitting",
+    "title": "Help Center",
+    "open": "Open help",
+    "openHint": "Help and documentation",
+    "close": "Close help",
+    "back": "Back",
+    "search": "Search “pair a screen”, “emergency”…",
+    "noMatch": "No articles match “{query}”.",
+    "guide": "Getting Started Guide",
+    "guideSports": "VenueOS Sports Guide",
+    "guideSportsLine": "Set up + run your first game day",
+    "quickActions": "Quick actions",
+    "popular": "Popular",
+    "topics": "Browse by topic",
+    "actPair": "Pair a screen",
+    "actGameDay": "Run a game day",
+    "actPlaylist": "Build a playlist",
+    "actEmergency": "Emergency setup",
+    "full": "Full help center",
+    "contact": "Contact support",
+    "openFull": "Open in full help center",
+    "category": {
+      "aiStudio": "AI Studio",
+      "billing": "Billing",
+      "clever": "Clever",
+      "emergencySystem": "Emergency System",
+      "gettingStarted": "Getting Started",
+      "itSecurity": "IT & Security",
+      "integrations": "Integrations",
+      "sso": "SSO",
+      "screens": "Screens",
+      "sports": "Sports",
+      "templates": "Templates",
+      "other": "Other"
+    }
   },
   "touchEngage": {
     "smileyEyebrow": "Quick feedback",
@@ -9921,7 +9979,10 @@
     "copyUnconfirmed": "We could not confirm that the copy “{name}” was saved: the connection dropped before the server answered. Nothing has been sent again. Check again, or open the copy to see what it holds.",
     "restoreUnconfirmed": "We could not confirm that the version was restored: the connection dropped before the server answered. Nothing has been sent again. Check again to see what the server holds.",
     "checkAgain": "Check again",
-    "openCopy": "Open the copy"
+    "openCopy": "Open the copy",
+    "leaveTitle": "Unsaved changes",
+    "leaveBody": "You have unsaved changes. Leave without saving?",
+    "leave": "Leave"
   },
   "builderRecovery": {
     "ageJustNow": "a moment ago",
@@ -10396,7 +10457,16 @@
     "optionsTheServer": "the VenueOS server",
     "keepWaiting": "Keep waiting",
     "retryNow": "Retry now",
-    "backHint": "Remote: press Back for screen options"
+    "backHint": "Remote: press Back for screen options",
+    "reset": "Reset",
+    "netCardOfflineTitle": "No network connection",
+    "netCardUnreachableTitle": "Connected, but can't reach VenueOS",
+    "netCardOfflineBody": "This screen isn't connected to <nowrap>Wi-Fi</nowrap> or Ethernet.",
+    "netCardUnreachableBody": "Check this network's internet connection.",
+    "netCardOpen": "Open network settings",
+    "netCardFoot": "This screen reconnects by itself as soon as the network is back.",
+    "netCardHintApp": "Press Back, choose Exit to launcher, then open Wi-Fi settings.",
+    "netCardHintDevice": "Check this device's Wi-Fi or network cable."
   },
   "touchWidgets": {
     "directory": {
@@ -10576,5 +10646,379 @@
     "connectFeed": "Connect feed",
     "cardCtsGame": "CTS — READS THE BOUND GAME",
     "ctsElementNotConnected": "Not reading a game — the value below is static. Choose a game to read it live."
+  },
+  "fleetCommand": {
+    "place": {
+      "one": "location",
+      "many": "locations"
+    },
+    "allScreens": "All screens",
+    "unnamedScreen": "Unnamed screen",
+    "age": {
+      "s": "{n}s",
+      "m": "{n}m",
+      "h": "{n}h",
+      "d": "{n}d"
+    },
+    "ageWords": {
+      "second": "{count, plural, one {# second} other {# seconds}}",
+      "minute": "{count, plural, one {# minute} other {# minutes}}",
+      "hour": "{count, plural, one {# hour} other {# hours}}",
+      "day": "{count, plural, one {# day} other {# days}}"
+    },
+    "ago": {
+      "s": "{n}s ago",
+      "m": "{n}m ago",
+      "h": "{n}h ago",
+      "d": "{n}d ago"
+    },
+    "yesterdayAt": "Yesterday · {time}",
+    "alertType": {
+      "lockdown": "Lockdown",
+      "evacuate": "Fire / Evacuate",
+      "hold": "Hold",
+      "secure": "Secure",
+      "weather": "Weather",
+      "shelter": "Shelter",
+      "medical": "Medical"
+    },
+    "assurance": {
+      "contentCurrent": "App current",
+      "online": "Devices online",
+      "pushLive": "Push live",
+      "emergencyReady": "Emergency setup ready",
+      "showingContent": "Showing content"
+    },
+    "assuranceHint": {
+      "contentCurrent": "Screens on the latest app with no update waiting.",
+      "online": "Screens that are connected right now.",
+      "pushLive": "Screens that get changes instantly. Others update within about 10 seconds.",
+      "emergencyReady": "{places} with the right alert content wired and screens online. Does not check that alert media is freshly cached on each device. Off means emergency alerts are turned off at every location — turn them on under Settings → Emergency.",
+      "showingContent": "Screens that reported a picture recently."
+    },
+    "pill": {
+      "off": "Off",
+      "titleOff": "{hint} Click to open the emergency settings.",
+      "titleList": "{hint} Click to see the list.",
+      "ariaOff": "{label}: off at every location — open the emergency settings",
+      "ariaList": "{label}: {n} of {total} — see the list",
+      "noAnswer": "“—” means that check hasn’t answered yet.",
+      "legend": "Each card is a separate check — open it for details"
+    },
+    "group": {
+      "emergency": "Emergency gaps",
+      "not-painting": "No picture confirmed",
+      "offline": "Offline",
+      "content-behind": "Behind on content",
+      "push-stale": "Push disconnected",
+      "repair-required": "Needs verifying",
+      "approvals": "Waiting on review",
+      "setup": "Needs setup"
+    },
+    "short": {
+      "emergency": "No alert content wired",
+      "not-painting": "No picture confirmed",
+      "offline": "Offline",
+      "content-behind": "Behind on content",
+      "push-stale": "Push disconnected",
+      "repair-required": "Needs verifying",
+      "approvals": "Waiting on review",
+      "setup": "No screens set up yet"
+    },
+    "row": {
+      "moreAt": "+{count} more at {name}",
+      "industryUnset": "{name}: industry not set — emergency alerts are on by default",
+      "industryUnsetDetail": "Set the industry under Settings → Organization, or turn alerts off under Settings → Emergency.",
+      "cantAlert": "{name} can’t display an emergency alert",
+      "cantAlertTypes": "No content wired for: {types}.",
+      "cantAlertNone": "No alert content wired.",
+      "notPainting": {
+        "headline": "{name} · No picture confirmed",
+        "detail": "Answering, but no confirmed picture for 5+ minutes.",
+        "also": "Also showing no confirmed picture."
+      },
+      "offline": {
+        "headline": "{name} · Offline",
+        "detail": "Not answering heartbeats.",
+        "also": "Also offline.",
+        "lastSeen": "Last seen {age} ago."
+      },
+      "contentBehind": {
+        "headline": "{name} · Behind on content",
+        "detail": "An update is published but not confirmed on this screen yet.",
+        "also": "Also behind on content.",
+        "published": "Content update published {age} ago."
+      },
+      "pushStale": {
+        "headline": "{name} · On slow updates",
+        "detail": "No instant connection — updates arrive every ~10s.",
+        "also": "Also on slow updates."
+      },
+      "repairRequired": {
+        "headline": "{name} · Needs verifying",
+        "detail": "Needs its trust restored before it can report a picture.",
+        "also": "Also needs verifying."
+      },
+      "approvals": {
+        "headline": "{name} · {count, plural, one {# upload} other {# uploads}} waiting for review",
+        "detail": "Submitted content is waiting on an approval."
+      },
+      "setup": {
+        "headline": "{name} has no screens set up yet",
+        "detail": "Add its first screen to start showing content — alerts need a screen too."
+      }
+    },
+    "worst": {
+      "noScreens": "No screens set up yet",
+      "industryUnset": "Industry not set — alerts graded as a school",
+      "cantAlert": "Can’t display an emergency alert",
+      "noPicture": "{count} no picture confirmed",
+      "offline": "{count} offline",
+      "behind": "{count} behind on content"
+    },
+    "status": {
+      "ok": "Healthy",
+      "warn": "Needs a look",
+      "bad": "Needs attention"
+    },
+    "overview": "Overview",
+    "fleetFallback": "Fleet",
+    "screensCount": "{count, plural, one {# screen} other {# screens}}",
+    "placesCount": "{count} {places}",
+    "filterPlaces": "Filter {places}",
+    "filterPlacesByName": "Filter {places} by name",
+    "allPlaces": "All {places}",
+    "pushContent": "Push content",
+    "pushContentHint": "Pick what to show and publish it to the locations you choose.",
+    "sending": "Sending",
+    "sent": "Sent ✓",
+    "resync": "Resync",
+    "reconnect": "Reconnect",
+    "resyncHint": "Send this screen the reload command so it picks up the published content.",
+    "reconnectHint": "Send this screen the reload command — a reload re-establishes its live connection.",
+    "trendOk": "All screens answering",
+    "trendBad": "Some screens not answering",
+    "lastAnswered": "Last answered {ago}",
+    "notAnswering": "Not answering check-ins",
+    "updateSentAgo": "Update sent {ago} · not acknowledged yet",
+    "push": {
+      "aria": "Content push",
+      "progress": "{done} of {count, plural, one {# screen} other {# screens}} acknowledged",
+      "settled": "acknowledged everywhere · {count, plural, one {# screen} other {# screens}}"
+    },
+    "viewScreens": "View screens",
+    "needsAttention": "Needs attention",
+    "allHealthyOne": "All screens healthy — nothing needs you right now.",
+    "allHealthy": "All {count} {places} healthy — nothing needs you right now.",
+    "waiting": {
+      "both": "Nothing urgent so far — still waiting on the emergency check and the review queue.",
+      "readiness": "Nothing urgent so far — still waiting on the emergency check.",
+      "approvals": "Nothing urgent so far — still waiting on the review queue.",
+      "none": "Nothing urgent so far."
+    },
+    "open": "Open",
+    "openScreenHint": "Open {name} in Screens.",
+    "thisScreen": "this screen",
+    "goToHint": "Go to {name} to look at this.",
+    "viewAllScreens": "View all screens",
+    "showFewer": "Show fewer",
+    "viewAllIncidents": "{count, plural, one {View # incident} other {View all # incidents}}",
+    "viewAllItems": "View all {count}",
+    "schedule": {
+      "title": "Today’s Schedule",
+      "totals": "{playing} playing · {total} total",
+      "manage": "Manage",
+      "none": "Nothing scheduled for today.",
+      "create": "Create a schedule",
+      "allDay": "All day",
+      "live": "Live",
+      "openEditor": "Open “{name}” in the playlist editor"
+    },
+    "more": "+{count} more",
+    "onMap": "{shown} of {count} {places} on the map",
+    "view": {
+      "aria": "Locations view",
+      "list": "list",
+      "map": "map"
+    },
+    "totals": {
+      "aria": "Fleet totals",
+      "attention": "Need attention",
+      "placesHint": "See the {places} list",
+      "screensHint": "Open the Screens page",
+      "behindHint": "See the screens that are behind",
+      "attentionHint": "See the screens that need attention"
+    },
+    "screens": "Screens",
+    "noAddresses": "No addresses on the map yet.",
+    "noAddressesHint": "Add an address to a {place}, a screen group, or a screen — that {place} then gets its own pin here, with its logo and its screen health.",
+    "noPlacesMatch": "No {places} match this filter.",
+    "noPlaceMatches": "No {place} matches this filter.",
+    "exceptionInbox": "Exception inbox",
+    "openScreen": "Open screen",
+    "openPlace": "Open {place}",
+    "details": "{name} details",
+    "detailsFor": "Details for {name}",
+    "selectedLocation": "Selected location",
+    "close": "Close",
+    "lastContentChange": "Last content change",
+    "col": {
+      "push": "Push",
+      "location": "Location",
+      "content": "Content",
+      "trend": "Trend",
+      "cache": "Cache",
+      "emergency": "Emergency",
+      "lastChange": "Last change",
+      "actions": "Actions"
+    },
+    "live": "Live",
+    "slowUpdates": "Slow updates",
+    "emergencyCache": "Emergency cache",
+    "cachedOf": "{n} of {total} screens",
+    "ready": "Ready",
+    "gaps": "Gaps",
+    "notSetUp": "Not set up",
+    "viewAllCount": "View all ({count})",
+    "tileOpen": "{name} — open this screen",
+    "unmapped": {
+      "aria": "Locations not on the map yet",
+      "title": "Not on the map yet",
+      "notLocated": "Address not located yet.",
+      "add": "Add an address →",
+      "review": "Review address →"
+    },
+    "table": {
+      "aria": "Location health"
+    },
+    "cacheHint": "Screens with emergency content stored locally — they can show an alert even if the network is down.",
+    "cacheTitle": "{n} of {total} screens — {hint}",
+    "cache": {
+      "good": "Good {pct}%",
+      "fair": "Fair {pct}%",
+      "low": "Low {pct}%"
+    },
+    "hq": "HQ",
+    "onlineOf": "{n}/{total} online",
+    "noScreensYet": "No screens yet",
+    "behindCount": "{count} behind",
+    "upToDate": "Up to date",
+    "degraded": "Degraded",
+    "degradedHint": "{count, plural, one {# screen} other {# screens}} on ~10s check-ins",
+    "moreActionsFor": "More actions for {name}",
+    "actionsFor": "Actions for {name}",
+    "showing": "Showing {shown} of {total} {places}",
+    "viewAllPlaces": "View all {places}",
+    "activity": {
+      "title": "Recent activity",
+      "empty": "Changes across your {places} will appear here.",
+      "viewAll": "View all activity"
+    },
+    "uptime": {
+      "title": "Uptime",
+      "last24": "· last 24h",
+      "building": "· building history — {span} so far",
+      "scheduled": "connected during scheduled hours",
+      "clock": "connected around the clock",
+      "devices": "{count, plural, one {# device} other {# devices}}",
+      "noDevices": "No devices yet",
+      "sleepExcluded": " · scheduled sleep excluded ({count} on a schedule)",
+      "noSleep": " · no sleep schedules set",
+      "needing": "Devices needing attention",
+      "tap": "Tap a time to inspect",
+      "chartAria": "Devices needing attention over the last 24 hours, {samples} samples; vertical scale 0 to {max} devices. Hatched gaps mean no observation.",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "now": "Now",
+      "inspect": "Inspect a 15-minute period",
+      "noObservation": "No observation · not counted as healthy",
+      "off": "Scheduled off · no outage",
+      "none": "No devices need attention",
+      "nOffline": "{count} offline",
+      "nUnconfirmed": "{count} playback unconfirmed",
+      "nUnknown": "{count} unknown",
+      "view": "View {count}",
+      "offline": "Offline",
+      "playback": "Playback",
+      "unknown": "Unknown",
+      "unconfirmed": "Playback unconfirmed",
+      "scheduledOff": "Scheduled off",
+      "collecting": "Building your first 24 hours of history — first samples land within the hour.",
+      "rightNow": "Right now",
+      "statHint": "{label} — open the Screens list",
+      "coverage": "{pct}% telemetry coverage",
+      "noTelemetry": "No telemetry recorded yet"
+    },
+    "proof": {
+      "published": "Published",
+      "delivered": "Delivered",
+      "showing": "Showing",
+      "verified": "Verified",
+      "hardware": "optional hardware evidence",
+      "progress": "Delivery progress",
+      "pushAgainHint": "Send this one screen the reload command again.",
+      "pushAgain": "Push again",
+      "waiting": "Waiting…",
+      "confirmed": "Update confirmed",
+      "loading": "Loading recent activity",
+      "noActivity": "No recent activity recorded.",
+      "unassigned": "Unassigned",
+      "aria": "Screens for {label}",
+      "eyebrow": "Now pushing across the fleet",
+      "confirmedOf": "{done} of {total} confirmed",
+      "pushedAgo": "pushed {ago}",
+      "noneWaiting": "No screen is still waiting on this push.",
+      "stillWaiting": "Still waiting",
+      "across": "{count, plural, one {# screen} other {# screens}} across {places} {noun}",
+      "superseded": "Confirmed or superseded ({count})",
+      "supersededBody": "These screens are no longer waiting on this update."
+    },
+    "event": {
+      "refresh-requested": "Update sent to this screen",
+      "auto-refresh-requested": "VenueOS asked this screen to reload itself",
+      "refresh-acked": "Screen confirmed the update",
+      "repair-required": "Screen needs verifying",
+      "credential-restored": "Screen’s trust restored",
+      "app-relaunch": "The player app restarted",
+      "page-reload": "The player reloaded its page",
+      "update-applied": "Screen loaded the latest player page",
+      "ota-download": "Player update downloading",
+      "ota-install": "Player update installing",
+      "ota-installed": "Player update installed",
+      "ota-failed": "Player update failed",
+      "emergency-start": "Emergency alert started on this screen",
+      "emergency-clear": "Emergency alert cleared",
+      "engine-start": "Video started playing",
+      "engine-stop": "Video stopped playing",
+      "engine-swap": "Video player switched for smoother playback",
+      "rendition-swap": "Switched to a lighter copy of the video",
+      "display-schedule": "On/off schedule turned the screen on or off",
+      "unknown": "Something changed on this screen"
+    },
+    "phone": {
+      "hiName": "Hi, {name}",
+      "hi": "Hi",
+      "yourFleet": "Your fleet",
+      "locationsAria": "Locations that need attention",
+      "locations": "Locations",
+      "nothingWrong": "{count, plural, one {# location} other {# locations}} healthy",
+      "quickActions": "Quick actions",
+      "gameDay": "Game day",
+      "upload": "Upload media",
+      "newPlaylist": "New playlist",
+      "mySubmissions": "My submissions",
+      "pairScreen": "Pair screen",
+      "scheduledToday": "Scheduled today",
+      "allPassed": "All checks passed",
+      "nothing": "Nothing needs attention",
+      "noneReporting": "No screens reporting yet.",
+      "onlineOf": "{n} of {total} screens online",
+      "things": "{count, plural, one {# thing needs attention} other {# things need attention}}",
+      "reviewSubmissions": "Review submissions",
+      "reviewScreens": "Review screens",
+      "notReported": "Not reported",
+      "devicesOnline": "{n}/{total} devices online",
+      "untitledPlaylist": "Untitled playlist"
+    }
   }
 }

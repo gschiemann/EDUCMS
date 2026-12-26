@@ -235,3 +235,16 @@ describe('the sentences the owner should have seen', () => {
     ]);
   });
 });
+
+describe('a person’s own account', () => {
+  const row = (action: string) => [item({ action })];
+  it.each([
+    ['USER_CREDENTIAL_SETUP_COMPLETED', 'You finished setting up your account', 'Greg finished setting up their account'],
+    ['PASSWORD_CHANGED', 'You changed your password', 'Greg changed their password'],
+    ['PASSWORD_RESET_COMPLETED', 'You reset your password', 'Greg reset their password'],
+  ])('%s is “your” to the reader and “their” about anyone else', (action, own, other) => {
+    expect(say(row(action), 'greg')).toEqual([own]);
+    expect(say(row(action))).toEqual([other]);
+    expect(say(row(action), null)).toEqual([other]);
+  });
+});

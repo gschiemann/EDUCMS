@@ -13,6 +13,7 @@
 
 import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import en from './messages/en.json';
 import { onTouchBoardReset } from '@/lib/touch-board-reset';
 import {
@@ -34,8 +35,9 @@ import {
  * stale catalog against a new bundle. English stays inlined: it is the
  * SSR/first-paint fallback and must never wait on the network.
  *
- * A failed fetch keeps the English messages already on screen and logs —
- * the same "fail to the default language" the old dynamic import had.
+ * A failed fetch keeps the messages already on screen. A person who asked for
+ * the language is told so, in the language they are reading; a language picked
+ * on its own (page load, a touch-board visitor) only logs.
  */
 const CATALOG_VERSION = process.env.NEXT_PUBLIC_BUILD_SHA || 'dev';
 async function fetchCatalog(locale: AppLocale): Promise<{ default: AbstractIntlMessages }> {
@@ -82,21 +84,24 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   // language back) is dropped, so it can never leave the screen in a language
   // nobody asked for last.
   const applySeqRef = useRef(0);
-  const apply = useCallback(async (l: AppLocale) => {
+  /** Resolves false only when the catalog could not be loaded and nobody asked for another since. */
+  const apply = useCallback(async (l: AppLocale, onApplied?: () => void): Promise<boolean> => {
     const seq = ++applySeqRef.current;
     let mod: { default: AbstractIntlMessages };
     try {
       mod = await CATALOGS[l]();
     } catch (e) {
-      console.warn(`[i18n] could not load the ${l} catalog — staying on English:`, (e as Error)?.message);
-      return;
+      console.warn(`[i18n] could not load the ${l} catalog — keeping the current language:`, (e as Error)?.message);
+      return seq !== applySeqRef.current;
     }
-    if (seq !== applySeqRef.current) return;
+    if (seq !== applySeqRef.current) return true;
+    onApplied?.();
     setMessages(mod.default);
     setLocaleState(l);
     // Keep the document language honest for screen readers + font stacks
     // (globals.css keys CJK font fallbacks off html[lang]).
     document.documentElement.lang = LOCALE_HTML_LANG[l];
+    return true;
   }, []);
 
   // AFTER mount (never during SSR/first paint — that's what keeps hydration
@@ -128,8 +133,13 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     (l: AppLocale) => {
       visitorBaseRef.current = null;
       visitorBaseMessagesRef.current = null;
-      writeLocaleCookie(l);
-      void apply(l);
+      // Remembered only once it is on screen: a choice that could not load must
+      // not come back on the next page as if it had been accepted.
+      void apply(l, () => writeLocaleCookie(l)).then((ok) => {
+        if (ok) return;
+        const { loadFailed } = messagesRef.current.language as unknown as typeof en.language;
+        toast.error(loadFailed[l], { id: 'locale-load-failed' });
+      });
     },
     [apply],
   );

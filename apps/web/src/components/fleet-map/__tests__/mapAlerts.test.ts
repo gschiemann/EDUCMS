@@ -23,6 +23,9 @@ import {
   countPlace, emergencyGapOf, fromOpsScreen, matchesMapFilter, placeTone, summarizeMapAlerts,
   toMapAlertScreen, type MapPlace,
 } from '../mapAlerts';
+import { createTestTranslator } from '../../../../test-mocks/next-intl';
+
+const t = createTestTranslator('fleetCommand');
 
 const NOW = Date.parse('2026-10-12T13:32:30Z');
 const DEPLOYED_SHA = '643161f88ed5';
@@ -67,6 +70,7 @@ const SCREENS: FleetCommandScreen[] = [
 
 function build(screens = SCREENS, history: BundleHistory | null = null) {
   const fc = buildFleetCommand({
+    t,
     screens, deployedSha: DEPLOYED_SHA, deployedBundleId: DEPLOYED_BUNDLE, history, now: NOW,
     rollupInput: { locations: [CLE, HOU], rootId: null, screens: screens as unknown as BuildDistrictRollupInput["screens"], readiness: null, approvals: null },
   });
@@ -84,7 +88,7 @@ describe('the fleet map has ONE grader', () => {
     const { fc, places, summary } = build();
     const row = fc.locations.find((r) => r.tenantId === 'cle')!;
     const place = places.find((p) => p.id === 'cle')!;
-    const panel = buildLocationPanel(row, locationTone(row));
+    const panel = buildLocationPanel(row, locationTone(row), t);
     const tiles = place.screens.map((s) => s.grade.state);
     const counts = countPlace(place.screens);
 
