@@ -315,6 +315,9 @@
     },
     "viewIncident": "Ver incidente",
     "target": {
+      "reachAll": "Va a <b>{org}</b>: {count, plural, =0 {todas las pantallas} =1 {su única pantalla} other {las # pantallas}}",
+      "reachOne": "Va a <b>{org}</b>: {target}",
+      "reachOneAt": "Va a <b>{org}</b>: {target}, en <b>{place}</b>",
       "sendTo": "Enviar a",
       "screensSelected": "{count, plural, one {# pantalla seleccionada} other {# pantallas seleccionadas}}",
       "done": "Listo",
@@ -350,6 +353,8 @@
       "endAlert": "Terminar alerta",
       "endTitle": "¿Terminar esta alerta?",
       "endBody": "Solo las pantallas de esta alerta vuelven a la normalidad. Cualquier otra alerta sigue activa.",
+      "endReachAll": "Termina en <b>{org}</b>: {count, plural, =0 {todas las pantallas} =1 {su única pantalla} other {las # pantallas}}",
+      "endReachOne": "Termina en <b>{org}</b>: {count, plural, one {# pantalla} other {# pantallas}}",
       "raisedAbove": "La activó {organization}. Solo desde allí se puede terminar.",
       "raisedAboveUnnamed": "La activó una organización de nivel superior. Solo desde allí se puede terminar.",
       "holdToEnd": "Mantén pulsado para enviar el fin de alerta",

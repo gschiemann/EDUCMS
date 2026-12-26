@@ -315,6 +315,9 @@
     },
     "viewIncident": "View incident",
     "target": {
+      "reachAll": "Goes to <b>{org}</b>: {count, plural, =0 {all screens} =1 {its only screen} other {all # screens}}",
+      "reachOne": "Goes to <b>{org}</b>: {target}",
+      "reachOneAt": "Goes to <b>{org}</b>: {target}, at <b>{place}</b>",
       "sendTo": "Send to",
       "screensSelected": "{count, plural, one {# screen selected} other {# screens selected}}",
       "done": "Done",
@@ -350,6 +353,8 @@
       "endAlert": "End alert",
       "endTitle": "End this alert?",
       "endBody": "Only the screens in this alert go back to normal. Any other alert stays on.",
+      "endReachAll": "Ends at <b>{org}</b>: {count, plural, =0 {all screens} =1 {its only screen} other {all # screens}}",
+      "endReachOne": "Ends at <b>{org}</b>: {count, plural, one {# screen} other {# screens}}",
       "raisedAbove": "Raised by {organization}. Only they can end it.",
       "raisedAboveUnnamed": "Raised by an organization above yours. Only they can end it.",
       "holdToEnd": "Hold to send all-clear",

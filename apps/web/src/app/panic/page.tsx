@@ -310,6 +310,20 @@ export default function MobilePanicPage() {
 
   const allScreens = allScreensTarget(verifiedUser?.tenantId ?? '', targets?.allScreensCount ?? null);
   const target: EmergencyTarget = chosenTarget ?? allScreens;
+  // 2026-12-25 — the reach in words, with the organisation's name: shown while
+  // a button is held and in the confirmation that stands in for the hold. The
+  // words the dashboard's alert dialog uses. Only from this person's own
+  // targets answer; without one it says nothing, and the alert still sends.
+  const reachWords = (to: EmergencyTarget): React.ReactNode => {
+    const own = targets && (!verifiedUser || targets.tenantId === verifiedUser.tenantId) ? targets : null;
+    if (!own?.tenantName) return null;
+    const b = (chunks: React.ReactNode) => <strong className="font-bold text-white">{chunks}</strong>;
+    if (isAllScreens(to)) return t.rich('emergency.target.reachAll', { org: own.tenantName, count: own.allScreensCount, b });
+    const row = (to.scopeType === 'group' ? own.groups : own.screens).find((r) => r.id === to.scopeId);
+    return row?.tenantName && row.tenantId !== own.tenantId
+      ? t.rich('emergency.target.reachOneAt', { org: own.tenantName, target: targetChipLabel(t, to), place: row.tenantName, b })
+      : t.rich('emergency.target.reachOne', { org: own.tenantName, target: targetChipLabel(t, to), b });
+  };
   // EMG-01 review round 2 — a tenant-wide entry is keyed by its tenant AND its
   // id, so two entries never share a key even if a server lists one alert on
   // two tenants (the sheet's list key and its selection).
@@ -1326,7 +1340,18 @@ export default function MobilePanicPage() {
             restoring the apps/api/src/emergency/CLAUDE.md "Key Safeguards #5" 3-second hold).
             Updated to match actual timer so operators see truthful UX. */}
         <p className={`${dense ? HOLD_HINT_DENSE_CLS : HOLD_HINT_CLS} ${isDrill ? 'text-indigo-200 font-semibold' : 'text-white/60'}`} data-testid="panic-hold-hint">
-          {isDrill ? t('emergency.drill.panicHint') : t('emergency.panic.holdHint')}
+          {holdingId && reachWords(target) ? (
+            // While a button is held, the hint's place says where the alert
+            // goes. The hint keeps its space, so nothing moves under the finger.
+            <span className="relative block">
+              <span className="invisible" aria-hidden>
+                {isDrill ? t('emergency.drill.panicHint') : t('emergency.panic.holdHint')}
+              </span>
+              <span className="absolute top-0 left-0 right-0 font-semibold text-white break-words" data-testid="panic-hold-reach">
+                {reachWords(target)}
+              </span>
+            </span>
+          ) : isDrill ? t('emergency.drill.panicHint') : t('emergency.panic.holdHint')}
         </p>
       </div>
 
@@ -1535,6 +1560,7 @@ export default function MobilePanicPage() {
           readyText={t('emergency.holdAlt.ready')}
           confirmLabel={holdAlt.armed.mode === 'drill' ? t('emergency.holdAlt.startDrill') : t('emergency.holdAlt.sendLive')}
           cancelLabel={t('emergency.holdAlt.cancel')}
+          reach={reachWords(holdAlt.armed.target)}
           ready={holdAlt.ready}
           onConfirm={() => {
             const armed = holdAlt.take();

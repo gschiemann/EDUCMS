@@ -693,6 +693,62 @@ describe('6b — an alert raised by an organisation above', () => {
   });
 });
 
+// 2026-12-25 — the confirm step names the organisation the action reaches.
+describe('6c — the confirm step names the organisation', () => {
+  const signIn = async () => {
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+  };
+
+  it('while a button is held, the hint’s place says where the alert goes; released, the hint is back', async () => {
+    await signIn();
+    const hint = screen.getByTestId('panic-hold-hint');
+    const idle = hint.innerHTML;
+    fireEvent.keyDown(lockdown(), { key: ' ' });
+    expect(screen.getByTestId('panic-hold-reach')).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+    fireEvent.keyUp(lockdown(), { key: ' ' });
+    expect(hint.innerHTML).toBe(idle);
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+  });
+
+  it('the confirmation a screen reader opens names it, and reads it out', async () => {
+    await signIn();
+    fireEvent.click(lockdown());
+    expect(screen.getByTestId('panic-confirm-reach')).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/Goes to Lincoln High: all 24 screens/);
+  });
+
+  it('with no targets answer nothing is claimed, and the hold still sends', async () => {
+    fetchEmergencyTargets.mockRejectedValueOnce(new Error('offline'));
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_1' });
+    await signIn();
+    fireEvent.keyDown(lockdown(), { key: ' ' });
+    expect(screen.queryByTestId('panic-hold-reach')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await flush();
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+  });
+
+  it('ending names it too, in the sheet and in its confirmation', async () => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_1' }]);
+    try {
+      await signIn();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      expect(screen.getByTestId('panic-end-reach')).toHaveTextContent('Ends at Lincoln High: all 24 screens');
+      fireEvent.click(screen.getByTestId('panic-hold-to-end'));
+      expect(screen.getByTestId('panic-end-confirm-reach')).toHaveTextContent('Ends at Lincoln High: all 24 screens');
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+    }
+  });
+});
+
 describe('7 — short screens: the panic-phone row follows the buttons', () => {
   const SHORT = '(max-height: 799px)';
   const DEVICE_STATUS = { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: TEACHER };

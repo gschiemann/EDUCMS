@@ -84,6 +84,15 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
     setSelectedKey(null);
   };
 
+  // 2026-12-25 — whose screens this all-clear reaches, by name.
+  const reachWords = (a: ActiveAlert): React.ReactNode => {
+    if (!a.tenantName) return null;
+    const b = (chunks: React.ReactNode) => <strong className="font-bold text-white">{chunks}</strong>;
+    return a.scopeType === 'tenant'
+      ? t.rich('emergency.target.endReachAll', { org: a.tenantName, count: a.screenCount, b })
+      : t.rich('emergency.target.endReachOne', { org: a.tenantName, count: a.screenCount, b });
+  };
+
   // Same 3-second press-and-hold as the trigger buttons on /panic.
   const startHold = () => {
     if (!selected || sending) return;
@@ -237,6 +246,9 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
 
         {selected && !endBlocked && (
           <div className="space-y-3">
+            {selected.tenantName && (
+              <p className="text-sm text-white/90 break-words" data-testid="panic-end-reach">{reachWords(selected)}</p>
+            )}
             <p className="text-sm text-white/70">{t('emergency.target.endBody')}</p>
             <button
               type="button"
@@ -312,6 +324,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
           readyText={t('emergency.holdAlt.ready')}
           confirmLabel={t('emergency.holdAlt.sendAllClear')}
           cancelLabel={t('emergency.holdAlt.cancel')}
+          reach={reachWords(holdAlt.armed)}
           ready={holdAlt.ready}
           onConfirm={() => {
             const alert = holdAlt.take();
