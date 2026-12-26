@@ -65,6 +65,7 @@ jest.mock('@/lib/sign-in-steps', () => ({
 import LoginPage from '../page';
 import { useUIStore } from '@/store/ui-store';
 import { API_URL } from '@/lib/api-url';
+import { markSignInFormAsked } from '@/lib/panic-auth';
 
 // The email field's passkey autofill and the "Sign in with a passkey" button
 // (PASSKEY_AUTOFILL_AND_SIGN_IN_BUTTONS, lib/passkey-sign-in-mode.ts) are OFF as
@@ -170,6 +171,7 @@ beforeEach(() => {
   useUIStore.setState({ token: null, user: null });
   localStorage.clear();
   sessionStorage.clear();
+  markSignInFormAsked(false);
   // A returning browser unless a test says otherwise.
   localStorage.setItem(EULA_KEY, 'yes');
 });
@@ -1097,6 +1099,40 @@ describe('reason=panic — the sign-in says it is for the emergency button', () 
     search = 'redirect=/panic&reason=panic';
     useUIStore.setState({ token: 'restored-token', user: { id: 'u1', tenantSlug: 'lincoln', tenantId: 't1' } as never });
     await renderPage();
+    await waitFor(() => { expect(replace).toHaveBeenCalledWith('/panic'); });
+  });
+
+  // 2026-12-25: a tap on "Sign in", "Switch account" or "Re-Login" on /panic.
+  // The session in the tab had ended, or was the one to change, and this page
+  // sent the person straight back to the button they had tapped.
+  it('asked for with a tap: the session the tab already held does not skip the form, refreshed or not', async () => {
+    search = 'redirect=/panic&reason=panic';
+    markSignInFormAsked(true);
+    mockFetchByPath({ '/auth/sign-in-options': NO_SSO, '/auth/login': { body: SESSION } });
+    useUIStore.setState({ token: 'tab-token', user: { id: 'u9', tenantSlug: 'lincoln', tenantId: 't1' } as never });
+    await renderPage();
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+    // The API client's silent refresh is the same session, not a new one.
+    act(() => { useUIStore.getState().setToken('tab-token-refreshed'); });
+    expect(replace).not.toHaveBeenCalled();
+    // Asking signs nobody out: until the new sign-in, the tab keeps its session.
+    expect(useUIStore.getState().token).toBe('tab-token-refreshed');
+
+    await continueWith('pat@elsewhere.example');
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'hunter2hunter2' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Sign in$/ })); });
+    await waitFor(() => { expect(push).toHaveBeenCalledWith('/panic'); });
+    expect(useUIStore.getState().user?.id).toBe('u1');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('asked for with a tap: a session restored after the form opened goes back to /panic', async () => {
+    search = 'redirect=/panic&reason=panic';
+    markSignInFormAsked(true);
+    mockFetchByPath({ '/auth/sign-in-options': NO_SSO });
+    await renderPage();
+    expect(replace).not.toHaveBeenCalled();
+    act(() => { useUIStore.setState({ token: 'restored-token', user: { id: 'u1', tenantSlug: 'lincoln', tenantId: 't1' } as never }); });
     await waitFor(() => { expect(replace).toHaveBeenCalledWith('/panic'); });
   });
 

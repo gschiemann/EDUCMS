@@ -26,6 +26,10 @@
  *   4. A press waits for a check still in flight — bounded — and then sends.
  *      It is never dropped, and nothing here ever reports a send.
  *   5. A 401 on a real request gets ONE restore (`recover`), single-flight.
+ *   6. (2026-12-25) An account that has not finished its first-login setup
+ *      cannot send: the API refuses every alert from it. The page shows the
+ *      set-up step in place of the buttons, but only on the server's word
+ *      (`needsAccountSetup`), never on a cached copy.
  *
  * Framework-free on purpose: the page is 1,000 lines of UI, and the order of
  * these decisions is the part that must be provable without rendering it.
@@ -39,6 +43,8 @@ export interface PanicUser {
   role?: string | null;
   tenantId: string;
   canTriggerPanic?: boolean | null;
+  /** First-login setup is not finished: the API refuses every alert until it is. */
+  mustSetupCredentials?: boolean | null;
   [key: string]: unknown;
 }
 
@@ -99,6 +105,30 @@ export interface PanicAuth {
   credentialForPress(boundMs: number): Promise<PressCredential>;
   /** The store's session changed under us (another component restored it). */
   noteSession(token: string | null, user: PanicUser | null): void;
+  /** The server refused an alert because this account's setup is not finished. */
+  noteSetupRequired(): void;
+  /**
+   * Ask the server about the session in hand again, leaving the page as it is
+   * meanwhile. Only an answer changes anything; "could not ask" does not.
+   */
+  recheck(): Promise<void>;
+}
+
+/**
+ * Must this person finish setting up their account before they can send?
+ *
+ * Yes only when the server said so just now (`checked`). A cached "not
+ * finished" can be out of date: setup finished on another device ends this
+ * tab's session, and a press then still gets through on the remembered one.
+ * A panic phone has its own credential, which account setup does not touch.
+ */
+export function needsAccountSetup(state: PanicAuthState): boolean {
+  return (
+    state.status === 'ready' &&
+    state.checked &&
+    state.credential.kind === 'session' &&
+    state.credential.user.mustSetupCredentials === true
+  );
 }
 
 function hasTenant(user: unknown): user is PanicUser {
@@ -109,6 +139,7 @@ export function createPanicAuth(deps: PanicAuthDeps): PanicAuth {
   let state: PanicAuthState = { status: 'resolving' };
   let resolving: Promise<PanicAuthState> | null = null;
   let recovering: Promise<PanicCredential | null> | null = null;
+  let rechecking: Promise<void> | null = null;
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
 
@@ -295,6 +326,33 @@ export function createPanicAuth(deps: PanicAuthDeps): PanicAuth {
     set(ready(token, user, false));
   }
 
+  function noteSetupRequired(): void {
+    if (state.status !== 'ready' || state.credential.kind !== 'session') return;
+    const { token, user } = state.credential;
+    // A refusal of a real request is the server's word, as good as the check's.
+    set(ready(token, { ...user, mustSetupCredentials: true }, true));
+  }
+
+  function recheck(): Promise<void> {
+    if (rechecking) return rechecking;
+    const before = state;
+    if (before.status !== 'ready') return Promise.resolve();
+    const run = pass()
+      .then((next) => {
+        // Anything newer (a restore, a pass started since) wins over this answer.
+        if (state !== before) return;
+        if (next.status === 'signin' || (next.status === 'ready' && next.checked)) set(next);
+      })
+      .catch(() => {
+        /* could not ask */
+      });
+    rechecking = run;
+    void run.finally(() => {
+      if (rechecking === run) rechecking = null;
+    });
+    return run;
+  }
+
   return {
     get state() {
       return state;
@@ -303,7 +361,41 @@ export function createPanicAuth(deps: PanicAuthDeps): PanicAuth {
     recover,
     credentialForPress,
     noteSession,
+    noteSetupRequired,
+    recheck,
   };
+}
+
+/**
+ * "SIGN IN" MEANS THE FORM (2026-12-25). /login skips its form when the tab
+ * holds a session. For someone who tapped "Sign in", "Switch account" or
+ * "Re-Login" on /panic, that session has ended or is the one to change, so
+ * they landed back on the button they had just tapped. The tap now leaves this
+ * mark and /login keeps its form for it. /panic takes the mark away when it
+ * opens, so Back after a finished sign-in still returns there by itself.
+ *
+ * Kept for the tab: a phone can reload the form while a password is looked up.
+ */
+const FORM_ASKED_KEY = 'venueos_panic_sign_in_asked';
+let formAsked = false; // for a browser that blocks storage
+
+export function markSignInFormAsked(asked: boolean): void {
+  formAsked = asked;
+  try {
+    if (asked) window.sessionStorage.setItem(FORM_ASKED_KEY, '1');
+    else window.sessionStorage.removeItem(FORM_ASKED_KEY);
+  } catch {
+    /* the variable still says it */
+  }
+}
+
+export function isSignInFormAsked(): boolean {
+  if (formAsked) return true;
+  try {
+    return window.sessionStorage.getItem(FORM_ASKED_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -18,7 +18,9 @@
  *   4. no remembered session at all — the panic sign-in screen, which says
  *      what it is for; sign-in only on a tap.
  */
-import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
+import { __setTestLocale } from '../../../../test-mocks/next-intl';
+import es from '../../../i18n/messages/es.json';
 
 const push = jest.fn();
 const replace = jest.fn();
@@ -49,13 +51,19 @@ jest.mock('@/lib/emergency-api', () => ({
   fetchEmergencyTargets: (...a: unknown[]) => (fetchEmergencyTargets as any)(...a),
 }));
 
+// The setup step's exits through sign-in are full navigations (jsdom has none).
+const hardNavigate = jest.fn();
+jest.mock('@/lib/hard-navigate', () => ({ hardNavigate: (url: string) => hardNavigate(url) }));
+
 import MobilePanicPage from '../page';
 import { usePanicLayout, PANIC_WIDE_LANDSCAPE_QUERY, type PanicLayout } from '@/hooks/use-panic-layout';
 import { SHORT_LANDSCAPE_QUERY } from '@/hooks/use-short-landscape';
 import { SHORT_PANIC_SCREEN_QUERY } from '@/hooks/use-short-panic-screen';
 import { useUIStore } from '@/store/ui-store';
 import type { ActiveAlert } from '@/lib/emergency-target';
+import { PRACTICE_HANDOFF_MS, askForPracticeOpen } from '@/lib/emergency-target';
 import { __resetSessionRefreshState } from '@/lib/session-client';
+import { isSignInFormAsked } from '@/lib/panic-auth';
 
 const TEACHER = {
   id: 'u-teacher',
@@ -68,8 +76,11 @@ const TEACHER = {
 
 type Handler = () => Promise<any> | any;
 let onRefresh: Handler;
-let onMe: Handler;
+/** `GET /users/me`; gets the bearer it was asked with. */
+let onMe: (bearer: string | null) => Promise<any> | any;
 let onPanic: (action: string, init: any) => any;
+/** The two first-login setup calls: asking for the emailed code, and saving. */
+let onSetup: (call: 'email-code' | 'save', body: any) => Promise<any> | any;
 const res = (status: number, body: unknown = {}) => ({
   ok: status >= 200 && status < 300,
   status,
@@ -81,7 +92,10 @@ function routeFetch() {
     const url = String(input);
     if (url === '/api/session/refresh') return onRefresh();
     if (url.startsWith('/api/panic/')) return onPanic(url.slice('/api/panic/'.length), init);
-    if (url.endsWith('/users/me')) return onMe();
+    if (url.endsWith('/users/me')) return onMe(String(init?.headers?.Authorization ?? '').replace(/^Bearer /, '') || null);
+    if (url.endsWith('/security/csrf')) return res(200, { token: 'csrf' });
+    if (url.endsWith('/auth/complete-setup/email-code')) return onSetup('email-code', JSON.parse(init.body));
+    if (url.endsWith('/auth/complete-setup')) return onSetup('save', JSON.parse(init.body));
     throw new Error(`unexpected fetch ${url}`);
   });
 }
@@ -134,6 +148,10 @@ beforeEach(() => {
   });
   onMe = () => res(200, TEACHER);
   onRefresh = () => res(401, { refreshed: false, reason: 'no-cookie' });
+  onSetup = (call) => {
+    throw new Error(`unexpected setup call ${call}`);
+  };
+  hardNavigate.mockReset();
   routeFetch();
 });
 
@@ -311,6 +329,17 @@ describe('4 — no remembered session at all: sign-in, made clear it is for the 
 
     fireEvent.click(screen.getByTestId('panic-sign-in-button'));
     expect(push).toHaveBeenCalledWith('/login?redirect=/panic&reason=panic');
+  });
+
+  it('the tap asks /login for its form, until this page opens again', async () => {
+    const { unmount } = render(<MobilePanicPage />);
+    await flush();
+    expect(isSignInFormAsked()).toBe(false);
+    fireEvent.click(screen.getByTestId('panic-sign-in-button'));
+    unmount();
+    expect(isSignInFormAsked()).toBe(true);
+    render(<MobilePanicPage />);
+    expect(isSignInFormAsked()).toBe(false);
   });
 });
 
@@ -1371,5 +1400,481 @@ describe('10 — how far the alert got', () => {
     });
     await flush();
     expect(fetchActiveAlerts).toHaveBeenCalledTimes(1);
+  });
+});
+
+// 2026-12-25 — an account that has not finished its first-login setup (a
+// starter password, or a temporary one an admin set). The API refuses every
+// alert from it, and goes on doing so. The page used to show buttons that
+// could not send, and then said the person had lost their authority. It now
+// shows the set-up step first, the dashboard's own screen, and comes back here.
+describe('11 — account setup is not finished: the set-up step first, then the buttons', () => {
+  // The two fields the sign-in answer and GET /users/me carry (users.controller.ts).
+  const UNFINISHED = { ...TEACHER, mustSetupCredentials: true, setupPasswordOnly: true };
+  const FINISHED = { ...TEACHER, mustSetupCredentials: false, setupPasswordOnly: false };
+  /** What emergency-send makes of the API's refusal (jwt-auth.guard.ts). */
+  const SETUP_REFUSAL = {
+    success: false,
+    error: 'Emergency broadcast failed: 403 — Finish setting up your account before using VenueOS.',
+    code: 'SETUP_REQUIRED',
+  };
+  const setupStep = () => screen.queryByTestId('panic-setup');
+  const triggers = () => screen.queryAllByRole('button', { name: /^Trigger .* emergency/ });
+
+  function signedIn(user: Record<string, unknown> = UNFINISHED) {
+    act(() => {
+      useUIStore.setState({ token: 'starter.jwt', user: user as never });
+    });
+  }
+  async function open() {
+    render(<MobilePanicPage />);
+    await flush();
+  }
+  async function wait(ms: number) {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+    await flush();
+  }
+  async function choosePassword(password = 'my-own-password-1') {
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: password } });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: password } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    });
+    await flush(12);
+  }
+  const setVisibility = (v: 'visible' | 'hidden') => {
+    Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+  };
+  async function comeBack() {
+    setVisibility('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    setVisibility('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await flush(12);
+  }
+  afterEach(() => setVisibility('visible'));
+
+  it('11.1 shows the step in place of buttons that cannot send, says what to do in an emergency now, and asks for nothing the server would refuse', async () => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    await open();
+
+    expect(setupStep()).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Choose your own password' })).toBeInTheDocument();
+    expect(triggers()).toHaveLength(0);
+    expect(screen.getByTestId('setup-notice')).toHaveTextContent(/In an emergency right now, NOTIFY SECURITY MANUALLY/);
+    // The root layout is already this page's main landmark (RootContentFrame).
+    expect(screen.queryByRole('main')).toBeNull();
+    // The panel is not announced as ready while it is not there.
+    expect(screen.queryByText(/Emergency trigger panel ready/)).toBeNull();
+
+    await wait(30_000);
+    expect(fetchActiveAlerts).not.toHaveBeenCalled();
+    expect(fetchEmergencyTargets).not.toHaveBeenCalled();
+    // Never an automatic trip to the sign-in page.
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(hardNavigate).not.toHaveBeenCalled();
+  });
+
+  it('11.2 finishing it brings the buttons back on the same page, and a hold sends with the new session', async () => {
+    signedIn();
+    onMe = (bearer) => res(200, bearer === 'own.jwt' ? FINISHED : UNFINISHED);
+    const saved: unknown[] = [];
+    onSetup = (call, body) => {
+      saved.push([call, body]);
+      return res(200, { success: true, access_token: 'own.jwt', sessionsRevoked: true, user: FINISHED });
+    };
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_own' });
+    await open();
+    await choosePassword();
+
+    expect(saved).toEqual([['save', { password: 'my-own-password-1' }]]);
+    expect(setupStep()).toBeNull();
+    expect(triggers()).toHaveLength(6);
+    expect(screen.getByText(/Emergency trigger panel ready/)).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    expect(hardNavigate).not.toHaveBeenCalled();
+
+    await hold(lockdown());
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(broadcastEmergency.mock.calls[0][0]).toMatchObject({ token: 'own.jwt', type: 'lockdown', schoolId: 't1' });
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'two-step sign-in comes next',
+      { mfaRequired: true, mfaEnrollmentRequired: true, mfaMethods: [], mfaToken: 'after-setup' },
+      '/login?redirect=/panic&reason=setup-two-step',
+    ],
+    ['a new sign-in is needed', { signInAgain: true }, '/login?redirect=/panic&reason=setup-done'],
+  ])('11.3 when %s, the sign-in page is told to come back here', async (_name, answer, url) => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    onSetup = () => res(200, { success: true, sessionsRevoked: true, email: TEACHER.email, ...answer });
+    await open();
+    await choosePassword();
+    expect(hardNavigate.mock.calls).toEqual([[url]]);
+    expect(useUIStore.getState().token).toBeNull();
+  });
+
+  it('11.4 "Not your account? Sign out" leads to the sign-in for the emergency button, not to the dashboard', async () => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Not your account? Sign out' }));
+    expect(useUIStore.getState().token).toBeNull();
+    expect(hardNavigate.mock.calls).toEqual([['/login?redirect=/panic&reason=panic']]);
+  });
+
+  it('11.5 a send the server refuses for this reason says so, and leads to the step instead of a sign-in that comes straight back', async () => {
+    // The check at open could not be made (a deploy overlap), and the cached
+    // copy of the person says nothing about setup: the buttons are there.
+    signedIn(TEACHER);
+    onMe = () => res(503, {});
+    broadcastEmergency.mockResolvedValue(SETUP_REFUSAL);
+    await open();
+    expect(triggers()).toHaveLength(6);
+    await hold(lockdown());
+    await flush(10);
+
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('FAILED')).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Your account isn’t set up yet\. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast\./).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/no longer has emergency-trigger authority/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Re-Login/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Try Again/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish setting up' }));
+    await flush();
+    expect(setupStep()).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('11.6 a cached "not finished" the server did not confirm never hides the buttons, and a press still gets through', async () => {
+    // Setup was finished on another device, which ended this tab's session;
+    // the copy kept here is old and the server cannot be asked right now.
+    signedIn();
+    onMe = () => {
+      throw new TypeError('offline');
+    };
+    broadcastEmergency
+      .mockResolvedValueOnce({ success: false, error: 'Emergency broadcast failed: 401 — Unauthorized' })
+      .mockResolvedValue({ success: true, overrideId: 'ovr_restored' });
+    onRefresh = () => refreshed('kept.jwt', FINISHED);
+    await open();
+    expect(setupStep()).toBeNull();
+    expect(triggers()).toHaveLength(6);
+
+    await hold(lockdown());
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(2);
+    expect(broadcastEmergency.mock.calls[1][0]).toMatchObject({ token: 'kept.jwt' });
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  });
+
+  it('11.7 a button being pressed is never taken away: released early, nothing is sent and only then the step shows', async () => {
+    const check = deferred<any>();
+    signedIn();
+    onMe = () => check.promise;
+    await open();
+    const pressed = lockdown();
+    fireEvent.pointerDown(pressed, { pointerId: 1 });
+    await wait(1000);
+    await act(async () => {
+      check.resolve(res(200, UNFINISHED));
+    });
+    await flush();
+    // The same button, still under the finger.
+    expect(lockdown()).toBe(pressed);
+    expect(setupStep()).toBeNull();
+
+    fireEvent.pointerUp(pressed, { pointerId: 1 });
+    // A phone's browser now clicks whatever has taken the button's place: for
+    // a moment the step takes no touches, or that click could be "Sign out".
+    expect(setupStep()).toHaveClass('pointer-events-none');
+    await wait(500);
+    expect(setupStep()).not.toHaveClass('pointer-events-none');
+    await wait(4000);
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+    expect(setupStep()).toBeInTheDocument();
+  });
+
+  it('11.8 a press held to the end is sent, and the server is the one that refuses it', async () => {
+    const check = deferred<any>();
+    signedIn();
+    onMe = () => check.promise;
+    broadcastEmergency.mockResolvedValue(SETUP_REFUSAL);
+    await open();
+    fireEvent.keyDown(lockdown(), { key: ' ' });
+    await wait(1000);
+    await act(async () => {
+      check.resolve(res(200, UNFINISHED));
+    });
+    await flush();
+    await wait(2000);
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('FAILED')).toBeInTheDocument();
+    expect(screen.getAllByText(/Your account isn’t set up yet/).length).toBeGreaterThan(0);
+  });
+
+  it('11.9 the confirmation a screen reader opened stays until it is answered', async () => {
+    const check = deferred<any>();
+    signedIn();
+    onMe = () => check.promise;
+    await open();
+    fireEvent.click(lockdown());
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await act(async () => {
+      check.resolve(res(200, UNFINISHED));
+    });
+    await flush();
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(setupStep()).toBeNull();
+    fireEvent.click(screen.getByTestId('panic-confirm-cancel'));
+    await wait(1000);
+    expect(setupStep()).toBeInTheDocument();
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+  });
+
+  it('11.10 an account without emergency authority is told that first: setup would not give it any', async () => {
+    const viewer = { ...UNFINISHED, canTriggerPanic: false };
+    signedIn(viewer);
+    onMe = () => res(200, viewer);
+    await open();
+    expect(screen.getByText(/No Trigger Authority/i)).toBeInTheDocument();
+    expect(setupStep()).toBeNull();
+  });
+
+  it('11.11 a session that ended while the step was open goes to sign-in, never a form that cannot be saved', async () => {
+    let alive = true;
+    signedIn();
+    onMe = () => (alive ? res(200, UNFINISHED) : res(401, { code: 'UNAUTHORIZED' }));
+    onSetup = () => {
+      alive = false;
+      return res(401, { code: 'UNAUTHORIZED', message: 'Invalid or expired authentication token' });
+    };
+    await open();
+    await choosePassword();
+    expect(setupStep()).toBeNull();
+    expect(screen.getByTestId('panic-sign-in')).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('11.12 setup finished elsewhere: the save says so, and the buttons come back', async () => {
+    let done = false;
+    signedIn();
+    onMe = () => res(200, done ? FINISHED : UNFINISHED);
+    onSetup = () => {
+      done = true;
+      return res(403, { code: 'SETUP_NOT_REQUIRED', message: 'This account is already set up.' });
+    };
+    await open();
+    await choosePassword();
+    expect(setupStep()).toBeNull();
+    expect(triggers()).toHaveLength(6);
+  });
+
+  it('11.13 coming back to the step asks again without losing what was typed, and it steps aside once it is out of date', async () => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    await open();
+    const typed = () => (screen.getByLabelText('New password') as HTMLInputElement).value;
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'half-typed' } });
+
+    await comeBack();
+    expect(typed()).toBe('half-typed');
+    // No signal is not an answer.
+    onMe = () => {
+      throw new TypeError('offline');
+    };
+    await comeBack();
+    expect(typed()).toBe('half-typed');
+
+    // Finished in another tab, with "Keep me signed in": this tab's session is
+    // over and the remembered one takes its place.
+    onMe = (bearer) => (bearer === 'starter.jwt' ? res(401, {}) : res(200, FINISHED));
+    onRefresh = () => refreshed('kept.jwt', FINISHED);
+    await comeBack();
+    expect(setupStep()).toBeNull();
+    expect(triggers()).toHaveLength(6);
+  });
+
+  it('11.14 a screen reader gets the notice in the person’s language, also when that loads after the step', async () => {
+    signedIn();
+    onMe = () => res(200, UNFINISHED);
+    const { rerender } = render(<MobilePanicPage />);
+    await flush();
+    const said = () => within(setupStep()!).getAllByRole('status')[0].textContent;
+    expect(said()).toMatch(/^In an emergency right now/);
+    try {
+      __setTestLocale('es', es);
+      rerender(<MobilePanicPage />);
+      await flush();
+      expect(said()).toMatch(/^Si hay una emergencia ahora mismo/);
+    } finally {
+      __setTestLocale('en');
+    }
+  });
+});
+
+// 2026-12-25 — a 403 has more than one reason. Every one of them used to be
+// shown as "Your account no longer has emergency-trigger authority".
+describe('12 — a refused alert says why it was refused', () => {
+  const AUTHORITY = /no longer has emergency-trigger authority/;
+  const NOT_SENT = /NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast\./;
+
+  /** Hold Lockdown and get `result` back; returns the reason line's text. */
+  async function refusedWith(result: { error: string; code?: string }) {
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    broadcastEmergency.mockResolvedValue({ success: false, ...result });
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(lockdown());
+    await flush(10);
+    expect(screen.getByText('FAILED')).toBeInTheDocument();
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    return screen.getByTestId('panic-error-reason').textContent ?? '';
+  }
+
+  // code + message exactly as the API answers them.
+  it.each([
+    ['an unconfirmed email', 'EMAIL_VERIFICATION_REQUIRED', 'Confirm your email address with the code we sent before using VenueOS.', /^Your email address isn’t confirmed yet\./],
+    ['a location taken away', 'LOCATION_ACCESS_REVOKED', 'You no longer have access to this location. Switch to one of your locations.', /^You no longer have access to this location\./],
+    ['an archived workspace', 'FORBIDDEN', 'This workspace is archived. Restore it before triggering emergency actions.', /^The server refused it: “This workspace is archived\. Restore it before triggering emergency actions\.”/],
+    ['a screen out of reach', 'FORBIDDEN', 'You do not have permission to trigger emergency actions for this scope.', /^The server refused it: “You do not have permission to trigger emergency actions for this scope\.”/],
+  ])('%s is named, and nothing claims the authority is gone', async (_name, code, message, expected) => {
+    const reason = await refusedWith({ error: `Emergency broadcast failed: 403 — ${message}`, code });
+    expect(reason).toMatch(expected);
+    expect(reason).toMatch(NOT_SENT);
+    expect(reason).not.toMatch(AUTHORITY);
+    // Both ways on are still there.
+    expect(screen.getByRole('button', { name: /Try Again/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Re-Login/i })).toBeInTheDocument();
+  });
+
+  it('the role check’s own refusal still says the authority is gone, in the words it always had', async () => {
+    const reason = await refusedWith({
+      error: "Emergency broadcast failed: 403 — You don't have permission to do this. Ask an administrator if you need access.",
+      code: 'FORBIDDEN',
+    });
+    expect(reason).toBe(
+      'Your account no longer has emergency-trigger authority. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast.',
+    );
+  });
+
+  it('a 403 with nothing in it (a web filter in between) is not given a reason nobody stated', async () => {
+    const reason = await refusedWith({ error: 'Emergency broadcast failed: 403' });
+    expect(reason).toBe('The server refused it and gave no reason. NOTIFY SECURITY MANUALLY now — your alert was NOT broadcast.');
+  });
+
+  it('a ready phone whose sending is switched off says so, and that a sign-in sends', async () => {
+    document.cookie = 'venueos_pm=1; Path=/';
+    onPanic = (action) => {
+      if (action === 'status') return res(200, { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: TEACHER });
+      if (action === 'trigger') return res(403, { ok: false, reason: 'unavailable' });
+      if (action === 'active') return res(200, { alerts: [] });
+      return res(200, TARGETS);
+    };
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(lockdown());
+    await flush(10);
+    const reason = screen.getByTestId('panic-error-reason').textContent ?? '';
+    expect(reason).toMatch(/^Sending from this phone without signing in isn’t available right now\. Sign in to send\./);
+    expect(reason).toMatch(NOT_SENT);
+    expect(reason).not.toMatch(AUTHORITY);
+  });
+
+  it.each([
+    ['refused for one of these reasons names it', { error: 'All clear failed: 403', code: 'LOCATION_ACCESS_REVOKED' }, 'You no longer have access to this location.'],
+    ['whose session has ended asks for a new sign-in', { error: 'All clear failed: 401' }, 'Please log in again.'],
+  ])('an all-clear %s, and never says an alert was not sent', async (_name, answer, expected) => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_on' }]);
+    // After the 401 the remembered session cannot be asked for either.
+    onRefresh = () => {
+      throw new TypeError('offline');
+    };
+    allClearEmergency.mockResolvedValue({ success: false, ...answer });
+    try {
+      act(() => {
+        useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+      });
+      render(<MobilePanicPage />);
+      await flush();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      await flush(10);
+      const sheet = screen.getByTestId('panic-alerts-sheet');
+      expect(sheet).toHaveTextContent('All-clear was NOT sent — the alert is still on screens.');
+      expect(sheet).toHaveTextContent(expected);
+      expect(sheet).not.toHaveTextContent(AUTHORITY);
+      expect(sheet).not.toHaveTextContent(/your alert was NOT broadcast/);
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+      allClearEmergency.mockReset();
+    }
+  });
+});
+
+describe('2026-12-25 — "Practice with a drill" opens this page in DRILL, once', () => {
+  const modeOnPage = () => screen.getByTestId('emergency-mode-switch').getAttribute('data-mode');
+
+  it('nobody asked for practice: the page opens in LIVE', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+  });
+
+  it('right after the practice link the page is in DRILL; the next time it opens it is in LIVE', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    askForPracticeOpen();
+    const first = render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('drill');
+    for (const b of screen.getAllByRole('button', { name: /^Start .* drill/ })) expect(b).toBeInTheDocument();
+    first.unmount();
+
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+  });
+
+  it('a practice request more than a minute old is ignored: the page opens in LIVE', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    askForPracticeOpen(Date.now() - PRACTICE_HANDOFF_MS - 1);
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+  });
+
+  it('a drill sent from a practice visit goes out as a drill, and the page is back in LIVE after it', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_practice' });
+    askForPracticeOpen();
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(screen.getByRole('button', { name: /^Start Lockdown drill/i }));
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(broadcastEmergency.mock.calls[0][0]).toMatchObject({ type: 'lockdown', isDrill: true });
   });
 });
