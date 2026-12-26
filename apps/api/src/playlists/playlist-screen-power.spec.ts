@@ -463,6 +463,25 @@ describe('THE INVARIANT — no other screen changes what it shows', () => {
     expect(h.table.find((r) => r.id === 'ownB')!.isActive).toBe(true);
   });
 
+  it("a member's parked rule for two of the group's days is switched on once, and the switch works", async () => {
+    // Both days' simulations choose it. Named twice, the write counted one row
+    // instead of two and refused as "busy", on every try (the review, 2026-12-26).
+    const h = makeHarness({
+      schedules: [
+        rule({ id: 'mon', screenGroupId: 'G1', daysOfWeek: 'Mon' }),
+        rule({ id: 'tue', screenGroupId: 'G1', daysOfWeek: 'Tue' }),
+        rule({ id: 'ownB', screenId: 'B', daysOfWeek: 'Mon,Tue', isActive: false }),
+      ],
+    });
+    const before = glass(h.table, h.screens);
+
+    await h.controller.setScreenActive(req as any, 'P', 'A', { active: false } as any);
+
+    expect(others(glass(h.table, h.screens), 'A')).toEqual(others(before, 'A'));
+    expect(h.table.filter((r) => r.screenId === 'B')).toHaveLength(1);
+    expect(h.table.find((r) => r.id === 'ownB')!.isActive).toBe(true);
+  });
+
   it('a member already playing through its own rule gets no second rule', async () => {
     const h = makeHarness({
       schedules: [

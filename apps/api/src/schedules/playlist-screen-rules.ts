@@ -374,7 +374,8 @@ export function planScreenRuleChange(opts: {
 
       if (choice.kind === 'none') alreadyOwnScreenIds.push(m);
       if (choice.kind === 'wake' && wake) {
-        plan.setActive.push({ id: wake.id, isActive: true });
+        // Once, also when it covers two of the group's windows (Monday, Tuesday).
+        if (!plan.setActive.some((u) => u.id === wake.id)) plan.setActive.push({ id: wake.id, isActive: true });
         keptPlayingScreenIds.push(m);
       }
       if (choice.kind === 'off') {
