@@ -160,6 +160,14 @@ describe('the shell (R2)', () => {
     expect(within(pagesOf('team')).getByRole('link', { name: 'Single sign-on' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('the Support access page links to the whole log: its rows are on more than one shelf', () => {
+    PATH = '/t1/settings/support-access';
+    renderPage(<p>body</p>);
+    const link = screen.getByTestId('settings-activity-link');
+    expect(link).toHaveAttribute('href', '/t1/audit');
+    expect(link).toHaveTextContent('View all activity');
+  });
+
   it('ends the page with one Activity link, and no Details button', () => {
     renderPage(<p>body</p>);
     const link = screen.getByTestId('settings-activity-link');

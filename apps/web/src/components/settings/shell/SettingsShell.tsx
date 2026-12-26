@@ -251,7 +251,10 @@ export function SettingsShell({ children }: { children: ReactNode }) {
     />
   );
 
-  const category = area ? ACTIVITY_CATEGORY[area.id] : 'settings';
+  // What VenueOS support asks for and does is filed under several shelves
+  // (access, settings, people), so its page opens the whole log.
+  const category = route?.tab.id === 'support' ? null : area ? ACTIVITY_CATEGORY[area.id] : 'settings';
+  const activityHref = `/${schoolId}/audit${category ? `?category=${category}` : ''}`;
   const pageEnd = !isHome && allowed && canSeeSettings(role) ? (
     <footer className="mt-8 pt-3 border-t border-slate-200" data-testid="settings-page-end">
       {page?.context && (
@@ -264,11 +267,11 @@ export function SettingsShell({ children }: { children: ReactNode }) {
         </details>
       )}
       <Link
-        href={`/${schoolId}/audit?category=${category}`}
+        href={activityHref}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
           e.preventDefault();
-          navigate(`/${schoolId}/audit?category=${category}`);
+          navigate(activityHref);
         }}
         // No prefetch: a link at the foot of every Settings page must not
         // cost a request each time a page is opened.
@@ -276,7 +279,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
         data-testid="settings-activity-link"
         className="inline-flex items-center gap-1.5 min-h-[44px] text-[13px] font-medium text-slate-700 underline underline-offset-2 decoration-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:decoration-slate-900"
       >
-        {t('settings.shell.activityFor', { category: tCategory(category) })}
+        {category ? t('settings.shell.activityFor', { category: tCategory(category) }) : t('activityFeed.viewAll')}
       </Link>
     </footer>
   ) : null;

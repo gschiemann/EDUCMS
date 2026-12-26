@@ -241,7 +241,7 @@ function subjectFromDetails(action: string, d: Details): string | null {
     return str(d.originalName) ?? str(d.name) ?? str(d.fileName);
   }
   if (action.startsWith('SCHEDULE_')) return str(d.playlistName);
-  if (action.startsWith('USER_') || action === 'INVITE_ACCEPTED') return str(d.email);
+  if (action.startsWith('USER_') || action === 'INVITE_ACCEPTED' || action === 'CUSTOMER_STARTER_EMAIL_REQUESTED') return str(d.email);
   if (action === 'STARTER_BOARD_SEEDED') return str(d.templateName);
   return str(d.name) ?? str(d.playlistName) ?? str(d.screenName) ?? str(d.templateName);
 }
@@ -298,6 +298,7 @@ function factsFor(action: string, targetType: string, d: Details): ActivityFacts
     case 'USB_INGEST_TOGGLED':
       return { on: bool(d.enabled) ?? bool(d.to) };
     case 'USER_ALERT_EMAILS_CHANGED':
+    case 'tenant.content_approval.toggled':
       return { on: bool(d.enabled) };
     case 'USER_ROLE_CHANGED':
       return { role: str(d.toRole) };

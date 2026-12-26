@@ -78,7 +78,10 @@ const signIn = (): CustomerActivityRule => ({ category: 'security', actor: 'any'
  * diagnostics, render renditions, transcodes and re-muxes, alt-text jobs, AI
  * usage telemetry, geocode backfills, catalog syncs, sports game commands and
  * cues (a live game writes hundreds), sports feed tokens, and every other
- * `*_FAILED` / `*_REFUSED` / `*_DENIED` guard row.
+ * `*_FAILED` / `*_REFUSED` / `*_DENIED` guard row. Also not here: the customer
+ * console's contract and invoice rows (`CUSTOMER_LICENSE_UPDATED`,
+ * `CUSTOMER_INVOICE_*`, `CUSTOMER_SUSPENDED`, `CUSTOMER_CREATED` …). Their
+ * details hold VenueOS's own notes, and the export prints details.
  */
 export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> = Object.freeze({
   // ── Content ──────────────────────────────────────────────────────────
@@ -166,6 +169,9 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   /** A person changed their own name, or their own alert-email setting. */
   USER_NAME_CHANGED: person('team'),
   USER_ALERT_EMAILS_CHANGED: person('team'),
+  /** VenueOS made, or sent, a one-time sign-in link for an owner of this organisation. */
+  CUSTOMER_STARTER_LINK_ISSUED: person('team'),
+  CUSTOMER_STARTER_EMAIL_REQUESTED: person('team'),
 
   // ── Sign-in and account security ────────────────────────────────────
   /** A sign-in finished with an emailed code — the "New sign-in … on <device>" moment. */
@@ -200,6 +206,16 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   TENANT_POSTER_STANDARD_CHANGED: person('settings'),
   CHILD_TENANT_CREATED: person('settings'),
   CHILD_TENANT_DELETED: person('settings'),
+  /** A location removed from, or put back in, the organisation. */
+  TENANT_ARCHIVED: person('settings'),
+  TENANT_UNARCHIVED: person('settings'),
+  /** The same changes made from VenueOS's customer console under support access. */
+  CUSTOMER_LOCATION_CREATED: person('settings'),
+  CUSTOMER_BRANDING_UPDATED: person('settings'),
+  SCREEN_PIN_SET: person('settings'),
+  SCREEN_PIN_CHANGED: person('settings'),
+  SCREEN_PIN_CLEARED: person('settings'),
+  'tenant.content_approval.toggled': person('settings'),
   ADOPT_BRANDING: person('settings'),
   ADOPT_BRANDING_MANUAL: person('settings'),
   REVERT_BRANDING: person('settings'),
@@ -243,6 +259,7 @@ export const CUSTOMER_ACTIVITY: Readonly<Record<string, CustomerActivityRule>> =
   BILLING_TRIAL_STARTED: any('billing'),
   LICENSE_UPSERT: any('billing'),
   LICENSE_STATUS_CHANGED: any('billing'),
+  CUSTOMER_ALLOCATION_UPDATED: person('billing'),
   AI_BOARD_PACK_PURCHASED: person('billing'),
 
   // ── Sports ───────────────────────────────────────────────────────────

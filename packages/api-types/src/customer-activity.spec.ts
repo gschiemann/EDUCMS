@@ -131,6 +131,25 @@ describe('customer activity allowlist', () => {
     expect(CUSTOMER_ACTIVITY_ANY_ACTOR_ACTIONS).toContain('USER_DELETED');
   });
 
+  it('lists what VenueOS support, or an administrator, changes in the organisation', () => {
+    const shelves = {
+      settings: ['CUSTOMER_LOCATION_CREATED', 'CUSTOMER_BRANDING_UPDATED', 'TENANT_ARCHIVED', 'TENANT_UNARCHIVED',
+        'SCREEN_PIN_SET', 'SCREEN_PIN_CHANGED', 'SCREEN_PIN_CLEARED', 'tenant.content_approval.toggled'],
+      team: ['CUSTOMER_STARTER_LINK_ISSUED', 'CUSTOMER_STARTER_EMAIL_REQUESTED'],
+      billing: ['CUSTOMER_ALLOCATION_UPDATED'],
+    };
+    for (const [category, actions] of Object.entries(shelves)) {
+      for (const action of actions) expect({ action, category: customerActivityCategory(action) }).toEqual({ action, category });
+    }
+  });
+
+  it('keeps out the owner-console rows whose details hold VenueOS’s own notes (the export prints details)', () => {
+    for (const action of ['CUSTOMER_CREATED', 'CUSTOMER_LICENSE_UPDATED', 'CUSTOMER_PAID_YEAR', 'CUSTOMER_SUSPENDED',
+      'CUSTOMER_REACTIVATED', 'CUSTOMER_INVOICE_CREATED', 'CUSTOMER_INVOICE_UPDATED']) {
+      expect({ action, allowed: isCustomerActivityAction(action) }).toEqual({ action, allowed: false });
+    }
+  });
+
   it('is case-exact and rejects junk', () => {
     expect(isCustomerActivityAction('playlist_created')).toBe(false);
     expect(isCustomerActivityAction('')).toBe(false);

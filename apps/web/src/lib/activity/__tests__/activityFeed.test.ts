@@ -117,6 +117,19 @@ describe('the sentences the owner should have seen', () => {
     ]);
   });
 
+  it('what VenueOS support changes in the organisation is said in words', () => {
+    const support = { kind: 'support' as const, userId: 'staff', name: null };
+    const one = (action: string, over: Partial<ActivityItem> = {}) => say([item({ action, actor: support, ...over })])[0];
+    expect(one('CUSTOMER_LOCATION_CREATED', { subject: 'Youth Center' })).toBe('VenueOS support added the location “Youth Center”');
+    expect(one('CUSTOMER_BRANDING_UPDATED')).toBe('VenueOS support updated the brand');
+    expect(one('TENANT_ARCHIVED', { subject: 'Annex' })).toBe('VenueOS support removed the location “Annex”');
+    expect(one('TENANT_UNARCHIVED', { subject: 'Annex' })).toBe('VenueOS support restored the location “Annex”');
+    expect(one('CUSTOMER_STARTER_LINK_ISSUED')).toBe('VenueOS support created a one-time sign-in link for an organization owner');
+    expect(one('CUSTOMER_STARTER_EMAIL_REQUESTED', { subject: 'ruth@example.org' })).toBe('VenueOS support asked for a one-time sign-in link to be emailed to ruth@example.org');
+    expect(one('CUSTOMER_ALLOCATION_UPDATED')).toBe('VenueOS support changed how many screens a location can have');
+    expect(one('tenant.content_approval.toggled', { facts: { on: false } })).toBe('VenueOS support turned off approval before content goes live');
+  });
+
   it('alerts and drills say which, and where', () => {
     expect(say([item({ action: 'TRIGGER_EMERGENCY', facts: { alertType: 'EVACUATE' } })])).toEqual(['Greg sent a Fire / Evacuate alert to every screen']);
     expect(say([item({ action: 'TRIGGER_EMERGENCY_DRILL', facts: { alertType: 'HOLD', drill: true }, target: 'Front desk' })])).toEqual([

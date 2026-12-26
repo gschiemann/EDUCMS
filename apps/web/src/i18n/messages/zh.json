@@ -9207,6 +9207,8 @@
       "USER_MFA_RESET": "{actor}重置了{subject}的两步登录",
       "USER_EMAIL_CHANGED": "{actor}更改了一个邮箱地址",
       "USER_NAME_CHANGED": "{actor}更改了个人资料中的姓名",
+      "CUSTOMER_STARTER_LINK_ISSUED": "{actor}为一位组织所有者创建了一次性登录链接",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "{actor}请求将一次性登录链接通过邮件发送给{subject}",
       "USER_ALERT_EMAILS_CHANGED": {
         "on": "{actor}开启了自己的提醒邮件",
         "off": "{actor}关闭了自己的提醒邮件",
@@ -9248,6 +9250,22 @@
       "TENANT_POSTER_STANDARD_CHANGED": "{actor}更改了海报尺寸",
       "CHILD_TENANT_CREATED": "{actor}添加了{subject}",
       "CHILD_TENANT_DELETED": "{actor}移除了{subject}",
+      "TENANT_ARCHIVED": "{actor}移除了{subject}",
+      "TENANT_UNARCHIVED": "{actor}恢复了{subject}",
+      "CUSTOMER_LOCATION_CREATED": "{actor}添加了{subject}",
+      "CUSTOMER_BRANDING_UPDATED": "{actor}更新了品牌形象",
+      "SCREEN_PIN_SET": "{actor}设置了屏幕 PIN 码",
+      "SCREEN_PIN_CHANGED": "{actor}更改了屏幕 PIN 码",
+      "SCREEN_PIN_CLEARED": "{actor}移除了屏幕 PIN 码",
+      "tenant": {
+        "content_approval": {
+          "toggled": {
+            "on": "{actor}开启了内容上线前的审批",
+            "off": "{actor}关闭了内容上线前的审批",
+            "changed": "{actor}更改了内容上线前的审批"
+          }
+        }
+      },
       "ADOPT_BRANDING": "{actor}更新了品牌形象",
       "ADOPT_BRANDING_MANUAL": "{actor}更新了品牌形象",
       "REVERT_BRANDING": "{actor}恢复了之前的品牌形象",
@@ -9289,6 +9307,7 @@
       "BILLING_TRIAL_STARTED": "免费试用已开始",
       "LICENSE_UPSERT": "套餐已更新",
       "LICENSE_STATUS_CHANGED": "套餐状态已变更",
+      "CUSTOMER_ALLOCATION_UPDATED": "{actor}更改了一个地点可拥有的屏幕数量",
       "AI_BOARD_PACK_PURCHASED": "{actor}购买了 AI 设计包",
       "SPORTS_GAME_CREATED": "{actor}创建了{subject}",
       "SPORTS_SCREENS_SHOWN": "{actor}在屏幕上显示了比赛",
