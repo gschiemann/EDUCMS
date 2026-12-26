@@ -9,8 +9,9 @@
  * by the API (@RequireRoles(SUPER_ADMIN) on the controller).
  */
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useBusinessHydrated } from "@/hooks/use-customer-console";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import {
   AlertCircle,
@@ -41,37 +42,54 @@ import {
 const SELECT =
   "min-h-10 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700";
 
-export default function CustomersPage() {
+/** The filters an address asks for: the overview's tiles link here with one. */
+function filtersFromAddress(
+  search: string,
+): Pick<ListFilters, "status" | "seats" | "renewal"> {
+  const query = new URLSearchParams(search);
+  return {
+    status: CUSTOMER_STATUSES.some((s) => s === query.get("status"))
+      ? query.get("status")!
+      : "",
+    seats: ["over", "full"].includes(query.get("seats") ?? "")
+      ? query.get("seats")!
+      : "",
+    renewal: ["due30", "overdue"].includes(query.get("renewal") ?? "")
+      ? query.get("renewal")!
+      : "",
+  };
+}
+
+function CustomersRoster() {
   const t = useTranslations("customerConsole");
   const locale = useLocale();
   const tb = useTranslations("businessConsole");
   const user = useAppStore((s) => s.user);
   const mounted = useBusinessHydrated();
 
+  // The address names the list's filters: a tile on the overview links here
+  // with one, and the menu's "Customers" link asks for everyone. The router's
+  // own view of the address is read (not `window.location`, which still shows
+  // the page the person came from while an in-app link renders this one).
+  const query = useSearchParams()?.toString() ?? "";
   // SUPPORT ACCESS (2026-10-11): api-client sends a super admin here with
   // ?accessEnded=1 when the organisation they were working in is no longer
-  // reachable. Read after mount — no useSearchParams Suspense boundary.
+  // reachable.
   const accessEnded =
-    mounted &&
-    new URLSearchParams(window.location.search).get("accessEnded") === "1";
-  const [filters, setFilters] = useState<ListFilters>(() => {
-    const query = new URLSearchParams(
-      typeof window === "undefined" ? "" : window.location.search,
-    );
-    return {
-      ...DEFAULT_FILTERS,
-      status: CUSTOMER_STATUSES.some((s) => s === query.get("status"))
-        ? query.get("status")!
-        : "",
-      seats: ["over", "full"].includes(query.get("seats") ?? "")
-        ? query.get("seats")!
-        : "",
-      renewal: ["due30", "overdue"].includes(query.get("renewal") ?? "")
-        ? query.get("renewal")!
-        : "",
-    };
-  });
+    mounted && new URLSearchParams(query).get("accessEnded") === "1";
+  const [filters, setFilters] = useState<ListFilters>(() => ({
+    ...DEFAULT_FILTERS,
+    ...filtersFromAddress(query),
+  }));
   const [search, setSearch] = useState("");
+  // A link to this page while it is open changes only the address: the list
+  // starts again from what the new address asks for.
+  const [shownQuery, setShownQuery] = useState(query);
+  if (shownQuery !== query) {
+    setShownQuery(query);
+    setSearch("");
+    setFilters({ ...DEFAULT_FILTERS, ...filtersFromAddress(query) });
+  }
   // Debounce the search box so typing is one request, not one per keystroke.
   useEffect(() => {
     const id = window.setTimeout(
@@ -439,5 +457,14 @@ export default function CustomersPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function CustomersPage() {
+  // `useSearchParams` needs a Suspense boundary above it.
+  return (
+    <Suspense fallback={null}>
+      <CustomersRoster />
+    </Suspense>
   );
 }

@@ -37,16 +37,16 @@ The link works once and expires after 7 days. Do all the steps in one sitting, b
 
 Open the link in the invitation email — it works for 7 days. Choose a password of at least 8 characters, type it again and press **Join workspace**. If your organization requires two-step sign-in, VenueOS then asks you to sign in once more and set it up.
 
-### From a setup link or a starter password
+### From a set-up link or a starter password
 
-Organizations that set up many locations at once create each account before they know who will run it, with a temporary email and a starter password or a one-time setup link. Open the setup link and press **Continue**, or sign in with the temporary email and starter password you were given. VenueOS then shows **Finish setting up your account**:
+Organizations that set up many locations at once create each account before they know who will run it, with a temporary email and a starter password or a one-time set-up link. Open the set-up link and press **Continue**, or sign in with the temporary email and starter password you were given. VenueOS then shows **Finish setting up your account**:
 
 1. Enter **Your work email**, then type it again below. Use a mailbox you can open: sign-in codes and password resets go there, and you can't change it yourself later.
 2. Choose a **New password** of at least 8 characters — not the starter password — and confirm it.
 3. Press **Save and continue**.
 4. If VenueOS asks for a code, open the email it just sent to that address, type the 6-digit code and press **Verify and finish**. A code works for 10 minutes, and 5 wrong tries cancel it. If no email arrives, check your spam folder, then press **Send a new code**. Typed the address wrong? Press **Use a different email**.
 
-A setup link works once and expires after 7 days. If it says it has expired or was already used, ask your administrator for a new one. If your account must use two-step sign-in, VenueOS takes you straight on to set it up, under the email you just chose.
+A set-up link works once and expires after 7 days. If it says it has expired or was already used, ask your administrator for a new one. If your account must use two-step sign-in, VenueOS takes you straight on to set it up, under the email you just chose.
 
 ### With single sign-on
 
@@ -109,7 +109,7 @@ A sign-in with an emailed code also sends you a "new sign-in" email, so you will
 | Too many wrong codes | After 5 wrong codes in a minute, wait 5 minutes before trying again. |
 | You lost your phone, your passkeys and your backup codes | Ask an administrator with a higher role than yours to open **Settings → Team → People** and press **Reset 2FA** on your row. It removes your authenticator app and passkeys and signs you out. Your password stays the same, and you set up two-step sign-in again at your next sign-in. |
 | The email on your account is wrong | An administrator can fix it with **Change email** on your row in **Settings → Team → People**. |
-| An invitation or setup link has expired or was already used | Ask your administrator for a new one. |
+| An invitation or set-up link has expired or was already used | Ask your administrator for a new one. |
 | Your organization uses single sign-on | Your password and its rules live with your organization's identity provider — contact your IT team. |
 | Your account was disabled | Only an administrator can turn it back on. |
 

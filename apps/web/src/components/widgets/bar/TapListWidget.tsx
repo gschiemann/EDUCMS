@@ -89,14 +89,16 @@ export function TapListWidget({
   // metadata POS doesn't track (brewery / ABV / IBU) is simply omitted.
   const posItems = usePosMenuItems(!!c.posSync, c.posCategory);
   const liveTaps: BarTap[] | null =
-    c.posSync && posItems && posItems.length > 0
+    // An EMPTY answer is data too: the frame stays, the list is empty, and the
+    // typed taps do not come back.
+    c.posSync && posItems
       ? posItems.map((it) => ({ name: it.name, price: it.price, style: it.desc }))
       : null;
   const taps: BarTap[] = liveTaps ?? (Array.isArray(c.taps)
     ? c.taps.filter((t) => t && ((t.name || '').trim() || (t.brewery || '').trim()))
     : []);
 
-  if (taps.length === 0) {
+  if (taps.length === 0 && !liveTaps) {
     return (
       <WidgetEmptyState
         eyebrow="ON TAP"

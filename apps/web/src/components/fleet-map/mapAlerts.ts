@@ -42,7 +42,7 @@ export interface MapPlace {
   pushStale: number;
   /**
    * The location this place belongs to cannot fully show an emergency alert:
-   * 'not-configured' (no alert content at all — red) or 'needs-attention'
+   * 'not-configured' (no screen online, or alerts cannot be sent — red) or 'needs-attention'
    * (gaps — the chip and the summary, not the ring). Only for a place with
    * screens, and never on UNKNOWN: a check that has not answered is not a gap.
    */

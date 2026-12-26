@@ -40,8 +40,8 @@ export interface PosMenuItem {
  *   • Real player (device token + screenId resolvable) → the device-authed
  *     GET /screens/:id/menu, which the server resolves to THIS screen's
  *     location (per-location prices + auto-86 applied server-side).
- *   • Dashboard preview (user session, no device token) → the legacy
- *     /pos/items so editing + preview stay unchanged.
+ *   • Dashboard preview (user session, no device token) → /pos/menu, which
+ *     the server resolves with the same code, so the preview shows the wall.
  *
  * Re-renders on a poll (every MENU_POLL_INTERVAL_MS) so a price edit or
  * an 86 reaches the wall without a manual refresh. On any error it KEEPS

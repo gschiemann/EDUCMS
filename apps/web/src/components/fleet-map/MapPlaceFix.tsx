@@ -16,7 +16,7 @@
  *   no picture confirmed → the same command, plus "Open screen".
  *   offline → "Troubleshoot" — the Screens page drawer for that screen, which
  *     owns the offline troubleshooting path. A reload cannot reach it.
- *   emergency gap → "Add alert content" (settings → emergency).
+ *   emergency gap → "Open alert settings" (settings → emergency).
  *
  * Shared by the organisation map and the standard account's Screens map.
  */
@@ -154,7 +154,7 @@ export const MapPlaceFix = forwardRef<HTMLDivElement, {
                 className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-bold text-white"
                 style={{ background: 'var(--brand-primary, #4f46e5)' }}
               >
-                {t('addAlertContent')}
+                {t('openAlertSettings')}
               </button>
             </RoleGate>
           )}

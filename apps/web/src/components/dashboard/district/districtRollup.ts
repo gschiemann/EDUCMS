@@ -98,7 +98,7 @@ export interface SchoolScorecard {
   /** Reachable but with NO proof of a recent paint — the money signal. */
   notPainting: number;
   readiness: SchoolReadinessVerdict;
-  /** Alert types with no content wired; empty when readiness is UNKNOWN. */
+  /** Always empty since every alert type has a standard message; kept for the API contract. */
   missingTypes: string[];
   lockdownWired: boolean | null;
   /**
@@ -151,7 +151,8 @@ export interface BuildDistrictRollupInput {
   /** The district's own tenant id, so its row can be labelled. */
   rootId?: string | null;
   screens: FleetScreenLike[];
-  readiness?: { schools: SchoolReadinessLike[] } | null;
+  /** `delivery` = the platform's own ability to send alerts; 'missing' = it cannot. */
+  readiness?: { schools: SchoolReadinessLike[]; delivery?: { status: string } | null } | null;
   approvals?: { byTenant: Array<{ tenantId: string; pending: number }> } | null;
 }
 
@@ -161,7 +162,7 @@ export interface BuildDistrictRollupInput {
  * offline screens outrank a school that literally cannot run a lockdown.
  *
  * Precedence, highest first:
- *   1. Cannot run a lockdown at all (NOT_CONFIGURED).
+ *   1. Cannot show an alert at all: no screen online, or alerts cannot be sent (NOT_CONFIGURED).
  *   2. Screens reachable but NOT painting — they look fine on every other
  *      dashboard in the industry, which is exactly why they rank this high.
  *   3. Screens offline.
@@ -318,6 +319,15 @@ export function buildDistrictRollup(input: BuildDistrictRollupInput): DistrictRo
     healthyCount: schools.filter((s) => !s.needsAttention).length,
     coverage: { readiness: readinessKnown, approvals: approvalsKnown },
   };
+}
+
+/**
+ * How many locations to SAY there are: the ones below the organization, never
+ * its own row (a district with two schools is "2 schools", not three). The
+ * organization keeps its row in the list, labelled as itself.
+ */
+export function countPlaces(rows: Array<Pick<SchoolScorecard, 'isSelf'>>): number {
+  return rows.filter((r) => !r.isSelf).length;
 }
 
 /** Case-insensitive name/slug filter for the search box (>8 schools). */

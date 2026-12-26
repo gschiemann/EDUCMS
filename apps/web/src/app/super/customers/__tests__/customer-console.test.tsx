@@ -41,7 +41,14 @@ jest.mock('@/lib/store', () => ({ useAppStore: (sel: (s: unknown) => unknown) =>
 const appConfirm = jest.fn(async (_o?: any) => true);
 const appPrompt = jest.fn(async (_o?: any) => 'Unpaid');
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: (o: any) => appConfirm(o), appPrompt: (o: any) => appPrompt(o) }));
-jest.mock('next/navigation', () => ({ useParams: () => ({ id: 'c1' }), useRouter: () => ({ push: jest.fn() }) }));
+// The address as the ROUTER reports it. `window.location` is left alone on
+// purpose: during an in-app link it still shows the page the person came from.
+let mockAddressQuery = '';
+jest.mock('next/navigation', () => ({
+  useParams: () => ({ id: 'c1' }),
+  useRouter: () => ({ push: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(mockAddressQuery),
+}));
 jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children, ...rest }: any) => <a href={href} {...rest}>{children}</a> }));
 
 import CustomersPage from '../page';
@@ -54,6 +61,7 @@ function wrap(ui: React.ReactElement) {
 
 beforeEach(() => {
   calls.length = 0;
+  mockAddressQuery = '';
   window.history.replaceState(null, '', '/');
   role = 'SUPER_ADMIN';
   jest.useRealTimers();
@@ -78,6 +86,42 @@ describe('pure helpers', () => {
 });
 
 describe('/super/customers roster', () => {
+  it('follows the address of an in-app link while the browser still shows the page before', async () => {
+    // A tile on the overview: the router already names the filter, the
+    // browser's own address (here '/') does not yet.
+    mockAddressQuery = 'renewal=overdue';
+    wrap(<CustomersPage />);
+    await waitFor(() => expect(calls.some((c) => c.path.includes('renewal=overdue'))).toBe(true));
+    // One request, with the filter: never the whole list first.
+    expect(calls.filter((c) => c.path.startsWith('/super/customers')).map((c) => c.path)).toEqual(['/super/customers?renewal=overdue']);
+  });
+
+  it('starts again from the new address when a link opens this page while it is open', async () => {
+    mockAddressQuery = 'renewal=overdue';
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = () => <QueryClientProvider client={qc}><CustomersPage /></QueryClientProvider>;
+    const view = render(page());
+    await waitFor(() => expect(calls.some((c) => c.path.includes('renewal=overdue'))).toBe(true));
+    // A word typed into the search box belongs to the old list too.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'acme' } });
+    await waitFor(() => expect(calls.some((c) => c.path.includes('q=acme'))).toBe(true));
+
+    // The menu's "Customers" link: same page, an address without a filter.
+    mockAddressQuery = '';
+    calls.length = 0;
+    view.rerender(page());
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    const last = calls[calls.length - 1].path;
+    expect(last).not.toContain('renewal=');
+    expect(last).not.toContain('q=');
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    // And a tile's address reached the same way applies its filter.
+    mockAddressQuery = 'seats=over';
+    calls.length = 0;
+    view.rerender(page());
+    await waitFor(() => expect(calls.some((c) => c.path.includes('seats=over'))).toBe(true));
+  });
+
   it('is owner-only and makes no request for anyone else', async () => {
     role = 'DISTRICT_ADMIN';
     wrap(<CustomersPage />);
@@ -212,6 +256,34 @@ describe('customer page', () => {
     expect(screen.getByLabelText('Renewal date')).toHaveValue('2099-03-01');
   });
 
+  it('late in a Pacific afternoon, everything pressed today says today, and saving a note leaves the paid term alone', async () => {
+    // 16:05 on Dec 25 in Los Angeles is already Dec 26 in UTC.
+    const real = Date.prototype.toLocaleDateString;
+    const spy = jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, l?: any, o?: any) {
+      return real.call(this, l, { timeZone: 'America/Los_Angeles', ...o });
+    });
+    try {
+      const now = '2026-12-26T00:05:00.000Z';
+      const end = '2099-12-26T00:05:00.000Z';
+      wrap(<CustomerView c={{
+        ...DETAIL,
+        license: { ...DETAIL.license!, contractRenewalDate: end, expiresAt: end },
+        invoices: [{ ...DETAIL.invoices[0], sentAt: now, dueAt: '2027-01-24T00:00:00.000Z', paidAt: now, status: 'PAID', overdue: false }],
+      }} />);
+      expect(screen.getByText('Paid through Dec 25, 2099.')).toBeInTheDocument();
+      expect(screen.getByLabelText('Renewal date')).toHaveValue('2099-12-25');
+      expect(document.body).toHaveTextContent(/Dec 25, 2026/);
+      expect(document.body).toHaveTextContent(/· Dec 25, 2026/);
+      // A typed due date stays the day that was typed.
+      expect(document.body).toHaveTextContent(/Jan 24, 2027/);
+      expect(document.body).not.toHaveTextContent(/Dec 26/);
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body.renewalDate).toBe(end));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('a typed renewal date is not called paid; the button still sends that date', async () => {
     const d = '2098-03-01T00:00:00.000Z';
     wrap(<CustomerView c={{ ...DETAIL, invoices: [], license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: null } }} />);
@@ -253,7 +325,7 @@ describe('customer page', () => {
   it('creates a new one-time owner link and shows it with a copy button', async () => {
     wrap(<CustomerView c={DETAIL} />);
     fireEvent.click(screen.getByRole('tab', { name: 'People' }));
-    fireEvent.click(screen.getByText('Create a new owner link'));
+    fireEvent.click(screen.getByText('Create a new set-up link'));
     const box = await screen.findByTestId('one-time-link');
     expect(within(box).getByDisplayValue('https://app.test/claim-account/TOKEN')).toBeInTheDocument();
     expect(within(box).getByText('Copy link')).toBeInTheDocument();

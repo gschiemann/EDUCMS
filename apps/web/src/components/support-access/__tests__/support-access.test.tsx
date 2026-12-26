@@ -243,6 +243,18 @@ describe('SupportAccessSettings for a location admin', () => {
 });
 
 describe('SupportAccessCard (customer console)', () => {
+  it('the history says who did what from VenueOS’s side; a refused request is not called approved', async () => {
+    org = { ...org, history: [
+      grant({ id: 'a', kind: 'INVITE', status: 'EXPIRED', active: false }),
+      grant({ id: 'b', status: 'DENIED', active: false, startsAt: null, expiresAt: null }),
+    ] };
+    wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
+    const card = await screen.findByTestId('console-support-access');
+    await waitFor(() => expect(card.textContent).toMatch(/Given by the customer/));
+    expect(card.textContent).toMatch(/Requested by VenueOS/);
+    expect(card.textContent).not.toMatch(/by you|approved by/);
+  });
+
   it('with no access: sends a request with reason, duration and scope; a reason is required', async () => {
     wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
     const form = await screen.findByTestId('console-support-request');
@@ -272,6 +284,9 @@ describe('SupportAccessCard (customer console)', () => {
     wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
     const card = await screen.findByTestId('console-support-access');
     expect(card.textContent).toMatch(/Access granted until/);
+    // This is VenueOS's own console: the customer approved, not "you".
+    expect(card.textContent).toMatch(/Requested by VenueOS, approved by the customer/);
+    expect(card.textContent).not.toMatch(/by you/);
     fireEvent.click(within(card).getByRole('button', { name: /End our access/ }));
     await waitFor(() => expect(calls.some((c) => c.path === `/super/customers/org/support-access/${grant().id}/revoke`)).toBe(true));
     cleanup();

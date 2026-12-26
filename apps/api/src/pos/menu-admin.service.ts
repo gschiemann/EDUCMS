@@ -37,6 +37,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MenuService } from './menu.service';
+import { catalogsWithSource, type CatalogSourceRow } from './catalog-source';
 
 /** One catalog row as the console grid renders it. Shape matches
  *  MenuCatalogItem in menu-console-api.ts. */
@@ -98,10 +99,14 @@ export class MenuAdminService {
    * surfaced through the overrides read.
    */
   async listCatalog(tenantId: string): Promise<AdminCatalogItem[]> {
-    const catalogs = await (this.prisma.client as any).menuCatalog.findMany({
-      where: { tenantId, isActive: true },
-      select: { id: true },
-    });
+    // The same catalogs a screen reads: not those of a removed connection.
+    const catalogs = await catalogsWithSource(
+      this.prisma.client,
+      (await (this.prisma.client as any).menuCatalog.findMany({
+        where: { tenantId, isActive: true },
+        select: { id: true, tenantId: true, connectionId: true },
+      })) as CatalogSourceRow[],
+    );
     if (catalogs.length === 0) return [];
     const catalogIds = catalogs.map((c: any) => c.id);
 

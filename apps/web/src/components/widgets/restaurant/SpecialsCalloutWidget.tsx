@@ -3,8 +3,9 @@
 // 2026-05-30 — POS sync: when `config.posSync` is true the widget
 // pulls the first item of the chosen category from the live POS feed
 // (name / price / emoji) instead of static config. Falls back to
-// static values when posSync is off, the feed hasn't loaded yet, or
-// the feed returns empty — the callout NEVER renders blank.
+// static values when posSync is off or the feed can't be read. A feed that
+// answers with nothing keeps the callout's frame and headline, without a
+// dish or a price.
 //
 // Only wired where it genuinely makes sense — this widget IS an
 // item/price feed (a featured special). Wait-times, event schedules,
@@ -71,6 +72,9 @@ export function SpecialsCalloutWidget({
   // callout NEVER renders blank.
   const posItems = usePosMenuItems(!!c.posSync, c.posCategory);
   const liveItem = c.posSync && posItems && posItems.length > 0 ? posItems[0] : null;
+  // The source answered and has no special: a typed dish and price must not
+  // stand in for it.
+  const nothingOn = !!c.posSync && !!posItems && !liveItem;
 
   // Static text comes from specialsCalloutText, the same function the
   // Properties panel reads, so the fields always show what renders here.
@@ -119,16 +123,16 @@ export function SpecialsCalloutWidget({
         <div className="rsc-subhead">{subhead}</div>
 
         {/* Big emoji + item */}
-        <div className="rsc-item-row">
+        {!nothingOn && <div className="rsc-item-row">
           <div className="rsc-emoji" aria-hidden>{emoji}</div>
           <div className="rsc-item-text">
             <div className="rsc-item-name">{itemName}</div>
             {itemDesc && <div className="rsc-item-desc">{itemDesc}</div>}
           </div>
-        </div>
+        </div>}
 
         {/* Price callout */}
-        <div className="rsc-price-row">
+        {!nothingOn && <div className="rsc-price-row">
           {originalPrice && (
             <div className="rsc-orig-price">
               <span>{originalPrice}</span>
@@ -136,7 +140,7 @@ export function SpecialsCalloutWidget({
             </div>
           )}
           <div className="rsc-price">{price}</div>
-        </div>
+        </div>}
       </div>
     </div>
   );

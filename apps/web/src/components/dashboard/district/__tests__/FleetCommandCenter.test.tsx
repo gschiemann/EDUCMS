@@ -183,7 +183,7 @@ describe('FleetCommandCenter', () => {
     expect(rtl.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     // GYM vertical: "gyms", never "schools".
     expect(rtl.getByRole('heading', { name: 'Overview' }).nextElementSibling)
-      .toHaveTextContent('Iron Peak · 2 gyms');
+      .toHaveTextContent('Iron Peak · 1 gym');
     expect(rtl.queryByText(/school/i)).not.toBeInTheDocument();
     // The mock's one explanatory line under the rail.
     expect(
@@ -195,7 +195,7 @@ describe('FleetCommandCenter', () => {
     render(
       <FleetCommandCenter fleet={fleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />,
     );
-    const first = rtl.getByText(/Peak West can’t display an emergency alert/);
+    const first = rtl.getByText(/Peak West: no screen was online at the last alert check/);
     expect(first).toBeInTheDocument();
     fireEvent.click(first.closest('button')!);
     expect(switchToTenant).toHaveBeenCalledWith(
@@ -208,7 +208,7 @@ describe('FleetCommandCenter', () => {
     render(
       <FleetCommandCenter fleet={fleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />,
     );
-    expect(rtl.getByText('Not set up')).toBeInTheDocument();
+    expect(rtl.getByText('Offline at last check')).toBeInTheDocument();
     expect(rtl.getByText('Ready')).toBeInTheDocument();
   });
 
@@ -402,7 +402,7 @@ describe('FleetCommandCenter', () => {
     expect(panel).toHaveTextContent('1 offline');
     // Emergency is its own row and its own verdict — never inferred.
     expect(panel).toHaveTextContent('Emergency cache');
-    expect(panel).toHaveTextContent('Not set up');
+    expect(panel).toHaveTextContent('Offline at last check');
     // The status word matches the ring the pin was drawn with.
     expect(panel).toHaveTextContent('Needs attention');
     // The selected pin is the one the operator clicked, and only that one.
@@ -507,7 +507,7 @@ describe('FleetCommandCenter', () => {
     render(
       <FleetCommandCenter fleet={fleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />,
     );
-    const row = rtl.getByText(/Peak West can’t display an emergency alert/).closest('li')!;
+    const row = rtl.getByText(/Peak West: no screen was online at the last alert check/).closest('li')!;
     fireEvent.click(within(row).getByRole('button', { name: 'Open' }));
     expect(rtl.queryByRole('dialog', { name: /device details/ })).not.toBeInTheDocument();
     expect(switchToTenant).toHaveBeenCalledWith({ id: 'west', slug: 'west' }, '/west/settings/emergency');
@@ -832,14 +832,14 @@ describe('FleetCommandCenter · location filter', () => {
     );
     // Unfiltered: 3 screens across both gyms, and West owns the alert gap.
     expect(pillValue('Devices online')).toHaveTextContent('2/3');
-    expect(rtl.getByText(/Peak West can’t display an emergency alert/)).toBeInTheDocument();
+    expect(rtl.getByText(/Peak West: no screen was online at the last alert check/)).toBeInTheDocument();
 
     pick('Iron Peak HQ');
 
     // Pills now count HQ's one screen only…
     expect(pillValue('Devices online')).toHaveTextContent('1/1');
     // …the inbox drops West's exception…
-    expect(rtl.queryByText(/Peak West can’t display an emergency alert/)).not.toBeInTheDocument();
+    expect(rtl.queryByText(/Peak West: no screen was online at the last alert check/)).not.toBeInTheDocument();
     // …and so does the table. (The PICKER still lists every gym — narrowing
     // the control that does the narrowing would be a one-way door.)
     const names = rtl.getAllByRole('cell').map((c) => c.textContent ?? '');
@@ -847,7 +847,9 @@ describe('FleetCommandCenter · location filter', () => {
     expect(names.some((t) => t.startsWith('Iron Peak HQ'))).toBe(true);
     fireEvent.click(openScope());
     expect(rtl.getByRole('checkbox', { name: 'Select Peak West' })).toBeInTheDocument();
-    expect(rtl.getByText('Showing 1 of 1 gym')).toBeInTheDocument();
+    // The organization's own row is not one of its gyms: the page counts screens instead.
+    expect(rtl.queryByText(/Showing \d/)).not.toBeInTheDocument();
+    expect(rtl.getByRole('heading', { name: 'Overview' }).nextElementSibling).toHaveTextContent('Iron Peak · 1 screen');
   });
 
   it('the header keeps pointing at the publish flow while scoped', () => {
@@ -917,7 +919,8 @@ describe('FleetCommandCenter · map stat cards', () => {
     const card = (label: string) => totals.getByText(label).previousElementSibling;
     expect(card('Screens')).toHaveTextContent('4');
     // Sentence case, and never title-cased into "Content Current".
-    expect(card('Gyms')).toHaveTextContent('3');
+    // Two gyms and the organization's own row: two gyms.
+    expect(card('Gyms')).toHaveTextContent('2');
     // Offline + no-confirmed-picture — the SAME predicate the map chips use,
     // so the count and the "Needs attention" filter can never disagree.
     expect(card('Need attention')).toHaveTextContent('2');
@@ -1122,6 +1125,16 @@ describe('single-location mode (child-location dashboard, 2026-08-31)', () => {
     expect(link).toHaveAttribute('href', '/west/screens');
   });
 
+  it('says how many gyms there are, never counting the organization itself', () => {
+    render(<FleetCommandCenter fleet={atlasFleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />);
+    expect(rtl.getByRole('heading', { name: 'Overview' }).nextElementSibling).toHaveTextContent('Iron Peak · 2 gyms');
+    expect(rtl.getByText('Showing 2 of 2 gyms')).toBeInTheDocument();
+    // Its own row stays in the list, labelled.
+    expect(locationRow('Iron Peak HQ')).toHaveTextContent('HQ');
+    fireEvent.click(rtl.getByRole('tab', { name: 'map' }));
+    expect(document.body).toHaveTextContent('2 of 2 gyms on the map');
+  });
+
   it('two locations still get the full multi-location chrome', () => {
     render(
       <FleetCommandCenter fleet={fleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />,
@@ -1284,8 +1297,8 @@ describe('the page speaks the operator’s language', () => {
     __setTestLocale('es', es);
     render(<FleetCommandCenter fleet={fleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />);
     expect(rtl.getAllByText('Todas las ubicaciones').length).toBeGreaterThan(0);
-    expect(document.body).toHaveTextContent('Iron Peak · 2 ubicaciones');
-    expect(document.body).toHaveTextContent('Peak West no puede mostrar una alerta de emergencia');
+    expect(document.body).toHaveTextContent('Iron Peak · 1 ubicación');
+    expect(document.body).toHaveTextContent('Peak West: ninguna pantalla estaba en línea en la última comprobación de alertas');
   });
 });
 

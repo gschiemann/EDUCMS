@@ -24,6 +24,7 @@ import { ComboCarouselWidget } from '../restaurant/ComboCarouselWidget';
 import { SpecialsCalloutWidget } from '../restaurant/SpecialsCalloutWidget';
 import { CocktailMenuWidget } from '../bar/CocktailMenuWidget';
 import { TapListWidget } from '../bar/TapListWidget';
+import { RenderSurfaceProvider } from '../render-surface';
 import { WidgetPreview } from '../WidgetRenderer';
 
 class FakeResizeObserver { observe() {} unobserve() {} disconnect() {} }
@@ -116,11 +117,33 @@ describe.each(WIDGETS)('%s on a screen', (_name, Widget, typed) => {
   });
 });
 
-it('an empty section of a connected source clears the menu board, typed items included', async () => {
-  fetchMock.mockResolvedValue(emptyMenu);
-  const { container } = render(<MenuBoardWidget config={{ posSync: true, items: [{ name: TYPED, price: '$1.00' }] }} live />);
+/** What must stay on the glass when the widget's section holds nothing. */
+const FRAME: Record<string, { config: Record<string, unknown>; stays: string }> = {
+  MenuBoardWidget: { config: { title: 'Lunch at the pier' }, stays: 'Lunch at the pier' },
+  ComboCarouselWidget: { config: { title: 'Lunch at the pier' }, stays: 'Lunch at the pier' },
+  SpecialsCalloutWidget: { config: { headline: 'Lunch at the pier' }, stays: 'Lunch at the pier' },
+  CocktailMenuWidget: { config: { title: 'Lunch at the pier' }, stays: 'Lunch at the pier' },
+  TapListWidget: { config: { title: 'Lunch at the pier' }, stays: 'Lunch at the pier' },
+};
+it.each(WIDGETS)('%s: an empty section keeps the frame and title, and no item, typed or live', async (name, Widget, typed) => {
+  fetchMock.mockResolvedValueOnce(emptyMenu).mockResolvedValueOnce(liveMenu).mockResolvedValue(emptyMenu);
+  const { container } = render(
+    <RenderSurfaceProvider surface="player">
+      <Widget config={{ ...typed, ...FRAME[name].config, posSync: true }} live />
+    </RenderSurfaceProvider>,
+  );
+  const onlyTheFrame = () => {
+    expect(container).toHaveTextContent(FRAME[name].stays);
+    expect(container).not.toHaveTextContent(TYPED);
+    expect(container).not.toHaveTextContent(LIVE);
+    expect(container.textContent).not.toMatch(/\$\d/);
+  };
   await wait(0);
-  expect(container).not.toHaveTextContent(TYPED);
+  onlyTheFrame();
+  await wait(MENU_POLL_INTERVAL_MS);
+  expect(container).toHaveTextContent(LIVE);
+  await wait(MENU_POLL_INTERVAL_MS);
+  onlyTheFrame();
 });
 
 it('a failure after "no source" does not make the screen ask sooner', async () => {
@@ -164,5 +187,64 @@ describe('an HTML menu board on a screen', () => {
     fetchMock.mockReset();
     fetchMock.mockResolvedValue(emptyMenu);
     expect((await menusPosted()).pop()).toEqual([]);
+  });
+
+  /** The board writes live prices over its own text; only a reload undoes that. */
+  const reloadsAfter = async (second: unknown) => {
+    fetchMock.mockResolvedValueOnce(liveMenu);
+    if (second instanceof Error) fetchMock.mockRejectedValue(second); else fetchMock.mockResolvedValue(second);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <WidgetPreview widgetType="EXTERNAL_HTML" config={{ url: '/templates/signage/menus-pos/01-fullservice-menu.html', posSync: true }} width={100} height={100} live />
+      </QueryClientProvider>,
+    );
+    const frame = container.querySelector('iframe') as HTMLIFrameElement;
+    const address = frame.getAttribute('src');
+    const setAttribute = jest.spyOn(frame, 'setAttribute');
+    await wait(0);
+    expect(setAttribute).not.toHaveBeenCalled();
+    await wait(MENU_POLL_INTERVAL_MS);
+    expect(container.querySelector('iframe')).toBe(frame);
+    const reloads = setAttribute.mock.calls.filter(([n]) => n === 'src');
+    reloads.forEach(([, v]) => expect(v).toBe(address));
+    return reloads.length;
+  };
+
+  it('a source that is taken away: the board loads again, once, with its own text', async () => {
+    expect(await reloadsAfter(noSource)).toBe(1);
+  });
+
+  it('a failed request or an empty section does not load the board again', async () => {
+    expect(await reloadsAfter(new Error('offline'))).toBe(0);
+    fetchMock.mockReset();
+    expect(await reloadsAfter(emptyMenu)).toBe(0);
+  });
+});
+
+/**
+ * The builder's preview has no device; it asks for the signed-in user's menu.
+ * The body below is what both routes answer with (apps/api/src/pos/menu-feed.ts).
+ */
+describe.each(WIDGETS)('%s in the builder shows what the screen shows', (_name, Widget, typed) => {
+  const preview = async (body: unknown) => {
+    window.history.pushState({}, '', '/school/templates/builder/t1');
+    localStorage.clear();
+    apiFetch.mockResolvedValue(body);
+    const { container } = render(<Widget config={{ ...typed, posSync: true, posCategory: 'Mains' }} />);
+    await wait(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(apiFetch.mock.calls.map((c) => c[0])).toEqual(['/pos/menu?category=Mains']);
+    return container;
+  };
+
+  it('no source (a sample connection delivers no menu): the typed items', async () => {
+    expect(await preview({ sourceConfigured: false, items: [] })).toHaveTextContent(TYPED);
+  });
+
+  it('a source: its items; an empty section: none, typed ones included', async () => {
+    expect(await preview({ sourceConfigured: true, items: [{ name: LIVE, priceCents: 500 }] })).toHaveTextContent(LIVE);
+    apiFetch.mockReset();
+    expect(await preview({ sourceConfigured: true, items: [] })).not.toHaveTextContent(TYPED);
   });
 });

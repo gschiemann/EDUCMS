@@ -73,6 +73,7 @@ import { LocationMapSurface, LocationMapFilters } from '@/components/screens/Loc
 // Leaflet exclusively through the ssr:false dynamic import above.
 import type { LocationPin, MapPanTarget } from '@/components/screens/ScreenMap';
 import { useTranslations } from 'next-intl';
+import { countPlaces } from './districtRollup';
 import {
   ALERT_FILTER, MAP_FILTER_CHIPS, emergencyGapOf, matchesMapFilter, placeTone, summarizeMapAlerts,
   toMapAlertScreen, type MapAlertKind, type MapAlertScreen, type MapFilterKey, type MapPlace,
@@ -596,6 +597,8 @@ export function FleetCommandCenter({
   const newPlaylistHref = `${playlistsHref}?newPlaylist=1`;
 
   const visible = fc.locations as LocationRow[];
+  /** Every "N schools" on this page. 0 when only the organization's own row is in scope. */
+  const placeCount = countPlaces(fc.locations);
 
   // ── Atlas pin filter (Network Atlas mock parity) ──────────────────
   // The chips float over the map. Each is a slice of the SAME MapPlace the
@@ -752,6 +755,8 @@ export function FleetCommandCenter({
   const liveSummary = useMemo(() => summarizeMapAlerts(places), [places]);
   /** Pins BEFORE the filter — separates "no addresses" from "no match". */
   const mappableTotal = allLocationPins.length;
+  /** The same, without the organization's own pin: the header counts places. */
+  const mappedPlaces = countPlaces(fc.locations.filter((row) => locationGeo.has(row.tenantId)));
 
   /**
    * Locations the map cannot honestly place, each with the reason and — when
@@ -1087,9 +1092,9 @@ export function FleetCommandCenter({
           <p className="text-[13px] font-semibold text-slate-500 truncate">
             {orgName || fleet.root?.name || t('fleetFallback')}
             <span className="text-slate-300"> · </span>
-            {singleLocation
-              ? t('screensCount', { count: fleet.screens.length })
-              : t('placesCount', { count: fc.locations.length, places: n(fc.locations.length) })}
+            {singleLocation || placeCount === 0
+              ? t('screensCount', { count: scoped.fleet.screens.length })
+              : t('placesCount', { count: placeCount, places: n(placeCount) })}
           </p>
         </div>
 
@@ -1253,9 +1258,9 @@ export function FleetCommandCenter({
                 <>
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden />
                   <p className="text-[13.5px] font-bold text-emerald-800">
-                    {singleLocation
+                    {singleLocation || placeCount === 0
                       ? t('allHealthyOne')
-                      : t('allHealthy', { count: fc.locations.length, places: n(fc.locations.length) })}
+                      : t('allHealthy', { count: placeCount, places: n(placeCount) })}
                   </p>
                 </>
               ) : (
@@ -1500,7 +1505,9 @@ export function FleetCommandCenter({
                 <p className="text-[12.5px] font-semibold text-slate-500 truncate">
                   {orgName || fleet.root?.name || t('fleetFallback')}
                   <span className="text-slate-300"> · </span>
-                  {t('onMap', { shown: mappableTotal, count: fc.locations.length, places: n(fc.locations.length) })}
+                  {placeCount === 0
+                    ? t('screensCount', { count: scoped.fleet.screens.length })
+                    : t('onMap', { shown: mappedPlaces, count: placeCount, places: n(placeCount) })}
                 </p>
               </div>
             ) : (
@@ -1539,7 +1546,7 @@ export function FleetCommandCenter({
                 {([
                   // Sentence case, always — `capitalize` would title-case the
                   // two-word labels ("App Current") and stop matching the mock.
-                  { key: 'loc', label: nounMany.charAt(0).toUpperCase() + nounMany.slice(1), value: fc.locations.length, Icon: MapPin, bg: 'var(--brand-primary, #4f46e5)', go: { list: true }, hint: t('totals.placesHint', { places: nounMany }) },
+                  { key: 'loc', label: nounMany.charAt(0).toUpperCase() + nounMany.slice(1), value: placeCount, Icon: MapPin, bg: 'var(--brand-primary, #4f46e5)', go: { list: true }, hint: t('totals.placesHint', { places: nounMany }) },
                   { key: 'scr', label: t('screens'), value: scoped.fleet.screens.length, Icon: MonitorPlay, bg: '#2563eb', go: { href: screensHref }, hint: t('totals.screensHint') },
                   { key: 'cur', label: assuranceLabel('contentCurrent', t), value: fc.assurance.contentCurrent.state === 'unknown' ? '—' : fc.assurance.contentCurrent.n, Icon: CheckCircle2, bg: '#10b981', go: fc.assurance.contentCurrent.state === 'unknown' ? null : { href: screenFilterHref('content-behind') }, hint: t('totals.behindHint') },
                   { key: 'att', label: t('totals.attention'), value: attentionCount, Icon: AlertTriangle, bg: '#f97316', go: { href: screenFilterHref('attention') }, hint: t('totals.attentionHint') },
@@ -1867,7 +1874,8 @@ export function FleetCommandCenter({
                           >
                             {panel.readiness === 'READY' ? <span className="text-emerald-600">{t('ready')}</span>
                               : panel.readiness === 'NEEDS_ATTENTION' ? <span className="text-amber-600">{t('gaps')}</span>
-                                : panel.readiness === 'NOT_CONFIGURED' ? <span className="text-rose-600">{t('notSetUp')}</span>
+                                : panel.readiness === 'NOT_CONFIGURED' ? <span className="text-rose-600">{t(`alertBlock.${panel.alertBlock ?? 'offline'}`)}</span>
+                                : panel.readiness === 'DISABLED' ? <span className="text-slate-500">{t('pill.off')}</span>
                                   : <span className="text-slate-300">—</span>}
                           </PanelStat>
                         </dl>
@@ -2126,7 +2134,8 @@ export function FleetCommandCenter({
                             {!row.hasScreens ? <StatusCell tone="muted">—</StatusCell> : (<>
                               {row.readiness === 'READY' && <StatusCell tone="ok">{t('ready')}</StatusCell>}
                               {row.readiness === 'NEEDS_ATTENTION' && <StatusCell tone="warn">{t('gaps')}</StatusCell>}
-                              {row.readiness === 'NOT_CONFIGURED' && <StatusCell tone="bad">{t('notSetUp')}</StatusCell>}
+                              {row.readiness === 'NOT_CONFIGURED' && <StatusCell tone="bad">{t(`alertBlock.${row.alertBlock ?? 'offline'}`)}</StatusCell>}
+                              {row.readiness === 'DISABLED' && <StatusCell tone="muted">{t('pill.off')}</StatusCell>}
                               {row.readiness === 'UNKNOWN' && <StatusCell tone="muted">—</StatusCell>}
                             </>)}
                           </td>
@@ -2191,9 +2200,11 @@ export function FleetCommandCenter({
                 </table>
               </div>
               <div className="px-5 py-3 mt-auto flex items-center gap-3 flex-wrap">
-                <p className="text-[12px] font-semibold text-slate-400">
-                  {t('showing', { shown: visible.length, total: fc.locations.length, places: n(fc.locations.length) })}
-                </p>
+                {placeCount > 0 && (
+                  <p className="text-[12px] font-semibold text-slate-400">
+                    {t('showing', { shown: countPlaces(visible), total: placeCount, places: n(placeCount) })}
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={() => fleet.root && enter({ tenantId: fleet.root.id, slug: fleet.root.slug }, 'screens')}

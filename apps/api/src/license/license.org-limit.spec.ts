@@ -35,6 +35,17 @@ const exhausted = (extra: Record<string, unknown> = {}) => ({
   response: expect.objectContaining({ code: 'LICENSE_EXHAUSTED', ...extra }),
 });
 
+describe('an ended plan', () => {
+  it('is refused with 402, a code and the end date as a string (only primitives reach the client)', async () => {
+    const { db, svc } = org();
+    db.addLicense({ tenantId: 'root', tier: 'ANNUAL', billingMode: 'INVOICE', seatLimit: 5, expiresAt: new Date('2026-01-31T00:00:00.000Z') });
+    await expect(svc.assertSeatAvailable('east', db.client)).rejects.toMatchObject({
+      status: 402,
+      response: { code: 'LICENSE_EXPIRED', expiresAt: '2026-01-31T00:00:00.000Z' },
+    });
+  });
+});
+
 describe('screen limit is organization-wide', () => {
   it('a trial cannot pair past its 3 screens by adding a location', async () => {
     const { db, svc } = org();

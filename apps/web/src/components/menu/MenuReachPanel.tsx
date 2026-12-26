@@ -15,23 +15,34 @@
  * makes that visible in the two ways that matter — which boards are
  * listening at all, and which items land on none of them.
  *
+ * Two other kinds of board read the catalog without a name: a menu widget
+ * with live items on lists its whole section, and a board with rows tied to
+ * items (posItemBindings) shows exactly those. All three count here. The
+ * panel speaks of the account's own BOARDS only; it does not know what is
+ * playing on a screen, and does not say so.
+ *
  * It reads the board HTML the same way the board does (see
  * lib/menu/menu-matching.ts, which mirrors the board's own normalization
  * and is tested against a shipped board), so what it claims here and what
  * happens on glass cannot drift.
  */
 
-import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { Tv2, AlertCircle, CheckCircle2, Loader2, ArrowRight } from 'lucide-react';
 import { boardMenuRows, matchMenuToBoard, isMenuDrivenBoard } from '@/lib/menu/menu-matching';
+import { parseMenuBindings } from '@/lib/menu/resolve-menu-bindings';
+import { packagedBoardReadsMenu, POS_LIVE_TYPES, zoneReadsPos } from '@/lib/live-data/template-live-data';
+import type { MenuCatalogItem } from '@/lib/menu/menu-console-api';
 
 interface TemplateLite {
   id: string;
   name: string;
+  /** A starter from the gallery, not a board this account made. */
+  isSystem?: boolean;
   zones?: Array<{ widgetType?: string; defaultConfig?: Record<string, unknown> | null }>;
 }
 
@@ -39,10 +50,39 @@ interface TemplateLite {
 interface BoardReach {
   id: string;
   name: string;
-  url: string;
   matched: string[];   // catalog names this board shows
   boardOnly: string[]; // rows keeping a typed price
+  byName: boolean;     // has rows that are matched by name
 }
+
+/** A board that reads the menu: what it lists outright, and the file to match by name. */
+interface MenuBoard {
+  id: string;
+  name: string;
+  listed: string[];
+  files: Array<{ url: string; overrides: Record<string, string> }>;
+}
+
+/** The items a native menu widget lists: its section's, up to what it draws. */
+function widgetItems(widgetType: string, cfg: Record<string, unknown>, items: ReachItem[]): string[] {
+  const section = typeof cfg.posCategory === 'string' ? cfg.posCategory.trim() : '';
+  const shown = items.filter((i) => i.available !== false && (!section || i.category === section));
+  const limit = widgetType === 'RESTAURANT_SPECIALS_CALLOUT' ? 1
+    : widgetType === 'RESTAURANT_MENU_BOARD' ? Number(cfg.maxItems) || 12
+      : shown.length;
+  return shown.slice(0, limit).map((i) => i.name);
+}
+
+/** The items a board's rows or fields are tied to. */
+function boundItems(cfg: Record<string, unknown>, items: ReachItem[]): string[] {
+  const b = parseMenuBindings(cfg.posItemBindings, cfg.textOverrides);
+  const ids = new Set(Object.values(b.fields).map((f) => f.externalId));
+  // Whole-row ties are resolved for AI boards only, as in the renderer.
+  if (typeof cfg.html === 'string' && cfg.html) Object.values(b.slots).forEach((id) => ids.add(id));
+  return items.filter((i) => ids.has(i.externalId)).map((i) => i.name);
+}
+
+export type ReachItem = Pick<MenuCatalogItem, 'name' | 'externalId' | 'category' | 'available'>;
 
 async function readBoardRows(url: string, overrides: Record<string, string>) {
   const res = await fetch(url, { credentials: 'omit' });
@@ -61,52 +101,69 @@ async function readBoardRows(url: string, overrides: Record<string, string>) {
   return boardMenuRows(fields, overrides);
 }
 
-export function MenuReachPanel({ schoolId, catalogNames }: {
+export function MenuReachPanel({ schoolId, items }: {
   schoolId: string;
-  catalogNames: string[];
+  items: ReachItem[];
 }) {
   const t = useTranslations('menuReach');
+  const tPage = useTranslations('menuPage');
+  const catalogNames = useMemo(() => items.map((i) => i.name).filter(Boolean), [items]);
   const templatesQ = useQuery<TemplateLite[]>({
     queryKey: ['templates', undefined],
     queryFn: () => apiFetch<TemplateLite[]>('/templates', { cache: 'no-store' }),
     staleTime: 60_000, retry: false,
   });
 
-  // Every template with a zone the live menu feeds.
+  // Every board of this account with a zone the live menu feeds.
   const menuBoards = useMemo(() => {
-    const out: Array<{ id: string; name: string; url: string; overrides: Record<string, string> }> = [];
+    const out: MenuBoard[] = [];
     for (const tpl of templatesQ.data || []) {
+      if (tpl.isSystem) continue;
+      const board: MenuBoard = { id: tpl.id, name: tpl.name, listed: [], files: [] };
+      let reads = false;
       for (const z of tpl.zones || []) {
+        const widgetType = z.widgetType || '';
         const cfg = (z.defaultConfig || {}) as Record<string, unknown>;
-        if (z.widgetType !== 'EXTERNAL_HTML' || !isMenuDrivenBoard(cfg)) continue;
+        if (!zoneReadsPos({ widgetType, defaultConfig: cfg })) continue;
+        reads = true;
+        if (POS_LIVE_TYPES.has(widgetType)) {
+          board.listed.push(...widgetItems(widgetType, cfg, items));
+          continue;
+        }
+        if (packagedBoardReadsMenu(cfg)) board.listed.push(...boundItems(cfg, items));
         const url = typeof cfg.url === 'string' ? cfg.url.split('?')[0] : '';
-        if (!url) continue;
-        out.push({
-          id: tpl.id, name: tpl.name, url,
-          overrides: (cfg.textOverrides && typeof cfg.textOverrides === 'object'
-            ? cfg.textOverrides : {}) as Record<string, string>,
-        });
-        break; // one menu zone per template is enough to call it a menu board
+        if (url && !cfg.html && isMenuDrivenBoard(cfg)) {
+          board.files.push({
+            url,
+            overrides: (cfg.textOverrides && typeof cfg.textOverrides === 'object'
+              ? cfg.textOverrides : {}) as Record<string, string>,
+          });
+        }
       }
+      if (reads) out.push(board);
     }
     return out;
-  }, [templatesQ.data]);
+  }, [templatesQ.data, items]);
 
   const [reach, setReach] = useState<BoardReach[] | null>(null);
+  // A board file that could not be read: "none of your boards" is not known.
+  const [unread, setUnread] = useState(false);
   useEffect(() => {
     if (!templatesQ.data) return;
-    if (menuBoards.length === 0) { setReach([]); return; }
     let cancelled = false;
-    Promise.all(menuBoards.map(async (b) => {
-      const rows = await readBoardRows(b.url, b.overrides).catch(() => null);
-      if (!rows) return null;
-      const r = matchMenuToBoard(rows, catalogNames);
-      return {
-        id: b.id, name: b.name, url: b.url,
-        matched: r.matched.map((m) => m.catalogName),
-        boardOnly: r.boardOnly.map((x) => x.displayName),
-      } as BoardReach;
-    })).then((rs) => { if (!cancelled) setReach(rs.filter(Boolean) as BoardReach[]); });
+    let missed = false;
+    Promise.all(menuBoards.map(async (b): Promise<BoardReach> => {
+      const matched = new Set(b.listed);
+      const boardOnly: string[] = [];
+      for (const f of b.files) {
+        const rows = await readBoardRows(f.url, f.overrides).catch(() => null);
+        if (!rows) { missed = true; continue; }
+        const r = matchMenuToBoard(rows, catalogNames);
+        r.matched.forEach((m) => matched.add(m.catalogName));
+        boardOnly.push(...r.boardOnly.map((x) => x.displayName));
+      }
+      return { id: b.id, name: b.name, matched: Array.from(matched), boardOnly, byName: b.files.length > 0 };
+    })).then((rs) => { if (!cancelled) { setUnread(missed); setReach(rs); } });
     return () => { cancelled = true; };
   }, [menuBoards, catalogNames, templatesQ.data]);
 
@@ -123,6 +180,10 @@ export function MenuReachPanel({ schoolId, catalogNames }: {
   const showing = reach.filter((b) => b.matched.length > 0)
     .sort((a, b) => b.matched.length - a.matched.length);
   const silent = reach.length - showing.length;
+  const byName = reach.filter((b) => b.byName).length;
+
+  // Nothing found, but not every board could be read: say nothing.
+  if (showing.length === 0 && unread) return null;
 
   // LEAD WITH THE ANSWER, NOT THE INVENTORY.
   //
@@ -138,16 +199,18 @@ export function MenuReachPanel({ schoolId, catalogNames }: {
           <AlertCircle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
           <div className="min-w-0">
             <p className="text-sm font-semibold text-amber-900">
-              {catalogNames.length === 0 ? t('noItems') : t('notOnScreen', { count: catalogNames.length })}
+              {catalogNames.length === 0 ? t('noItems') : tPage('reachNoBoard', { count: catalogNames.length })}
             </p>
             <p className="mt-0.5 text-xs leading-relaxed text-amber-800">
               {reach.length === 0
                 ? t.rich('needBoard', { b: (c) => <strong>{c}</strong> })
-                : t.rich('noRows', {
-                  b: (c) => <strong>{c}</strong>,
-                  boards: reach.length,
-                  names: orphans.slice(0, 3).map((o) => `“${o}”`).join(', ') || t('anyOfThese'),
-                })}
+                : byName === 0
+                  ? tPage('reachOtherSection')
+                  : t.rich('noRows', {
+                    b: (c) => <strong>{c}</strong>,
+                    boards: byName,
+                    names: orphans.slice(0, 3).map((o) => `“${o}”`).join(', ') || t('anyOfThese'),
+                  })}
             </p>
             <Link
               href={`/${schoolId}/templates`}

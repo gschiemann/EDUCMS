@@ -147,8 +147,8 @@ describe('Setup links', () => {
     });
     renderEditor();
     await screen.findAllByText('riot-tulsa@riotcolor.com');
-    expect(within(rowFor('dana@riot.test')).queryByRole('button', { name: /setup link/i })).toBeNull();
-    fireEvent.click(within(rowFor('riot-tulsa@riotcolor.com')).getByRole('button', { name: /setup link/i }));
+    expect(within(rowFor('dana@riot.test')).queryByRole('button', { name: /set-up link/i })).toBeNull();
+    fireEvent.click(within(rowFor('riot-tulsa@riotcolor.com')).getByRole('button', { name: /set-up link/i }));
     fireEvent.change(within(rowFor(ROW_STARTER)).getByLabelText('Your password'), { target: { value: 'my-own-pw' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /make link/i })); });
     expect(body(apiFetch.mock.calls.find((c) => c[0] === '/users/starter/setup-link')![1])).toEqual({ password: 'my-own-pw' });
@@ -167,7 +167,7 @@ describe('Setup links', () => {
       }),
     });
     renderEditor();
-    expect(await screen.findByText('First sign-in links')).toBeInTheDocument();
+    expect(await screen.findByText('Set-up links')).toBeInTheDocument();
     expect(screen.getByText('1 account still needs its first sign-in.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Your password', { selector: '#people-bulk-password' }), { target: { value: 'my-own-pw' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /download links/i })); });

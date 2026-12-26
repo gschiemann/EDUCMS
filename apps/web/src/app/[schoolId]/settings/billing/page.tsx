@@ -27,6 +27,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { licenseTierCopy } from '@cms/api-types';
 import { useParams } from 'next/navigation';
 import { apiFetch } from '@/lib/api-client';
+import { formatCalendarDay } from '@/lib/calendar-day';
 import {
   CreditCard,
   CheckCircle2,
@@ -135,13 +136,8 @@ function useBillingFormat() {
         ? '—'
         : date.toLocaleDateString(dateTag, { year: 'numeric', month: 'short', day: 'numeric' });
     },
-    /** A calendar date of the invoice account (renewal, issued, due): the UTC day, as the owner console shows it. */
-    day: (d: string | null | undefined) => {
-      const date = d ? new Date(d) : null;
-      return !date || Number.isNaN(date.getTime())
-        ? '—'
-        : date.toLocaleDateString(dateTag, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-    },
+    /** A date of the invoice account (renewal, issued, due): the same day the owner console shows. */
+    day: (d: string | null | undefined) => formatCalendarDay(d, dateTag),
   };
 }
 

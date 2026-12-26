@@ -993,7 +993,7 @@
           "checking": "Comprobando…",
           "emergencyReady": "Listas",
           "emergencyAttention": "Requiere atención",
-          "emergencyNotSet": "Sin configurar",
+          "emergencyNotSet": "No están listas",
           "emergencyOff": "Desactivadas",
           "trial": "Prueba gratuita · {days, plural, one {queda # día} other {quedan # días}}",
           "trialEnded": "La prueba gratuita terminó",
@@ -1787,7 +1787,7 @@
         "setupLinkHasTwoStep": "Esta cuenta ya tiene inicio de sesión en dos pasos. Restablécelo primero y luego crea un enlace de configuración.",
         "setupLinkNotApplicable": "Su titular ya configuró esta cuenta. Usa el restablecimiento de contraseña.",
         "setupLinkInactive": "Esta cuenta está desactivada. Actívala primero.",
-        "setupLinksTitle": "Enlaces de primer inicio de sesión",
+        "setupLinksTitle": "Enlaces de configuración",
         "setupLinksDescription": "Cuentas de esta organización y sus sedes que su titular aún no configuró. Cada una recibe un enlace que funciona una vez y caduca en 7 días; reemplaza la contraseña inicial.",
         "setupLinksEmpty": "Todos aquí ya configuraron su cuenta.",
         "setupLinksCount": "{count, plural, one {# cuenta aún necesita su primer inicio de sesión.} other {# cuentas aún necesitan su primer inicio de sesión.}}",
@@ -1991,7 +1991,7 @@
         "listTitle": "Ubicaciones",
         "listDesc": "La estructura de tu organización. El estado de las pantallas está en Pantallas.",
         "structureTitle": "Estructura",
-        "structureDesc": "La cuenta principal y todas las ubicaciones activas que dependen de ella.",
+        "structureDesc": "La cuenta principal y todas las ubicaciones activas que dependen directamente de ella.",
         "add": "Añadir una ubicación",
         "nameLabel": "Nombre de la ubicación",
         "nameRequired": "Escribe un nombre de ubicación.",
@@ -2014,7 +2014,7 @@
         "loadFailed": "No se pudieron cargar las ubicaciones.",
         "countLabel": "Ubicaciones",
         "countValue": "{count, plural, one {# ubicación} other {# ubicaciones}}",
-        "countHelp": "La cuenta principal más todas las ubicaciones activas que dependen de ella.",
+        "countHelp": "La cuenta principal más todas las ubicaciones activas que dependen directamente de ella.",
         "scopeLabel": "Ámbito seleccionado",
         "allLocations": "Todas las ubicaciones",
         "screensLabel": "Pantallas",
@@ -2423,7 +2423,7 @@
       "days": "{count, plural, one {# día} other {# días}}",
       "actionOffline": "{count, plural, one {# pantalla está sin conexión} other {# pantallas están sin conexión}}: revise la alimentación y la red.",
       "actionDark": "{count, plural, one {# pantalla no ha confirmado imagen} other {# pantallas no han confirmado imagen}} en más de 5 minutos.",
-      "actionEmergency": "{count, plural, one {# ubicación aún no puede} other {# ubicaciones aún no pueden}} mostrar una alerta de emergencia.",
+      "actionEmergency": "{count, plural, one {# ubicación tiene} other {# ubicaciones tienen}} pantallas que podrían no recibir una alerta de emergencia.",
       "actionDrift": "{count, plural, one {# pantalla no ha confirmado la actualización que se le envió.} other {# pantallas no han confirmado la actualización que se les envió.}}",
       "allGood": "Todo se está reproduciendo. Nada requiere su atención ahora.",
       "noScreens": "Aún no hay pantallas aquí.",
@@ -3045,7 +3045,7 @@
       "timeZoneOptionLocation": "Configuración de la ubicación ({zone})",
       "timeZoneSaved": "Zona horaria actualizada.",
       "removeTitle": "¿Quitar «{name}»?",
-      "removeMessage": "Dejará de recibir contenido y saldrá de esta lista. Vuelve a vincularla para recuperarla.",
+      "removeMessage": "Dejará de mostrar contenido y no recibirá alertas de emergencia hasta que la vuelvas a vincular. También saldrá de esta lista.",
       "removeConfirm": "Quitar pantalla",
       "thisScreen": "esta pantalla",
       "trustHint": "El contenido guardado en caché puede seguir reproduciéndose. Restablece la confianza para reanudar los informes verificados.",
@@ -3194,7 +3194,7 @@
       },
       "device": "Dispositivo",
       "removeButton": "Quitar esta pantalla",
-      "removeSub": "Detiene el contenido y la desvincula de esta ubicación.",
+      "removeSub": "Detiene el contenido y las alertas de emergencia hasta que se vuelva a vincular.",
       "historyTitle": "Qué pasó",
       "historyHint": "Registro sencillo de lo que le pasó a esta pantalla.",
       "historyLoading": "Cargando la actividad reciente",
@@ -5830,7 +5830,9 @@
     "couldntRevert": "No se pudo revertir",
     "bulkUpdateApplied": "Actualización masiva aplicada",
     "bulkUpdateAppliedMessage": "{count, plural, one {Se actualizó # ubicación.} other {Se actualizaron # ubicaciones.}}",
-    "bulkUpdateFailed": "La actualización masiva falló"
+    "bulkUpdateFailed": "La actualización masiva falló",
+    "reachNoBoard": "Ninguno de tus tableros muestra todavía {count, plural, one {este artículo} other {estos # artículos}}",
+    "reachOtherSection": "Tus tableros de menú están configurados para mostrar otras secciones u otros artículos."
   },
   "conciergePos": {
     "cardLabel": "Tu menú del POS",
@@ -7826,11 +7828,11 @@
       "starterSetUp": "Configurado por {email}.",
       "starterSetUpNoEmail": "Configurado por el cliente.",
       "starterExpired": "El último enlace caducó sin usarse.",
-      "starterNone": "Aún no hay enlace de propietario.",
+      "starterNone": "Aún no hay enlace de configuración.",
       "expiresOn": "Caduca el {date}",
-      "newLink": "Crear un nuevo enlace de propietario",
+      "newLink": "Crear un nuevo enlace de configuración",
       "newLinkHint": "Crea un enlace de un solo uso. Cualquier enlace anterior de este propietario deja de funcionar.",
-      "linkReady": "Enlace de propietario de un solo uso: envíalo al cliente:",
+      "linkReady": "Enlace de configuración de un solo uso: envíalo al propietario del cliente:",
       "copy": "Copiar enlace",
       "copied": "Copiado",
       "linkSingleUse": "Funciona una vez y caduca el {date}. El cliente configura su propio correo, contraseña y verificación en dos pasos, y pasa a ser el propietario.",
@@ -7912,6 +7914,9 @@
       }
     },
     "support": {
+      "kindInvite": "Otorgado por el cliente",
+      "kindRequestOnly": "Solicitado por VenueOS",
+      "kindRequest": "Solicitado por VenueOS, aprobado por el cliente",
       "title": "Acceso de soporte",
       "explain": "VenueOS no tiene acceso permanente a los datos de un cliente. Entrar en esta organización y leer o cambiar sus pantallas, contenido, personas, alertas, ajustes o registros requiere un permiso activo aprobado por el cliente.",
       "loadFailed": "No se pudo cargar el acceso de soporte.",
@@ -7990,16 +7995,17 @@
     "claimIntro": "Elige el correo y la contraseña con los que iniciarás sesión. Tus códigos de inicio de sesión y los restablecimientos de contraseña llegarán a este correo, y todo lo que hagas quedará registrado a tu nombre."
   },
   "accountSetupLink": {
+    "explainPassword": "A continuación elegirás tu propia contraseña. Iniciarás sesión con el correo de arriba. Si tu cuenta necesita el inicio de sesión en dos pasos, también lo configurarás. El enlace funciona una sola vez.",
     "title": "Configura tu cuenta",
     "forOrg": "Este enlace configura la cuenta de {organization}.",
     "accountLabel": "Cuenta",
-    "explain": "A continuación elegirás tu propio correo y contraseña y luego configurarás el inicio de sesión en dos pasos. El enlace funciona una sola vez.",
+    "explain": "A continuación elegirás tu propio correo y contraseña. Si tu cuenta necesita el inicio de sesión en dos pasos, también lo configurarás. El enlace funciona una sola vez.",
     "expires": "Este enlace caduca el {date}.",
     "continue": "Continuar",
     "working": "Abriendo…",
     "invalid": "Este enlace de configuración no es válido. Pide uno nuevo a tu administrador.",
     "expired": "Este enlace de configuración caducó. Pide uno nuevo a tu administrador.",
-    "used": "Este enlace ya se usó. Inicia sesión con el correo y la contraseña que elegiste, o pide un enlace nuevo a tu administrador.",
+    "used": "Este enlace de configuración ya se usó. Inicia sesión con tu correo y la contraseña que elegiste, o pide un enlace nuevo a tu administrador.",
     "replaced": "Se envió un enlace más reciente para esta cuenta. Usa el más nuevo.",
     "tooMany": "Demasiados intentos desde esta red. Espera un minuto e inténtalo de nuevo.",
     "failed": "Algo salió mal al abrir este enlace. Inténtalo de nuevo.",
@@ -8064,6 +8070,18 @@
       "pricesWithAi": "{monthly} por pantalla al mes o {annual} al año; con IA, {aiMonthly} / {aiAnnual}."
     },
     "pair": {
+      "fullSelfServe": "Para agregar esta pantalla, quita una que ya no uses o cambia tu plan en la página Plan y facturación.",
+      "locationContact": "Para agregar esta pantalla, pide al administrador de tu organización que reserve más pantallas para esta ubicación.",
+      "fullContact": "Para agregar esta pantalla, quita una que ya no uses o escribe a",
+      "contact": "Para agregar esta pantalla, escribe a",
+      "keepsWorking": "Esta pantalla no se agregó. Las pantallas que ya agregaste siguen reproduciendo y las alertas de emergencia siguen funcionando.",
+      "locationFullTitle": "Esta ubicación ya usa todas las pantallas que tiene reservadas.",
+      "fullNoCountTitle": "Todas las pantallas de tu plan están en uso.",
+      "fullTitle": "{count, plural, one {Tu plan cubre # pantalla y ya está en uso.} other {Tu plan cubre # pantallas y todas están en uso o reservadas.}}",
+      "pausedTitle": "La cuenta de tu organización está en pausa.",
+      "inactiveTitle": "Tu plan no está activo en este momento.",
+      "endedNoDateTitle": "Tu plan terminó.",
+      "endedTitle": "Tu plan terminó el {date}.",
       "planFullTitle": "Tu plan cubre {count, plural, one {# pantalla} other {# pantallas}}",
       "planFullBody": "Agrega una más por {price}, prorrateado en tu próxima factura.",
       "addAndPair": "Agregar 1 pantalla ({price}) y vincular",
@@ -8531,10 +8549,10 @@
       "unconfirmed": "{count} no confirmadas"
     },
     "fix": {
+      "openAlertSettings": "Abrir los ajustes de alertas",
       "aria": "Qué resolver aquí",
       "title": "Resuélvalo aquí",
-      "emergencyGap": "Esta ubicación aún no puede mostrar una alerta de emergencia.",
-      "addAlertContent": "Agregar contenido de alerta",
+      "emergencyGap": "Las pantallas de aquí podrían no recibir una alerta de emergencia.",
       "askAdmin": "Esto requiere un administrador; pídale que lo haga.",
       "offlineTitle": "{count, plural, one {# pantalla sin conexión} other {# pantallas sin conexión}}",
       "lastAnswered": "Respondió por última vez hace {ago}",
@@ -9638,9 +9656,9 @@
       "exercise": "Última práctica"
     },
     "detail": {
-      "content_allOwn": "Los {total} tipos de alerta usan tu propia imagen o video.",
-      "content_someStandard": "{own} de {total} tipos de alerta usan tu propia imagen o video; los demás muestran su mensaje estándar.",
-      "content_allStandard": "Los {total} tipos de alerta están listos con su mensaje estándar.",
+      "content_allOwn": "{total, plural, =6 {Los 6 tipos de alerta usan tu propia imagen o video.} other {Los # tipos de alerta que se comprueban para tu sector usan tu propia imagen o video. Los demás muestran un mensaje estándar si no añades el tuyo.}}",
+      "content_someStandard": "{total, plural, =6 {{own} de 6 tipos de alerta usan tu propia imagen o video; los demás muestran su mensaje estándar.} other {{own} de los # tipos de alerta que se comprueban para tu sector usan tu propia imagen o video. Los que no la tienen muestran su mensaje estándar.}}",
+      "content_allStandard": "Todos los tipos de alerta están listos. Los que no tienen tu propia imagen o video muestran un mensaje estándar.",
       "delivery_ok": "La entrega instantánea, la comprobación de respaldo y la firma de mensajes funcionan.",
       "delivery_fallback": "La entrega instantánea está en modo de respaldo: las alertas siguen llegando, en unos 20 segundos en lugar de al instante.",
       "delivery_down": "Las alertas no se pueden entregar ahora. Es un problema de VenueOS, no de tu configuración: contacta al soporte.",
@@ -11747,14 +11765,9 @@
       "d": "hace {n} d"
     },
     "yesterdayAt": "Ayer · {time}",
-    "alertType": {
-      "lockdown": "Confinamiento",
-      "evacuate": "Incendio / Evacuación",
-      "hold": "Permanecer en el aula",
-      "secure": "Perímetro seguro",
-      "weather": "Meteorología",
-      "shelter": "Refugio",
-      "medical": "Emergencia médica"
+    "alertBlock": {
+      "offline": "Sin conexión en la última comprobación",
+      "delivery": "No se pueden enviar alertas"
     },
     "assurance": {
       "contentCurrent": "App al día",
@@ -11767,7 +11780,7 @@
       "contentCurrent": "Pantallas con la última versión de la app y sin actualizaciones en espera.",
       "online": "Pantallas conectadas en este momento.",
       "pushLive": "Pantallas que reciben los cambios al instante. Las demás se actualizan en unos 10 segundos.",
-      "emergencyReady": "{places} con el contenido de alerta correcto asignado y pantallas en línea. No comprueba que cada dispositivo tenga guardada la versión más reciente de los archivos de alerta. «Desactivado» significa que las alertas de emergencia están desactivadas en todas las ubicaciones; actívalas en Ajustes → Emergencia.",
+      "emergencyReady": "{places} con las alertas activadas y todas las pantallas en línea. Una alerta muestra tu propia imagen o video, o un mensaje estándar si no has añadido nada. No comprueba que cada dispositivo tenga guardada la versión más reciente de los archivos de alerta. «Desactivado» significa que las alertas de emergencia están desactivadas en todas las ubicaciones; actívalas en Ajustes → Emergencia.",
       "showingContent": "Pantallas que han confirmado una imagen hace poco."
     },
     "pill": {
@@ -11790,7 +11803,7 @@
       "setup": "Falta configurar"
     },
     "short": {
-      "emergency": "Sin contenido de alerta asignado",
+      "emergency": "Ahora no puede mostrar una alerta",
       "not-painting": "Sin imagen confirmada",
       "offline": "Sin conexión",
       "content-behind": "Contenido atrasado",
@@ -11800,12 +11813,13 @@
       "setup": "Aún no hay pantallas configuradas"
     },
     "row": {
+      "noScreenOnlineDetail": "Los mensajes de alerta están listos, pero hace falta una pantalla en línea para mostrarlos. También puedes añadir tus propias imágenes o videos en Ajustes → Emergencia.",
+      "noScreenOnline": "{name}: ninguna pantalla estaba en línea en la última comprobación de alertas",
+      "cantAlertDetail": "Es un problema de VenueOS, no de tu configuración. Contacta al soporte.",
       "moreAt": "+{count} más en {name}",
       "industryUnset": "{name}: sin sector definido; las alertas de emergencia están activadas de forma predeterminada",
       "industryUnsetDetail": "Define el sector en Ajustes → Organización, o desactiva las alertas en Ajustes → Emergencia.",
-      "cantAlert": "{name} no puede mostrar una alerta de emergencia",
-      "cantAlertTypes": "Sin contenido asignado para: {types}.",
-      "cantAlertNone": "Sin contenido de alerta asignado.",
+      "cantAlert": "Las alertas de emergencia no pueden llegar a {name} en este momento",
       "notPainting": {
         "headline": "{name} · Sin imagen confirmada",
         "detail": "Responde, pero lleva más de 5 minutos sin confirmar una imagen.",
@@ -11843,9 +11857,10 @@
       }
     },
     "worst": {
+      "noScreenOnline": "Ninguna pantalla en línea en la última comprobación de alertas",
       "noScreens": "Aún no hay pantallas configuradas",
       "industryUnset": "Sector sin definir; las alertas se evalúan como las de una escuela",
-      "cantAlert": "No puede mostrar una alerta de emergencia",
+      "cantAlert": "Las alertas no pueden llegar en este momento",
       "noPicture": "{count} sin imagen confirmada",
       "offline": "{count} sin conexión",
       "behind": "{count} con contenido atrasado"
@@ -11952,7 +11967,6 @@
     "cachedOf": "{n} de {total} pantallas",
     "ready": "Listo",
     "gaps": "Incompleto",
-    "notSetUp": "Sin configurar",
     "viewAllCount": "Ver todas ({count})",
     "tileOpen": "{name}: abrir esta pantalla",
     "unmapped": {
@@ -12132,11 +12146,10 @@
       "clearFilter": "Quitar el filtro",
       "noMatch": "Ninguna {place} coincide.",
       "noMatchFor": "Ninguna {place} coincide con «{query}».",
-      "othersHealthy": "Otras {count} {place} están en buen estado",
+      "othersHealthy": "{count, plural, one {Otra {place} está en buen estado} other {Otras # {place} están en buen estado}}",
       "office": "Oficina central",
       "noScreens": "sin pantallas",
       "notPainting": "{count} sin imagen",
-      "cantSend": "Las alertas no salen",
       "mayMiss": "Podrían perderse alertas",
       "alertReady": "Lista para alertas",
       "waitingShort": "{count} en espera",
@@ -12243,7 +12256,6 @@
   "menuReach": {
     "checking": "Comprobando qué tableros usan estos precios…",
     "noItems": "Aún no hay artículos",
-    "notOnScreen": "{count, plural, one {Tu artículo aún no está} other {Tus # artículos aún no están}} en ninguna pantalla",
     "needBoard": "Los precios llegan a una pantalla mediante un <b>tablero de menú</b>: una plantilla de comida rápida, bar o menú con «Controlado por tu POS» activado. Aún no tienes ninguno, así que nada usa estos precios.",
     "noRows": "Los tableros reconocen tus artículos <b>por el nombre</b>, y {boards, plural, one {tu tablero de menú no tiene} other {ninguno de tus # tableros de menú tiene}} una fila llamada {names}. Abre un tablero y pulsa <b>Usar mi lista de precios</b>: cambia los nombres de las filas por ti.",
     "anyOfThese": "ninguno de estos",

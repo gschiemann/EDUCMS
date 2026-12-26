@@ -78,10 +78,16 @@ describe('POST /auth/setup-link/preview', () => {
       firstName: null,
       organization: 'RIOT Tulsa',
       expiresAt: h.link.expiresAt.toISOString(),
+      passwordOnly: false,
     });
     expect(h.link.usedAt).toBeNull();
     // Looked up by hash, never by the raw token.
     expect(h.findUnique).toHaveBeenCalledWith({ where: { tokenHash: hashSetupLinkToken(h.token) } });
+  });
+
+  it('says when the next page asks for a password only', async () => {
+    const h = harness({ user: { setupPasswordOnly: true } });
+    await expect(h.controller.preview({ token: h.token })).resolves.toMatchObject({ passwordOnly: true });
   });
 
   it('a malformed or unknown token is SETUP_LINK_INVALID', async () => {

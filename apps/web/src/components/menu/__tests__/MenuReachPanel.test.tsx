@@ -9,7 +9,10 @@
  */
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MenuReachPanel } from '../MenuReachPanel';
+import { __setTestLocale } from '../../../../test-mocks/next-intl';
+import es from '@/i18n/messages/es.json';
+import zh from '@/i18n/messages/zh.json';
+import { MenuReachPanel, type ReachItem } from '../MenuReachPanel';
 
 const apiFetch = jest.fn();
 jest.mock('@/lib/api-client', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
@@ -20,14 +23,16 @@ const MENU_BOARD_HTML = `<!doctype html><html><body><main id="stage">
   <div data-field="item.2.name">Onion Rings</div><div data-field="item.2.price">$4</div>
 </main></body></html>`;
 
-function mount(templates: unknown[], catalogNames: string[], html = MENU_BOARD_HTML) {
+const named = (names: string[]): ReachItem[] => names.map((name) => ({ name, externalId: `x-${name}` }));
+
+function mount(templates: unknown[], catalog: string[] | ReachItem[], html = MENU_BOARD_HTML) {
   apiFetch.mockImplementation(() => Promise.resolve(templates));
   (global as unknown as { fetch: unknown }).fetch = jest.fn(() =>
     Promise.resolve({ ok: true, text: () => Promise.resolve(html) }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MenuReachPanel schoolId="s1" catalogNames={catalogNames} />
+      <MenuReachPanel schoolId="s1" items={catalog.map((c) => (typeof c === 'string' ? named([c])[0] : c))} />
     </QueryClientProvider>,
   );
 }
@@ -45,7 +50,7 @@ beforeEach(() => apiFetch.mockReset());
 
 it('with no menu board it says so plainly, and offers the way out', async () => {
   mount([nonMenuTemplate], ['burger', 'fries']);
-  await waitFor(() => expect(screen.getByText(/on a screen yet/i)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(/None of your own boards show/i)).toBeInTheDocument());
   // With no menu board at all, the useful thing to say is what one IS —
   // not how name-matching works against boards that don't exist.
   expect(screen.getByText(/Driven by your POS/i)).toBeInTheDocument();
@@ -70,10 +75,10 @@ it('does not list every board that shows nothing — that is one number, not a w
   const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc2}>
-      <MenuReachPanel schoolId="s1" catalogNames={['burger', 'fries', 'shake']} />
+      <MenuReachPanel schoolId="s1" items={named(['burger', 'fries', 'shake'])} />
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(screen.getByText(/on a screen yet/i)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(/None of your own boards show/i)).toBeInTheDocument());
   expect(screen.queryAllByText(/none of your items match/i)).toHaveLength(0);
   // Every board is accounted for, as a count.
   expect(screen.getByText(/15 menu boards have/i)).toBeInTheDocument();
@@ -100,7 +105,7 @@ it('shows only the boards that carry your items, and counts the rest', async () 
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <MenuReachPanel schoolId="s1" catalogNames={['Burger', 'Fries']} />
+      <MenuReachPanel schoolId="s1" items={named(['Burger', 'Fries'])} />
     </QueryClientProvider>,
   );
   await waitFor(() => expect(screen.getByText(/On 1 board/i)).toBeInTheDocument());
@@ -130,7 +135,7 @@ it('an item that reaches no board is named, not left looking fine', async () => 
 
 it('a board whose rows match nothing does not count as working', async () => {
   mount([menuTemplate], ['Pad Thai', 'Green Curry']);
-  await waitFor(() => expect(screen.getByText(/on a screen yet/i)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(/None of your own boards show/i)).toBeInTheDocument());
   expect(screen.queryByText(/^On \\d+ board/)).not.toBeInTheDocument();
 });
 
@@ -152,4 +157,79 @@ it('every board link points at a route that exists', async () => {
       expect(href).toMatch(/^\/[^/]+\/templates(\/builder\/[^/]+)?$/);
     }
   }
+});
+
+/**
+ * The boards that take a menu without matching names. The panel used to look
+ * only at packaged HTML boards, so four pasted items on a menu widget that was
+ * playing them read "Your 4 items aren't on a screen yet".
+ */
+const DISHES: ReachItem[] = [
+  { name: 'Ramen', externalId: 'r1', category: 'Mains' },
+  { name: 'Gyoza', externalId: 'g1', category: 'Sides' },
+];
+const widget = (cfg: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+  id: 'own', name: 'Lunch board', zones: [{ widgetType: 'RESTAURANT_MENU_BOARD', defaultConfig: cfg }], ...over,
+});
+
+it('a menu widget with live items on counts, with every item it lists', async () => {
+  mount([widget({ posSync: true })], DISHES);
+  await waitFor(() => expect(screen.getByText(/On 1 board/i)).toBeInTheDocument());
+  expect(screen.getByRole('link', { name: 'Lunch board' }).closest('li')!.textContent).toMatch(/2 items/);
+  expect(screen.queryByText(/None of your own boards show/i)).not.toBeInTheDocument();
+});
+
+it('a widget set to one section carries that section only', async () => {
+  mount([widget({ posSync: true, posCategory: 'Mains' })], DISHES);
+  await waitFor(() => expect(screen.getByText(/Not on any board:/i)).toBeInTheDocument());
+  expect(screen.getByText(/Gyoza/)).toBeInTheDocument();
+  expect(screen.queryByText(/Ramen/)).not.toBeInTheDocument();
+});
+
+it('a widget set to a section that holds nothing: says why, without the name rule', async () => {
+  mount([widget({ posSync: true, posCategory: 'Desserts' })], DISHES);
+  await waitFor(() => expect(screen.getByText(/set to show other sections/i)).toBeInTheDocument());
+  expect(screen.queryByText(/by name/i)).not.toBeInTheDocument();
+});
+
+it('a widget that shows typed items does not read the menu', async () => {
+  mount([widget({ posSync: false })], DISHES);
+  await waitFor(() => expect(screen.getByText(/None of your own boards show/i)).toBeInTheDocument());
+});
+
+it('a board with a row tied to an item counts', async () => {
+  mount([{ id: 'ai', name: 'AI board', zones: [{ widgetType: 'EXTERNAL_HTML', defaultConfig: { html: '<html></html>', posSync: true, posItemBindings: { 'item.0': 'r1' } } }] }], DISHES);
+  await waitFor(() => expect(screen.getByRole('link', { name: 'AI board' })).toBeInTheDocument());
+});
+
+it('a gallery starter is not one of the account’s boards', async () => {
+  mount([widget({ posSync: true }, { isSystem: true })], DISHES);
+  await waitFor(() => expect(screen.getByText(/None of your own boards show/i)).toBeInTheDocument());
+});
+
+it('a board file that cannot be read: no claim that nothing shows the items', async () => {
+  mount([menuTemplate], ['Burger']);
+  (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.resolve({ ok: false }));
+  await waitFor(() => expect(screen.queryByText(/Checking which boards/i)).not.toBeInTheDocument());
+  expect(screen.queryByText(/None of your own boards show/i)).not.toBeInTheDocument();
+});
+
+describe('in the operator\'s language', () => {
+  afterEach(() => __setTestLocale('en'));
+
+  it('Spanish: no board shows the item, and the way out is named', async () => {
+    __setTestLocale('es', es);
+    mount([menuTemplate], ['Taco']);
+    expect(await screen.findByText("Ninguno de tus tableros muestra todavía este artículo")).toBeInTheDocument();
+    const panel = document.body.textContent ?? '';
+    expect(panel).toContain('Taco');
+    expect(panel).not.toMatch(/None of your|Boards match|Open a menu board|Use my price book/);
+  });
+
+  it('Chinese: a board that shows some of the items', async () => {
+    __setTestLocale('zh', zh);
+    mount([{ ...menuTemplate, name: 'A' }], ['Burger', 'Taco']);
+    await waitFor(() => expect(screen.getByRole('link', { name: 'A' })).toBeInTheDocument());
+    expect((document.body.textContent ?? '').match(/[A-Za-z]{2,}/g)).toEqual(['Taco']);
+  });
 });

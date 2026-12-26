@@ -38,6 +38,7 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CatalogSnapshot } from './providers/square';
+import { catalogsWithSource, type CatalogSourceRow } from './catalog-source';
 
 /** A single resolved menu item as a location's screen should render it.
  *  Shape is intentionally compatible with what MenuBoardWidget maps
@@ -162,7 +163,7 @@ export class MenuService {
       select: { id: true, tenantId: true },
     })) as Array<{ id: string; tenantId: string }>;
     if (!catalogs.length) return empty;
-    const merged: ResolvedMenu = { ...empty, sourceConfigured: true };
+    const merged: ResolvedMenu = { ...empty };
     for (const c of catalogs) {
       const menu = await this.resolveMenuForLocation(locationTenantId, {
         catalogTenantId: c.tenantId,
@@ -170,6 +171,7 @@ export class MenuService {
         ...(opts?.includeUnavailable ? { includeUnavailable: true } : {}),
         ...(opts?.ignoreDayparts ? { ignoreDayparts: true } : {}),
       });
+      if (menu.sourceConfigured) merged.sourceConfigured = true;
       merged.categories.push(...menu.categories);
       merged.items.push(...menu.items);
     }
@@ -213,16 +215,21 @@ export class MenuService {
     if (opts?.connectionId) catalogWhere.connectionId = opts.connectionId;
     else if (opts?.providerId) {
       const connections = await (this.prisma.client as any).posProviderConnection.findMany({
-        where: { tenantId: { in: catalogTenantIds }, providerId: opts.providerId, status: 'ACTIVE' },
+        // Any status: a failing connection still owns the last menu it
+        // delivered (catalog-source.ts), so one failed sync does not take the
+        // menu off the wall.
+        where: { tenantId: { in: catalogTenantIds }, providerId: opts.providerId },
         select: { id: true },
       });
       catalogWhere.connectionId = { in: connections.map((connection: any) => connection.id) };
     }
 
-    const catalogs = await (this.prisma.client as any).menuCatalog.findMany({
+    const found = (await (this.prisma.client as any).menuCatalog.findMany({
       where: catalogWhere,
-      select: { id: true, tenantId: true },
-    });
+      select: { id: true, tenantId: true, connectionId: true },
+    })) as CatalogSourceRow[];
+    // A menu whose connection was removed is not a source any more.
+    const catalogs = await catalogsWithSource(this.prisma.client, found);
     if (catalogs.length === 0) {
       return { locationTenantId, generatedAt: now.toISOString(), sourceConfigured: false, categories: [], items: [] };
     }

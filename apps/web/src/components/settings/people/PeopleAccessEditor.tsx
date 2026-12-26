@@ -1432,7 +1432,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
         )}
       </EditorSection>
 
-      {/* ── First sign-in links (2026-10-10) ─────────────────────────────
+      {/* ── Set-up links (2026-10-10) ─────────────────────────────
           Accounts in this organisation and its locations still on their
           provisioning starter credentials. One CSV of one-time links replaces
           handing out guessable starter passwords. */}
