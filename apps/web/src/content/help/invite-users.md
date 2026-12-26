@@ -1,13 +1,13 @@
 ---
 title: Inviting staff and assigning roles
 category: Getting Started
-updated: 2026-10-26
+updated: 2026-12-25
 excerpt: Bring your team into VenueOS, give them the right permissions, and revoke access cleanly when someone leaves.
 ---
 
 # Inviting staff and assigning roles
 
-Every VenueOS account starts with one user — the person who created the account. To get useful, you'll want to bring in colleagues.
+Every VenueOS account starts with one user — the person who opened the set-up link VenueOS sent. To get useful, you'll want to bring in colleagues.
 
 ## Role overview
 
@@ -15,7 +15,7 @@ These are the names you see in the product (on **Settings → Team → People**)
 
 | Role | Can do |
 |---|---|
-| **Super Admin** | Organization-wide administration: locations, people, branding, billing and sign-in settings. This is the person who created the account. |
+| **Super Admin** | Organization-wide administration: locations, people, branding, billing and sign-in settings. This is the person who opened the set-up link. |
 | **Admin** | Runs one location: screens, playlists, content, and the staff at that location. |
 | **Editor** | Uploads and edits content, builds templates, and manages schedules. Cannot manage people or settings. |
 | **Viewer** | Read-only — can look at dashboards and playlists, but not change anything. |

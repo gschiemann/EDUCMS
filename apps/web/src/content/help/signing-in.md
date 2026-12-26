@@ -1,7 +1,7 @@
 ---
 title: Signing in, passkeys and two-step sign-in
 category: IT & Security
-updated: 2026-10-26
+updated: 2026-12-25
 excerpt: Your first sign-in, passkeys on a Mac, iPhone or Windows PC, authenticator apps and backup codes, signing in on a new device, and what to do if you are locked out.
 ---
 
@@ -21,7 +21,17 @@ If this device already has a passkey for your account, press **Sign in with a pa
 
 ## Your first sign-in
 
-How you start depends on how your administrator added you (administrators: see [Inviting staff and assigning roles](/help/invite-users)).
+How you start depends on how you were added (administrators: see [Inviting staff and assigning roles](/help/invite-users)).
+
+### From the set-up link VenueOS sent you
+
+The first person in a new organization gets a set-up link by email from VenueOS. Open it: the page says **Welcome to VenueOS**. Press **Get started** and VenueOS shows **Finish setting up your account**:
+
+1. Enter **Your work email**, type it again, and choose a **New password** of at least 8 characters.
+2. Press **Save and continue**. If VenueOS asks for a code, type the one it just sent to that address.
+3. Set up two-step sign-in with an authenticator app or a passkey (see **Two-step sign-in** below), and save your backup codes.
+
+The link works once and expires after 7 days. Do all the steps in one sitting, because pressing **Get started** uses the link. If it no longer works before you have finished, email support@venue-os.app for a new one.
 
 ### From an email invitation
 
