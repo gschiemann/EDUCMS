@@ -10407,7 +10407,16 @@
     "optionsTheServer": "服务器",
     "keepWaiting": "继续等待",
     "retryNow": "立即重试",
-    "backHint": "遥控器：按返回键打开屏幕选项"
+    "backHint": "遥控器：按返回键打开屏幕选项",
+    "reset": "重置",
+    "netCardOfflineTitle": "没有网络连接",
+    "netCardUnreachableTitle": "已连接网络，但无法访问 VenueOS",
+    "netCardOfflineBody": "此屏幕未连接 <nowrap>Wi-Fi</nowrap> 或有线网络。",
+    "netCardUnreachableBody": "请检查此网络的互联网连接。",
+    "netCardOpen": "打开网络设置",
+    "netCardFoot": "网络恢复后，此屏幕会自动重新连接。",
+    "netCardHintApp": "按返回键，选择“退出到启动器”，然后打开 Wi-Fi 设置。",
+    "netCardHintDevice": "请检查此设备的 Wi-Fi 或网线。"
   },
   "touchWidgets": {
     "directory": {

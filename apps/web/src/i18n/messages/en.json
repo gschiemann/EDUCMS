@@ -10407,7 +10407,16 @@
     "optionsTheServer": "the VenueOS server",
     "keepWaiting": "Keep waiting",
     "retryNow": "Retry now",
-    "backHint": "Remote: press Back for screen options"
+    "backHint": "Remote: press Back for screen options",
+    "reset": "Reset",
+    "netCardOfflineTitle": "No network connection",
+    "netCardUnreachableTitle": "Connected, but can't reach VenueOS",
+    "netCardOfflineBody": "This screen isn't connected to <nowrap>Wi-Fi</nowrap> or Ethernet.",
+    "netCardUnreachableBody": "Check this network's internet connection.",
+    "netCardOpen": "Open network settings",
+    "netCardFoot": "This screen reconnects by itself as soon as the network is back.",
+    "netCardHintApp": "Press Back, choose Exit to launcher, then open Wi-Fi settings.",
+    "netCardHintDevice": "Check this device's Wi-Fi or network cable."
   },
   "touchWidgets": {
     "directory": {

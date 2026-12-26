@@ -27,6 +27,7 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { useTranslations } from 'next-intl';
 import { CloudOff, Wifi, WifiOff } from 'lucide-react';
 import { sceneCss } from '@/components/widgets/scene-css';
 
@@ -45,12 +46,8 @@ export interface SplashNetworkCardProps {
   parkFocus?: boolean;
 }
 
-const COPY: Record<SplashNetworkProblem, { title: string; tone: string }> = {
-  offline: { title: 'No network connection', tone: 'offline' },
-  unreachable: { title: "Connected, but can't reach VenueOS", tone: 'unreachable' },
-};
-
 export function SplashNetworkCard({ problem, onOpenSettings, hint, parkFocus = true }: SplashNetworkCardProps) {
+  const t = useTranslations('playerSplash');
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const hasButton = typeof onOpenSettings === 'function';
 
@@ -68,14 +65,13 @@ export function SplashNetworkCard({ problem, onOpenSettings, hint, parkFocus = t
     }
   }, [parkFocus, hasButton, problem]);
 
-  const copy = COPY[problem];
   const Icon = problem === 'offline' ? WifiOff : CloudOff;
 
   return (
     <section
       className="kiosk-net-card"
       data-edu-network-card={problem}
-      data-tone={copy.tone}
+      data-tone={problem}
       aria-labelledby="kiosk-net-title"
     >
       <style>{sceneCss(NETWORK_CARD_CSS)}</style>
@@ -87,15 +83,11 @@ export function SplashNetworkCard({ problem, onOpenSettings, hint, parkFocus = t
           <Icon className="kiosk-net-icon" />
         </span>
       </div>
-      <h2 id="kiosk-net-title" className="kiosk-net-title">{copy.title}</h2>
+      <h2 id="kiosk-net-title" className="kiosk-net-title">{t(problem === 'offline' ? 'netCardOfflineTitle' : 'netCardUnreachableTitle')}</h2>
       <p className="kiosk-net-body">
-        {problem === 'offline' ? (
-          <>
-            This screen isn&apos;t connected to <span className="kiosk-net-nowrap">Wi-Fi</span> or Ethernet.
-          </>
-        ) : (
-          <>Check this network&apos;s internet connection.</>
-        )}
+        {problem === 'offline'
+          ? t.rich('netCardOfflineBody', { nowrap: (chunks) => <span className="kiosk-net-nowrap">{chunks}</span> })
+          : t('netCardUnreachableBody')}
       </p>
       {hasButton ? (
         <button
@@ -106,12 +98,12 @@ export function SplashNetworkCard({ problem, onOpenSettings, hint, parkFocus = t
           onClick={onOpenSettings}
         >
           <Wifi className="kiosk-net-button-icon" aria-hidden="true" />
-          <span>Open network settings</span>
+          <span>{t('netCardOpen')}</span>
         </button>
       ) : hint ? (
         <p className="kiosk-net-hint" data-edu-network-hint="">{hint}</p>
       ) : null}
-      <p className="kiosk-net-foot">This screen reconnects by itself as soon as the network is back.</p>
+      <p className="kiosk-net-foot">{t('netCardFoot')}</p>
     </section>
   );
 }

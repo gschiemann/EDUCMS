@@ -10407,7 +10407,16 @@
     "optionsTheServer": "el servidor",
     "keepWaiting": "Seguir esperando",
     "retryNow": "Reintentar ahora",
-    "backHint": "Control remoto: pulsa Atrás para ver las opciones"
+    "backHint": "Control remoto: pulsa Atrás para ver las opciones",
+    "reset": "Restablecer",
+    "netCardOfflineTitle": "Sin conexión de red",
+    "netCardUnreachableTitle": "Hay conexión, pero no se puede llegar a VenueOS",
+    "netCardOfflineBody": "Esta pantalla no está conectada a <nowrap>Wi-Fi</nowrap> ni a Ethernet.",
+    "netCardUnreachableBody": "Comprueba la conexión a internet de esta red.",
+    "netCardOpen": "Abrir la configuración de red",
+    "netCardFoot": "Esta pantalla se reconecta sola en cuanto vuelva la red.",
+    "netCardHintApp": "Pulsa Atrás, elige Salir al lanzador y abre la configuración de Wi-Fi.",
+    "netCardHintDevice": "Comprueba el Wi-Fi o el cable de red de este dispositivo."
   },
   "touchWidgets": {
     "directory": {
