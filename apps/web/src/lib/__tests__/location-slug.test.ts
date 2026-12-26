@@ -1,9 +1,16 @@
-import { nextAutoSlug, slugifyLocationName } from '../location-slug';
+import { nextAutoSlug } from '../location-slug';
 
 describe('location slug (DEV-003)', () => {
-  it('slugifies a name', () => {
-    expect(slugifyLocationName('  Lincoln High — East!  ')).toBe('lincoln-high-east');
-    expect(slugifyLocationName('x'.repeat(80))).toHaveLength(60);
+  it.each([
+    ['  Lincoln High — East!  ', 'lincoln-high-east'],
+    // The same examples the API tests use: both sides give the same label.
+    ['Taquería La Paloma', 'taqueria-la-paloma'],
+    ['Señor', 'senor'],
+    ['Café Crème', 'cafe-creme'],
+    // No Latin letters: left empty, and the API picks a neutral label.
+    ['海港办公室', ''],
+  ])('slugifies %s', (name, slug) => {
+    expect(nextAutoSlug('', '', name).slug).toBe(slug);
   });
 
   it('follows the name keystroke by keystroke (never freezes at one letter)', () => {

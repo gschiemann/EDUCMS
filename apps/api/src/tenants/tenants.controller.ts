@@ -18,6 +18,7 @@ import {
   effectiveMfaEnforced,
   normalizeTimeZoneInput,
   resolveEffectiveTimeZone,
+  slugFromName,
   studentPrivacyAppliesToVertical,
 } from '@cms/api-types';
 // 2026-10-24 — a location's automatic time zone, from its own coordinates
@@ -26,7 +27,7 @@ import { autoTimeZoneFor } from '../screens/screen-time-zone';
 import { evaluateMfaPolicy } from '../auth/mfa-policy';
 import { tenantMfaEnforced } from '../auth/tenant-mfa-enforcement';
 import { randomBytes, createHash, createHmac, timingSafeEqual } from 'crypto';
-import { availableOrganizationSlug, TenantUrlClaimConflict } from './tenant-slug';
+import { availableOrganizationSlug, slugForNewTenant, TenantUrlClaimConflict } from './tenant-slug';
 import { collectDescendantTenantIds } from '../emergency/tenant-hierarchy';
 import { initializeEmergencyLocations } from './emergency-defaults';
 import { SupportAccessService } from '../support-access/support-access.service';
@@ -242,7 +243,11 @@ export class TenantsController {
     // ALWAYS derived from name silently; the form no longer collects
     // it. Body.slug kept as a back-compat override for cron / API
     // callers but defaulted from name otherwise.
-    const rawSlug = (body?.slug || name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+    // The form sends the label it derived from the name, so a name with no
+    // Latin letters arrives with none, or with a lone digit; both get the
+    // neutral label. A label somebody chose is used as it is, or refused.
+    const askedSlug = (body?.slug || '').trim() ? slugFromName(body.slug as string) : null;
+    const rawSlug = askedSlug === null || askedSlug === slugFromName(name) ? slugForNewTenant(name) : askedSlug;
     if (!name) throw new HttpException({ code: 'TENANT_LOCATION_NAME_REQUIRED', message: 'Location name is required' }, HttpStatus.BAD_REQUEST);
     if (!rawSlug || rawSlug.length < 2) throw new HttpException({ code: 'TENANT_SLUG_TOO_SHORT', message: 'Name must produce a slug of at least 2 characters' }, HttpStatus.BAD_REQUEST);
     // 2026-05-25 — optional address. Bounded length. If the client

@@ -4,6 +4,7 @@ import { withDbRetry } from '../prisma/with-db-retry';
 import { randomBytes } from 'crypto';
 import { AppRole, Prisma } from '@cms/database';
 import { isReservedTenantSlug, isVertical } from '@cms/api-types';
+import { slugForNewTenant } from '../tenants/tenant-slug';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
 import { LicenseService } from '../license/license.service';
@@ -33,7 +34,6 @@ import {
   parsePaidYear,
   PolicyError,
   renewalDateOf,
-  slugify,
   STARTER_EMAIL_DOMAIN,
   type CustomerRow,
   type ListQuery,
@@ -655,10 +655,7 @@ export class CustomerConsoleService {
     } catch (e) {
       asHttp(e);
     }
-    const slug = input.slug ?? slugify(input.name);
-    if (!slug) {
-      throw new HttpException({ code: 'CUSTOMER_SLUG_INVALID', message: 'The account URL needs letters or numbers.' }, HttpStatus.BAD_REQUEST);
-    }
+    const slug = input.slug ?? slugForNewTenant(input.name);
     if (isReservedTenantSlug(slug) || (await this.prisma.client.tenant.findUnique({ where: { slug }, select: { id: true } }))) {
       throw new HttpException({ code: 'CUSTOMER_SLUG_TAKEN', message: 'That account URL is already taken — choose another.', slug }, HttpStatus.CONFLICT);
     }

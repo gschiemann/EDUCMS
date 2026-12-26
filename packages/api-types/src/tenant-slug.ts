@@ -37,6 +37,29 @@ export function isReservedTenantSlug(slug: string): boolean {
   return RESERVED_TENANT_SLUGS.has(slug.toLowerCase());
 }
 
+/** The longest URL label a tenant gets. */
+export const TENANT_SLUG_MAX_LENGTH = 60;
+
+/**
+ * The URL label for an organization or location name: "Taquería La Paloma" is
+ * `taqueria-la-paloma`. Accents are folded to the letter they sit on before
+ * anything else is replaced. A name with no Latin letter or digit gives an
+ * empty string, never a transliteration; the API then picks a neutral label
+ * (`slugForNewTenant`, apps/api/src/tenants/tenant-slug.ts).
+ *
+ * One function for the API and the web, so a form shows the label the server saves.
+ */
+export function slugFromName(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-/, '')
+    .slice(0, TENANT_SLUG_MAX_LENGTH)
+    .replace(/-$/, '');
+}
+
 /**
  * The longest organization name `PATCH /tenants/me` accepts. The account URL is
  * derived from the name, so its bound sits beside the slug rules: the API

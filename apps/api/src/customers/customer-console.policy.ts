@@ -16,6 +16,7 @@
  *                 by the owner's company, ARC — no card) | COMP (free).
  */
 
+import { slugFromName } from '@cms/api-types';
 import { trimEndOf } from '../common/linear-text';
 
 export const BILLING_MODES = ['CARD', 'INVOICE', 'PURCHASE_ORDER', 'COMP'] as const;
@@ -356,16 +357,6 @@ export function parseCustomerLogoUrl(value: unknown): string | null {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
-export function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-/, '')
-    .replace(/-$/, '')
-    .slice(0, 60);
-}
-
 export function parseCreateCustomer(body: unknown, isVertical: (v: string) => boolean): CreateCustomerInput {
   if (!body || typeof body !== 'object') throw new PolicyError('CUSTOMER_BODY_REQUIRED', 'A request body is required.');
   const b = body as Record<string, unknown>;
@@ -374,7 +365,7 @@ export function parseCreateCustomer(body: unknown, isVertical: (v: string) => bo
   const vertical = typeof b.vertical === 'string' ? b.vertical.toUpperCase() : '';
   if (!isVertical(vertical)) throw new PolicyError('CUSTOMER_VERTICAL_INVALID', 'Choose an industry.');
   const slugRaw = optionalText(b.slug, 'slug', 60);
-  const slug = slugRaw ? slugify(slugRaw) : undefined;
+  const slug = slugRaw ? slugFromName(slugRaw) : undefined;
   if (slugRaw && !slug) throw new PolicyError('CUSTOMER_SLUG_INVALID', 'The account URL needs letters or numbers.');
   const seatLimit = intIn(b.seatLimit, 'seatLimit', 0, MAX_SEATS, 'CUSTOMER_SEAT_LIMIT_INVALID');
   const billingMode = b.billingMode === undefined ? 'INVOICE' : b.billingMode;
