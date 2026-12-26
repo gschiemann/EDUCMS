@@ -174,3 +174,41 @@ test('a template playlist names its category in words', async ({ page, browserNa
   await expect(page.locator('main').getByText(/MENUS_POS|menus pos/i)).toHaveCount(0);
   await expect(page.locator('main').getByText('Menus', { exact: true })).toBeVisible();
 });
+
+test('the Uptime card\'s "offline" count opens the screens that are offline', async ({ page, browserName }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize(SAFARI);
+  await mockApi(page, 'DISTRICT_ADMIN');
+  // A district: the root and one school, one of whose screens is off.
+  const root = { id: T, name: 'Harbor Grill', slug: T, vertical: 'RESTAURANT' };
+  const west = { id: 'west', name: 'Harbor West', slug: 'west' };
+  const screen = (id: string, name: string, at: typeof west, status: string) => ({
+    id, name, status, screenGroup: null, sourceTenant: at, renderHealth: 'OK', pushChannel: 'live',
+    lastPingAt: new Date(Date.now() - (status === 'ONLINE' ? 30_000 : 3 * 3_600_000)).toISOString(),
+  });
+  const screens = [screen('a', 'Bar left', root, 'ONLINE'), screen('b', 'West patio', west, 'OFFLINE')];
+  const headers = { 'Access-Control-Allow-Origin': E2E_ORIGIN, 'Access-Control-Allow-Credentials': 'true' };
+  // Registered after the catch-all, so these win (preflights still go to it).
+  const answer = (pattern: string | RegExp, body: unknown) => page.route(pattern, (r) => r.request().method() === 'OPTIONS'
+    ? r.fallback()
+    : r.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) }));
+  await answer(/\/api\/v1\/screens\/fleet(\?.*)?$/, { root, locations: [root, west], stats: { total: 2, online: 1, offline: 1, locationCount: 2 }, screens, operations: { groups: [], schedules: [], playlists: [] } });
+  await answer('**/api/v1/screens/fleet-pulse**', { fleet: [], locations: {} });
+  await answer('**/api/v1/screens', screens);
+  await answer('**/api/v1/tenants/accessible', [root, west]);
+  await answer('**/api/v1/audit/recent**', []);
+  await answer('**/api/v1/deployments**', { deployments: [] });
+  await answer('**/api/v1/emergency/readiness/district**', { schools: [], notReadyCount: 0, delivery: { key: 'delivery', status: 'ok' } });
+
+  await page.goto(`/${T}/dashboard`);
+  const card = page.getByTestId('uptime-card');
+  await expect(card).toBeVisible({ timeout: 90_000 });
+  const offline = card.locator('a[href*="filter=offline"]');
+  expect((await offline.getAttribute('href'))!.split('?')).toHaveLength(2);
+  await shot(page, 'uptime-card-1325', browserName);
+  await offline.click();
+  await expect(page).toHaveURL(new RegExp(`/${T}/screens\\?scope=company`));
+  await expect(page.locator('main').getByText('West patio').first()).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator('main').getByText('Bar left')).toHaveCount(0);
+  await shot(page, 'uptime-offline-screens-1325', browserName);
+});
