@@ -129,6 +129,23 @@ const hit = (locator: Locator, edge: 'top' | 'bottom') =>
   }, edge);
 
 /**
+ * The line a person types in is on screen, inside the box that scrolls, with
+ * nothing over it. Not "the whole field": WebKit on Linux brings the line with
+ * the caret to the window's edge and leaves the field's lower padding below it.
+ */
+async function lineShown(field: Locator, scroller: Locator) {
+  const input = await field.elementHandle();
+  return scroller.evaluate((box, el) => {
+    const r = (el as HTMLElement).getBoundingClientRect();
+    const middle = r.top + r.height / 2;
+    const top = box.getBoundingClientRect().top + box.clientTop;
+    const bottom = Math.min(window.innerHeight, top + box.clientHeight);
+    // Half a line of text above and below the field's middle.
+    return middle - 9 >= Math.max(0, top) && middle + 9 <= bottom && document.elementFromPoint(r.left + r.width / 2, middle) === el;
+  }, input);
+}
+
+/**
  * How dark the page's own paint is in a thin strip of the links area, just
  * inside its upper or lower edge and left of the links: 0 = white. This is
  * where the "there is more" shadow shows, read from the rendered pixels.
@@ -787,8 +804,10 @@ test.describe('the alert view: its controls are on screen', () => {
     await expect.poll(top).toBeGreaterThan(100);
     // From the CLEAR field, where the keyboard starts, Tab brings each control into view.
     await toTop();
-    await page.locator('#all-clear-input').focus();
-    await expect(page.locator('#all-clear-input')).toBeInViewport({ ratio: 1 });
+    const field = page.locator('#all-clear-input');
+    expect(await lineShown(field, overlay), 'the field starts below the window').toBe(false);
+    await field.focus();
+    await expect.poll(() => lineShown(field, overlay), 'the line to type in is on screen').toBe(true);
   });
 });
 
