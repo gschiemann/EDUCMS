@@ -1,7 +1,7 @@
 ---
 title: Building a custom template
 category: Templates
-updated: 2026-04-16
+updated: 2026-12-25
 excerpt: Use the drag-and-drop template builder to design your own layout from scratch or customize a system preset.
 ---
 
@@ -14,7 +14,7 @@ Templates define the *layout* of a screen — where the clock goes, where the an
 Every ready-made template is a starting point — customizing it creates your own editable copy:
 
 1. Open **Templates** in the sidebar and browse or filter the gallery.
-2. Click a template to preview it full-screen, then click **Customize**.
+2. Click a template to preview it full-screen, then click **Use this template**.
 3. Edit anything you like in the builder, then click **Save to my templates** and give your copy a name (e.g. "Front Counter — Fall").
 
 The original stays pristine in the gallery; your copy lives in your template library.
