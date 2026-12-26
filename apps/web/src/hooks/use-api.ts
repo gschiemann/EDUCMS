@@ -1521,7 +1521,7 @@ export function useUpdateSchedule() {
   const tCopy = useTranslations('playbackCopy');
   const tGate = useTranslations('playbackGate');
   return useMutation({
-    mutationFn: ({ id, ...data }: { id: string; screenGroupId?: string; screenId?: string; daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null; priority?: number; mutedOverride?: boolean | null }) =>
+    mutationFn: ({ id, ...data }: { id: string; screenGroupId?: string; screenId?: string; daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null; priority?: number; mutedOverride?: boolean | null; isActive?: boolean }) =>
       apiFetch(`/schedules/${id}`, { method: 'PUT', body: JSON.stringify(data) }).then((res: unknown) => {
         return res;
       }, (e: unknown) => {

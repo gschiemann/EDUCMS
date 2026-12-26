@@ -285,7 +285,9 @@ describe('switching ONE screen on — a special for chosen dates over daily menu
       theirs('same-hours', { timeStart: '11:00', timeEnd: '14:00' }), theirs('dinner', { timeStart: '17:00', timeEnd: '21:00' }),
     ];
     await switchOn();
-    expect(toggleScheduleSpy.mock.calls.map((c) => c[0])).toEqual(['same-hours']);
+    // Told OFF, not flipped: a rule somebody switched off meanwhile stays off.
+    expect(updateScheduleSpy.mock.calls.map((c) => c[0])).toEqual([{ id: 'same-hours', isActive: false }]);
+    expect(toggleScheduleSpy).not.toHaveBeenCalled();
     expect(setActiveSpy).toHaveBeenCalledTimes(1);
   });
 });

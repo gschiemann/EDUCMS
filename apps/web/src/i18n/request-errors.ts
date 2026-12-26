@@ -17,7 +17,7 @@ export const REQUEST_ERRORS_EN = {
   busy: 'The server is busy right now. Please try again in a moment.',
   reconnect: 'Can’t reconnect your session. Please try again.',
   sessionEnded: 'Session expired. Please log in again.',
-  pendingReview: 'Part of this playlist was sent for review and is not approved. Decide it under Reviews first.',
+  pendingReview: 'Part of this playlist is not approved. Decide it under Reviews, or delete that schedule.',
   screensBusy: 'Another change to these screens is being saved. Please try again in a moment.',
 } as const;
 export type RequestErrorKey = keyof typeof REQUEST_ERRORS_EN;

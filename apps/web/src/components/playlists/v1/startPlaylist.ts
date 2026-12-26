@@ -17,8 +17,10 @@ import type { ReplacementLists } from './confirmReplacement';
 
 export interface StandDownOps {
   setScreenActive: (args: { playlistId: string; screenId: string; active: boolean }) => Promise<unknown>;
-  updateSchedule: (args: { id: string; priority: number }) => Promise<unknown>;
-  toggleSchedule: (id: string) => Promise<unknown>;
+  /** `isActive: false` SAYS "off": a rule somebody already switched off stays off. */
+  updateSchedule: (args: { id: string; priority?: number; isActive?: boolean }) => Promise<unknown>;
+  /** Not used any more (it flips, so it could switch a rival back ON); the pages still pass it. */
+  toggleSchedule?: (id: string) => Promise<unknown>;
 }
 
 /** What both doors answer (PUT /playlists/:id/active and …/screens/:id/active). */
@@ -26,6 +28,8 @@ interface StartAnswer {
   heldForPlaybackCopy?: number | boolean;
   /** An Editor's schedules nobody has approved: left off, by id. */
   waitingForReview?: string[];
+  /** Play everywhere: the rules switched on and playing now, by id. Not sent by an older server. */
+  started?: string[];
 }
 
 interface SwitchOn {
@@ -109,12 +113,17 @@ async function switchOn(opts: SwitchOn, rulesByScreen: Map<string, OpsScheduleRe
   if (leftOff.size > 0) toast(opts.t('leftForReview', { count: leftOff.size }));
   // Rules held for a playback copy publish later, and that publish stands the
   // other playlist down itself; until then the screen keeps what it shows.
-  if (result?.heldForPlaybackCopy) return true;
+  // The server names the rules that play NOW: only where one of those plays is
+  // the other playlist stood down, so a held rule on one screen no longer
+  // leaves the others unhandled, and a rule that was gone or moved since the
+  // page was read stands nothing down. An older server names none: as before.
+  const started = Array.isArray(result?.started) ? new Set(result.started) : null;
+  if (!started && result?.heldForPlaybackCopy) return true;
 
   const done = new Set<string>();
   for (const { screenId, mine, conflicts } of perScreen) {
     // Where only a schedule waiting for review would play, nothing changed.
-    const on = mine.filter((rule) => !leftOff.has(rule.id));
+    const on = mine.filter((rule) => (started ? started.has(rule.id) : !leftOff.has(rule.id)));
     if (on.length === 0) continue;
     for (const c of conflicts) {
       try {
@@ -156,7 +165,7 @@ async function switchOn(opts: SwitchOn, rulesByScreen: Map<string, OpsScheduleRe
       if ((!rule.screenId && !wholeGroup) || done.has(rule.id)) continue;
       done.add(rule.id);
       if (outcome === 'base') await opts.ops.updateSchedule({ id: rule.id, priority: FALLBACK_TIER_PRIORITY });
-      else await opts.ops.toggleSchedule(rule.id);
+      else await opts.ops.updateSchedule({ id: rule.id, isActive: false });
     }
   }
 }

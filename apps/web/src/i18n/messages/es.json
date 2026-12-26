@@ -10803,7 +10803,7 @@
     "confirmKeepMany": "Mantener todas",
     "replaceEverything": "Reemplazar todo",
     "cancel": "Cancelar",
-    "leftForReview": "{count, plural, one {# programación sigue apagada: aún no está aprobada. Decídela en Revisiones.} other {# programaciones siguen apagadas: aún no están aprobadas. Decídelas en Revisiones.}}"
+    "leftForReview": "{count, plural, one {# programación sigue apagada: no está aprobada. Mira Revisiones.} other {# programaciones siguen apagadas: no están aprobadas. Mira Revisiones.}}"
   },
   "termsGate": {
     "title": "Antes de continuar",
@@ -12402,7 +12402,7 @@
     "busy": "El servidor está ocupado en este momento. Inténtalo de nuevo en un momento.",
     "reconnect": "No se pudo restablecer tu sesión. Inténtalo de nuevo.",
     "sessionEnded": "La sesión caducó. Inicia sesión de nuevo.",
-    "pendingReview": "Parte de esta lista se envió a revisión y no está aprobada. Decídelo primero en Revisiones.",
+    "pendingReview": "Parte de esta lista no está aprobada. Decídelo en Revisiones o elimina esa programación.",
     "screensBusy": "Se está guardando otro cambio en estas pantallas. Inténtalo de nuevo en un momento."
   },
   "uiKit": {

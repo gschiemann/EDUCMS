@@ -133,7 +133,54 @@ describe('starting a playlist from its card', () => {
     await start();
     await waitFor(() => expect(setScreenActive).toHaveBeenCalledTimes(1));
     expect(setScreenActive).toHaveBeenCalledWith({ playlistId: 'p2', screenId: 's2', active: false });
-    expect(toast).toHaveBeenCalledWith('1 schedule stays off: it is not approved yet. Decide it under Reviews.');
+    expect(toast).toHaveBeenCalledWith('1 schedule stays off: it is not approved. See Reviews.');
+  });
+
+  // The second outside look (2026-12-26): the server names what plays now.
+  const twoScreens = () => [
+    rule({ id: 'held', playlistId: 'p1', isActive: false }),
+    rule({ id: 'mine', playlistId: 'p1', isActive: false, screenId: 's2' }),
+    rule({ id: 'theirs', playlistId: 'p2', isActive: true }),
+    rule({ id: 'theirs2', playlistId: 'p2', isActive: true, screenId: 's2' }),
+  ];
+  it('one rule waits for its copy: the other screen is still handled, the waiting one keeps what it shows', async () => {
+    SCHEDULES = twoScreens();
+    setActive.mockResolvedValue({ count: 1, heldForPlaybackCopy: 1, started: ['mine'] });
+    await start();
+    await waitFor(() => expect(setScreenActive).toHaveBeenCalledTimes(1));
+    expect(setScreenActive).toHaveBeenCalledWith({ playlistId: 'p2', screenId: 's2', active: false });
+  });
+
+  it('a rule somebody deleted since the page was read started nothing: nothing is stood down there', async () => {
+    SCHEDULES = twoScreens();
+    setActive.mockResolvedValue({ count: 1, started: ['mine'] });
+    await start();
+    await waitFor(() => expect(setScreenActive).toHaveBeenCalledTimes(1));
+    expect(setScreenActive).not.toHaveBeenCalledWith(expect.objectContaining({ screenId: 's1' }));
+  });
+
+  it('an older server names nothing: a held rule stands nothing down, as before', async () => {
+    SCHEDULES = twoScreens();
+    setActive.mockResolvedValue({ count: 1, heldForPlaybackCopy: 1 });
+    await start();
+    await waitFor(() => expect(setActive).toHaveBeenCalled());
+    expect(setScreenActive).not.toHaveBeenCalled();
+  });
+
+  it("the other playlist's group rule is told OFF, never flipped: one somebody already switched off stays off", async () => {
+    SCHEDULES = [
+      rule({ id: 'mine', playlistId: 'p1', isActive: false, screenId: null, screenGroupId: 'g1' }),
+      rule({ id: 'theirs', playlistId: 'p2', isActive: true, screenId: null, screenGroupId: 'g1' }),
+    ];
+    SCREENS[0].screenGroupId = 'g1' as never;
+    try {
+      setActive.mockResolvedValue({ count: 1, started: ['mine'] });
+      await start();
+      await waitFor(() => expect(updateSchedule).toHaveBeenCalledWith({ id: 'theirs', isActive: false }));
+      expect(toggleSchedule).not.toHaveBeenCalled();
+    } finally {
+      SCREENS[0].screenGroupId = null;
+    }
   });
 
   it('a timed playlist over an always-on one: Keep both moves the always-on one to the fallback tier', async () => {
