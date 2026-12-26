@@ -159,7 +159,7 @@ describe('a reviewer', () => {
   it('is not offered "publish" when no screen was chosen', async () => {
     seed(submission({ scheduleIds: [], schedules: [] }));
     await at('?id=sub-1');
-    expect(screen.getByText('No screen is chosen in this submission.')).toBeInTheDocument();
+    expect(screen.getByText('No screen is chosen for this playlist in this submission.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
   });
 

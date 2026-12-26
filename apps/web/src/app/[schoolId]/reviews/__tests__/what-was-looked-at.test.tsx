@@ -35,7 +35,7 @@ const apiFetch = async (path: string, init?: { method?: string; body?: string })
 jest.mock('@/lib/api-client', () => ({ apiFetch: (...args: Parameters<typeof apiFetch>) => apiFetch(...args) }));
 
 import ReviewsPage from '../page';
-import { file, item, pageParams, submission } from './reviews-fixtures';
+import { file, item, pageParams, rule, submission } from './reviews-fixtures';
 
 const failure = (status: number, code?: string) => Object.assign(new Error('server words'), { status, code });
 /** Do it, and let what it started reach the page (the query library tells the page in a timer of 0 ms). */
@@ -87,6 +87,18 @@ beforeEach(() => {
     '/submissions/sub-1/reject': { ...A.row, status: 'REJECTED' },
     '/assets/pending': [],
   };
+});
+
+it('shows every file an approval would publish, also those behind a design of the playlist\'s own', async () => {
+  const design = { id: 'board', name: 'Winter board', zones: [] };
+  server['/submissions/sub-1'] = submission({
+    playlists: [{ id: 'pl', name: 'Winter drinks', template: design, items: [item('a', file('hidden', 'PENDING_APPROVAL')), item('b', file('older'))] }],
+  }).detail;
+  await at('?id=sub-1');
+  await screen.findByRole('heading', { level: 2 });
+  expect(pictures()).toEqual(['Open Winter board', 'Open hidden.jpg', 'Open older.jpg']);
+  expect(screen.getByTestId('review-new-files')).toHaveTextContent('1 file has not been approved yet. Approving this submission approves it as well.');
+  expect(screen.getByText('The screens show this design, not the files below.')).toBeInTheDocument();
 });
 
 describe('while somebody is looking at a submission', () => {
@@ -275,4 +287,19 @@ describe('a link that leads to no submission', () => {
     await screen.findByRole('alert');
     expect(read).toContain('/submissions/..%2Fassets%2Fpending');
   });
+});
+
+it('says it of the playlist that no screen was chosen for', async () => {
+  server['/submissions/sub-1'] = submission({
+    playlists: [
+      { id: 'pl', name: 'Winter drinks', template: null, items: [item('a', file('mulled-wine'))] },
+      { id: 'pl-2', name: 'Brunch', template: null, items: [item('b', file('punch'))] },
+    ],
+    schedules: [rule('r1', 'Counter')],
+  }).detail;
+  await at('?id=sub-1');
+  await screen.findByRole('heading', { level: 2 });
+  const [winter, brunch] = screen.getAllByTestId('review-playlist');
+  expect(winter).toHaveTextContent('Counter · Always');
+  expect(brunch).toHaveTextContent('No screen is chosen for this playlist in this submission.');
 });

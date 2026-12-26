@@ -12,6 +12,8 @@
  *   - a file nobody has approved yet is marked, because approving the
  *     submission approves it as well; one that was rejected is marked too,
  *     because a screen skips it;
+ *   - a playlist with a design of its own shows the design and its files: the
+ *     screens play only the design, but the approval publishes the files too;
  *   - where and when is said in words, once per time and not once per screen.
  */
 import { useState } from 'react';
@@ -93,9 +95,10 @@ export function SubmissionContents({ submission, schoolId }: { submission: Submi
   return (
     <div className="space-y-4">
       {submission.playlists.map((p) => {
-        const pictures: Picture[] = p.template
-          ? [{ key: p.template.id, name: p.template.name || p.name, asset: null, template: p.template, seconds: null, when: null }]
-          : p.items.map(pictureOf);
+        const design: Picture | null = p.template
+          && { key: p.template.id, name: p.template.name || p.name, asset: null, template: p.template, seconds: null, when: null };
+        // Behind a design they get no turn, so no seconds and no hours.
+        const pictures = p.items.map(pictureOf).map((one) => (design ? { ...one, seconds: null, when: null } : one));
         const places = placesOf(p.id);
         const nothingToShow = undecided && submission.nothingToShowPlaylistIds?.includes(p.id);
         return (
@@ -122,7 +125,9 @@ export function SubmissionContents({ submission, schoolId }: { submission: Submi
                 {t('nothingToShow', { name: p.name })}
               </p>
             )}
-            <Pictures pictures={pictures} undecided={undecided} />
+            {design && <Pictures pictures={[design]} undecided={undecided} />}
+            {design && pictures.length > 0 && <p className="mt-4 text-[13px] leading-[18px] text-slate-600">{t('designPlays')}</p>}
+            {(!design || pictures.length > 0) && <Pictures pictures={pictures} undecided={undecided} />}
           </section>
         );
       })}
