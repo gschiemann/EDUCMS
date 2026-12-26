@@ -320,6 +320,7 @@ describe('the dialog says what plays there next', () => {
       { name: 'Hall', next: 'nothing', group: true },
       { name: 'Counter', next: 'limited', playlist: 'Breakfast', others: 0, when: { startTime: '2026-01-01T00:00:00Z', timeStart: '06:00', timeEnd: '10:00' } },
       { name: 'G43', next: 'back', playlist: 'Red poster', when: { startTime: '2026-01-01T00:00:00Z' } },
+      { name: 'Dining room', next: 'back', screens: 2, empty: 1 },
     ],
     more: 7,
     copies: 2,
@@ -333,12 +334,13 @@ describe('the dialog says what plays there next', () => {
     expect(message().split('\n')).toEqual([
       TODAY,
       '',
-      'Lobby: nothing else to play',
-      'Hall: nothing else is scheduled for this group',
-      'Counter: only “Breakfast” is still scheduled (6:00 AM–10:00 AM)',
-      'G43: “Red poster” comes back',
+      '• Lobby: nothing else to play',
+      '• Hall: nothing else is scheduled for this group',
+      '• Counter: only “Breakfast” is still scheduled (6:00 AM–10:00 AM)',
+      '• G43: “Red poster” comes back',
+      '• Dining room: 2 screens go back to their own playlists, 1 stays empty',
       '…and 7 more',
-      'At 2 other locations, the playlist that played before comes back where nothing else is scheduled.',
+      '• At 2 other locations, the playlist that played before comes back where nothing else is scheduled.',
     ]);
     expect(apiFetch).toHaveBeenCalledTimes(1);
     expect(apiFetch.mock.calls[0][0]).toBe('/playlists/p1/removal');
@@ -391,7 +393,7 @@ describe('the dialog says what plays there next', () => {
     apiFetch.mockResolvedValue({ places: [{ name: 'Lobby', next: 'back', playlist: 'Red poster' }], more: 0, copies: 0 });
     await remove('Fall Fundraiser');
     await waitFor(() => expect(appConfirm).toHaveBeenCalledTimes(2));
-    expect(appConfirm.mock.calls[1][0].message).toBe(`${TODAY}\n\nLobby: “Red poster” comes back`);
+    expect(appConfirm.mock.calls[1][0].message).toBe(`${TODAY}\n\n• Lobby: “Red poster” comes back`);
   });
 
   it('several at once: one sentence, and no question per playlist', async () => {

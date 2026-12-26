@@ -31,6 +31,10 @@ const PLAYLIST: PlaylistRemoval = {
     { name: 'A4', next: 'limited', playlist: 'P1', others: 2 },
     { name: 'A5', next: 'back', playlist: 'P2', when: ALWAYS },
     { name: 'A6', next: 'back', playlist: 'P2', when: MORNING },
+    // A group with no older playlist: its screens get their own back.
+    { name: 'G1', next: 'back', screens: 3 },
+    { name: 'G2', next: 'back', screens: 2, playlist: 'P2', when: MORNING, empty: 1 },
+    { name: 'G3', next: 'back', screens: 1, playlist: 'P2', when: ALWAYS, empty: 4 },
     { name: 'A7', next: 'booked', when: NEW_YEAR },
   ],
   more: 7,
@@ -58,6 +62,9 @@ const EXPECTED = {
       'A4: only “P1” and 2 more are still scheduled, at set times',
       'A5: “P2” comes back',
       'A6: “P2” comes back (6:00 AM–10:00 AM)',
+      'G1: 3 screens go back to their own playlists',
+      'G2: 2 screens go back to “P2” (6:00 AM–10:00 AM), 1 stays empty',
+      'G3: 1 screen goes back to “P2”, 4 stay empty',
       'A7: its booking goes too (From Thu, Jan 1)',
       '…and 7 more',
       'At 1 other location, the playlist that played before comes back where nothing else is scheduled.',
@@ -79,9 +86,12 @@ const EXPECTED = {
       'A4: solo quedan programadas «P1» y 2 más, en horarios fijos',
       'A5: vuelve «P2»',
       'A6: vuelve «P2» (6:00–10:00)',
+      'G1: 3 pantallas vuelven a sus propias listas',
+      'G2: 2 pantallas vuelven a «P2» (6:00–10:00), 1 se queda vacía',
+      'G3: 1 pantalla vuelve a «P2», 4 se quedan vacías',
       'A7: su programación futura también se elimina (Desde el jue, 1 ene)',
       '…y 7 más',
-      'En 1 otra ubicación, donde no haya nada más programado, vuelve la lista que se reproducía antes.',
+      'En otra ubicación, donde no haya nada más programado, vuelve la lista que se reproducía antes.',
     ],
     files: [
       '«P1» no tiene más archivos. Su programación en A1 (6:00–10:00) también se elimina.',
@@ -100,6 +110,9 @@ const EXPECTED = {
       'A4：只剩“P1”和另外 2 个播放列表仍有排期，仅在设定的时间播放',
       'A5：“P2”将恢复播放',
       'A6：“P2”将恢复播放（6:00–10:00）',
+      'G1：3 块屏幕将恢复各自的播放列表',
+      'G2：2 块屏幕将恢复播放“P2”（6:00–10:00），1 块没有内容',
+      'G3：1 块屏幕将恢复播放“P2”，4 块没有内容',
       'A7：它之后的排期也会删除（1月1日周四起）',
       '……还有 7 个',
       '在另外 1 个地点，没有其他排期的屏幕将恢复播放之前的播放列表。',
@@ -144,6 +157,7 @@ it('no answer adds nothing, and a long name does not break the line', () => {
   expect(words.playlist(null)).toEqual([]);
   expect(words.files(undefined)).toEqual([]);
   expect(withLines('As before.', [])).toBe('As before.');
+  expect(withLines('As before.', ['One', 'Two', '…and 7 more'])).toBe('As before.\n\n• One\n• Two\n…and 7 more');
   const [line] = words.playlist({ places: [{ name: `Hall\n${'x'.repeat(60)}`, next: 'nothing' }], more: 0, copies: 0 });
   expect(line).toBe(`Hall ${'x'.repeat(34)}…: nothing else to play`);
 });

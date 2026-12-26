@@ -240,7 +240,7 @@ export function AssetInUseBlock({
       aria-modal="true"
       aria-labelledby="asset-in-use-title"
       data-testid="asset-in-use-block"
-      className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4"
+      className="w-full max-w-md max-h-[90vh] flex flex-col bg-white rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4"
     >
       <div className="flex items-start gap-3">
         <span className="w-9 h-9 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
@@ -257,13 +257,15 @@ export function AssetInUseBlock({
         </div>
       </div>
 
-      {removal.length > 0 && (
-        <ul data-testid="asset-removal-preview" className="rounded-lg border border-amber-300 bg-amber-50 p-3 m-0 list-none space-y-1 text-xs text-amber-900 leading-relaxed">
-          {removal.map((line, i) => <li key={i}>{line}</li>)}
-        </ul>
-      )}
-
-      <AssetUsageSection usage={usage} isLoading={false} isError={false} compact />
+      {/* Scrolls when it is long, so that the title and the buttons stay in view. */}
+      <div className="min-h-0 overflow-y-auto space-y-4">
+        {removal.length > 0 && (
+          <ul data-testid="asset-removal-preview" className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-1.5 text-xs text-amber-900 leading-relaxed">
+            {removal.map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+        )}
+        <AssetUsageSection usage={usage} isLoading={false} isError={false} compact />
+      </div>
 
       <div className="flex gap-2 justify-end pt-1">
         <button

@@ -42,6 +42,7 @@ const LONG = 'A playlist whose name somebody made much longer than any line can 
 const PLAYLIST_REMOVAL = {
   places: [
     { name: 'Counter right', next: 'nothing' },
+    { name: 'Dining room', next: 'back', screens: 2, empty: 1 },
     { name: 'Counter left', next: 'back', playlist: 'Happy hour', when: ALL_DAY },
   ],
   more: 0,
@@ -50,7 +51,7 @@ const PLAYLIST_REMOVAL = {
 const LONGEST_PLAYLIST_REMOVAL = {
   places: [
     { name: 'Entrance hall, north side, second floor', next: 'nothing' },
-    { name: 'Dining room', next: 'nothing', group: true },
+    { name: 'Dining room', next: 'back', screens: 12, empty: 3, playlist: LONG, when: MORNING },
     { name: 'Counter left', next: 'limited', playlist: LONG, others: 0, when: { ...MORNING, daysOfWeek: 'Mon,Tue,Wed,Thu,Fri' } },
     { name: 'Counter right', next: 'limited', playlist: LONG, others: 3 },
     { name: 'Drive-through', next: 'back', playlist: LONG, when: { ...MORNING, endTime: '2099-12-31T22:00:00Z' } },
@@ -84,7 +85,7 @@ const usageOf = (removal: unknown) => ({
 
 interface Answers { playlist?: unknown; file?: unknown }
 
-/** A signed-in operator with every request answered here. `null` = an older server: 404. */
+/** A signed-in operator with every request answered here. No `playlist` answer = an older server: 404. */
 async function open(page: Page, path: 'playlists' | 'assets', answers: Answers) {
   const asked: string[] = [];
   const deleted: string[] = [];
@@ -104,6 +105,9 @@ async function open(page: Page, path: 'playlists' | 'assets', answers: Answers) 
     if (at === '/playlists/p1/removal') return answers.playlist ? json(route, answers.playlist) : json(route, { message: 'Cannot GET' }, 404);
     if (at === '/assets/a1/usage') return json(route, usageOf(answers.file));
     if (at === '/assets/bulk-delete/preview') return json(route, { removal: answers.file });
+    if (path === 'playlists' && !['/playlists', '/screens', '/schedules'].includes(at)) {
+      return ['/screen-groups', '/templates', '/assets'].includes(at) ? json(route, []) : route.fulfill({ status: 204, headers: CORS, body: '' });
+    }
     if (at === '/playlists') return json(route, [PLAYLIST]);
     if (at === '/screens') return json(route, SCREENS);
     if (at === '/schedules') return json(route, SCHEDULES);
@@ -167,6 +171,7 @@ test.describe('deleting says what plays there next', () => {
     const { asked, deleted } = await open(page, 'playlists', { playlist: PLAYLIST_REMOVAL });
     const dialog = await askToDeletePlaylist(page);
     await expect(dialog).toContainText('Counter right: nothing else to play');
+    await expect(dialog).toContainText('Dining room: 2 screens go back to their own playlists, 1 stays empty');
     await expect(dialog).toContainText('Counter left: “Happy hour” comes back');
     expect(asked).toEqual(['/playlists/p1/removal']); // only now, and only once
     await fits(page, dialog, 'Delete playlist', 'playlist', info);

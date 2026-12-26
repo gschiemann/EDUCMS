@@ -27,6 +27,9 @@ interface PlaceAfterRemoval {
   others?: number;
   when?: RuleTimes;
   group?: true;
+  /** back, for a group: on how many of its screens, and how many are left empty. */
+  screens?: number;
+  empty?: number;
 }
 interface PlacesAfterRemoval {
   places: PlaceAfterRemoval[];
@@ -81,9 +84,13 @@ export function useRemovalWords() {
       return at ? say('after.when', { text, when: at }) : text;
     };
     const line = (p: PlaceAfterRemoval): string => {
-      const values = { place: short(p.name), playlist: short(p.playlist), n: p.others ?? 0 };
-      if (p.next === 'nothing') return say(p.group ? 'after.nothingGroup' : 'after.nothing', values);
-      return withHours(say(p.next === 'limited' && values.n > 0 ? 'after.limitedMore' : `after.${p.next}`, values), p.when);
+      let key: string = p.next;
+      if (p.next === 'nothing' && p.group) key = 'nothingGroup';
+      if (p.next === 'limited' && p.others) key = 'limitedMore';
+      if (p.next === 'back' && p.screens) key = p.playlist ? 'backScreens' : 'backOwn';
+      const values = { place: short(p.name), playlist: short(p.playlist), n: p.screens ?? p.others ?? 0 };
+      const text = withHours(say(`after.${key}`, values), p.when);
+      return p.empty ? say('after.empty', { text, n: p.empty }) : text;
     };
     const lines = ({ places, more }: PlacesAfterRemoval): string[] =>
       [...places.map(line), ...(places.length && more > 0 ? [say('removeMany.more', { n: more })] : [])];
@@ -116,6 +123,6 @@ export function useRemovalWords() {
   }, [say, rule, locale]);
 }
 
-/** A dialog's sentence with the lines below it. */
+/** A dialog's sentence with the lines below it, one bullet each; "…and 7 more" has none. */
 export const withLines = (sentence: string, lines: string[]): string =>
-  (lines.length ? `${sentence}\n\n${lines.join('\n')}` : sentence);
+  (lines.length ? `${sentence}\n\n${lines.map((l) => (l.startsWith('…') ? l : `• ${l}`)).join('\n')}` : sentence);

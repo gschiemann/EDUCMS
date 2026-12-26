@@ -576,7 +576,7 @@ describe('the dialog names the schedules that go with a file', () => {
   it('a selection: asked once, for all of them together', async () => {
     apiFetch.mockResolvedValue({ removal: REMOVAL });
     await deleteSelection();
-    expect(appConfirm.mock.calls[0][0].message).toBe(`${SENTENCE}\n\n${LINES.join('\n')}`);
+    expect(appConfirm.mock.calls[0][0].message).toBe(`${SENTENCE}\n\n${LINES.map((l) => (l.startsWith('…') ? l : `• ${l}`)).join('\n')}`);
     expect(apiFetch).toHaveBeenCalledTimes(1);
   });
 
