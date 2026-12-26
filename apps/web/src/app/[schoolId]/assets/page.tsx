@@ -363,6 +363,18 @@ export default function AssetsPage() {
   const [webUrlRefresh, setWebUrlRefresh] = useState<number | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<any>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // When the tabs and the search do not fit on one line the toolbar is two
+  // lines tall; the selection bar that replaces it keeps that height, so
+  // ticking a file never moves the page.
+  const [toolbarRow, setToolbarRow] = useState<HTMLDivElement | null>(null);
+  const [toolbarRowHeight, setToolbarRowHeight] = useState<number>();
+  const selecting = selectedIds.length > 0;
+  useEffect(() => {
+    if (!toolbarRow || selecting || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setToolbarRowHeight(toolbarRow.offsetHeight || undefined));
+    ro.observe(toolbarRow);
+    return () => ro.disconnect();
+  }, [toolbarRow, selecting]);
   const [selectingAll, setSelectingAll] = useState(false);
   const [allSelected, setAllSelected] = useState(false);
   const selectionRequest = useRef(0);
@@ -1711,9 +1723,16 @@ export default function AssetsPage() {
               ))}
             </select>
           </div>}
-          <div className="flex items-center gap-4 h-12 border-b border-slate-200" data-testid="library-toolbar">
+          {/* Too narrow for one line: the search and its neighbours take a line
+              ABOVE (`wrap-reverse`), so every tab stays whole and on the rule. */}
+          <div
+            ref={setToolbarRow}
+            style={selecting && !isMobile ? { minHeight: toolbarRowHeight } : undefined}
+            className="flex flex-wrap-reverse items-center gap-x-4 min-h-12 border-b border-slate-200"
+            data-testid="library-toolbar"
+          >
             {selectedIds.length > 0 && !isMobile ? (
-              <div className="flex-1 h-full">
+              <div className="flex-1 h-12 self-end">
                 <AssetSelectionToolbar
                   count={selectedIds.length}
                   selectAllCount={selectAllOffer}
@@ -1734,12 +1753,13 @@ export default function AssetsPage() {
               </div>
             ) : (
               <>
-                <div className="flex-1 min-w-0 h-full">
+                <div className="grow shrink-0 max-w-full md:h-12">
                   <MediaTypeTabs value={filter} onChange={setFilter} counts={typeCounts} showCounts={allLoaded} />
                 </div>
-                {!isMobile && renderSearch(false)}
-                {!isMobile && renderOrientation(false)}
-                {!isMobile && <label className="flex items-center gap-1 text-xs text-slate-500 shrink-0">
+                {!isMobile && <div className="ml-auto flex items-center gap-4 h-12">
+                {renderSearch(false)}
+                {renderOrientation(false)}
+                <label className="flex items-center gap-1 text-xs text-slate-500 shrink-0">
                   <span>{t('assetsLibV2.sort')}:</span>
                   <select
                     value={sort}
@@ -1750,11 +1770,12 @@ export default function AssetsPage() {
                       <option key={k} value={k}>{t(`assetsLib.sort.${k}`)}</option>
                     ))}
                   </select>
-                </label>}
+                </label>
                 <div className="hidden md:flex items-center shrink-0">
                   <button onClick={()=>setViewMode('grid')} aria-label={t('assetsLib.gridView')} aria-pressed={viewMode==='grid'} className={`w-8 h-8 rounded-md flex items-center justify-center ${viewMode==='grid'?'text-slate-900 bg-slate-100':'text-slate-400 hover:text-slate-700'}`}><Grid3X3 className="w-4 h-4" /></button>
                   <button onClick={()=>setViewMode('list')} aria-label={t('assetsLib.listView')} aria-pressed={viewMode==='list'} className={`w-8 h-8 rounded-md flex items-center justify-center ${viewMode==='list'?'text-slate-900 bg-slate-100':'text-slate-400 hover:text-slate-700'}`}><List className="w-4 h-4" /></button>
                 </div>
+                </div>}
               </>
             )}
           </div>
