@@ -402,11 +402,23 @@ describe('the customer name on the first board', () => {
   const boardHtml = (id: string) =>
     readFileSync(join(PUBLIC_DIR, boardUrl(id)!.split('?')[0]), 'utf8');
 
+  /** Scripts, styles and comments taken out, again until nothing is left to take out. */
+  function markupOf(html: string): string {
+    let markup = html;
+    let before: string;
+    do {
+      before = markup;
+      markup = markup.replace(
+        /<(script|style|title)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g,
+        '',
+      );
+    } while (markup !== before);
+    return markup;
+  }
+
   /** The visible text of every data-field element, scripts left out. */
   function boardFields(html: string): Map<string, string> {
-    const markup = html
-      .replace(/<(script|style|title)\b[\s\S]*?<\/\1>/g, '')
-      .replace(/<!--[\s\S]*?-->/g, '');
+    const markup = markupOf(html);
     const fields = new Map<string, string>();
     for (const m of markup.matchAll(
       /<([a-z0-9]+)\b[^<>]*?\bdata-field="([^"]+)"[^<>]*>([^<]*)/g,
@@ -553,10 +565,7 @@ describe('the customer name on the first board', () => {
   it('draws no initials a new customer cannot change', () => {
     const fixed: string[] = [];
     for (const id of htmlIds) {
-      const markup = boardHtml(id).replace(
-        /<(script|style)\b[\s\S]*?<\/\1>/g,
-        '',
-      );
+      const markup = markupOf(boardHtml(id));
       for (const m of markup.matchAll(
         /<span class="placeholder"([^>]*)>\s*([A-Z]{1,3})\s*</g,
       ))

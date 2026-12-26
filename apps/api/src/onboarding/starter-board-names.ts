@@ -130,8 +130,12 @@ export const STARTER_BOARD_NAMES: Readonly<Record<string, StarterBoardNames>> =
     },
   };
 
-/** CJK and other full-width letters take about two Latin letters of room. */
-const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]|\p{Extended_Pictographic}/u;
+/**
+ * CJK and other full-width letters take about two Latin letters of room.
+ * Written as numbers: U+F900 becomes another letter when a file is normalized.
+ */
+const WIDE =
+  /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}/u;
 const widthOf = (s: string) =>
   Array.from(s).reduce((n, c) => n + (WIDE.test(c) ? 2 : 1), 0);
 
