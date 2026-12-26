@@ -148,7 +148,7 @@ describe('fetchDeviceMenu — PLAYER path requests the right address', () => {
     localStorage.setItem('edu_device_token', 'tok_test');
     localStorage.setItem('edu_manifest_cache_v1', JSON.stringify({ m: { screenId: 'scr_test' } }));
   });
-  afterEach(() => { global.fetch = realFetch; process.env.NEXT_PUBLIC_API_URL = realEnv; localStorage.clear(); jest.restoreAllMocks(); });
+  afterEach(() => { global.fetch = realFetch; if (realEnv === undefined) delete process.env.NEXT_PUBLIC_API_URL; else process.env.NEXT_PUBLIC_API_URL = realEnv; localStorage.clear(); jest.restoreAllMocks(); });
 
   it('does not double the /api/v1 prefix when NEXT_PUBLIC_API_URL already carries it (the documented shape)', async () => {
     process.env.NEXT_PUBLIC_API_URL = 'https://api.example.test/api/v1';
@@ -166,6 +166,14 @@ describe('fetchDeviceMenu — PLAYER path requests the right address', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
     await fetchDeviceMenu({}, async () => { throw new Error('session fallback must not run'); });
     expect(String(fetchMock.mock.calls[0][0])).toBe('https://api.example.test/api/v1/screens/scr_test/menu');
+  });
+
+  it('uses the page origin only in a build without the variable (local development)', async () => {
+    delete process.env.NEXT_PUBLIC_API_URL;
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    await fetchDeviceMenu({}, async () => { throw new Error('session fallback must not run'); });
+    expect(String(fetchMock.mock.calls[0][0])).toBe(`${window.location.origin}/api/v1/screens/scr_test/menu`);
   });
 
   it('asks the device endpoint for the board-selected Toast connection', async () => {

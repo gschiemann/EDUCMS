@@ -71,6 +71,15 @@ export function menuSourceConfigured(rows: object | null): boolean | undefined {
   return rows ? sourceConfiguredByRows.get(rows) : undefined;
 }
 
+/** Answers in which the API itself told the device "no source is configured".
+ *  Kept apart from the flag above: the dashboard preview also sets that one to
+ *  false for any empty list, which may just as well be an empty section. */
+const noSourceAnswers = new WeakSet<object>();
+/** True when this answer means "there is no live menu", not "the menu is empty". */
+export function isNoMenuSourceAnswer(rows: object | null): boolean {
+  return rows !== null && noSourceAnswers.has(rows);
+}
+
 function getQueryParam(name: string): string | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -146,8 +155,13 @@ function getApiRoot(): string {
   // path. Found independently by two review agents on the same day; the
   // player's own getApiRoot (app/player/page.tsx) already strips the suffix
   // — this one now does the same, and the test pins the built URL.
-  const fromEnv =
-    (typeof process !== 'undefined' && (process as any).env?.NEXT_PUBLIC_API_URL) || '';
+  //
+  // ── THE LITERAL (2026-12-25) ───────────────────────────────────────
+  // Next.js bakes the address in only where the source says exactly
+  // `process.env.NEXT_PUBLIC_API_URL`. Any other spelling (a cast, optional
+  // chaining, a computed key) stays a run-time read of an empty object, and
+  // every screen then asked the WEB address, which has no menu route.
+  const fromEnv = process.env.NEXT_PUBLIC_API_URL || '';
   const root = fromEnv || (typeof window !== 'undefined' ? window.location.origin : '');
   return root.replace(/\/$/, '').replace(/\/api\/v1$/, '');
 }
@@ -268,6 +282,7 @@ export async function fetchDeviceMenu(
         const mapped = mapRawItems(rows, { keepUnavailable: !!opts.includeUnavailable });
         const configured = body?.sourceConfigured !== false;
         sourceConfiguredByRows.set(mapped, configured);
+        if (!configured) noSourceAnswers.add(mapped);
         if (!configured && isScreenPage() && opts.onNoSource) opts.onNoSource();
         // Empty is a SUCCESSFUL answer — the category really has nothing in it.
         // Returning null here is what put sold-out items back on the board.
