@@ -4,7 +4,8 @@
     "Read by apps/web/tools/check-request-budget.cjs (CI: .github/workflows/request-budget.yml). Rules and reasoning: docs/COST.md.",
     "A floor is a COST floor: an interval may get longer without touching this file, never shorter. It says nothing about how slow a life-safety poll may be - that is owned by the emergency rulebook and its tests.",
     "The ceilings equal today's totals on purpose. A new periodic call, or a faster one, changes this file in the same pull request, where the owner sees it.",
-    "Mode \"native\" is the APK (Kotlin). Its floors are checked; it is not added to the two totals, which describe the web player."
+    "Mode \"native\" is the APK (Kotlin). Its floors are checked; it is not added to the two totals, which describe the web player.",
+    "Mode \"menu\" runs only while a board with a live menu is playing, once per live-menu zone, and only one of its two rows at a time. Its floors are checked; it is not added to the two totals, which describe every screen."
   ],
   "ceilings": {
     "healthyPerScreenDay": 20472,
@@ -102,6 +103,22 @@
       "pattern": "const LAST_RETRY_MS = ([^;]+);",
       "floorMs": 3600000,
       "mode": "both"
+    },
+    {
+      "id": "live menu, a menu source is connected (per live-menu zone)",
+      "route": "GET /api/v1/screens/:id/menu",
+      "file": "apps/web/src/lib/menu/device-menu.ts",
+      "pattern": "export const MENU_POLL_INTERVAL_MS = ([^;]+);",
+      "floorMs": 30000,
+      "mode": "menu"
+    },
+    {
+      "id": "live menu, no menu source (per live-menu zone)",
+      "route": "GET /api/v1/screens/:id/menu",
+      "file": "apps/web/src/lib/menu/device-menu.ts",
+      "pattern": "export const MENU_NO_SOURCE_RETRY_MS = ([^;]+);",
+      "floorMs": 120000,
+      "mode": "menu"
     },
     {
       "id": "native status heartbeat (APK)",
