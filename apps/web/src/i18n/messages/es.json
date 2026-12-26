@@ -5025,7 +5025,9 @@
     "couldntRevert": "No se pudo revertir",
     "bulkUpdateApplied": "Actualización masiva aplicada",
     "bulkUpdateAppliedMessage": "{count, plural, one {Se actualizó # ubicación.} other {Se actualizaron # ubicaciones.}}",
-    "bulkUpdateFailed": "La actualización masiva falló"
+    "bulkUpdateFailed": "La actualización masiva falló",
+    "reachNoBoard": "Ninguno de tus tableros muestra todavía {count, plural, one {este artículo} other {estos # artículos}}",
+    "reachOtherSection": "Tus tableros de menú están configurados para mostrar otras secciones u otros artículos."
   },
   "conciergePos": {
     "cardLabel": "Tu menú del POS",
