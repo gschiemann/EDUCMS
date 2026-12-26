@@ -1,6 +1,7 @@
 /**
- * A district's Activity page lists the alerts and drills its schools raised
- * themselves, each with the school's name — and nothing else of theirs.
+ * A district's Activity page lists its own activity AND that of the schools
+ * directly below it, each with the school's name. A school reads only its own,
+ * never a sibling's; nobody reads another customer's.
  *
  * The database double evaluates the whole `where`, so what is asserted is which
  * rows come back, not how the filter is written.
@@ -69,11 +70,15 @@ function setup() {
   log('district', 'dana', 'TRIGGER_EMERGENCY', { type: 'WEATHER', propagatedFromTenantId: null });
   for (const s of ['high', 'cedar']) log(s, 'dana', 'TRIGGER_EMERGENCY', { type: 'WEATHER', propagatedFromTenantId: 'district' });
   log('cedar', 'dana', 'TRIGGER_SCREEN_EMERGENCY', null, { targetType: 'screen', targetId: 's1' });
-  // Never the district's to read here: other work of a school, machine rows,
-  // a closed school, two levels down, another customer.
+  // What the district office and a school's own staff did in a school.
   log('high', 'priya', 'PLAYLIST_CREATED', { name: 'Lunch menu' });
-  log('high', 'priya', 'USER_INVITED', { email: 'new@d.test' });
+  log('high', 'dana', 'USER_INVITED', { email: 'new@d.test', role: 'CONTRIBUTOR' });
+  log('cedar', 'dana', 'USER_ROLE_CHANGED', { email: 'sam@d.test', toRole: 'CONTRIBUTOR' });
+  log('cedar', 'dana', 'USER_CAN_TRIGGER_PANIC_CHANGED', { email: 'sam@d.test', canTriggerPanic: true });
+  // Never the district's to read here: machine rows, a closed school, two
+  // levels down, another customer.
   log('high', null, 'TRIGGER_EMERGENCY', own);
+  log('cedar', null, 'PLAYLIST_CREATED', { name: 'Machine' });
   log('closed', 'priya', 'TRIGGER_EMERGENCY', own);
   log('annex', 'priya', 'TRIGGER_EMERGENCY', own);
   log('other-school', 'priya', 'TRIGGER_EMERGENCY', own);
@@ -97,41 +102,66 @@ const read = (w: ReturnType<typeof setup>, req: any, o: Opts = {}) =>
   w.controller.list(req, undefined, undefined, o.actorId, o.action, o.limit, o.offset, undefined, o.view, o.category, 'asked' in o ? o.asked : '1');
 const lines = (res: { items: any[] }) => res.items.map((i) => `${i.location ?? '-'} ${i.action}`);
 
-const SCHOOLS_OWN = [
-  'Cedar Elementary TRIGGER_SCREEN_EMERGENCY',
+const HIGH = 'Maple Valley High';
+const CEDAR = 'Cedar Elementary';
+// Newest first.
+const EVERYTHING = [
+  `${CEDAR} USER_CAN_TRIGGER_PANIC_CHANGED`,
+  `${CEDAR} USER_ROLE_CHANGED`,
+  `${HIGH} USER_INVITED`,
+  `${HIGH} PLAYLIST_CREATED`,
+  `${CEDAR} TRIGGER_SCREEN_EMERGENCY`,
   '- TRIGGER_EMERGENCY',
-  'Maple Valley High CLEAR_EMERGENCY',
-  'Maple Valley High TRIGGER_EMERGENCY',
-  'Maple Valley High CLEAR_EMERGENCY_DRILL',
-  'Maple Valley High TRIGGER_EMERGENCY_DRILL',
+  `${HIGH} CLEAR_EMERGENCY`,
+  `${HIGH} TRIGGER_EMERGENCY`,
+  `${HIGH} CLEAR_EMERGENCY_DRILL`,
+  `${HIGH} TRIGGER_EMERGENCY_DRILL`,
+  '- PLAYLIST_CREATED',
 ];
 
-describe('GET /audit — the alerts a district\'s schools raised', () => {
-  it('lists each school alert with the school\'s name, a district alert once, and nothing else of a school', async () => {
+describe('GET /audit — a district\'s log covers the schools below it', () => {
+  it('lists every school change with the school\'s name, a district alert once', async () => {
     const res = await read(setup(), dana);
-    expect(lines(res)).toEqual([...SCHOOLS_OWN, '- PLAYLIST_CREATED']);
-    expect(res.total).toBe(7);
-    expect(res.items[2]).toMatchObject({ actor: { kind: 'person', name: 'Priya' }, category: 'emergency' });
+    expect(lines(res)).toEqual(EVERYTHING);
+    expect(res.total).toBe(EVERYTHING.length);
+    expect(res.items[2]).toMatchObject({ actor: { kind: 'person', name: 'Dana' }, category: 'team', location: HIGH });
   });
 
-  it('the other filters hold for the schools\' rows too', async () => {
+  it('reads the children in one query, whatever their number', async () => {
     const w = setup();
-    expect(lines(await read(w, dana, { category: 'emergency' }))).toEqual(SCHOOLS_OWN);
-    expect(lines(await read(w, dana, { category: 'content' }))).toEqual(['- PLAYLIST_CREATED']);
-    expect(lines(await read(w, dana, { actorId: 'priya' }))).toEqual(SCHOOLS_OWN.slice(2));
-    expect(lines(await read(w, dana, { action: 'PLAYLIST_CREATED' }))).toEqual(['- PLAYLIST_CREATED']);
+    await read(w, dana);
+    expect(w.tenant.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('the other filters and paging hold for the schools\' rows too', async () => {
+    const w = setup();
+    expect(lines(await read(w, dana, { category: 'team' }))).toEqual(EVERYTHING.slice(1, 3));
+    expect(lines(await read(w, dana, { actorId: 'priya' }))).toEqual(EVERYTHING.filter((_, i) => [3, 6, 7, 8, 9].includes(i)));
+    expect(lines(await read(w, dana, { action: 'PLAYLIST_CREATED' }))).toEqual([`${HIGH} PLAYLIST_CREATED`, '- PLAYLIST_CREATED']);
     const second = await read(w, dana, { limit: '2', offset: '2' });
-    expect(lines(second)).toEqual(SCHOOLS_OWN.slice(2, 4));
-    expect(second.total).toBe(7);
+    expect(lines(second)).toEqual(EVERYTHING.slice(2, 4));
+    expect(second.total).toBe(EVERYTHING.length);
   });
 
-  it('a school administrator reads their own school only, whatever the request asks', async () => {
+  it('a school reads its own rows only: never a sibling\'s, the district\'s or a stranger\'s', async () => {
     const w = setup();
-    const res = await read(w, as(AppRole.SCHOOL_ADMIN, 'high'));
-    expect(res.items.every((i: any) => i.tenantId === 'high' && !i.location)).toBe(true);
+    for (const role of [AppRole.SCHOOL_ADMIN, AppRole.DISTRICT_ADMIN]) {
+      for (const school of ['high', 'cedar']) {
+        const res = await read(w, as(role, school));
+        const below = school === 'high' ? ['annex'] : [];
+        expect(res.items.length).toBeGreaterThan(0);
+        expect(res.items.every((i: any) => i.tenantId === school || (role === AppRole.DISTRICT_ADMIN && below.includes(i.tenantId)))).toBe(true);
+      }
+    }
+    const stranger = await read(w, as(AppRole.DISTRICT_ADMIN, 'other'));
+    expect(stranger.items.map((i: any) => i.tenantId)).toEqual(['other-school']);
+  });
+
+  it('an administrator without the district role reads one organisation even at the top', async () => {
+    const w = setup();
+    const res = await read(w, as(AppRole.SCHOOL_ADMIN, 'district'));
+    expect(res.items.every((i: any) => i.tenantId === 'district' && !i.location)).toBe(true);
     expect(w.tenant.findMany).not.toHaveBeenCalled();
-    // An administrator without the district role reads one organisation even at the top.
-    expect((await read(w, as(AppRole.SCHOOL_ADMIN, 'district'))).items.every((i: any) => i.tenantId === 'district')).toBe(true);
   });
 
   it('a request that does not ask (the drill log in Settings) and the raw trail stay one organisation', async () => {
@@ -147,12 +177,12 @@ describe('GET /audit — the alerts a district\'s schools raised', () => {
     const w = setup();
     let body = '';
     const res: any = { setHeader: () => undefined, send: (b: string) => { body = b; } };
-    await w.controller.exportCsv(dana, res, undefined, undefined, undefined, undefined, undefined, 'activity', 'emergency', '1');
+    await w.controller.exportCsv(dana, res, undefined, undefined, undefined, undefined, undefined, 'activity', undefined, '1');
     const [header, ...file] = body.split('\n');
     expect(header).toBe('timestamp,actorEmail,actorRole,action,targetType,targetId,details,apiKeyId,location');
-    expect(file).toHaveLength(6);
-    expect(file[0]).toMatch(/TRIGGER_SCREEN_EMERGENCY.*,Cedar Elementary$/);
-    expect(file[1]).toMatch(/,TRIGGER_EMERGENCY,.*,$/);
-    expect(JSON.parse(w.auditLog.create.mock.calls[0][0].data.details).filters).toEqual({ category: 'emergency', locationAlerts: true });
+    expect(file).toHaveLength(EVERYTHING.length);
+    expect(file[0]).toMatch(/USER_CAN_TRIGGER_PANIC_CHANGED.*,Cedar Elementary$/);
+    expect(file[file.length - 1]).toMatch(/,PLAYLIST_CREATED,.*,$/);
+    expect(JSON.parse(w.auditLog.create.mock.calls[0][0].data.details).filters).toEqual({ locationAlerts: true });
   });
 });

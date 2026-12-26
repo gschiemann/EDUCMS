@@ -115,7 +115,7 @@ function AuditViewer() {
       action: view === 'all' ? action || undefined : undefined,
       category: view === 'activity' && category !== 'all' ? category : undefined,
       view,
-      // A district also reads the alerts its schools raised (the API decides who).
+      // A district also reads the activity of its schools (the API decides who).
       locationAlerts: view === 'activity',
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,

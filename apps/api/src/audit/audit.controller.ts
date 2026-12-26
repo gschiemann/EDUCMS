@@ -136,9 +136,10 @@ export class AuditController {
     // 2026-10-24 — one shelf of the customer allowlist (content, screens,
     // emergency, team, security, settings, …): the Activity page's chips.
     @Query('category') category?: string,
-    // '1' — a district's log also lists the alerts and drills of the locations
-    // directly below it. Asked for by the Activity page only; every other
-    // reader of this route (Settings' drill log, …) stays one organisation.
+    // '1' — a district's log also lists the activity of the locations directly
+    // below it. Asked for by the Activity page only; every other reader of
+    // this route (Settings' drill log, …) stays one organisation. (The name
+    // dates from when only alerts and drills were listed.)
     @Query('locationAlerts') locationAlerts?: string,
   ) {
     const tenantId = req.user.tenantId;
@@ -147,7 +148,7 @@ export class AuditController {
     const view = resolveAuditView(req, viewRaw);
 
     const base = this.buildWhere(tenantId, { from, to, actorId, action, apiKeyId });
-    const locations = await this.alertLocations(req, view, locationAlerts);
+    const locations = await this.locationsBelow(req, view, locationAlerts);
     const where =
       view === 'activity' ? customerActivityWhere(base, action, category, { locationIds: [...locations.keys()] }) : base;
     // An action customers never see: an empty page, not a query.
@@ -207,7 +208,7 @@ export class AuditController {
     // The export is the same log the page shows: a customer exports their
     // activity, the owner exports the raw trail.
     const view = resolveAuditView(req, viewRaw);
-    const locations = await this.alertLocations(req, view, locationAlerts);
+    const locations = await this.locationsBelow(req, view, locationAlerts);
     const where =
       view === 'activity' ? customerActivityWhere(base, action, category, { locationIds: [...locations.keys()] }) : base;
 
@@ -286,11 +287,12 @@ export class AuditController {
   }
 
   /**
-   * The organisations directly below the caller's (id → name) whose alerts this
-   * request may list: a district administrator's, when the request asks. Empty
-   * for everyone else, so their log stays their own organisation's.
+   * The organisations directly below the caller's (id → name) whose activity
+   * this request may list: a district administrator's, when the request asks.
+   * One read, whatever their number. Empty for everyone else, so their log
+   * stays their own organisation's.
    */
-  private async alertLocations(req: any, view: AuditView, asked?: string): Promise<Map<string, string>> {
+  private async locationsBelow(req: any, view: AuditView, asked?: string): Promise<Map<string, string>> {
     const role = req.user.role;
     if (asked !== '1' || view !== 'activity' || !req.user.tenantId) return new Map();
     if (role !== AppRole.DISTRICT_ADMIN && role !== AppRole.SUPER_ADMIN) return new Map();

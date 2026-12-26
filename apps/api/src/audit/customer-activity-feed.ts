@@ -76,19 +76,6 @@ export interface ActivityRow {
 const SAMPLE_DATA_ROWS = { action: 'POS_CONNECTION_CREATED', details: { contains: '"sample":true' } };
 
 /**
- * What a district's log shows of the locations directly below it: an alert or a
- * drill being sent and being ended. Nothing else a location does is listed.
- */
-export const LOCATION_ALERT_ACTIONS: readonly string[] = [
-  'TRIGGER_EMERGENCY',
-  'CLEAR_EMERGENCY',
-  'TRIGGER_EMERGENCY_DRILL',
-  'CLEAR_EMERGENCY_DRILL',
-  'TRIGGER_SCREEN_EMERGENCY',
-  'CLEAR_SCREEN_EMERGENCY',
-];
-
-/**
  * An alert sent (or ended) from above writes one row per location it reached,
  * and the sender's own row is already in the log: the copies stay out, or one
  * district alert would read as one line per school.
@@ -103,10 +90,10 @@ const SENT_FROM_ABOVE = { details: { contains: '"propagatedFromTenantId":"' } };
  * action customers never see — the caller answers with an empty page instead
  * of querying (`{ in: [] }` would work too, but costs a round trip).
  *
- * `locationIds` adds the alert rows (`LOCATION_ALERT_ACTIONS`) of those
- * organisations to the caller's own rows. The caller passes only ids it has
- * read as the direct children of `base.tenantId`. Every other filter (dates,
- * person, category, action) holds for both.
+ * `locationIds` adds the customer activity of those organisations to the
+ * caller's own rows. The caller passes only ids it has read as the direct
+ * children of `base.tenantId`. Every other filter (dates, person, category,
+ * action) holds for all of them.
  */
 export function customerActivityWhere(
   base: Record<string, unknown>,
@@ -137,32 +124,18 @@ export function customerActivityWhere(
         : []),
     ],
   };
-  const locationActions = (wanted ? [wanted] : allowed).filter((a) => LOCATION_ALERT_ACTIONS.includes(a));
-  if (opts.locationIds?.length && locationActions.length) {
-    const { tenantId, ...filters } = rest;
-    return {
-      ...filters,
-      AND: [
-        actorRule,
-        { NOT: SAMPLE_DATA_ROWS },
-        {
-          OR: [
-            { tenantId, action: wanted ?? { in: allowed } },
-            {
-              tenantId: { in: [...opts.locationIds] },
-              action: { in: locationActions },
-              // NOT over NULL details is NULL in SQL, which would drop the row.
-              OR: [{ details: null }, { NOT: SENT_FROM_ABOVE }],
-            },
-          ],
-        },
-      ],
-    };
-  }
-  return {
+  const where = {
     ...rest,
     action: wanted ?? { in: allowed },
-    AND: [actorRule, { NOT: SAMPLE_DATA_ROWS }],
+    AND: [actorRule, { NOT: SAMPLE_DATA_ROWS }] as Array<Record<string, unknown>>,
+  };
+  if (!opts.locationIds?.length) return where;
+  const { tenantId } = rest;
+  return {
+    ...where,
+    tenantId: { in: [tenantId, ...opts.locationIds] },
+    // NOT over NULL details is NULL in SQL, which would drop the row.
+    AND: [...where.AND, { OR: [{ tenantId }, { details: null }, { NOT: SENT_FROM_ABOVE }] }],
   };
 }
 
