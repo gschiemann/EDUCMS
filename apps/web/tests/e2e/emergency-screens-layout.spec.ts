@@ -641,27 +641,42 @@ test.describe('the alert view: its controls are on screen', () => {
     await expect(page.getByTestId('emergency-overlay-terminate')).toBeEnabled();
   });
 
-  test('an alert being written when another one starts: its dialog keeps the keyboard and still works', async ({ page }) => {
-    await page.setViewportSize(SIZES[0]);
-    const world = await setUp(page);
-    await page.goto(`/${SCHOOL.slug}/playlists`, { waitUntil: 'domcontentloaded' });
-    await page.getByTestId('sidebar-emergency-trigger').click({ timeout: 30_000 });
-    const dialog = '[data-testid="emergency-trigger-dialog"]';
-    await expect(page.locator(dialog)).toBeVisible();
-    world.alerts = [LIVE];
-    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
-    await expect(page.getByTestId('emergency-overlay')).toBeAttached({ timeout: 40_000 });
-    await look(page, 'dialog-open-when-alert-starts');
-    const onTop = await page.locator(dialog).evaluate((d) => {
-      const r = d.getBoundingClientRect();
-      return d.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  for (const field of ['the confirm word', 'the screen search'] as const) {
+    test(`typing in ${field} when an alert starts: the focus and the text stay, and the view takes the keyboard after`, async ({ page }) => {
+      await page.setViewportSize(SIZES[0]);
+      const world = await setUp(page);
+      await page.goto(`/${SCHOOL.slug}/playlists`, { waitUntil: 'domcontentloaded' });
+      await page.getByTestId('sidebar-emergency-trigger').click({ timeout: 30_000 });
+      const dialog = page.getByTestId('emergency-trigger-dialog');
+      const picker = page.getByTestId('emergency-target-picker');
+      await expect(dialog).toBeVisible();
+      await page.waitForTimeout(300);
+      if (field === 'the confirm word') await page.getByTestId('emergency-type-hold').click();
+      else await page.getByTestId('emergency-choose-screens').click();
+      const input = (field === 'the confirm word' ? dialog : picker).locator('input').first();
+      await input.click();
+      await page.keyboard.type('HO');
+      world.alerts = [LIVE];
+      // The dashboard's own 30 s poll brings the alert.
+      await expect(page.getByTestId('emergency-overlay')).toBeAttached({ timeout: 40_000 });
+      await page.waitForTimeout(500);
+      await expect(input).toBeFocused();
+      await page.keyboard.type('LD');
+      await expect(input).toHaveValue('HOLD');
+      await expect(page.locator('#all-clear-input')).toHaveValue('');
+      await tabRound(page, 8, 'Tab', `[data-testid="${field === 'the confirm word' ? 'emergency-trigger-dialog' : 'emergency-target-picker'}"]`);
+      if (field === 'the screen search') {
+        await page.keyboard.press('Escape');
+        await expect(picker).toHaveCount(0);
+        // The Emergency dialog is still open: the view keeps waiting.
+        await page.waitForTimeout(400);
+        await expect(page.locator('#all-clear-input')).not.toBeFocused();
+      }
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('#all-clear-input')).toBeFocused();
     });
-    console.log('[dialog on top of the view]', onTop);
-    if (onTop) {
-      await tabRound(page, 8, 'Tab', dialog);
-      await page.getByTestId('emergency-type-hold').click();
-    }
-  });
+  }
 
   test('1325x758, more alerts than fit: it scrolls by wheel and by keyboard to the control', async ({ page }) => {
     await page.setViewportSize(SIZES[0]);

@@ -267,10 +267,24 @@ export function EmergencyOverlay() {
     // Focus the "type CLEAR" field on mount so an SR/keyboard operator
     // lands directly on the interactive element. Sighted operators
     // can still click the rest of the overlay. Without that field (nothing
-    // here is this person's to end) the view itself takes the focus, unless
-    // they are in a dialog that is on top of it.
-    if (inputRef.current) inputRef.current.focus();
-    else if (overlayRef.current && !dialogOnTopOf(overlayRef.current)) overlayRef.current.focus();
+    // here is this person's to end) the view itself takes the focus.
+    const takeFocus = () => (inputRef.current ?? overlayRef.current)?.focus();
+    const covered = () => !!overlayRef.current && dialogOnTopOf(overlayRef.current);
+    // 2026-12-25 — not while a dialog is open on top of it: a person writing
+    // an alert there keeps their focus and their text. The view takes the
+    // focus once the last such dialog has closed (and has handed its own back).
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const closing = new MutationObserver(() => {
+      if (settle || covered()) return;
+      settle = setTimeout(() => {
+        settle = undefined;
+        if (covered()) return;
+        closing.disconnect();
+        if (!overlayRef.current?.contains(document.activeElement)) takeFocus();
+      }, 50);
+    });
+    if (covered()) closing.observe(document.body, { childList: true, subtree: true });
+    else takeFocus();
     // 2026-12-25 — every Tab is moved here, not only the one off the last
     // control: Safari's Tab skips buttons, and focus that was on the covered
     // page stayed there, where End and the arrow keys no longer scroll this.
@@ -281,13 +295,18 @@ export function EmergencyOverlay() {
       if (!stepFocus(root, e.shiftKey)) root.focus();
     };
     document.addEventListener('keydown', trap);
-    return () => document.removeEventListener('keydown', trap);
+    return () => {
+      document.removeEventListener('keydown', trap);
+      closing.disconnect();
+      clearTimeout(settle);
+    };
   }, []);
 
   // The CLEAR field held the focus and has just been taken away (nothing here
   // is this organisation's to end): keep the keyboard inside the dialog.
   useEffect(() => {
-    if (onlyRaisedAbove && document.activeElement === document.body) overlayRef.current?.focus();
+    const view = overlayRef.current;
+    if (onlyRaisedAbove && view && document.activeElement === document.body && !dialogOnTopOf(view)) view.focus();
   }, [onlyRaisedAbove]);
 
   // With several alerts the operator picks one first; with the list
