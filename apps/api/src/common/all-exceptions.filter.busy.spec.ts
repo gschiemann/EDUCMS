@@ -78,7 +78,7 @@ describe('a database that is busy', () => {
     expect(body).toMatchObject({
       error: true,
       code: 'DATABASE_BUSY',
-      message: 'The server is busy. Nothing was saved. Please try again.',
+      message: 'The server is busy right now. Please try again in a moment.',
     });
     expect(JSON.stringify(body)).not.toContain('prisma');
     // Still written to the log, where the Prisma text belongs.

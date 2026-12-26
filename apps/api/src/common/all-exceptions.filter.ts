@@ -153,11 +153,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
           break;
         case 'P2028': // transaction timed out
         case 'P2034': // write conflict or deadlock
-          // The transaction was rolled back, so trying again is right. Still
+          // The transaction was rolled back, so trying again is right. The text
+          // does not say "nothing was saved": a route may have written something
+          // before the transaction that failed. Still
           // logged and reported below: this is load, not a limit doing its job.
           status = HttpStatus.SERVICE_UNAVAILABLE;
           code = 'DATABASE_BUSY';
-          message = 'The server is busy. Nothing was saved. Please try again.';
+          message = 'The server is busy right now. Please try again in a moment.';
           expose = true;
           retryAfterSeconds = 2;
           break;
