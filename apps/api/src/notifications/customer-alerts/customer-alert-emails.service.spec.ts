@@ -4,6 +4,8 @@
  * restart, rate limit + digest, flap, shadow mode, kill switch, and every
  * platform-level stand-down (restart, degraded, platform incident).
  */
+import { existsSync } from 'fs';
+import { join } from 'path';
 import { CustomerAlertEmailsService, type CustomerAlertTickResult } from './customer-alert-emails.service';
 import { reportPlatformComponent, resetPlatformDegradationForTests } from '../../health/platform-degradation';
 
@@ -776,6 +778,33 @@ describe('emergency record copy', () => {
     expect(p.subject).toBe('VenueOS: Lockdown alert sent to Lincoln Elementary');
     expect(p.body).toContain('A Lockdown alert was sent to Lincoln Elementary (12 screens).');
     expect(p.kind).toBe('ALERT_EMERGENCY');
+  });
+
+  /** The page file the web app serves for an address in a mail, or null (a 404). */
+  const pageFor = (url: string): string | null => {
+    const app = join(__dirname, '../../../../web/src/app');
+    const parts = new URL(url).pathname.split('/').filter(Boolean);
+    const own = join(app, ...parts, 'page.tsx');
+    if (existsSync(own)) return own;
+    const ofLocation = join(app, '[schoolId]', ...parts.slice(1), 'page.tsx');
+    return parts.length > 1 && existsSync(ofLocation) ? ofLocation : null;
+  };
+
+  it('every link in the alert, drill and all-clear mails opens a page that exists; the alerts link opens the list of active alerts', async () => {
+    const { svc, email } = build(w);
+    await svc.sendEmergencyRecord({ event: 'TRIGGERED', overrideId: 'o1', alertType: 'LOCKDOWN', isDrill: false, tenantIds: ['lincoln'], screenCount: 12 });
+    await svc.sendEmergencyRecord({ event: 'CLEARED', overrideId: 'o1', isDrill: false, tenantIds: ['lincoln'] });
+    await svc.sendEmergencyRecord({ event: 'TRIGGERED', overrideId: 'o2', alertType: 'HOLD', isDrill: true, tenantIds: ['lincoln'] });
+    const bodies = (email.sendCustomerAlert.mock.calls as any[]).map((c: any[]) => c[0].body as string);
+    expect(bodies).toHaveLength(6); // the school's administrator and the district's, three times
+    for (const body of bodies) {
+      const urls = body.match(/https:\/\/app\.venueos\.test\S*/g) ?? [];
+      expect(urls.filter((u) => !pageFor(u))).toEqual([]);
+      // /panic lists a school's own alert for the district too; the district's dashboard does not.
+      expect(urls).toContain('https://app.venueos.test/panic');
+    }
+    // The check itself can fail: this address has no page.
+    expect(pageFor('https://app.venueos.test/lincoln/emergency')).toBeNull();
   });
 });
 
