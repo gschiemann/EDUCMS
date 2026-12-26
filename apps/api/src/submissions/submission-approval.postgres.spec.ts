@@ -99,7 +99,8 @@ suite('send for review and approve — real Postgres', () => {
     expect(seen.playlists[0].items[0].asset).toMatchObject({ originalName: 'patio.jpg', status: 'PENDING_APPROVAL' });
     expect(seen.nothingToShowPlaylistIds).toEqual([]);
 
-    await submissions.approve(admin, sub.id, { revision: seen.revision, reviewerNote: '' } as any);
+    const decided = await submissions.approve(admin, sub.id, { revision: seen.revision, reviewerNote: '' } as any);
+    expect(decided).toMatchObject({ status: 'APPROVED', outcome: 'LIVE' });
 
     expect((await db.asset.findUniqueOrThrow({ where: { id: patio.id } })).status).toBe('PUBLISHED');
     expect((await db.schedule.findUniqueOrThrow({ where: { id: draft.id } })).isActive).toBe(true);
@@ -239,13 +240,13 @@ suite('send for review and approve — real Postgres', () => {
 
   it('says what happened: nothing on a screen, or only at the chosen times', async () => {
     const files = await submissions.create(editor, { assetIds: [(await photo('logo.png')).id] } as any) as any;
-    await submissions.approve(admin, files.id, {} as any);
+    expect(await submissions.approve(admin, files.id, {} as any)).toMatchObject({ outcome: 'FILES_ONLY' });
     expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ body: 'The files can be used now. Nothing was put on a screen.' }));
 
     const lunch = await playlist('Lunch', [(await photo('lunch.jpg', 'PUBLISHED')).id]);
     await send(lunch.id, (await screen('Counter')).id, { daysOfWeek: 'mon,tue', timeStart: '11:00', timeEnd: '14:00' });
     const waiting = await db.submission.findFirstOrThrow({ where: { tenantId, status: 'PENDING' } });
-    await submissions.approve(admin, waiting.id, {} as any);
+    expect(await submissions.approve(admin, waiting.id, {} as any)).toMatchObject({ outcome: 'AT_ITS_TIMES' });
     expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ body: 'It plays on the screens and at the times you chose.' }));
   });
 });

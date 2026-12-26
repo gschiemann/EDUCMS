@@ -32,6 +32,7 @@ import { activityLines, type ActivityTranslate } from '@/lib/activity/activityFe
 import { offlineKey, sortOfflineScreens, type ScreenRowLike } from '@/lib/activity/screenAttention';
 import { RecentActivityCard } from '@/components/activity/RecentActivityCard';
 import { ScreensAttention } from '@/components/dashboard/ScreensAttention';
+import { submissionTitle } from '@/components/reviews/submissionTitle';
 import {
   useScreens, useScreenGroups, usePlaylists, useAssets, useSchedules,
   useTenantStatus, useApproveAsset, useSubmissions, useTenantBranding, useFleet,
@@ -115,6 +116,7 @@ export default function DashboardPage() {
   // to 3 screens"); the hand-kept COPY map this replaced still carried
   // "Player update pushed" and title-cased nothing for the classic card.
   const tFeed = useTranslations('activityFeed');
+  const tReviews = useTranslations('reviewsPage');
   const viewerId = useAppStore((s) => (s.user as { id?: string } | null)?.id ?? null);
   const fleetActivity = useMemo(
     () =>
@@ -154,6 +156,9 @@ export default function DashboardPage() {
   const userRole = useUIStore((s) => s.user?.role);
   const isViewer = userRole === 'RESTRICTED_VIEWER';
   const isContributor = userRole === 'CONTRIBUTOR';
+  // Files are approved by admins only (PUT /assets/:id/approve). An Editor was
+  // shown the buttons and got an error.
+  const canApprove = !isViewer && !isContributor;
   const pathname = usePathname();
   const tenantBase = pathname?.split('/').slice(0, 2).join('/') || '';
   const { data: mySubmissions } = useSubmissions({ mine: true });
@@ -875,7 +880,7 @@ export default function DashboardPage() {
           Icon={MonitorPlay}
         />
         <KpiCard
-          href={`${tenantBase}/assets`}
+          href={`${tenantBase}/${canApprove && pendingAssets.length > 0 ? 'assets/review' : 'assets'}`}
           label={pendingAssets.length > 0 ? t('dashboard.awaitingApproval') : t('dashboard.library')}
           bigValue={pendingAssets.length > 0 ? pendingAssets.length.toLocaleString() : (assets?.length || 0).toLocaleString()}
           sub={pendingAssets.length > 0
@@ -1087,9 +1092,11 @@ export default function DashboardPage() {
                     {pendingAssets.length}
                   </span>
                 </div>
-                <Link href={`${tenantBase}/assets`} className="text-[11px] font-semibold text-amber-700 hover:text-amber-800">
-                  {t('dashboard.reviewAll')}
-                </Link>
+                {canApprove && (
+                  <Link href={`${tenantBase}/assets/review`} className="text-[11px] font-semibold text-amber-700 hover:text-amber-800">
+                    {t('dashboard.reviewAll')}
+                  </Link>
+                )}
               </div>
               <div className="divide-y divide-slate-50">
                 {pendingAssets.slice(0, 4).map((a: any) => (
@@ -1106,17 +1113,18 @@ export default function DashboardPage() {
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-semibold text-slate-800 truncate">{a.originalName || a.fileUrl?.split('/').pop() || t('dashboard.untitled')}</div>
                       <div className="text-[11px] text-slate-500">
-                        {a.uploadedByUser?.email || t('dashboard.unknownUploader')} · {new Date(a.createdAt).toLocaleDateString(dateLocale)}
+                        {a.uploadedBy?.email || t('dashboard.unknownUploader')} · {new Date(a.createdAt).toLocaleDateString(dateLocale)}
                       </div>
                     </div>
-                    <button
-                      onClick={() => approveAsset.mutate(a.id)}
-                      disabled={approveAsset.isPending || isViewer}
-                      title={isViewer ? t('dashboard.readOnlyViewer') : undefined}
-                      className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50"
-                    >
-                      {t('dashboard.approve')}
-                    </button>
+                    {canApprove && (
+                      <button
+                        onClick={() => approveAsset.mutate(a.id)}
+                        disabled={approveAsset.isPending}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50"
+                      >
+                        {t('dashboard.approve')}
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1141,12 +1149,10 @@ export default function DashboardPage() {
               </div>
               <div className="divide-y divide-slate-50">
                 {(mySubmissions || []).slice(0, 5).map((sub: SubmissionRow) => (
-                  <div key={sub.id} className="px-5 py-3">
+                  <Link key={sub.id} href={`${tenantBase}/reviews?id=${sub.id}`} className="block px-5 py-3 hover:bg-slate-50">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm font-semibold text-slate-800">
-                          {t('dashboard.submissionItems', { count: sub.assetIds.length + sub.playlistIds.length + sub.scheduleIds.length })}
-                        </div>
+                        <div className="text-sm font-semibold text-slate-800 break-words">{submissionTitle(tReviews, sub)}</div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
                           {new Date(sub.createdAt).toLocaleDateString(dateLocale, { month: 'short', day: 'numeric' })}
                         </div>
@@ -1156,7 +1162,7 @@ export default function DashboardPage() {
                       </div>
                       <SubmissionStatusPill status={sub.status} />
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </div>

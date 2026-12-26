@@ -1505,7 +1505,6 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         await createSubmission.mutateAsync({
           playlistIds: [playlistId],
           scheduleIds: draftScheduleIds,
-          note: `Requesting publish of "${name.trim()}" to ${selectedScreenIds.size} screen${selectedScreenIds.size === 1 ? '' : 's'}.`,
           // notifyUserIds omitted → backend notifies every admin in the tenant.
         });
         qc.invalidateQueries({ queryKey: ['playlists'] });

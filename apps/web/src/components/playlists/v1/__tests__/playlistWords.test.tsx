@@ -73,6 +73,20 @@ describe('in English nothing changed', () => {
     }
   });
 
+  it('one rule in full: its dates, its days and its hours', () => {
+    const { rule: words } = wordsIn('en');
+    const now = NOW.getTime();
+    const at = (day: number, h = 0, m = 0) => new Date(2026, 5, day, h, m).toISOString();
+    const lunch = { daysOfWeek: 'Mon,Tue,Wed,Thu,Fri', timeStart: '11:00', timeEnd: '14:00' };
+    expect(words({ startTime: at(1) }, now)).toBe('Always');
+    expect(words({ startTime: at(1), ...lunch }, now)).toBe('Weekdays · 11:00 AM–2:00 PM');
+    expect(words({ startTime: at(13), endTime: at(13, 23, 59), timeStart: '11:00', timeEnd: '14:00' }, now))
+      .toBe('Only on Sat, Jun 13 · Every day · 11:00 AM–2:00 PM');
+    expect(words({ startTime: at(13), endTime: at(20, 23, 59) }, now)).toBe('Sat, Jun 13 to Sat, Jun 20 · Always');
+    expect(words({ startTime: at(13), ...lunch }, now)).toBe('From Sat, Jun 13 · Weekdays · 11:00 AM–2:00 PM');
+    expect(words({ startTime: at(1), endTime: at(20, 23, 59) }, now)).toBe('Until Sat, Jun 20 · Always');
+  });
+
   it('the dialogs say the same with and without the catalogue', () => {
     const { say } = wordsIn('en');
     const reaches = [{ screens: 0, groups: 0, locations: 0 }, { screens: 1, groups: 0, locations: 0 }, { screens: 4, groups: 0, locations: 3 }];
@@ -103,6 +117,12 @@ describe('in Chinese and Spanish', () => {
     expect(line(wordsIn('es'), RULES.more)).toMatch(/^Entre semana · .+ \+1 más$/);
     const w = wordsIn('zh');
     for (const rules of Object.values(RULES)) expect(latin(line(w, rules))).toBeNull();
+  });
+
+  it('one rule in full', () => {
+    const special = { startTime: new Date(2026, 5, 13).toISOString(), endTime: new Date(2026, 5, 13, 23, 59).toISOString(), timeStart: '11:00', timeEnd: '14:00' };
+    expect(wordsIn('es').rule(special, NOW.getTime())).toMatch(/^Solo el sáb.* 13 .*jun.* · Todos los días · .+/);
+    expect(latin(wordsIn('zh').rule(special, NOW.getTime()))).toBeNull();
   });
 
   it('the delivery line and the dialogs carry no English', () => {

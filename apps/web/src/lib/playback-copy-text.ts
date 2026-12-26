@@ -26,6 +26,8 @@ export interface PlaybackCopyFile {
 export type PlaybackCopyT = (key: string, values?: Record<string, string | number>) => string;
 
 const REFUSAL_CODES = new Set(['IMAGE_PLAYBACK_COPY_FAILED', 'VIDEO_PLAYBACK_COPY_QUEUE_FAILED']);
+/** A publish of a playlist in which no file is approved: 409, `files` names them. */
+const NOT_APPROVED = 'PLAYLIST_FILES_NOT_APPROVED';
 const NAMES_SHOWN = 5;
 const NAME_CHARS = 80;
 
@@ -60,10 +62,15 @@ function wordsFor(t: PlaybackCopyT, files: PlaybackCopyFile[], retryable: boolea
 /** The translated words for a refused publish, or null when `err` is not one that names files. */
 export function playbackCopyErrorText(t: PlaybackCopyT, err: unknown): string | null {
   const e = (err && typeof err === 'object' ? err : {}) as { code?: unknown; body?: unknown };
-  if (!REFUSAL_CODES.has(String(e.code))) return null;
+  const code = String(e.code);
+  if (code !== NOT_APPROVED && !REFUSAL_CODES.has(code)) return null;
   const body = (e.body && typeof e.body === 'object' ? e.body : {}) as { files?: unknown; retryable?: unknown };
   const files = playbackCopyFiles(body.files);
-  return files ? wordsFor(t, files, body.retryable === true) : null;
+  if (!files) return null;
+  if (code === NOT_APPROVED) {
+    return t('notApproved', { count: files.length, files: playbackCopyFileList(t, files.map((f) => f.name)) });
+  }
+  return wordsFor(t, files, body.retryable === true);
 }
 
 /**

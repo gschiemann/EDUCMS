@@ -9,8 +9,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import type { OpsMessage } from '@/components/screens/contentDownload';
 import {
-  describeDays, exactStamp, formatClock,
-  type DeliverySummary, type PlaylistReach, type PlaylistSay, type PlaylistSummaryRow,
+  describeDays, describeWindows, exactStamp, formatClock, windowWords,
+  type DeliverySummary, type OpsScheduleRef, type PlaylistReach, type PlaylistSay, type PlaylistSummaryRow,
 } from './playlistOps';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -86,6 +86,26 @@ export function usePlaylistWords() {
           : timeEnd ? say('window.until', values) : values.days;
       return w.extra > 0 ? say('window.more', { window: head, n: w.extra }) : head;
     };
+    /**
+     * One rule in full: its dates, its days and its hours ("Only on Sat, Jan 2
+     * · Every day · 11:00 AM–2:00 PM"). A start that has passed is left out.
+     */
+    const rule = (r: Omit<OpsScheduleRef, 'id' | 'playlistId'>, nowMs: number = Date.now()): string => {
+      const at = (v: string | Date | null | undefined) => (v ? new Date(v).getTime() : NaN);
+      const date = (ms: number) =>
+        new Date(ms).toLocaleDateString(en ? 'en-US' : lang, { weekday: 'short', month: 'short', day: 'numeric' });
+      const start = at(r.startTime);
+      const end = at(r.endTime);
+      const from = start > nowMs + 60_000 ? date(start) : null;
+      const to = Number.isFinite(end) ? date(end) : null;
+      const dates = from && to
+        ? (from === to ? say('dates.only', { date: from }) : say('dates.span', { from, to }))
+        : from ? say('dates.from', { date: from })
+          : to ? say('dates.until', { date: to }) : null;
+      const one = [r as OpsScheduleRef];
+      const hours = schedule({ scheduleSummary: describeWindows(one), scheduleWords: windowWords(one) });
+      return dates ? `${dates} · ${hours}` : hours;
+    };
     /** The status pill (`statusLabel`); a label with no translation is shown as it came. */
     const status = (label: string): string => {
       const key = STATUS_KEYS[label];
@@ -109,6 +129,6 @@ export function usePlaylistWords() {
         m ? translate(m.key, { ...m.values, names, named: w.length }) : text ?? null;
       return { label: line(d.messages?.label, d.label) ?? '', sub: line(d.messages?.sub, d.sub), detail: line(d.messages?.detail, d.detail) };
     };
-    return { say, day, days, clock, ago, exact, reach, schedule, status, delivery };
+    return { say, day, days, clock, ago, exact, reach, schedule, rule, status, delivery };
   }, [translate, locale]);
 }

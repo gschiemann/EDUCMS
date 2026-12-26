@@ -425,7 +425,7 @@ function otherWindows(schedules: OpsScheduleRef[]): number {
 }
 
 /** `describeWindows` as data. */
-function windowWords(schedules: OpsScheduleRef[]): ScheduleWords {
+export function windowWords(schedules: OpsScheduleRef[]): ScheduleWords {
   if (schedules.length === 0) return { kind: 'none' };
   const first = schedules.find((s) => s.timeStart || s.timeEnd || s.daysOfWeek);
   if (!first) return { kind: 'always' };

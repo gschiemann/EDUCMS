@@ -5309,6 +5309,59 @@ export interface SubmissionRow {
   decidedById: string | null;
   decidedBy?: { id: string; email: string } | null;
   createdAt: string;
+  /** What the request is about; an API from before 2026-12-26 does not send it. */
+  playlistNames?: string[];
+}
+
+export interface SubmissionFile {
+  id: string;
+  originalName: string | null;
+  fileUrl: string;
+  mimeType: string;
+  /** PUBLISHED | PENDING_APPROVAL | ARCHIVED (rejected). A screen shows PUBLISHED ones only. */
+  status: string;
+}
+
+type SubmissionTemplate = { id: string; name?: string | null; [k: string]: unknown };
+
+export interface SubmissionPlaylist {
+  id: string;
+  name: string;
+  template: SubmissionTemplate | null;
+  items: Array<{
+    id: string;
+    asset: SubmissionFile | null;
+    templateId: string | null;
+    template: SubmissionTemplate | null;
+    durationMs: number;
+    daysOfWeek: string | null;
+    timeStart: string | null;
+    timeEnd: string | null;
+  }>;
+}
+
+export interface SubmissionSchedule {
+  id: string;
+  playlistId: string;
+  mode: string;
+  startTime: string;
+  endTime: string | null;
+  daysOfWeek: string | null;
+  timeStart: string | null;
+  timeEnd: string | null;
+  screen: { id: string; name: string } | null;
+  screenGroup: { id: string; name: string } | null;
+}
+
+/** One request with everything in it, as the reviewer decides about it. */
+export interface SubmissionDetail extends SubmissionRow {
+  assets: SubmissionFile[];
+  playlists: SubmissionPlaylist[];
+  schedules: SubmissionSchedule[];
+  /** Goes back with an approval: what goes live is what was shown. */
+  revision?: string;
+  /** Playlists that would leave their screen black; not approvable. */
+  nothingToShowPlaylistIds?: string[];
 }
 
 export function useSubmissions(opts?: { status?: 'PENDING' | 'APPROVED' | 'REJECTED'; mine?: boolean; enabled?: boolean }) {
@@ -5328,10 +5381,11 @@ export function useSubmissions(opts?: { status?: 'PENDING' | 'APPROVED' | 'REJEC
 }
 
 export function useSubmission(id: string) {
-  return useQuery<SubmissionRow & { assets: any[]; playlists: any[]; schedules: any[] }>({
+  return useQuery<SubmissionDetail, Error & { status?: number }>({
     queryKey: ['submissions', id],
     queryFn: () => apiFetch(`/submissions/${id}`),
     enabled: !!id,
+    retry: false, // apiFetch has already tried a server error again; the page offers Try again
   });
 }
 
@@ -5350,20 +5404,31 @@ export function useCreateSubmission() {
   });
 }
 
+/** A decided request. `outcome` (approvals only) says what the approval did. */
+export type DecidedSubmission = SubmissionRow & { outcome?: 'LIVE' | 'AT_ITS_TIMES' | 'WAITS_FOR_VIDEO' | 'FILES_ONLY' };
+
 export function useDecideSubmission() {
   const qc = useQueryClient();
+  const tCopy = useTranslations('playbackCopy');
+  const tGate = useTranslations('playbackGate');
   return useMutation<
-    SubmissionRow,
-    Error,
-    { id: string; decision: 'approve' | 'reject'; reviewerNote?: string }
+    DecidedSubmission,
+    Error & { code?: string },
+    { id: string; decision: 'approve' | 'reject'; reviewerNote?: string; revision?: string }
   >({
-    mutationFn: ({ id, decision, reviewerNote }) =>
-      apiFetch(`/submissions/${id}/${decision}`, { method: 'POST', body: JSON.stringify({ reviewerNote }) }),
+    meta: { suppressGlobalError: true }, // said next to the buttons
+    mutationFn: ({ id, decision, reviewerNote, revision }) =>
+      apiFetch<DecidedSubmission>(`/submissions/${id}/${decision}`, { method: 'POST', body: JSON.stringify({ reviewerNote, revision }) })
+        // An approval publishes, so it can be refused for the same files a publish is.
+        .catch((e: unknown) => { throw withPlaybackGateText(tGate, withPlaybackCopyText(tCopy, e)); }),
+    // Refused as well: the request it was about has changed or is decided.
+    onError: () => { qc.invalidateQueries({ queryKey: ['submissions'] }); },
     onSuccess: () => {
       qc.refetchQueries({ queryKey: ['submissions'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
       qc.invalidateQueries({ queryKey: ['assets'] });
       qc.invalidateQueries({ queryKey: ['playlists'] });
+      qc.invalidateQueries({ queryKey: ['schedules'] });
     },
   });
 }

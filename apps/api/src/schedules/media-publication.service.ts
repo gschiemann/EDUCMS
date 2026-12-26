@@ -44,7 +44,7 @@ function refuseUnapprovedPlaylist(playlist: { templateId: string | null; items: 
   throw new HttpException(
     {
       code: 'PLAYLIST_FILES_NOT_APPROVED',
-      message: 'No file in this playlist is approved yet, so the screen would stay black. Approve the files under Assets, then publish.',
+      message: 'No file in this playlist is approved yet, so the screen would stay black. Approve the files under Reviews, then publish.',
       files: blocked.slice(0, FILES_IN_BODY).map((a) => ({ assetId: a.id, name: assetDisplayName(a) })),
     },
     HttpStatus.CONFLICT,

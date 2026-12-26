@@ -389,11 +389,11 @@ function Chapter2Upload() {
       </div>
 
       <Tip>
-        Need approvals? Turn on <strong>Require approval before content goes
-        live</strong> under <strong>Settings &rarr; Team &rarr; People</strong>.
-        An Editor&rsquo;s publish then goes to the <strong>Reviews</strong>{' '}
-        queue for an Admin to approve; anything an Admin publishes goes
-        straight through.
+        What an Editor schedules plays only after an Admin approves it under{' '}
+        <strong>Reviews</strong>. To have it sent there by itself, turn on{' '}
+        <strong>Send Editors&rsquo; content to review automatically</strong>{' '}
+        under <strong>Settings &rarr; Team &rarr; People</strong>. Anything an
+        Admin publishes goes straight through.
       </Tip>
     </section>
   );

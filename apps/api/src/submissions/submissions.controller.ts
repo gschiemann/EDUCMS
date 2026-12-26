@@ -56,18 +56,27 @@ import {
   type SubmissionBundle,
 } from './submission-bundle';
 
+/** What an approval did. The reviewer's page words it by this name. */
+type ApprovalOutcome = 'LIVE' | 'AT_ITS_TIMES' | 'WAITS_FOR_VIDEO' | 'FILES_ONLY';
+
+function approvalOutcome(started: BundledSchedule[], heldForCopy: BundledSchedule[]): ApprovalOutcome {
+  const always = (s: BundledSchedule) =>
+    !s.daysOfWeek && !s.timeStart && !s.timeEnd && s.startTime.getTime() <= Date.now();
+  if (started.some(always)) return 'LIVE';
+  if (started.length) return 'AT_ITS_TIMES';
+  return heldForCopy.length ? 'WAITS_FOR_VIDEO' : 'FILES_ONLY';
+}
+
 /**
  * What the person who asked is told. "Content is now live." used to be said
  * whatever had happened, also when no screen had been given anything.
  */
-function approvedMessage(started: BundledSchedule[], heldForCopy: BundledSchedule[]): string {
-  const always = (s: BundledSchedule) =>
-    !s.daysOfWeek && !s.timeStart && !s.timeEnd && s.startTime.getTime() <= Date.now();
-  if (started.some(always)) return 'Content is now live.';
-  if (started.length) return 'It plays on the screens and at the times you chose.';
-  if (heldForCopy.length) return 'It goes live by itself as soon as its video is ready for these screens.';
-  return 'The files can be used now. Nothing was put on a screen.';
-}
+const APPROVED_MESSAGE: Record<ApprovalOutcome, string> = {
+  LIVE: 'Content is now live.',
+  AT_ITS_TIMES: 'It plays on the screens and at the times you chose.',
+  WAITS_FOR_VIDEO: 'It goes live by itself as soon as its video is ready for these screens.',
+  FILES_ONLY: 'The files can be used now. Nothing was put on a screen.',
+};
 
 @Controller('api/v1/submissions')
 @UseGuards(JwtAuthGuard, RbacGuard)
@@ -500,8 +509,9 @@ export class SubmissionsController {
 
     const held = shown.schedules.filter((s) => heldIds.has(s.id));
     const started = shown.schedules.filter((s) => !heldIds.has(s.id));
-    this.tellSubmitter(tenantId, sub, true, reviewerNote || approvedMessage(started, held));
-    return this.shape(decided);
+    const outcome = approvalOutcome(started, held);
+    this.tellSubmitter(tenantId, sub, true, reviewerNote || APPROVED_MESSAGE[outcome]);
+    return { ...this.shape(decided), outcome };
   }
 
   /**
