@@ -21,6 +21,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, Cpu, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
+import { useTranslations } from 'next-intl';
+import { appConfirm } from '@/components/ui/app-dialog';
 import { apiFetch } from '@/lib/api-client';
 import { ConsoleFailed, ConsoleLoading } from '@/components/super/ConsoleState';
 
@@ -141,6 +143,7 @@ function SpendBar({ used, included }: { used: number; included: number }) {
 }
 
 export default function SuperAiPage() {
+  const t = useTranslations('ownerShell.ai');
   const router = useRouter();
   const user = useAppStore((s) => s.user);
   const [mounted, setMounted] = useState(false);
@@ -182,7 +185,9 @@ export default function SuperAiPage() {
     return out;
   }, [catalog]);
 
-  const saveSettings = async (label: string, body: Record<string, unknown>) => {
+  /** Every setting here is for all customers at once, so it asks first and says what will change. */
+  const saveSettings = async (label: string, body: Record<string, unknown>, whatChanges: string) => {
+    if (!(await appConfirm({ title: t('confirmTitle'), message: whatChanges, tone: 'warn', confirmLabel: t('confirmYes'), initialFocus: 'cancel' }))) return;
     setBusy(label);
     setNotice(null);
     try {
@@ -197,6 +202,7 @@ export default function SuperAiPage() {
   };
 
   const syncNow = async () => {
+    if (!(await appConfirm({ title: t('confirmSyncTitle'), message: t('confirmSyncBody'), tone: 'info', confirmLabel: t('confirmSyncYes') }))) return;
     setBusy('sync');
     setNotice(null);
     setError(null);
@@ -264,7 +270,7 @@ export default function SuperAiPage() {
               every customer.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={() => void syncNow()}
               disabled={busy !== null}
@@ -315,7 +321,7 @@ export default function SuperAiPage() {
               <div className="grid sm:grid-cols-2 gap-4 mt-3">
                 {[fastJob, designJob].map((j) =>
                   !j ? null : (
-                    <div key={j.job} className="rounded-lg border border-slate-200 p-4">
+                    <div key={j.job} className="min-w-0 rounded-lg border border-slate-200 p-4">
                       <div className="text-xs font-bold text-slate-500 uppercase tracking-wide">
                         {j.job === 'fast' ? 'Chat, website menu reading, short copy' : 'Template & board design'}
                       </div>
@@ -362,14 +368,25 @@ export default function SuperAiPage() {
                               disabled={busy !== null}
                               onChange={(e) => {
                                 const [provider, tier] = e.target.value.split(':');
-                                void saveSettings('design', { platformRoutes: { design: [{ provider, tier }] } });
+                                void saveSettings(
+                                  'design',
+                                  { platformRoutes: { design: [{ provider, tier }] } },
+                                  t('confirmDesign', { model: tierModel(provider as Provider, tier as Tier)?.label ?? `${PROVIDER_LABEL[provider as Provider]} ${TIER_LABEL[tier as Tier]}` }),
+                                );
                               }}
-                              className="border border-slate-200 rounded-md px-2 py-1 text-xs font-bold text-slate-800 bg-white max-w-full"
+                              className="border border-slate-200 rounded-md px-2 py-1 text-xs font-bold text-slate-800 bg-white w-full max-w-full sm:w-auto"
                             >
-                              {(['openai', 'anthropic', 'google'] as Provider[]).flatMap((p) =>
-                                (['premium', 'balanced', 'standard'] as Tier[]).map((t) => (
-                                  <option key={`${p}:${t}`} value={`${p}:${t}`}>
-                                    {PROVIDER_LABEL[p]} {TIER_LABEL[t]} — {tierModel(p, t)?.label ?? t}
+                              {/* Board design never runs on Claude (the owner's rule), so none is offered. One that was
+                                  set outside this page still shows as what it is, and cannot be picked again. */}
+                              {j.preferred.provider === 'anthropic' && (
+                                <option value={`${j.preferred.provider}:${j.preferred.tier}`} disabled>
+                                  {t('designOther', { model: j.preferred.model.label })}
+                                </option>
+                              )}
+                              {(['openai', 'google'] as Provider[]).flatMap((p) =>
+                                (['premium', 'balanced', 'standard'] as Tier[]).map((tier) => (
+                                  <option key={`${p}:${tier}`} value={`${p}:${tier}`}>
+                                    {PROVIDER_LABEL[p]} {TIER_LABEL[tier]} — {tierModel(p, tier)?.label ?? tier}
                                     {catalog.platformKeys?.[p] ? '' : ' (no key yet)'}
                                   </option>
                                 )),
@@ -381,7 +398,7 @@ export default function SuperAiPage() {
                             <select
                               value={j.effort}
                               disabled={busy !== null}
-                              onChange={(e) => void saveSettings('effort', { jobEffort: { design: e.target.value } })}
+                              onChange={(e) => void saveSettings('effort', { jobEffort: { design: e.target.value } }, t('confirmEffort', { level: EFFORT_LABEL[e.target.value] ?? e.target.value }))}
                               className="border border-slate-200 rounded-md px-2 py-1 text-xs font-bold text-slate-800 bg-white"
                             >
                               {/* The saved value is always an option, even one set outside this page (e.g. xhigh). */}
@@ -484,30 +501,34 @@ export default function SuperAiPage() {
                   </thead>
                   <tbody>
                     {catalog.tiers.flatMap((p) =>
-                      p.tiers.map((t) => (
-                        <tr key={`${p.provider}-${t.tier}`} className="border-b border-slate-50 align-middle">
+                      p.tiers.map((row) => (
+                        <tr key={`${p.provider}-${row.tier}`} className="border-b border-slate-50 align-middle">
                           <td className="py-2 pr-3 font-semibold text-slate-800">{PROVIDER_LABEL[p.provider]}</td>
-                          <td className="py-2 pr-3">{TIER_LABEL[t.tier]}</td>
+                          <td className="py-2 pr-3">{TIER_LABEL[row.tier]}</td>
                           <td className="py-2 pr-3">
-                            <span className="font-bold text-slate-900">{t.model.label}</span>{' '}
-                            <StatusChip status={t.model.status} />
-                            {t.pinned && (
+                            <span className="font-bold text-slate-900">{row.model.label}</span>{' '}
+                            <StatusChip status={row.model.status} />
+                            {row.pinned && (
                               <span className="ml-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded border bg-indigo-50 text-indigo-700 border-indigo-200">
                                 pinned
                               </span>
                             )}
                           </td>
-                          <td className="py-2 pr-3 text-right tabular-nums">{price(t.model.inputPer1M, t.model.outputPer1M)}</td>
-                          <td className="py-2 pr-3 text-slate-500">{t.fallback?.label ?? '—'}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">{price(row.model.inputPer1M, row.model.outputPer1M)}</td>
+                          <td className="py-2 pr-3 text-slate-500">{row.fallback?.label ?? '—'}</td>
                           <td className="py-2">
                             <select
-                              aria-label={`Pin the ${PROVIDER_LABEL[p.provider]} ${TIER_LABEL[t.tier]} tier`}
-                              value={t.pinned ?? ''}
+                              aria-label={`Pin the ${PROVIDER_LABEL[p.provider]} ${TIER_LABEL[row.tier]} tier`}
+                              value={row.pinned ?? ''}
                               disabled={busy !== null}
                               onChange={(e) =>
-                                void saveSettings(`pin-${p.provider}-${t.tier}`, {
-                                  pins: { [p.provider]: { [t.tier]: e.target.value || null } },
-                                })
+                                void saveSettings(
+                                  `pin-${p.provider}-${row.tier}`,
+                                  { pins: { [p.provider]: { [row.tier]: e.target.value || null } } },
+                                  e.target.value
+                                    ? t('confirmPin', { tier: `${PROVIDER_LABEL[p.provider]} ${TIER_LABEL[row.tier]}`, model: modelsByProvider[p.provider].find((m) => m.id === e.target.value)?.label ?? e.target.value })
+                                    : t('confirmUnpin', { tier: `${PROVIDER_LABEL[p.provider]} ${TIER_LABEL[row.tier]}` }),
+                                )
                               }
                               className="border border-slate-200 rounded-md px-2 py-1 text-xs bg-white max-w-[12rem]"
                             >

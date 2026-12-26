@@ -124,6 +124,9 @@ function answer(path: string, search: URLSearchParams): unknown {
   }
 }
 
+/** The answer to one path (without /api/v1), for unit tests that need the same shapes. */
+export const ownerConsoleAnswers = (path: string) => answer(path.split('?')[0], new URLSearchParams(path.split('?')[1]));
+
 export const owner = { id: 'fixture-owner', role: 'SUPER_ADMIN', tenantId: 'internal', tenantSlug: 'internal', email: 'owner@example.invalid', firstName: 'Sam', lastName: 'Owner', setupComplete: true };
 
 /** Routes that answer 404, like an address nobody has. */

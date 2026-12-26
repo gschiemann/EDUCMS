@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { useTranslations } from 'next-intl';
+import { appConfirm } from '@/components/ui/app-dialog';
 import { ConsoleEmpty, ConsoleFailed, ConsoleLoading } from '@/components/super/ConsoleState';
 import { useGames, useGame, useCtsSimulator, type CtsSimSnapshot } from '@/hooks/use-api';
 
@@ -193,6 +194,7 @@ function SimulatorPanel({
   gameId: string;
   onChangeGame: () => void;
 }) {
+  const t = useTranslations('ownerShell.simulator');
   const { data, isError, isFetching, refetch } = useGame(gameId, { retry: false });
   const game = data as Game | undefined;
   const sim = useCtsSimulator(gameId);
@@ -305,7 +307,15 @@ function SimulatorPanel({
   // ── 30-second rehearsal script ───────────────────────────────
 
   const runRehearsal = async () => {
-    if (scriptRunning) return;
+    if (scriptRunning || !game) return;
+    const ok = await appConfirm({
+      title: t('confirmTitle'),
+      message: t('confirmBody', { game: `${game.homeTeam} – ${game.awayTeam}`, home: game.homeScore, away: game.awayScore }),
+      tone: 'warn',
+      confirmLabel: t('confirmYes'),
+      initialFocus: 'cancel',
+    });
+    if (!ok) return;
     setScriptRunning(true);
     setLastEvent('Rehearsal script started');
     try {
