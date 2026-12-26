@@ -58,6 +58,7 @@ Changing the domain **name** is a separate later project (§14.5).
 never shows a secret and never changes the old database.
 
 ```bash
+venueos-handover docs                                         # this document set, offline
 venueos-handover rehearse --move --image venueos-api          # the whole move on one machine
 venueos-handover env check venueos-api.env                    # settings before the night
 venueos-handover db copy --from old.env --to venueos-api.env  # on the night, old API stopped
