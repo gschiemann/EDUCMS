@@ -7,6 +7,7 @@ import { RedisService } from '../realtime/redis.service';
 import { assertCallerCanAssignRole } from '../auth/role-assignment';
 import { isSsoProvisionedNoPassword } from '../auth/sso-provisioned-account';
 import { LoginAttemptLimiter } from '../auth/login-attempt-limiter';
+import { assertStillUnclaimed } from '../customers/claimed-organisation.policy';
 import { EmailService } from '../email/email.service';
 import { SampleDataService } from '../sample-data/sample-data.service';
 import { StarterBoardService } from './starter-board.service';
@@ -513,11 +514,11 @@ export class OnboardingService {
   }, opts: {
     /**
      * The owner console only (CustomerBusinessService.invite), after it established that the
-     * customer has no working administrator who could approve support access. A second argument
-     * on purpose: nothing in a request body can reach it. It lifts the support-access check and
-     * nothing else, and it is written on the audit row.
+     * customer has nobody yet who could approve support access; asked again inside the write. A
+     * second argument on purpose: nothing in a request body can reach it. It lifts the
+     * support-access check and nothing else, and it is written on the audit row.
      */
-    provisioning?: true;
+    provisioning?: { organisationId: string };
   } = {}) {
     const email = (input.email || '').trim().toLowerCase();
     const role = input.role;
@@ -601,6 +602,7 @@ export class OnboardingService {
     const placeholderHash = await this.authService.hashPassword(generateToken());
 
     const invite = await this.prisma.client.$transaction(async (tx) => {
+      if (opts.provisioning) await assertStillUnclaimed(tx, opts.provisioning.organisationId);
       if (lapsed) await retireLapsedInvitation(tx, lapsed);
       let placeholderUser = existing;
       if (!placeholderUser) {
@@ -925,6 +927,7 @@ export class OnboardingService {
           targetId: u.id,
           details: JSON.stringify({
             email, role, method: 'admin-set-password', temporaryPassword: true,
+            ...(existing && existing.role !== role ? { fromRole: existing.role } : {}),
             ...(lapsed ? { replacedExpiredInvitation: true } : {}),
           }),
         },

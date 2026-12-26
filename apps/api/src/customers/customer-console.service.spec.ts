@@ -616,6 +616,29 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
       expect(ctx.notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ tenantId: out.id }));
     });
 
+    it.each([
+      ['switched off', { status: 'DISABLED' }],
+      ['removed', { deletedAt: new Date() }],
+    ])('an owner who finished and was then %s does not open it again', async (_, over) => {
+      const ctx = withSupport(false);
+      const out = await claimedOrg(ctx);
+      Object.assign(ctx.db.s.users.find((u) => u.tenantId === out.id)!, over);
+      expect(await code(ctx.svc.issueStarterLink(out.id, SUPER, superPrincipal))).toEqual({ status: 403, code: 'SUPPORT_ACCESS_REQUIRED' });
+      expect(ctx.db.s.users.filter((u) => u.tenantId === out.id)).toHaveLength(1);
+    });
+
+    it('an owner who finishes while the new link is being made wins: no link, and the refusal is audited', async () => {
+      const ctx = withSupport(false);
+      const out = await ctx.svc.createCustomer(body, SUPER);
+      const owner = ctx.db.s.users.find((u) => u.tenantId === out.id)!;
+      ctx.db.beforeTransaction = () =>
+        Object.assign(owner, { mustSetupCredentials: false, status: 'ACTIVE', email: 'owner@riverside.example' });
+      expect(await code(ctx.svc.issueStarterLink(out.id, SUPER, superPrincipal))).toEqual({ status: 403, code: 'SUPPORT_ACCESS_REQUIRED' });
+      expect(ctx.db.s.users.filter((u) => u.tenantId === out.id)).toHaveLength(1);
+      expect(ctx.db.s.audit.some((a) => a.action === 'CUSTOMER_STARTER_LINK_ISSUED')).toBe(false);
+      expect(ctx.db.s.audit.filter((a) => a.action === 'CUSTOMER_STARTER_LINK_DENIED')).toHaveLength(1);
+    });
+
     it('an organisation with no finished owner stays open (brand-new provisioning)', async () => {
       const ctx = withSupport(false);
       const out = await ctx.svc.createCustomer(body, SUPER);

@@ -12,7 +12,7 @@ import { SampleDataService } from '../sample-data/sample-data.service';
 import { StarterBoardService } from '../onboarding/starter-board.service';
 import { hashToken, INVITE_TTL_MS } from '../onboarding/onboarding.service';
 import { derivePalette } from '../branding/color-utils';
-import { hasWorkingAdmin } from './working-admin.policy';
+import { assertStillUnclaimed, hasBeenClaimed } from './claimed-organisation.policy';
 import { OrgSuspensionGate } from './org-suspension.interceptor';
 import { SupportAccessService, type Principal } from '../support-access/support-access.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -796,27 +796,29 @@ export class CustomerConsoleService {
     // without the customer's approval. Once an owner has finished setup, a new
     // link needs the same thing every other support action needs: an active
     // grant (or break-glass, or an internal org). Brand-new provisioning and
-    // an organisation with no working admin stay open — that is the console's
-    // job. The decision is audited either way.
+    // an organisation whose first administrator never finished stay open —
+    // that is the console's job. The decision is audited either way.
     // The same decision opens the console's other set-up actions (CustomerBusinessService).
-    const claimed = await hasWorkingAdmin(this.prisma.client, id);
+    const claimed = await hasBeenClaimed(this.prisma.client, id);
     let supportGrantId: string | null = null;
     let supportBasis: string | null = null;
+    const denied = () =>
+      this.prisma.client.auditLog
+        .create({
+          data: {
+            tenantId: id,
+            userId: actorId,
+            action: 'CUSTOMER_STARTER_LINK_DENIED',
+            targetType: 'Tenant',
+            targetId: id,
+            details: JSON.stringify({ reason: 'claimed-org-without-support-access' }),
+          },
+        })
+        .catch(() => undefined);
     if (claimed) {
       const decision = this.supportAccess && actor ? await this.supportAccess.reach(actor, id) : null;
       if (!decision?.allowed) {
-        await this.prisma.client.auditLog
-          .create({
-            data: {
-              tenantId: id,
-              userId: actorId,
-              action: 'CUSTOMER_STARTER_LINK_DENIED',
-              targetType: 'Tenant',
-              targetId: id,
-              details: JSON.stringify({ reason: 'claimed-org-without-support-access' }),
-            },
-          })
-          .catch(() => undefined);
+        await denied();
         throw SupportAccessService.refusal();
       }
       supportGrantId = decision.grantId;
@@ -826,8 +828,16 @@ export class CustomerConsoleService {
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
     let issuedOwnerId = '';
+    let claimedMeanwhile = false;
     await this.prisma.client.$transaction(async (tx: any) => {
       await this.loadOrg(id, tx);
+      if (!claimed) {
+        // Asked again inside the write: an owner who finishes at this very moment wins.
+        await assertStillUnclaimed(tx, id).catch((e) => {
+          claimedMeanwhile = e instanceof HttpException && e.getStatus() === 403;
+          throw e;
+        });
+      }
       const pending = await tx.user.findFirst({
         where: { tenantId: id, deletedAt: null, mustSetupCredentials: true, email: { endsWith: `@${STARTER_EMAIL_DOMAIN}` } },
         orderBy: { createdAt: 'desc' },
@@ -875,6 +885,9 @@ export class CustomerConsoleService {
           }),
         },
       });
+    }).catch(async (e: unknown) => {
+      if (claimedMeanwhile) await denied();
+      throw e;
     });
     // V-4: an already-claimed organisation hears about it — a new admin-level
     // sign-in link exists. Best-effort; never blocks the link.

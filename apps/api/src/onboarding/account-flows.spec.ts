@@ -141,11 +141,18 @@ describe('inviting', () => {
       .rejects.toMatchObject(refused('SUPPORT_ACCESS_REQUIRED'));
     expect(w.mailed).toHaveLength(0);
 
-    await inRequest(() => w.onboarding.createInvite(invitation('two@people.test'), { provisioning: true }));
+    await inRequest(() => w.onboarding.createInvite(invitation('two@people.test'), { provisioning: { organisationId: 'shop' } }));
     expect(w.link('invite', 'two@people.test')).toHaveLength(1);
     const row = await w.db.auditLog.findFirst({ where: { tenantId: 'shop', action: 'USER_INVITED' } });
     expect(row.userId).toBe(owner.id);
     expect(JSON.parse(row.details)).toMatchObject({ email: 'two@people.test', provisioning: true });
+
+    // The first one accepts before the next is written: from then on it needs support access.
+    await w.onboarding.acceptInvite({ token: w.link('invite', 'two@people.test')[0], password: OWN });
+    await expect(inRequest(() => w.onboarding.createInvite(invitation('three@people.test'), { provisioning: { organisationId: 'shop' } })))
+      .rejects.toMatchObject(refused('SUPPORT_ACCESS_REQUIRED'));
+    expect(await w.db.user.findUnique({ where: { email: 'three@people.test' } })).toBeNull();
+    expect(w.link('invite', 'three@people.test')).toHaveLength(0);
   });
 
   it('a new customer opens the set-up link, closes the tab, opens it again and finishes; then the link is used up', async () => {

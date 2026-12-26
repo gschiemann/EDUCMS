@@ -71,6 +71,8 @@ export function matches(row: Row, where: Row | undefined): boolean {
 export class FakeDb {
   s: State = { tenants: [], licenses: [], screens: [], invoices: [], users: [], invites: [], audit: [], branding: [] };
   transactions = 0;
+  /** What somebody else commits after a request made its checks and before its transaction starts. */
+  beforeTransaction: (() => void) | null = null;
 
   addTenant(t: Partial<Row> & { id: string; name: string }): Row {
     const row = { parentId: null, slug: t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), vertical: 'K12', createdAt: new Date('2026-01-01'), archivedAt: null, ...t };
@@ -102,8 +104,8 @@ export class FakeDb {
     this.s.invoices.push(row);
     return row;
   }
-  addAudit(tenantId: string, createdAt: Date, action = 'SOMETHING') {
-    this.s.audit.push({ id: randomUUID(), tenantId, userId: null, action, targetType: 'X', targetId: null, details: null, createdAt });
+  addAudit(tenantId: string, createdAt: Date, action = 'SOMETHING', over: Partial<Row> = {}) {
+    this.s.audit.push({ id: randomUUID(), tenantId, userId: null, action, targetType: 'X', targetId: null, details: null, createdAt, ...over });
   }
 
   private withLicense = (t: Row | undefined, depth = 3): Row | null => {
@@ -250,6 +252,9 @@ export class FakeDb {
       },
       $transaction: async (fn: (tx: any) => Promise<any>) => {
         db.transactions += 1;
+        const meanwhile = db.beforeTransaction;
+        db.beforeTransaction = null;
+        meanwhile?.();
         const snapshot = structuredClone(db.s);
         try {
           return await fn(db.client);
