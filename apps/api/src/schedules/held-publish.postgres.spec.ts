@@ -12,7 +12,7 @@ import { AppRole, PrismaClient } from '@cms/database';
 import { orderRules } from '@cms/api-types';
 import { SubmissionsController } from '../submissions/submissions.controller';
 import { MediaPublicationService } from './media-publication.service';
-import { lockScheduleTargets } from './schedule-displacement';
+import { cancelWaitingPublishes, lockScheduleTargets } from './schedule-displacement';
 import { SchedulesController } from './schedules.controller';
 
 const url = process.env.TEMPLATE_COPY_TEST_DATABASE_URL;
@@ -231,6 +231,41 @@ suite('a publish that waits for its copy — real Postgres', () => {
       await submissions.approve(admin, sub.id, { revision: seen.revision } as any);
       await copyReady(promo);
       expect([await stateOf(draft.id), await stateOf(a.id)]).toEqual(['on', 'off']);
+    });
+  });
+
+  describe('two at the same moment', () => {
+    it('the worker switches it on just as a newer publish cancels it: it is on, and the trail does not say otherwise', async () => {
+      const w = await publish(await playlist('promo', 'video'), { screenId: lobby });
+      await db.$transaction(async (tx) => {
+        const findMany = async (q: any) => {
+          const found = await tx.schedule.findMany(q);
+          await db.schedule.update({ where: { id: w.id }, data: { isActive: true, pendingMedia: false } });
+          return found;
+        };
+        const schedule = new Proxy(tx.schedule, { get: (t: any, k) => (k === 'findMany' ? findMany : t[k]) });
+        await cancelWaitingPublishes(new Proxy(tx, { get: (t: any, k) => (k === 'schedule' ? schedule : t[k]) }), {
+          tenantId, screenId: lobby, screenGroupId: null, incoming: { mode: 'replace', startTime: new Date() },
+        });
+      });
+      expect(await stateOf(w.id)).toBe('on');
+      expect(await db.auditLog.count({ where: { tenantId, action: 'SCHEDULE_WAITING_CANCELLED' } })).toBe(0);
+    });
+
+    // Each cancels the other one: without the screen lock they waited for each other's row.
+    it('two that wait, both switched on by their id: one waits, one is off, 20 rounds', async () => {
+      const wide = await playlist('promo', 'video');
+      const other = await playlist('launch', 'video');
+      for (let round = 0; round < 20; round++) {
+        const held = (p: Made) => db.schedule.create({
+          data: { tenantId, playlistId: p.id, screenId: hall, isActive: false, pendingMedia: true, startTime: new Date() },
+        });
+        const [a, b] = [await held(wide), await held(other)];
+        const answers = await Promise.allSettled([a, b].map((r) => schedules.update(admin, r.id, { isActive: true } as any)));
+        expect(answers.map((r) => (r.status === 'rejected' ? String(r.reason) : 'ok'))).toEqual(['ok', 'ok']);
+        expect([await stateOf(a.id), await stateOf(b.id)].sort()).toEqual(['off', 'waiting']);
+        await db.schedule.deleteMany({ where: { tenantId } });
+      }
     });
   });
 

@@ -158,16 +158,12 @@ export async function displaceCompetingActiveSchedules(
   // Build the same OR set create() built: the target's own pin/group, plus —
   // for a group target — the per-screen pins on every member screen.
   const replaceOr = await competingTargetOr(tx, tenantId, screenId, screenGroupId);
-
   if (!replaceOr.length) return 0;
-  // The worker's go-live is no new decision: what still waits is newer than it.
-  if (!opts.newerRuleIds) await cancelWaiting(tx, replaceOr, opts);
 
-  const where: any = { tenantId, isActive: true, OR: replaceOr };
   // Never deactivate the row that IS going live (approval path: the draft is
   // still isActive=false at this point, so it can't match `isActive:true`
   // anyway — but exclude it defensively so re-ordering the flip is safe).
-  if (excludeScheduleId) where.id = { not: excludeScheduleId };
+  const others = excludeScheduleId ? { id: { not: excludeScheduleId } } : {};
 
   // WINDOW-AWARE PATH (2026-09-16). Only taken when the caller told us what
   // window is going live; without it the behaviour below is byte-identical to
@@ -175,10 +171,18 @@ export async function displaceCompetingActiveSchedules(
   //
   // The comparison cannot be expressed in this `where` (day-set intersection is
   // not SQL here), so the candidates are read and filtered in memory. That is
-  // one indexed read on an already-narrow target set, on a publish path that
-  // runs once per operator click — not a hot path.
+  // one indexed read on an already-narrow target set, for what is on and what
+  // still waits together: an approval runs this once per screen. The worker's
+  // go-live is no new decision, so what still waits is newer than it.
   if (incoming) {
-    const doomed = (await selectDisplacedByWindow(tx, where, incoming, opts)).map((c) => c.id);
+    const states = opts.newerRuleIds ? [IS_ON] : [IS_ON, WAITS];
+    const found = await tx.schedule.findMany({
+      where: { tenantId, OR: replaceOr.flatMap((target) => states.map((state) => ({ ...target, ...state }))), ...others },
+      select: RULE_COLUMNS,
+    });
+    const ended = endedBy(found, incoming, opts);
+    await cancel(tx, replaceOr, ended.filter((r) => !r.isActive), opts);
+    const doomed = ended.filter((r) => r.isActive).map((r) => r.id);
     if (!doomed.length) return 0;
     const res = await tx.schedule.updateMany({
       where: { id: { in: doomed } },
@@ -187,7 +191,10 @@ export async function displaceCompetingActiveSchedules(
     return res?.count ?? 0;
   }
 
-  const res = await tx.schedule.updateMany({ where, data: { isActive: false } });
+  const res = await tx.schedule.updateMany({
+    where: { tenantId, isActive: true, OR: replaceOr, ...others },
+    data: { isActive: false },
+  });
   return res?.count ?? 0;
 }
 
@@ -231,7 +238,12 @@ interface DisplacementAnswer {
  */
 export async function cancelWaitingPublishes(tx: any, opts: WaitingQuestion): Promise<void> {
   const replaceOr = await competingTargetOr(tx, opts.tenantId, opts.screenId, opts.screenGroupId);
-  if (replaceOr.length) await cancelWaiting(tx, replaceOr, opts);
+  if (!replaceOr.length) return;
+  const waiting = await tx.schedule.findMany({
+    where: { tenantId: opts.tenantId, ...WAITS, OR: replaceOr },
+    select: RULE_COLUMNS,
+  });
+  await cancel(tx, replaceOr, endedBy(waiting, opts.incoming, opts), opts);
 }
 
 interface WaitingQuestion extends DisplacementAnswer {
@@ -242,28 +254,28 @@ interface WaitingQuestion extends DisplacementAnswer {
   incoming?: RuleFields | null;
 }
 
-async function cancelWaiting(tx: any, replaceOr: any[], opts: WaitingQuestion): Promise<void> {
-  const { tenantId, incoming, incomingPlaylistId } = opts;
-  const waiting = await tx.schedule.findMany({
-    where: { tenantId, isActive: false, pendingMedia: true, pendingMediaError: null, OR: replaceOr },
-    select: RULE_COLUMNS,
-  });
-  const over = (waiting ?? []).filter((w: any) =>
-    w.id !== opts.excludeScheduleId &&
-    shouldDisplace(w, incoming, {
-      nowMs: opts.nowMs,
-      replaceEverything: !!opts.replaceEverything,
-      samePlaylist: !!incomingPlaylistId && w.playlistId === incomingPlaylistId,
-    }),
-  );
-  if (!over.length) return;
-  await tx.schedule.updateMany({
-    where: { tenantId, id: { in: over.map((w: any) => w.id) } },
+/**
+ * Every caller holds `lockScheduleTargets`. The update still repeats the whole
+ * question: a rule that went live, failed or was deleted since it was read is
+ * neither switched off nor said to be cancelled.
+ */
+async function cancel(tx: any, replaceOr: any[], waiting: DisplacedRule[], opts: WaitingQuestion): Promise<void> {
+  if (!waiting.length) return;
+  const { tenantId } = opts;
+  const id = { in: waiting.map((w) => w.id) };
+  const { count } = await tx.schedule.updateMany({
+    where: { tenantId, id, ...WAITS, OR: replaceOr },
     data: { isActive: false, pendingMedia: false },
   });
+  let cancelled = waiting;
+  if (count !== waiting.length) {
+    const off = await tx.schedule.findMany({ where: { tenantId, id, isActive: false, pendingMedia: false }, select: { id: true } });
+    cancelled = waiting.filter((w) => off.some((r: { id: string }) => r.id === w.id));
+    if (!cancelled.length) return;
+  }
   const userId = currentAuditActor()?.userId ?? null;
   await tx.auditLog.createMany({
-    data: over.map((w: any) => ({
+    data: cancelled.map((w) => ({
       tenantId,
       userId,
       action: 'SCHEDULE_WAITING_CANCELLED',
@@ -274,7 +286,7 @@ async function cancelWaiting(tx: any, replaceOr: any[], opts: WaitingQuestion): 
         playlistId: w.playlistId,
         screenId: w.screenId,
         screenGroupId: w.screenGroupId,
-        newerPlaylistId: incomingPlaylistId ?? null,
+        newerPlaylistId: opts.incomingPlaylistId ?? null,
       }),
     })),
   });
@@ -316,34 +328,33 @@ export async function rulesDecidedSince(
 
 /** What `ruleOutcome` needs to know about a stored rule, and what names it. */
 const RULE_COLUMNS = {
-  id: true, playlistId: true, screenId: true, screenGroupId: true, mode: true,
+  id: true, playlistId: true, screenId: true, screenGroupId: true, mode: true, isActive: true,
   startTime: true, endTime: true,
   daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
 } as const;
 
-/** The window-aware candidate read — shared by the write and the preview. */
-async function selectDisplacedByWindow(
-  tx: any,
-  where: any,
-  incoming: RuleFields,
-  answer: DisplacementAnswer,
-): Promise<DisplacedRule[]> {
-  const nowMs = answer.nowMs ?? Date.now();
-  const candidates = await tx.schedule.findMany({ where, select: RULE_COLUMNS });
-  return (candidates ?? [])
-    .filter((c: any) =>
-      !answer.newerRuleIds?.includes(c.id) &&
-      shouldDisplace(c, incoming, {
-        nowMs,
+/** What a newer decision can end: a rule that is on, or a publish that waits for its copy. */
+const IS_ON = { isActive: true };
+const WAITS = { isActive: false, pendingMedia: true, pendingMediaError: null };
+
+/** Of these stored rules, the ones of which nothing is left beside the incoming one. */
+function endedBy(rules: any[] | null, incoming: RuleFields | null | undefined, answer: WaitingQuestion): Array<DisplacedRule & { isActive: boolean }> {
+  return (rules ?? [])
+    .filter((r) =>
+      r.id !== answer.excludeScheduleId &&
+      !answer.newerRuleIds?.includes(r.id) &&
+      shouldDisplace(r, incoming, {
+        nowMs: answer.nowMs ?? Date.now(),
         replaceEverything: !!answer.replaceEverything,
-        samePlaylist: !!answer.incomingPlaylistId && c.playlistId === answer.incomingPlaylistId,
+        samePlaylist: !!answer.incomingPlaylistId && r.playlistId === answer.incomingPlaylistId,
       }),
     )
-    .map((c: any) => ({
-      id: c.id,
-      playlistId: c.playlistId,
-      screenId: c.screenId ?? null,
-      screenGroupId: c.screenGroupId ?? null,
+    .map((r) => ({
+      id: r.id,
+      playlistId: r.playlistId,
+      screenId: r.screenId ?? null,
+      screenGroupId: r.screenGroupId ?? null,
+      isActive: r.isActive !== false,
     }));
 }
 
@@ -367,7 +378,8 @@ export async function previewCompetingDisplacement(
   const { tenantId, screenId, screenGroupId, incoming } = opts;
   const replaceOr = await competingTargetOr(tx, tenantId, screenId, screenGroupId);
   if (!replaceOr.length) return [];
-  return selectDisplacedByWindow(tx, { tenantId, isActive: true, OR: replaceOr }, incoming, opts);
+  const active = await tx.schedule.findMany({ where: { tenantId, isActive: true, OR: replaceOr }, select: RULE_COLUMNS });
+  return endedBy(active, incoming, opts).map(({ isActive: _on, ...rule }) => rule);
 }
 
 /**
