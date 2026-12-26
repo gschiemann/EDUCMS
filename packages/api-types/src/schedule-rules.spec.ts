@@ -17,6 +17,7 @@ import {
   ruleOutcome,
   shouldDisplace,
   START_SLACK_MS,
+  windowsCollide,
   type OrderableRule,
   type RuleFields,
 } from './schedule-rules';
@@ -300,6 +301,41 @@ describe('what is still a replacement', () => {
     expect(ruleOutcome(loop, only('2026-12-26'), { ...now, replaceEverything: true })).toBe('apart');
   });
 
+  it('"Replace everything" from a later date on switches nothing off today: the screen would be dark until then', () => {
+    const answered = { nowMs: at('2026-12-26T10:00'), replaceEverything: true };
+    const fromJanuary = { ...LUNCH, ...from('2027-01-05') };
+    expect(ruleOutcome({}, fromJanuary, answered)).toBe('base');
+    expect(ruleOutcome(LUNCH, fromJanuary, answered)).toBe('kept');
+    expect(ruleOutcome({ mode: 'append' }, fromJanuary, answered)).toBe('kept');
+  });
+
+  it('a loop booked for a date keeps its place when a special for a day after it is booked', () => {
+    // Lunch every day; from 5 January one loop all day; 7 January a special.
+    const s = new Screen()
+      .publish('2026-11-02T09:00', 'lunch', LUNCH)
+      .publish('2026-12-26T10:00', 'new loop', from('2027-01-05'))
+      .publish('2026-12-26T10:05', 'special', only('2027-01-07'));
+    expect(s.onAir('2027-01-04T12:00')).toBe('lunch');
+    expect(s.onAir('2027-01-06T12:00')).toBe('new loop');
+    expect(s.onAir('2027-01-07T12:00')).toBe('special');
+    expect(s.onAir('2027-01-08T12:00')).toBe('new loop');
+    // The special on the loop's own first day.
+    const first = new Screen()
+      .publish('2026-11-02T09:00', 'lunch', LUNCH)
+      .publish('2026-12-26T10:00', 'new loop', from('2027-01-05'))
+      .publish('2026-12-26T10:05', 'special', only('2027-01-05'));
+    expect(first.onAir('2027-01-05T12:00')).toBe('special');
+    expect(first.onAir('2027-01-06T12:00')).toBe('new loop');
+  });
+
+  it('booking a playlist for a later date leaves the rule that plays it today', () => {
+    const own = { nowMs: at('2026-12-26T10:00'), samePlaylist: true };
+    for (const today of [{}, LUNCH, from('2026-12-01'), { mode: 'append' }]) {
+      expect(ruleOutcome(today, only('2027-01-05'), own)).toBe('kept');
+      expect(ruleOutcome(today, from('2027-01-05'), own)).toBe('kept');
+    }
+  });
+
   it('a playlist’s own rules: none beside the new one for the same time, bookings for later dates stay', () => {
     const own = { nowMs: at('2026-12-26T10:00'), samePlaylist: true };
     expect(ruleOutcome({}, LUNCH, own)).toBe('replaced');
@@ -320,6 +356,37 @@ describe('what is still a replacement', () => {
     const nowMs = at('2026-12-26T10:00');
     expect(ruleOutcome({ mode: 'append' }, { ...LUNCH }, { nowMs })).toBe('replaced');
     expect(ruleOutcome({ mode: 'append' }, { ...LUNCH, ...only('2027-01-02') }, { nowMs })).toBe('kept');
+  });
+});
+
+describe('hours past midnight: a bar open from 17:00 to 02:00', () => {
+  const BAR = { timeStart: '17:00', timeEnd: '02:00' };
+  const now = { nowMs: at('2026-12-26T10:00') };
+
+  it('meets what is on in the evening and what is on after midnight, and nothing else', () => {
+    for (const w of [BAR, { timeStart: '18:00', timeEnd: '22:00' }, { timeStart: '01:00', timeEnd: '03:00' }, { timeStart: '23:00', timeEnd: '05:00' }, {}]) {
+      expect(windowsCollide(BAR, w)).toBe(true);
+      expect(windowsCollide(w, BAR)).toBe(true);
+    }
+    for (const w of [LUNCH, { timeStart: '02:00', timeEnd: '17:00' }]) {
+      expect(windowsCollide(BAR, w)).toBe(false);
+      expect(windowsCollide(w, BAR)).toBe(false);
+    }
+  });
+
+  it('belongs to the day it begins on: Saturday night runs into Sunday, Sunday night into Monday', () => {
+    const early = { timeStart: '00:00', timeEnd: '06:00' };
+    const saturday = { ...BAR, daysOfWeek: 'Sat' };
+    expect(windowsCollide(saturday, { ...early, daysOfWeek: 'Sun' })).toBe(true);
+    expect(windowsCollide(saturday, { ...early, daysOfWeek: 'Sat' })).toBe(false);
+    expect(windowsCollide({ ...BAR, daysOfWeek: 'Sun' }, { ...early, daysOfWeek: 'Mon' })).toBe(true);
+    expect(windowsCollide({ ...early, daysOfWeek: 'Mon' }, { ...BAR, daysOfWeek: 'Sun' })).toBe(true);
+  });
+
+  it('a new evening menu takes the old one, as in the daytime; other weekdays keep theirs', () => {
+    expect(ruleOutcome(BAR, { ...BAR }, now)).toBe('replaced');
+    expect(ruleOutcome(BAR, { ...BAR, daysOfWeek: 'Fri,Sat' }, now)).toBe('kept');
+    expect(ruleOutcome({ ...BAR, daysOfWeek: 'Fri' }, { daysOfWeek: 'Sat' }, now)).toBe('kept');
   });
 });
 

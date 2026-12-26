@@ -556,12 +556,23 @@ describe('a special for one day beside the daily menus (2026-12-26)', () => {
     expect(rows[0].startTime).toEqual(new Date(day(3).startTime));
   });
 
-  it('"Replace everything" with a special for one day ends the menus, as asked', async () => {
+  it('"Replace everything" with a special that begins now ends the menus, as asked; one booked ahead switches nothing off today', async () => {
     const rows: Row[] = [];
     const { controller } = makeController(rows);
     await publish(controller, LUNCH);
-    await publish(controller, { playlistId: 'special', ...day(3), replaceAlwaysOn: true });
-    expect(activeOnScreen(rows).map((r) => r.playlistId)).toEqual(['special']);
+    await publish(controller, { playlistId: 'booked', ...day(3), replaceAlwaysOn: true });
+    expect(activeOnScreen(rows).map((r) => r.playlistId)).toEqual(['lunch', 'booked']);
+    await publish(controller, { playlistId: 'today', ...day(0), replaceAlwaysOn: true });
+    expect(activeOnScreen(rows).map((r) => r.playlistId)).toEqual(['booked', 'today']);
+  });
+
+  it('a playlist that plays today and is booked for a later date too keeps playing until then', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    await publish(controller, { playlistId: 'menu' });
+    await publish(controller, { playlistId: 'menu', ...day(3) });
+    expect(activeOnScreen(rows).map((r) => r.playlistId)).toEqual(['menu', 'menu']);
+    expect([1, 2, 3, 5].map((n) => onAir(rows, n, '12:00'))).toEqual(['menu', 'menu', 'menu', 'menu']);
   });
 
   it('live now means from now: the start is the moment of the publish, a date ahead stays', async () => {

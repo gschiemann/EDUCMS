@@ -34,7 +34,7 @@ import {
 import { fileSubmission } from '../submissions/submission-bundle';
 // The one rule for who plays when several schedules reach a screen, shared with
 // the dashboard. See the file header.
-import { isOnByDate, shouldDisplace, windowsCollide } from './schedule-window-overlap';
+import { isOnByDate, ruleOutcome, windowsCollide } from './schedule-window-overlap';
 // P5 — reject a "windowed" schedule (a time window with zero days
 // selected) at the API boundary; see schedule-window-validation.ts for
 // the full semantics. Mirrors the P7 client-side gate
@@ -383,10 +383,11 @@ export class SchedulesController {
         // at most one row for the same time (hours since 2026-09-16, dates since
         // 2026-12-26: one playlist may be booked for two dates), so a republish
         // replaces its earlier row instead of piling up inactive duplicates, and
-        // a row whose end has passed goes with it. A DRAFT only ever
-        // collapses other drafts — never a live rule, which may belong to an
-        // admin (2026-06-26 content-integrity guard). The AuditLog keeps the
-        // history the deleted row carried.
+        // a row whose end has passed goes with it. A booking for later leaves the
+        // rule that plays it today: without it the screen is dark until then. A
+        // DRAFT only ever collapses other drafts — never a live rule, which may
+        // belong to an admin (2026-06-26 content-integrity guard). The AuditLog
+        // keeps the history the deleted row carried.
         if (body.playlistId && (screenId || screenGroupId)) {
           const priorRows = await tx.schedule.findMany({
             where: {
@@ -397,17 +398,18 @@ export class SchedulesController {
               ...(activateNow ? {} : { isActive: false }),
             },
             select: {
-              id: true, mode: true, startTime: true, endTime: true,
+              id: true, isActive: true, mode: true, startTime: true, endTime: true,
               daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
             },
           });
           const isOver = (r: any) => !!r.endTime && new Date(r.endTime).getTime() < nowMs;
-          const collapsing = (priorRows ?? [])
-            .filter((r: any) =>
-              isOver(r)
-                ? windowsCollide(r, incoming)
-                : shouldDisplace(r, incoming, { nowMs, samePlaylist: true }))
-            .map((r: any) => r.id);
+          const givesWay = (r: any): boolean => {
+            if (isOver(r)) return windowsCollide(r, incoming);
+            const outcome = ruleOutcome(r, incoming, { nowMs, samePlaylist: true });
+            // A row that is switched off keeps no screen on.
+            return outcome === 'replaced' || (outcome === 'kept' && !r.isActive);
+          };
+          const collapsing = (priorRows ?? []).filter(givesWay).map((r: any) => r.id);
           if (collapsing.length) {
             await tx.schedule.deleteMany({ where: { tenantId, id: { in: collapsing } } });
           }

@@ -45,6 +45,8 @@ export interface RuleFields extends RuleWindow, RuleDates {
 }
 
 const ALL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DAY = 24 * 60;
+const WEEK = 7 * DAY;
 
 const toMin = (hhmm: string | null | undefined, fallback: number): number => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || '');
@@ -68,20 +70,34 @@ function msOf(at: Date | string | null | undefined): number | null {
 const startOf = (r: RuleDates): number => msOf(r.startTime) ?? 0;
 const endOf = (r: RuleDates): number => msOf(r.endTime) ?? Infinity;
 
+/** Minutes a day; past midnight (22:00 to 06:00) counts through. */
+const minutesOf = (w: RuleWindow): number => {
+  const m = toMin(w.timeEnd, DAY) - toMin(w.timeStart, 0);
+  return m > 0 ? m : m + DAY;
+};
+
 /**
- * Do two windows land on the same day at the same time?
+ * When a window is open, in minutes of the week. A bar's 17:00 to 02:00 runs
+ * past midnight and belongs to the day it begins on, as the player reads it.
+ */
+const stretchesOf = (w: RuleWindow): Array<[number, number]> =>
+  daysOf(w.daysOfWeek).map((day) => {
+    const from = ALL_DAYS.indexOf(day) * DAY + toMin(w.timeStart, 0);
+    return [from, from + minutesOf(w)];
+  });
+
+/**
+ * Are two windows ever open at the same time?
  *
  * "Always" collides with everything: a missing field is "no limit", not "no
  * overlap". Touching edges do not collide: 08:00-12:00 and 12:00-17:00 are back
  * to back. Dates are not looked at here.
  */
 export function windowsCollide(a: RuleWindow, b: RuleWindow): boolean {
-  const da = daysOf(a.daysOfWeek);
-  const db = daysOf(b.daysOfWeek);
-  if (!da.some((d) => db.includes(d))) return false;
-  const as = toMin(a.timeStart, 0), ae = toMin(a.timeEnd, 24 * 60);
-  const bs = toMin(b.timeStart, 0), be = toMin(b.timeEnd, 24 * 60);
-  return as < be && bs < ae;
+  const theirs = stretchesOf(b);
+  return stretchesOf(a).some(([from, to]) =>
+    theirs.some(([start, end]) => [-WEEK, 0, WEEK].some((w) => from < end + w && start + w < to)),
+  );
 }
 
 /** True when a window sets no limit at all: on 24/7. */
@@ -90,12 +106,6 @@ export function isAlwaysOn(w: RuleWindow): boolean {
 }
 
 const hasHours = (w: RuleWindow): boolean => !!w.timeStart || !!w.timeEnd;
-
-/** Minutes a day; past midnight (22:00 to 06:00) counts through. */
-const minutesOf = (w: RuleWindow): number => {
-  const m = toMin(w.timeEnd, 24 * 60) - toMin(w.timeStart, 0);
-  return m > 0 ? m : m + 24 * 60;
-};
 
 /**
  * THE FALLBACK TIER, the "base playlist": an always-on rule at a negative
@@ -142,6 +152,9 @@ export function isOnByDate(rule: RuleDates, nowMs: number = Date.now()): boolean
  *             and takes over on its own date.
  *   base      it plays all the time, without an end, and becomes the fallback:
  *             it fills the hours the new one leaves (launch QA U15, 2026-10-24).
+ *             Not one that is booked ahead of a special for a day after it
+ *             begins: as the fallback it would come after the daily menus it is
+ *             going to take over from.
  *   kept      it stays as it is. The new one goes first while it is on; before,
  *             after, on the other weekdays and in the rest of the day the old
  *             one plays.
@@ -150,10 +163,13 @@ export function isOnByDate(rule: RuleDates, nowMs: number = Date.now()): boolean
  * `replaceEverything` is the operator's explicit answer "Replace everything":
  * nothing that shares a moment with the new rule is kept, except what is booked
  * for a later date. (A loop without an end is not such a booking, whenever it
- * begins: the question named it.)
+ * begins: the question named it.) It counts for a publish that begins now. One
+ * that begins later switches nothing off today: the screen would be dark until
+ * then.
  *
  * `samePlaylist`: one playlist needs no second rule for the same time, so its
- * own rules are never kept beside the new one. Its bookings for later dates are.
+ * own rules are not kept beside the new one. Its bookings for later dates are,
+ * and so is the rule that plays it today when the new one begins later.
  */
 export type RuleOutcome = 'apart' | 'base' | 'kept' | 'replaced';
 
@@ -178,9 +194,14 @@ export function ruleOutcome(existing: RuleFields, incoming: RuleFields, opts: Ru
   // daily menus on its day, which the fallback tier never would.
   const appends = isAppend(existing);
   const isLoop = isAlwaysOn(existing) && now.to === Infinity && !appends;
-  if (isLoop && !opts.samePlaylist && isTimeLimited(incoming, nowMs)) return opts.replaceEverything ? 'replaced' : 'base';
+  const everything = !!opts.replaceEverything && next.from <= nowMs + START_SLACK_MS;
+  if (isLoop && !opts.samePlaylist && isTimeLimited(incoming, nowMs)) {
+    const isBookedAhead = now.from > nowMs + START_SLACK_MS && next.from >= now.from;
+    return everything ? 'replaced' : isBookedAhead ? 'kept' : 'base';
+  }
   if (now.from > next.from + START_SLACK_MS) return 'apart';
-  if (opts.replaceEverything || opts.samePlaylist) return 'replaced';
+  if (opts.samePlaylist && now.from < next.from - START_SLACK_MS) return 'kept';
+  if (everything || opts.samePlaylist) return 'replaced';
   // It would go first even while the new one is on. No door writes a priority;
   // a rule that has one was given it through the API.
   if ((existing.priority ?? 0) > (incoming.priority ?? 0)) return 'replaced';

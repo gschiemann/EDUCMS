@@ -12,6 +12,7 @@ export {
   isTimeLimited,
   keepsAsFallback,
   liveFrom,
+  ruleOutcome,
   shouldDisplace,
   START_SLACK_MS,
   windowsCollide,
