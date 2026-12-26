@@ -28,14 +28,15 @@
 import Link from 'next/link';
 import { useId, useMemo, useState } from 'react';
 import type { UptimeSummary } from './uptime';
+import { useFleetText } from './fleetText';
 
 const ROSE = '#f43f5e';
 const AMBER = '#f59e0b';
 const GREY = '#94a3b8';
 const PURPLE = 'var(--brand-primary, #4f46e5)';
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-const dayWord = (ms: number, nowMs: number) => (new Date(ms).toDateString() === new Date(nowMs).toDateString() ? 'Today' : 'Yesterday');
+const clockIn = (ms: number, dateLocale?: string) => new Date(ms).toLocaleTimeString(dateLocale, { hour: 'numeric', minute: '2-digit' });
+const isToday = (ms: number, nowMs: number) => new Date(ms).toDateString() === new Date(nowMs).toDateString();
 const tzShort = () => {
   try {
     return new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? '';
@@ -54,6 +55,9 @@ export function UptimeCard({
   chart: boolean;
   nowMs?: number;
 }) {
+  const { t, dateLocale } = useFleetText();
+  const clock = (ms: number) => clockIn(ms, dateLocale);
+  const dayWord = (ms: number) => (isToday(ms, nowMs) ? t('uptime.today') : t('uptime.yesterday'));
   const { cells, samples, ontimePct, denominator, sleepScreens, offlineNow, notPaintingNow, unknownNow, asleepNow, coveragePct } = summary;
   const last = cells.length - 1;
   const [selected, setSelected] = useState<number>(last);
@@ -78,12 +82,12 @@ export function UptimeCard({
 
   const selOff = sel ? Math.max(0, sel.expected - sel.online) : 0;
   const selLine = !sel || sel.state === 'none'
-    ? 'No observation · not counted as healthy'
+    ? t('uptime.noObservation')
     : sel.expected === 0 && sel.asleep > 0
-      ? 'Scheduled off · no outage'
+      ? t('uptime.off')
       : selOff + sel.notPainting + sel.unknown === 0
-        ? 'No devices need attention'
-        : [selOff ? `${selOff} offline` : '', sel.notPainting ? `${sel.notPainting} playback unconfirmed` : '', sel.unknown ? `${sel.unknown} unknown` : ''].filter(Boolean).join(' · ');
+        ? t('uptime.none')
+        : [selOff ? t('uptime.nOffline', { count: selOff }) : '', sel.notPainting ? t('uptime.nUnconfirmed', { count: sel.notPainting }) : '', sel.unknown ? t('uptime.nUnknown', { count: sel.unknown }) : ''].filter(Boolean).join(' · ');
   const selCount = sel && sel.state !== 'none' ? selOff + sel.notPainting + sel.unknown : 0;
   const isNow = selected >= last;
 
@@ -95,7 +99,7 @@ export function UptimeCard({
       </>
     );
     return href ? (
-      <Link key={key} href={href} className="group text-left px-1 py-1.5 rounded-lg min-w-0 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400" title={`${label} — open the Screens list`}>{body}</Link>
+      <Link key={key} href={href} className="group text-left px-1 py-1.5 rounded-lg min-w-0 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400" title={t('uptime.statHint', { label })}>{body}</Link>
     ) : (
       <div key={key} className="px-1 py-1.5 min-w-0">{body}</div>
     );
@@ -109,18 +113,18 @@ export function UptimeCard({
           {ontimePct === null ? '—' : `${ontimePct}%`}
         </span>
         <span className="text-[12px] text-slate-500 max-w-[140px] leading-snug">
-          {denominator === 'scheduled' ? 'connected during scheduled hours' : 'connected around the clock'}
+          {denominator === 'scheduled' ? t('uptime.scheduled') : t('uptime.clock')}
         </span>
       </div>
       <p className="text-[11px] text-slate-500 mt-1 mb-2.5">
-        {devices || summary.cells.length ? `${devices} device${devices === 1 ? '' : 's'}` : 'No devices yet'}
-        {denominator === 'scheduled' ? ` · scheduled sleep excluded (${sleepScreens} on a schedule)` : ' · no sleep schedules set'}
+        {devices || summary.cells.length ? t('uptime.devices', { count: devices }) : t('uptime.noDevices')}
+        {denominator === 'scheduled' ? t('uptime.sleepExcluded', { count: sleepScreens }) : t('uptime.noSleep')}
       </p>
 
       {/* timeline */}
       <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 mb-1.5">
-        <strong className="font-medium text-slate-900">Devices needing attention</strong>
-        {chart && <span>Tap a time to inspect</span>}
+        <strong className="font-medium text-slate-900">{t('uptime.needing')}</strong>
+        {chart && <span>{t('uptime.tap')}</span>}
       </div>
       {chart ? (
         <>
@@ -128,7 +132,7 @@ export function UptimeCard({
             viewBox={`0 0 ${W} ${H}`}
             className="w-full min-w-0 max-w-full h-[110px] block cursor-crosshair"
             role="img"
-            aria-label={`Devices needing attention over the last 24 hours, ${samples} samples; vertical scale 0 to ${axisMax} devices. Hatched gaps mean no observation.`}
+            aria-label={t('uptime.chartAria', { samples, max: axisMax })}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               const frac = ((e.clientX - r.left) / r.width) * W;
@@ -166,7 +170,7 @@ export function UptimeCard({
                 <circle cx={left + Math.min(selected, last) * barW + barW / 2} cy={top - 3} r="3" fill={PURPLE} />
               </g>
             )}
-            {[[0, cells[0] ? (dayWord(cells[0].ts, nowMs) === 'Today' ? clock(cells[0].ts) : 'Yesterday') : '', 'start'], [0.5, cells[Math.floor(cells.length / 2)] ? clock(cells[Math.floor(cells.length / 2)].ts) : '', 'middle'], [1, 'Now', 'end']].map(([f, label, anchor]) => (
+            {[[0, cells[0] ? (isToday(cells[0].ts, nowMs) ? clock(cells[0].ts) : t('uptime.yesterday')) : '', 'start'], [0.5, cells[Math.floor(cells.length / 2)] ? clock(cells[Math.floor(cells.length / 2)].ts) : '', 'middle'], [1, t('uptime.now'), 'end']].map(([f, label, anchor]) => (
               <text key={String(anchor)} x={left + (f as number) * plotW} y={H - 3} textAnchor={anchor as 'start' | 'middle' | 'end'} fontSize="11" fill="#64748b">{label as string}</text>
             ))}
           </svg>
@@ -177,23 +181,23 @@ export function UptimeCard({
             step={1}
             value={Math.min(selected, last)}
             onChange={(e) => setSelected(Number(e.target.value))}
-            aria-label="Inspect a 15-minute period"
+            aria-label={t('uptime.inspect')}
             className="w-full mt-1.5 block h-[14px] cursor-pointer"
             style={{ accentColor: 'var(--brand-primary, #4f46e5)' }}
           />
           <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-[9px] px-2.5 py-1.5 mt-1.5 mb-2 min-h-[45px]">
             <div className="min-w-0">
-              <p className="text-[12px] font-medium text-slate-900 m-0">{sel ? `${dayWord(sel.ts, nowMs)} · ${clock(sel.ts)} ${tzShort()}`.trim() : ''}</p>
+              <p className="text-[12px] font-medium text-slate-900 m-0">{sel ? `${dayWord(sel.ts)} · ${clock(sel.ts)} ${tzShort()}`.trim() : ''}</p>
               <p className="text-[11px] text-slate-500 m-0" data-testid="uptime-inspect">{selLine}</p>
             </div>
             {isNow && selCount > 0 && (
               <Link href={`${screensHref}?filter=attention`} className="text-[12px] font-medium shrink-0 inline-flex items-center gap-1 min-h-[32px]" style={{ color: 'var(--brand-primary, #4f46e5)' }}>
-                View {selCount}
+                {t('uptime.view', { count: selCount })}
               </Link>
             )}
           </div>
           <div className="flex gap-3 flex-wrap text-[11px] text-slate-500 mb-2">
-            {[['Offline', ROSE], ['Playback', AMBER], ['Unknown', GREY]].map(([label, color]) => (
+            {[[t('uptime.offline'), ROSE], [t('uptime.playback'), AMBER], [t('uptime.unknown'), GREY]].map(([label, color]) => (
               <span key={label} className="inline-flex items-center gap-1">
                 <span className="w-[7px] h-[7px] rounded-[2px] inline-block" style={{ background: color }} aria-hidden />
                 {label}
@@ -203,20 +207,20 @@ export function UptimeCard({
         </>
       ) : (
         <p className="px-1 py-3 text-[12px] font-semibold text-slate-400">
-          Building your first 24 hours of history — first samples land within the hour.
+          {t('uptime.collecting')}
         </p>
       )}
 
       {/* right now */}
-      <p className="text-[10px] tracking-[.1em] uppercase text-slate-500 font-medium border-t border-slate-200 pt-2 mb-1">Right now</p>
+      <p className="text-[10px] tracking-[.1em] uppercase text-slate-500 font-medium border-t border-slate-200 pt-2 mb-1">{t('uptime.rightNow')}</p>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
-        {stat('offline', offlineNow, 'Offline', offlineNow ? 'text-rose-600' : 'text-slate-900', `${screensHref}?filter=offline`)}
-        {stat('unconfirmed', notPaintingNow, 'Playback unconfirmed', notPaintingNow ? 'text-amber-700' : 'text-slate-900', `${screensHref}?filter=attention`)}
-        {stat('unknown', unknownNow, 'Unknown', 'text-slate-900', screensHref)}
-        {stat('sleep', asleepNow, 'Scheduled off', 'text-slate-900')}
+        {stat('offline', offlineNow, t('uptime.offline'), offlineNow ? 'text-rose-600' : 'text-slate-900', `${screensHref}?filter=offline`)}
+        {stat('unconfirmed', notPaintingNow, t('uptime.unconfirmed'), notPaintingNow ? 'text-amber-700' : 'text-slate-900', `${screensHref}?filter=attention`)}
+        {stat('unknown', unknownNow, t('uptime.unknown'), 'text-slate-900', screensHref)}
+        {stat('sleep', asleepNow, t('uptime.scheduledOff'), 'text-slate-900')}
       </div>
       <p className="border-t border-slate-200 pt-2 mt-2 text-[10px] text-slate-500">
-        {samples ? `${coveragePct}% telemetry coverage` : 'No telemetry recorded yet'}
+        {samples ? t('uptime.coverage', { pct: coveragePct }) : t('uptime.noTelemetry')}
       </p>
     </div>
   );

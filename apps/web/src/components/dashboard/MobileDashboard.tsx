@@ -53,6 +53,7 @@ import { hasPanicAuthority } from '@/lib/emergency-capability';
 import { firstName as userFirstName } from '@/lib/user-display';
 import { cn } from '@/lib/utils';
 import { useTranslations } from 'next-intl';
+import { useFleetText } from '@/components/dashboard/district/fleetText';
 
 /**
  * The mount point for the phone home screen.
@@ -69,6 +70,7 @@ export function MobileDashboard({ schoolId }: { schoolId: string }) {
   const user = useAppStore((s) => s.user);
   const role = user?.role;
   const tenantCopy = useTenantCopy();
+  const { t } = useFleetText();
   const { data: tenant } = useTenantStatus({ poll: false }); // shell-polled
 
   // Who may READ a fleet. Exactly the three roles on `GET /screens/fleet`'s
@@ -123,12 +125,12 @@ export function MobileDashboard({ schoolId }: { schoolId: string }) {
       .slice(0, 4)
       .map((s) => ({
         key: String(s.id),
-        name: s.playlist?.name || 'Untitled playlist',
-        deviceLine: s.screen?.name || s.screenGroup?.name || 'All screens',
+        name: s.playlist?.name || t('phone.untitledPlaylist'),
+        deviceLine: s.screen?.name || s.screenGroup?.name || t('allScreens'),
         timeStart: s.timeStart || '',
         timeEnd: s.timeEnd || '',
       }));
-  }, [schedules]);
+  }, [schedules, t]);
 
   // Never paint the wrong home and swap — same contract the chrome honors.
   if (!shellLoaded) return null;
@@ -196,9 +198,9 @@ function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   const greeting = (() => {
-    if (!mounted) return 'Hello';
+    if (!mounted) return t('dashboard.greetingHello');
     const h = new Date().getHours();
-    if (h < 5) return 'Working late';
+    if (h < 5) return t('dashboard.greetingLate');
     if (h < 12) return t('dashboard.greetingMorning');
     if (h < 18) return t('dashboard.greetingAfternoon');
     return t('dashboard.greetingEvening');

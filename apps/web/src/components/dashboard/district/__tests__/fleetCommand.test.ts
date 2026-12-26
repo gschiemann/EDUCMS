@@ -2,6 +2,9 @@ import {
   buildFleetCommand, isContentBehind, locationTone, worstLine, worstPath,
   type FleetCommandScreen,
 } from '../fleetCommand';
+import { createTestTranslator } from '../../../../../test-mocks/next-intl';
+
+const t = createTestTranslator('fleetCommand');
 
 /**
  * fleetCommand — Phase 1 derivation matrix. The five assurance truths must
@@ -45,6 +48,7 @@ function build(screens: FleetCommandScreen[], opts: {
   now?: number;
 } = {}) {
   return buildFleetCommand({
+    t,
     screens,
     now: opts.now,
     deployedSha: opts.deployedSha === undefined ? 'aaaaaaaaaaaa' : opts.deployedSha,
@@ -169,6 +173,7 @@ describe('buildFleetCommand — five independent truths', () => {
     // NOT_CONFIGURED (nothing wired), but a location that cannot display
     // anything must not be told it "can't display an emergency alert".
     const fc = buildFleetCommand({
+    t,
       screens: [screen()],
       deployedSha: 'aaaaaaaaaaaa',
       rollupInput: {
@@ -583,7 +588,7 @@ describe('buildFleetCommand — emergency alerts OFF (DISABLED)', () => {
     expect(fc.assurance.emergencyReady).toMatchObject({ n: 1, total: 1, state: 'ok' });
     const east = fc.locations.find((l) => l.tenantId === 't2')!;
     expect(east.emergencyEnabled).toBe(false);
-    expect(worstLine(east)).toBeNull();
+    expect(worstLine(east, t)).toBeNull();
     expect(locationTone(east)).toBe('ok');
     expect(worstPath(east)).toBe('dashboard');
   });

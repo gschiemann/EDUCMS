@@ -2523,7 +2523,9 @@
       "someSlow": "屏幕在线，部分屏幕报到较慢"
     },
     "sitesSub": "{count, plural, =0 {尚无屏幕} other {# 块屏幕}}",
-    "sitesUngrouped": "未分组"
+    "sitesUngrouped": "未分组",
+    "greetingHello": "你好",
+    "greetingLate": "夜深了"
   },
   "screens": {
     "title": "屏幕",
@@ -10570,5 +10572,379 @@
     "connectFeed": "连接数据源",
     "cardCtsGame": "CTS — 读取已绑定的比赛",
     "ctsElementNotConnected": "未读取任何比赛——下方数值为静态。选择一场比赛以显示实时数据。"
+  },
+  "fleetCommand": {
+    "place": {
+      "one": "地点",
+      "many": "地点"
+    },
+    "allScreens": "所有屏幕",
+    "unnamedScreen": "未命名屏幕",
+    "age": {
+      "s": "{n} 秒",
+      "m": "{n} 分钟",
+      "h": "{n} 小时",
+      "d": "{n} 天"
+    },
+    "ageWords": {
+      "second": "{count, plural, other {# 秒}}",
+      "minute": "{count, plural, other {# 分钟}}",
+      "hour": "{count, plural, other {# 小时}}",
+      "day": "{count, plural, other {# 天}}"
+    },
+    "ago": {
+      "s": "{n} 秒前",
+      "m": "{n} 分钟前",
+      "h": "{n} 小时前",
+      "d": "{n} 天前"
+    },
+    "yesterdayAt": "昨天 · {time}",
+    "alertType": {
+      "lockdown": "封锁",
+      "evacuate": "火警 / 疏散",
+      "hold": "原地待命",
+      "secure": "安全戒备",
+      "weather": "恶劣天气",
+      "shelter": "避难",
+      "medical": "医疗急救"
+    },
+    "assurance": {
+      "contentCurrent": "应用为最新",
+      "online": "设备在线",
+      "pushLive": "即时推送",
+      "emergencyReady": "紧急设置就绪",
+      "showingContent": "正在显示内容"
+    },
+    "assuranceHint": {
+      "contentCurrent": "已使用最新应用且没有待处理更新的屏幕。",
+      "online": "当前已连接的屏幕。",
+      "pushLive": "即时接收更改的屏幕。其他屏幕会在约 10 秒内更新。",
+      "emergencyReady": "已配置正确警报内容且屏幕在线的{places}。不检查每台设备是否已缓存最新的警报素材。“已关闭”表示所有地点都关闭了紧急警报——可在“设置 → 紧急”中开启。",
+      "showingContent": "最近报告过画面的屏幕。"
+    },
+    "pill": {
+      "off": "已关闭",
+      "titleOff": "{hint}点击打开紧急设置。",
+      "titleList": "{hint}点击查看列表。",
+      "ariaOff": "{label}：所有地点均已关闭——打开紧急设置",
+      "ariaList": "{label}：{total} 个中有 {n} 个——查看列表",
+      "noAnswer": "“—”表示该项检查尚未返回结果。",
+      "legend": "每张卡片是一项独立检查——打开可查看详情"
+    },
+    "group": {
+      "emergency": "紧急设置缺口",
+      "not-painting": "未确认画面",
+      "offline": "离线",
+      "content-behind": "内容未更新",
+      "push-stale": "推送已断开",
+      "repair-required": "需要验证",
+      "approvals": "等待审核",
+      "setup": "需要设置"
+    },
+    "short": {
+      "emergency": "未配置警报内容",
+      "not-painting": "未确认画面",
+      "offline": "离线",
+      "content-behind": "内容未更新",
+      "push-stale": "推送已断开",
+      "repair-required": "需要验证",
+      "approvals": "等待审核",
+      "setup": "尚未设置屏幕"
+    },
+    "row": {
+      "moreAt": "{name}还有 {count} 个",
+      "industryUnset": "{name}：未设置行业——紧急警报默认开启",
+      "industryUnsetDetail": "请在“设置 → 组织”中设置行业，或在“设置 → 紧急”中关闭警报。",
+      "cantAlert": "{name}无法显示紧急警报",
+      "cantAlertTypes": "以下类型未配置内容：{types}。",
+      "cantAlertNone": "未配置警报内容。",
+      "notPainting": {
+        "headline": "{name} · 未确认画面",
+        "detail": "有响应，但已超过 5 分钟未确认画面。",
+        "also": "同样未确认画面。"
+      },
+      "offline": {
+        "headline": "{name} · 离线",
+        "detail": "未响应签到。",
+        "also": "同样离线。",
+        "lastSeen": "最后在线：{age}前。"
+      },
+      "contentBehind": {
+        "headline": "{name} · 内容未更新",
+        "detail": "更新已发布，但此屏幕尚未确认。",
+        "also": "内容同样未更新。",
+        "published": "内容更新发布于 {age}前。"
+      },
+      "pushStale": {
+        "headline": "{name} · 更新较慢",
+        "detail": "没有即时连接——约每 10 秒更新一次。",
+        "also": "同样更新较慢。"
+      },
+      "repairRequired": {
+        "headline": "{name} · 需要验证",
+        "detail": "需要恢复信任后才能报告画面。",
+        "also": "同样需要验证。"
+      },
+      "approvals": {
+        "headline": "{name} · {count, plural, other {# 个上传内容}}等待审核",
+        "detail": "已提交的内容正在等待批准。"
+      },
+      "setup": {
+        "headline": "{name}尚未设置屏幕",
+        "detail": "添加第一块屏幕即可开始显示内容——警报也需要屏幕。"
+      }
+    },
+    "worst": {
+      "noScreens": "尚未设置屏幕",
+      "industryUnset": "未设置行业——警报按学校标准评估",
+      "cantAlert": "无法显示紧急警报",
+      "noPicture": "{count} 块未确认画面",
+      "offline": "{count} 块离线",
+      "behind": "{count} 块内容未更新"
+    },
+    "status": {
+      "ok": "正常",
+      "warn": "需要查看",
+      "bad": "需要处理"
+    },
+    "overview": "概览",
+    "fleetFallback": "屏幕",
+    "screensCount": "{count, plural, other {# 块屏幕}}",
+    "placesCount": "{count} 个{places}",
+    "filterPlaces": "筛选{places}",
+    "filterPlacesByName": "按名称筛选{places}",
+    "allPlaces": "所有{places}",
+    "pushContent": "推送内容",
+    "pushContentHint": "选择要显示的内容，并发布到你选定的地点。",
+    "sending": "正在发送",
+    "sent": "已发送 ✓",
+    "resync": "重新同步",
+    "reconnect": "重新连接",
+    "resyncHint": "向此屏幕发送重新加载命令，以获取已发布的内容。",
+    "reconnectHint": "向此屏幕发送重新加载命令——重新加载会恢复其实时连接。",
+    "trendOk": "所有屏幕均有响应",
+    "trendBad": "部分屏幕无响应",
+    "lastAnswered": "最后响应于 {ago}",
+    "notAnswering": "未响应签到",
+    "updateSentAgo": "更新已于 {ago}发送 · 尚未确认",
+    "push": {
+      "aria": "内容推送",
+      "progress": "{count, plural, other {# 块屏幕}}中已有 {done} 块确认",
+      "settled": "已全部确认 · {count, plural, other {# 块屏幕}}"
+    },
+    "viewScreens": "查看屏幕",
+    "needsAttention": "需要处理",
+    "allHealthyOne": "所有屏幕均正常——目前无需你处理。",
+    "allHealthy": "全部 {count} 个{places}均正常——目前无需你处理。",
+    "waiting": {
+      "both": "目前没有紧急事项——仍在等待紧急检查和审核队列。",
+      "readiness": "目前没有紧急事项——仍在等待紧急检查。",
+      "approvals": "目前没有紧急事项——仍在等待审核队列。",
+      "none": "目前没有紧急事项。"
+    },
+    "open": "打开",
+    "openScreenHint": "在“屏幕”中打开 {name}。",
+    "thisScreen": "此屏幕",
+    "goToHint": "前往{name}查看。",
+    "viewAllScreens": "查看所有屏幕",
+    "showFewer": "收起",
+    "viewAllIncidents": "{count, plural, other {查看全部 # 个事件}}",
+    "viewAllItems": "查看全部 {count} 项",
+    "schedule": {
+      "title": "今日排期",
+      "totals": "{playing} 个正在播放 · 共 {total} 个",
+      "manage": "管理",
+      "none": "今日暂无排期。",
+      "create": "创建排期",
+      "allDay": "全天",
+      "live": "播放中",
+      "openEditor": "在播放列表编辑器中打开“{name}”"
+    },
+    "more": "另外 {count} 个",
+    "onMap": "{count} 个{places}中有 {shown} 个在地图上",
+    "view": {
+      "aria": "地点视图",
+      "list": "列表",
+      "map": "地图"
+    },
+    "totals": {
+      "aria": "总计",
+      "attention": "需要处理",
+      "placesHint": "查看{places}列表",
+      "screensHint": "打开“屏幕”页面",
+      "behindHint": "查看未更新的屏幕",
+      "attentionHint": "查看需要处理的屏幕"
+    },
+    "screens": "屏幕",
+    "noAddresses": "地图上还没有地址。",
+    "noAddressesHint": "为{place}、屏幕分组或屏幕添加地址后，该{place}就会在这里显示自己的标记，包含徽标和屏幕状态。",
+    "noPlacesMatch": "没有符合此筛选条件的{places}。",
+    "noPlaceMatches": "没有符合此筛选条件的{place}。",
+    "exceptionInbox": "异常收件箱",
+    "openScreen": "打开屏幕",
+    "openPlace": "打开{place}",
+    "details": "{name}的详情",
+    "detailsFor": "{name}的详情",
+    "selectedLocation": "所选地点",
+    "close": "关闭",
+    "lastContentChange": "上次内容更改",
+    "col": {
+      "push": "推送",
+      "location": "地点",
+      "content": "内容",
+      "trend": "趋势",
+      "cache": "缓存",
+      "emergency": "紧急",
+      "lastChange": "上次更改",
+      "actions": "操作"
+    },
+    "live": "实时",
+    "slowUpdates": "更新较慢",
+    "emergencyCache": "紧急内容缓存",
+    "cachedOf": "{total} 块屏幕中的 {n} 块",
+    "ready": "就绪",
+    "gaps": "有缺口",
+    "notSetUp": "未设置",
+    "viewAllCount": "查看全部（{count}）",
+    "tileOpen": "{name}——打开此屏幕",
+    "unmapped": {
+      "aria": "尚未显示在地图上的地点",
+      "title": "尚未显示在地图上",
+      "notLocated": "尚未定位到地址。",
+      "add": "添加地址 →",
+      "review": "检查地址 →"
+    },
+    "table": {
+      "aria": "地点健康状况"
+    },
+    "cacheHint": "已在本地存储紧急内容的屏幕——即使网络中断也能显示警报。",
+    "cacheTitle": "{total} 块屏幕中的 {n} 块——{hint}",
+    "cache": {
+      "good": "良好 {pct}%",
+      "fair": "一般 {pct}%",
+      "low": "较低 {pct}%"
+    },
+    "hq": "总部",
+    "onlineOf": "{n}/{total} 在线",
+    "noScreensYet": "暂无屏幕",
+    "behindCount": "{count} 块未更新",
+    "upToDate": "已是最新",
+    "degraded": "较慢",
+    "degradedHint": "{count, plural, other {# 块屏幕}}约每 10 秒检查一次更新",
+    "moreActionsFor": "{name}的更多操作",
+    "actionsFor": "{name}的操作",
+    "showing": "共 {total} 个{places}，显示 {shown} 个",
+    "viewAllPlaces": "查看所有{places}",
+    "activity": {
+      "title": "最近活动",
+      "empty": "你的各个{places}的更改会显示在这里。",
+      "viewAll": "查看全部活动"
+    },
+    "uptime": {
+      "title": "在线率",
+      "last24": "· 过去 24 小时",
+      "building": "· 正在积累历史数据——目前 {span}",
+      "scheduled": "排期时段内保持连接",
+      "clock": "全天候保持连接",
+      "devices": "{count, plural, other {# 台设备}}",
+      "noDevices": "暂无设备",
+      "sleepExcluded": " · 不含计划休眠（{count} 台有计划）",
+      "noSleep": " · 未设置休眠计划",
+      "needing": "需要处理的设备",
+      "tap": "点按某个时间查看",
+      "chartAria": "过去 24 小时需要处理的设备，{samples} 个样本；纵轴为 0 到 {max} 台设备。斜线区域表示没有观测数据。",
+      "today": "今天",
+      "yesterday": "昨天",
+      "now": "现在",
+      "inspect": "查看某个 15 分钟时段",
+      "noObservation": "无观测数据 · 不计为正常",
+      "off": "按计划关闭 · 无中断",
+      "none": "没有需要处理的设备",
+      "nOffline": "{count} 台离线",
+      "nUnconfirmed": "{count} 台播放未确认",
+      "nUnknown": "{count} 台未知",
+      "view": "查看 {count} 台",
+      "offline": "离线",
+      "playback": "播放",
+      "unknown": "未知",
+      "unconfirmed": "播放未确认",
+      "scheduledOff": "按计划关闭",
+      "collecting": "正在积累最初 24 小时的历史数据——首批数据将在一小时内到达。",
+      "rightNow": "此刻",
+      "statHint": "{label}——打开屏幕列表",
+      "coverage": "数据覆盖率 {pct}%",
+      "noTelemetry": "尚无记录数据"
+    },
+    "proof": {
+      "published": "已发布",
+      "delivered": "已送达",
+      "showing": "正在显示",
+      "verified": "已核实",
+      "hardware": "可选的硬件证据",
+      "progress": "送达进度",
+      "pushAgainHint": "再次向这块屏幕发送重新加载命令。",
+      "pushAgain": "再次推送",
+      "waiting": "等待中…",
+      "confirmed": "更新已确认",
+      "loading": "正在加载最近活动",
+      "noActivity": "没有最近活动记录。",
+      "unassigned": "未分配",
+      "aria": "{label}的屏幕",
+      "eyebrow": "正在推送到所有屏幕",
+      "confirmedOf": "{total} 块中已确认 {done} 块",
+      "pushedAgo": "{ago}推送",
+      "noneWaiting": "没有屏幕仍在等待此次推送。",
+      "stillWaiting": "仍在等待",
+      "across": "{places} 个{noun}中的{count, plural, other {# 块屏幕}}",
+      "superseded": "已确认或已被取代（{count}）",
+      "supersededBody": "这些屏幕不再等待此更新。"
+    },
+    "event": {
+      "refresh-requested": "已向此屏幕发送更新",
+      "auto-refresh-requested": "VenueOS 要求此屏幕重新加载",
+      "refresh-acked": "屏幕已确认更新",
+      "repair-required": "屏幕需要验证",
+      "credential-restored": "屏幕信任已恢复",
+      "app-relaunch": "播放器应用已重启",
+      "page-reload": "播放器已重新加载页面",
+      "update-applied": "屏幕已加载最新的播放器页面",
+      "ota-download": "正在下载播放器更新",
+      "ota-install": "正在安装播放器更新",
+      "ota-installed": "播放器更新已安装",
+      "ota-failed": "播放器更新失败",
+      "emergency-start": "此屏幕上的紧急警报已开始",
+      "emergency-clear": "紧急警报已解除",
+      "engine-start": "视频开始播放",
+      "engine-stop": "视频停止播放",
+      "engine-swap": "已切换视频播放器以获得更流畅的播放",
+      "rendition-swap": "已切换到较小的视频版本",
+      "display-schedule": "开关机计划开启或关闭了屏幕",
+      "unknown": "此屏幕发生了变化"
+    },
+    "phone": {
+      "hiName": "你好，{name}",
+      "hi": "你好",
+      "yourFleet": "你的屏幕",
+      "locationsAria": "需要处理的地点",
+      "locations": "地点",
+      "nothingWrong": "{count, plural, other {# 个地点}}正常",
+      "quickActions": "快捷操作",
+      "gameDay": "比赛日",
+      "upload": "上传素材",
+      "newPlaylist": "新建播放列表",
+      "mySubmissions": "我的提交",
+      "pairScreen": "配对屏幕",
+      "scheduledToday": "今日排期",
+      "allPassed": "所有检查均已通过",
+      "nothing": "没有需要处理的事项",
+      "noneReporting": "尚无屏幕报告状态。",
+      "onlineOf": "{total} 块屏幕中 {n} 块在线",
+      "things": "{count, plural, other {# 项需要处理}}",
+      "reviewSubmissions": "审核提交内容",
+      "reviewScreens": "查看屏幕",
+      "notReported": "未报告",
+      "devicesOnline": "{n}/{total} 台设备在线",
+      "untitledPlaylist": "未命名播放列表"
+    }
   }
 }

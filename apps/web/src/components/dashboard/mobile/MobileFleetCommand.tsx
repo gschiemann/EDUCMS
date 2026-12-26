@@ -7,12 +7,12 @@ import {
   ShieldCheck, MonitorCheck, UploadCloud, ListMusic, PlusCircle, Trophy,
   CalendarClock, Activity,
 } from 'lucide-react';
-import { VERTICAL_LABELS, normalizeVertical } from '@cms/api-types';
 import {
-  buildFleetCommand, INBOX_GROUP_TONE, ASSURANCE_LABEL,
+  buildFleetCommand, INBOX_GROUP_TONE, assuranceLabel,
   worstLine, locationTone, worstPath,
   type ExceptionRow, type LocationRow, type AssurancePill,
 } from '@/components/dashboard/district/fleetCommand';
+import { useFleetText } from '@/components/dashboard/district/fleetText';
 import { cn } from '@/lib/utils';
 import { useDeployedBundle } from '@/hooks/use-deployed-bundle';
 
@@ -73,6 +73,7 @@ export interface MobileFleetCommandProps {
 
 export function MobileFleetCommand(props: MobileFleetCommandProps) {
   const { fleet, schoolId, firstName, orgName, schedule, activity, can } = props;
+  const { t, placeNouns } = useFleetText();
 
   // The SAME deployed identity the desktop uses, through the same hook
   // (2026-09-21). This component carried its own copy of the build-info fetch
@@ -92,6 +93,7 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
         deployedSha,
         deployedBundleId,
         history: deployed.history,
+        t,
         rollupInput: {
           locations: fleet.locations,
           rootId: fleet.root?.id ?? null,
@@ -100,11 +102,10 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
           approvals: props.approvals as never,
         },
       }),
-    [fleet, deployedSha, deployedBundleId, deployed.history, props.readiness, props.approvals],
+    [fleet, deployedSha, deployedBundleId, deployed.history, props.readiness, props.approvals, t],
   );
 
-  const vertical = normalizeVertical(fleet.root?.vertical ?? null);
-  const nounMany = VERTICAL_LABELS[vertical].plural.toLowerCase();
+  const nounMany = placeNouns(fleet.root?.vertical).many;
 
   const exceptions = fc.inboxAll;
   const top = exceptions[0] ?? null;
@@ -124,11 +125,11 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
           and the brand-coloured primary action below. */}
       <div className="flex items-baseline gap-1.5 px-0.5">
         <span className="text-[15px] font-black text-slate-900 truncate">
-          {firstName ? `Hi, ${firstName}` : 'Hi'}
+          {firstName ? t('phone.hiName', { name: firstName }) : t('phone.hi')}
         </span>
         <span className="text-slate-300" aria-hidden>·</span>
         <span className="text-[13px] font-semibold text-slate-500 truncate">
-          {orgName || 'Your fleet'}
+          {orgName || t('phone.yourFleet')}
         </span>
       </div>
 
@@ -145,18 +146,18 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
           not reduce it to unlabeled numbers." A 2×2 grid keeps every label on
           screen at 360px, which a horizontal scroller would not.
 
-          The labels come from ASSURANCE_LABEL, the same record the desktop
+          The labels come from assuranceLabel, the same source the desktop
           tiles read — §5.3 keeps these four evidence families apart, and the
           only way a phone and a laptop can be guaranteed to name them
           identically is to not let either one type the words. Push live is
           the one desktop tile dropped here: four fit at 360px, five do not,
           and it is the signal an operator acts on least. */}
       <div className="grid grid-cols-2 gap-2" data-testid="assurance-row">
-        <Assurance label={ASSURANCE_LABEL.online} pill={fc.assurance.online} Icon={Wifi} />
-        <Assurance label={ASSURANCE_LABEL.showingContent} pill={fc.assurance.showingContent} Icon={MonitorCheck} />
-        <Assurance label={ASSURANCE_LABEL.contentCurrent} pill={fc.assurance.contentCurrent} Icon={CheckCircle2} />
+        <Assurance label={assuranceLabel('online', t)} pill={fc.assurance.online} Icon={Wifi} />
+        <Assurance label={assuranceLabel('showingContent', t)} pill={fc.assurance.showingContent} Icon={MonitorCheck} />
+        <Assurance label={assuranceLabel('contentCurrent', t)} pill={fc.assurance.contentCurrent} Icon={CheckCircle2} />
         <Assurance
-          label={ASSURANCE_LABEL.emergencyReady}
+          label={assuranceLabel('emergencyReady', t)}
           pill={fc.assurance.emergencyReady}
           Icon={ShieldCheck}
           unit={nounMany}
@@ -166,39 +167,39 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
       {/* 5 — GROUPED LOCATION EXCEPTIONS, worst first. Healthy locations
           collapse into one line (§M04). */}
       {troubled.length > 0 && (
-        <section aria-label="Locations that need attention" className="space-y-2">
-          <SectionTitle>Locations</SectionTitle>
+        <section aria-label={t('phone.locationsAria')} className="space-y-2">
+          <SectionTitle>{t('phone.locations')}</SectionTitle>
           {troubled.map((loc) => (
             <LocationCard key={loc.tenantId} row={loc} exceptions={exceptions} />
           ))}
           {healthyLocations.length > 0 && (
             <p className="px-1 text-[12px] font-semibold text-slate-500" data-testid="healthy-collapsed">
-              {healthyLocations.length} {healthyLocations.length === 1 ? 'location' : 'locations'} healthy
+              {t('phone.nothingWrong', { count: healthyLocations.length })}
             </p>
           )}
         </section>
       )}
 
       {/* 6 — QUICK ACTIONS. At most four, capability-filtered (§M04, §5.6). */}
-      <section aria-label="Quick actions">
-        <SectionTitle>Quick actions</SectionTitle>
+      <section aria-label={t('phone.quickActions')}>
+        <SectionTitle>{t('phone.quickActions')}</SectionTitle>
         <div className="mt-2 grid grid-cols-2 gap-2">
           {props.isSportsVertical && (
-            <QuickAction href={`/${schoolId}/sports`} Icon={Trophy} label="Game day" />
+            <QuickAction href={`/${schoolId}/sports`} Icon={Trophy} label={t('phone.gameDay')} />
           )}
           {can.upload && (
-            <QuickAction href={`/${schoolId}/assets`} Icon={UploadCloud} label="Upload media" />
+            <QuickAction href={`/${schoolId}/assets`} Icon={UploadCloud} label={t('phone.upload')} />
           )}
           {can.createPlaylist && (
-            <QuickAction href={`/${schoolId}/playlists`} Icon={ListMusic} label="New playlist" />
+            <QuickAction href={`/${schoolId}/playlists`} Icon={ListMusic} label={t('phone.newPlaylist')} />
           )}
           {can.submitOnly && (
-            <QuickAction href={`/${schoolId}/reviews?tab=mine`} Icon={ListMusic} label="My submissions" />
+            <QuickAction href={`/${schoolId}/reviews?tab=mine`} Icon={ListMusic} label={t('phone.mySubmissions')} />
           )}
           {can.pairScreen && (
-            <QuickAction href={`/${schoolId}/screens`} Icon={PlusCircle} label="Pair screen" />
+            <QuickAction href={`/${schoolId}/screens`} Icon={PlusCircle} label={t('phone.pairScreen')} />
           )}
-          <QuickAction href={`/${schoolId}/screens`} Icon={MonitorPlay} label="Screens" />
+          <QuickAction href={`/${schoolId}/screens`} Icon={MonitorPlay} label={t('screens')} />
         </div>
       </section>
 
@@ -207,8 +208,8 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
           (§11.2 keeps those separate; §11.5 forbids calling a schedule
           "Live"). The assurance row above is where render evidence lives. */}
       {schedule && schedule.length > 0 && (
-        <section aria-label="Scheduled today" data-testid="schedule-section">
-          <SectionTitle>Scheduled today</SectionTitle>
+        <section aria-label={t('phone.scheduledToday')} data-testid="schedule-section">
+          <SectionTitle>{t('phone.scheduledToday')}</SectionTitle>
           <div className="mt-2 rounded-2xl bg-white border border-slate-200 overflow-hidden divide-y divide-slate-100">
             {schedule.slice(0, 4).map((s) => (
               <div key={s.key} className="px-4 py-3 flex items-center gap-3">
@@ -216,7 +217,7 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-bold text-slate-900 truncate">{s.name}</p>
                   <p className="text-[11px] text-slate-500 truncate">
-                    {s.timeStart && s.timeEnd ? `${s.timeStart}–${s.timeEnd}` : 'All day'} · {s.deviceLine}
+                    {s.timeStart && s.timeEnd ? `${s.timeStart}–${s.timeEnd}` : t('schedule.allDay')} · {s.deviceLine}
                   </p>
                 </div>
               </div>
@@ -227,8 +228,8 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
 
       {/* 8 — RECENT ACTIVITY. */}
       {activity && activity.length > 0 && (
-        <section aria-label="Recent activity" data-testid="activity-section">
-          <SectionTitle>Recent activity</SectionTitle>
+        <section aria-label={t('activity.title')} data-testid="activity-section">
+          <SectionTitle>{t('activity.title')}</SectionTitle>
           <div className="mt-2 rounded-2xl bg-white border border-slate-200 overflow-hidden divide-y divide-slate-100">
             {activity.slice(0, 5).map((a, i) => (
               <div key={`${a.at}-${i}`} className="px-4 py-2.5 flex items-start gap-3">
@@ -278,6 +279,7 @@ function NeedsAttention({
   allClear: boolean;
   schoolId: string;
 }) {
+  const { t } = useFleetText();
   if (total === 0) {
     return (
       <div
@@ -294,7 +296,7 @@ function NeedsAttention({
           </span>
           <div className="min-w-0">
             <p className="text-[15px] font-black text-slate-900">
-              {allClear ? 'All checks passed' : 'Nothing needs attention'}
+              {allClear ? t('phone.allPassed') : t('phone.nothing')}
             </p>
             <p className="mt-0.5 text-[12.5px] leading-snug text-slate-600">
               {assurance.online.state === 'unknown'
@@ -302,8 +304,8 @@ function NeedsAttention({
                 // never as zero. Picture evidence lives in the tiles below;
                 // this card names only what needs a person (2026-10-05:
                 // the old hedge line read as a contradiction).
-                ? 'No screens reporting yet.'
-                : `${assurance.online.n} of ${assurance.online.total} screens online`}
+                ? t('phone.noneReporting')
+                : t('phone.onlineOf', { n: assurance.online.n, total: assurance.online.total })}
             </p>
           </div>
         </div>
@@ -331,7 +333,7 @@ function NeedsAttention({
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-black text-slate-900">
-            {total === 1 ? '1 thing needs attention' : `${total} things need attention`}
+            {t('phone.things', { count: total })}
           </p>
           <p className="mt-0.5 text-[12.5px] leading-snug text-slate-700">
             {top!.headline}
@@ -352,7 +354,7 @@ function NeedsAttention({
         href={`/${schoolId}/${top!.path}`}
         className="mt-3 flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl bg-indigo-600 text-white text-[13px] font-bold active:bg-indigo-700"
       >
-        {top!.kind === 'approvals' ? 'Review submissions' : 'Review screens'}
+        {top!.kind === 'approvals' ? t('phone.reviewSubmissions') : t('phone.reviewScreens')}
         <ChevronRight className="w-4 h-4" aria-hidden />
       </Link>
     </div>
@@ -372,6 +374,7 @@ function Assurance({
   Icon: typeof Wifi;
   unit?: string;
 }) {
+  const { t } = useFleetText();
   const tone =
     pill.state === 'ok' ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
     : pill.state === 'warn' ? 'text-amber-800 bg-amber-50 border-amber-200'
@@ -385,9 +388,9 @@ function Assurance({
       </div>
       <p className="mt-1 text-[17px] font-black leading-none tabular-nums">
         {pill.state === 'unknown' ? (
-          <span className="text-[13px] font-bold">Not reported</span>
+          <span className="text-[13px] font-bold">{t('phone.notReported')}</span>
         ) : pill.state === 'off' ? (
-          <span className="text-[13px] font-bold">Off</span>
+          <span className="text-[13px] font-bold">{t('pill.off')}</span>
         ) : (
           <>
             {pill.n}
@@ -411,11 +414,12 @@ function Assurance({
  * function the laptop reads.
  */
 function LocationCard({ row, exceptions }: { row: LocationRow; exceptions: ExceptionRow[] }) {
+  const { t } = useFleetText();
   // The location's own worst row — already ranked, so no re-sorting here. It
   // carries the evidence timestamp; the shared worst-line carries the words.
   const mine = exceptions.find((e) => e.tenantId === row.tenantId);
   const tone = locationTone(row);
-  const worst = worstLine(row);
+  const worst = worstLine(row, t);
   return (
     <Link
       href={`/${row.slug}/${worstPath(row)}`}
@@ -433,7 +437,7 @@ function LocationCard({ row, exceptions }: { row: LocationRow; exceptions: Excep
       <div className="min-w-0 flex-1 py-2.5">
         <p className="text-[13.5px] font-bold text-slate-900 truncate">{row.name}</p>
         <p className="text-[11.5px] text-slate-600 truncate">
-          {worst ? worst.text : `${row.screensOnline}/${row.screensTotal} devices online`}
+          {worst ? worst.text : t('phone.devicesOnline', { n: row.screensOnline, total: row.screensTotal })}
         </p>
       </div>
       {mine?.age && <span className="shrink-0 text-[11px] font-bold text-slate-400">{mine.age}</span>}

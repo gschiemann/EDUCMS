@@ -33,6 +33,7 @@ import { deriveContentDownload, readBackupPlaylist } from '@/components/screens/
 import { useRefreshWeb, useScreenEvents, type DeploymentRow } from '@/hooks/use-api';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { eventCopy } from './screenEventCopy';
+import { timeAgo, useFleetText } from './fleetText';
 
 /** The fleet-row subset the drawer renders (the caller maps fleet.screens). */
 export interface ProofDrawerScreen {
@@ -62,25 +63,6 @@ export interface ProofDrawerScreen {
   locationName: string;
 }
 
-/**
- * Compact "time ago" — same wording as the Screens list so one product speaks
- * one language. Exported because the convergence card dates the same records.
- */
-export function timeAgo(ts: string | number | Date): string {
-  const then = typeof ts === 'string' || typeof ts === 'number' ? new Date(ts) : ts;
-  const ms = then.getTime();
-  if (!Number.isFinite(ms)) return '';
-  const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (sec < 45) return `${sec}s ago`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.floor(hr / 24);
-  if (day < 7) return `${day}d ago`;
-  return then.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
 // Event wording lives in ./screenEventCopy so this drawer and the Atlas's
 // device drawer name the same event the same way.
 
@@ -108,8 +90,9 @@ function stepState(n: number, total: number): StepState {
 }
 
 function StepNode({
-  state, label, value, first, last, dashed,
+  id, state, label, value, first, last, dashed,
 }: {
+  id: string;
   state: StepState | 'unavailable';
   label: string;
   value: string;
@@ -123,7 +106,7 @@ function StepNode({
   const spacer = <span className="flex-1" aria-hidden />;
 
   return (
-    <li className="flex-1 min-w-0 flex flex-col items-center" data-testid={`step-${label.toLowerCase()}`} data-state={state}>
+    <li className="flex-1 min-w-0 flex flex-col items-center" data-testid={`step-${id}`} data-state={state}>
       <div className="w-full flex items-center">
         {first ? spacer : dashed ? broken : solid}
         <span
@@ -159,14 +142,15 @@ function StepNode({
 }
 
 function DeliveryPipeline({ deployment }: { deployment: DeploymentRow }) {
+  const { t, dateLocale } = useFleetText();
   const { converged, painting } = deployment.convergence;
   const total = deployment.targetCount;
   return (
-    <ol className="mt-3 flex items-start" aria-label="Delivery progress">
-      <StepNode first state="complete" label="Published" value={timeAgo(deployment.createdAt)} />
-      <StepNode state={stepState(converged, total)} label="Delivered" value={`${converged}/${total}`} />
-      <StepNode state={stepState(painting, total)} label="Showing" value={`${painting}/${total}`} />
-      <StepNode last dashed state="unavailable" label="Verified" value="optional hardware evidence" />
+    <ol className="mt-3 flex items-start" aria-label={t('proof.progress')}>
+      <StepNode first id="published" state="complete" label={t('proof.published')} value={timeAgo(deployment.createdAt, t, dateLocale)} />
+      <StepNode id="delivered" state={stepState(converged, total)} label={t('proof.delivered')} value={`${converged}/${total}`} />
+      <StepNode id="showing" state={stepState(painting, total)} label={t('proof.showing')} value={`${painting}/${total}`} />
+      <StepNode last dashed id="verified" state="unavailable" label={t('proof.verified')} value={t('proof.hardware')} />
     </ol>
   );
 }
@@ -184,8 +168,8 @@ function msOf(v: string | null | undefined): number | null {
 }
 
 /** Full human datetime for the chip's tooltip (the Screens page's wording). */
-function fullDateTime(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, {
+function fullDateTime(ms: number, dateLocale?: string): string {
+  return new Date(ms).toLocaleString(dateLocale, {
     month: 'short', day: 'numeric', year: 'numeric',
     hour: 'numeric', minute: '2-digit', second: '2-digit',
   });
@@ -213,6 +197,7 @@ const SENT_CONFIRM_MS = 3000;
  * fleet-wide one, so it reaches a screen whose live channel is dead.
  */
 function PushAgainButton({ screenId }: { screenId: string }) {
+  const { t } = useFleetText();
   const refreshWeb = useRefreshWeb();
   const [sent, setSent] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -232,7 +217,7 @@ function PushAgainButton({ screenId }: { screenId: string }) {
       // Held through the confirmation window too: a control reading "Sent ✓"
       // that fires another push on click is a trap.
       disabled={refreshWeb.isPending || sent}
-      title="Send this one screen the reload command again."
+      title={t('proof.pushAgainHint')}
       className={`shrink-0 text-[10.5px] font-bold px-2.5 py-1 rounded-lg border ${
         sent
           ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
@@ -240,13 +225,14 @@ function PushAgainButton({ screenId }: { screenId: string }) {
       }`}
     >
       {refreshWeb.isPending
-        ? <Loader2 className="w-3 h-3 animate-spin" aria-label="Sending" />
-        : sent ? 'Sent ✓' : 'Push again'}
+        ? <Loader2 className="w-3 h-3 animate-spin" aria-label={t('sending')} />
+        : sent ? t('sent') : t('proof.pushAgain')}
     </button>
   );
 }
 
 function ScreenRow({ screen, valueMs, now }: { screen: ProofDrawerScreen; valueMs: number; now: number }) {
+  const { t, dateLocale } = useFleetText();
   const [open, setOpen] = useState(false);
   // Dormant until the operator asks — a collapsed row costs no request, and
   // there is no polling on this surface at all.
@@ -286,8 +272,8 @@ function ScreenRow({ screen, valueMs, now }: { screen: ProofDrawerScreen; valueM
               lastRenderedAtMs={renderedAtMs}
               lastRenderedHash={screen.lastRenderedHash ?? null}
               authState={screen.authState ?? null}
-              verifiedAgo={renderedAtMs !== null ? timeAgo(renderedAtMs) : null}
-              verifiedFull={renderedAtMs !== null ? fullDateTime(renderedAtMs) : null}
+              verifiedAgo={renderedAtMs !== null ? timeAgo(renderedAtMs, t, dateLocale) : null}
+              verifiedFull={renderedAtMs !== null ? fullDateTime(renderedAtMs, dateLocale) : null}
               download={download}
               backupPlaylist={readBackupPlaylist(screen.playlistFallback, screen.lastRenderedHash)}
             />
@@ -296,7 +282,7 @@ function ScreenRow({ screen, valueMs, now }: { screen: ProofDrawerScreen; valueM
                 waiting ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-600'
               }`}
             >
-              {waiting ? 'Waiting…' : 'Update confirmed'}
+              {waiting ? t('proof.waiting') : t('proof.confirmed')}
             </span>
           </span>
         </span>
@@ -307,21 +293,21 @@ function ScreenRow({ screen, valueMs, now }: { screen: ProofDrawerScreen; valueM
       {open && (
         <div className="px-4 pb-3 pl-9">
           <h4 className="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1.5">
-            Recent activity
+            {t('activity.title')}
           </h4>
           {events.isLoading ? (
-            <Loader2 className="w-4 h-4 text-slate-300 animate-spin" aria-label="Loading recent activity" />
+            <Loader2 className="w-4 h-4 text-slate-300 animate-spin" aria-label={t('proof.loading')} />
           ) : events.data?.events?.length ? (
             <ul className="space-y-1">
               {events.data.events.map((ev) => (
                 <li key={ev.id} className="flex items-baseline gap-2 text-[11.5px]">
-                  <span className="font-semibold text-slate-700">{eventCopy(ev.kind)}</span>
-                  <span className="text-slate-400 shrink-0">{timeAgo(ev.createdAt)}</span>
+                  <span className="font-semibold text-slate-700">{eventCopy(ev.kind, t)}</span>
+                  <span className="text-slate-400 shrink-0">{timeAgo(ev.createdAt, t, dateLocale)}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-[11.5px] font-semibold text-slate-400">No recent activity recorded.</p>
+            <p className="text-[11.5px] font-semibold text-slate-400">{t('proof.noActivity')}</p>
           )}
         </div>
       )}
@@ -345,6 +331,7 @@ export function ProofDrawer({
   /** The clock the rows are graded against (tests inject it). */
   now?: number;
 }) {
+  const { t, dateLocale } = useFleetText();
   const now = nowProp ?? readClock();
   useOverlayLock(); // mounts only while open — hides the mobile tab bar
   const panelRef = useRef<HTMLDivElement>(null);
@@ -364,7 +351,7 @@ export function ProofDrawer({
   // building, not an id list.
   const groups = new Map<string, ProofDrawerScreen[]>();
   for (const s of screens) {
-    const key = s.locationName || 'Unassigned';
+    const key = s.locationName || t('proof.unassigned');
     const bucket = groups.get(key);
     if (bucket) bucket.push(s);
     else groups.set(key, [s]);
@@ -377,7 +364,7 @@ export function ProofDrawer({
   const noun = groups.size === 1 ? locationNoun.one : locationNoun.many;
 
   return (
-    <div className="fixed top-0 right-0 bottom-0 left-0 z-[9999]" role="dialog" aria-modal="true" aria-label={`Screens for ${deployment.label}`}>
+    <div className="fixed top-0 right-0 bottom-0 left-0 z-[9999]" role="dialog" aria-modal="true" aria-label={t('proof.aria', { label: deployment.label })}>
       <div className="absolute top-0 right-0 bottom-0 left-0 bg-slate-900/40" onClick={onClose} aria-hidden />
       <div
         ref={panelRef}
@@ -394,22 +381,22 @@ export function ProofDrawer({
                 className="text-[11px] font-black uppercase tracking-wider"
                 style={{ color: 'var(--brand-primary, #4f46e5)' }}
               >
-                Now pushing across the fleet
+                {t('proof.eyebrow')}
               </p>
               <h2 className="mt-1 text-[19px] leading-tight font-black text-slate-900 truncate" title={deployment.label}>
                 {deployment.label}
               </h2>
               <p className="mt-1.5 text-[13px] font-bold text-slate-600">
-                {deployment.convergence.converged} of {deployment.targetCount} confirmed
+                {t('proof.confirmedOf', { done: deployment.convergence.converged, total: deployment.targetCount })}
                 <span className="text-slate-300"> · </span>
-                <span className="font-semibold text-slate-400">pushed {timeAgo(deployment.createdAt)}</span>
+                <span className="font-semibold text-slate-400">{t('proof.pushedAgo', { ago: timeAgo(deployment.createdAt, t, dateLocale) })}</span>
               </p>
             </div>
             <button
               ref={closeRef}
               type="button"
               onClick={onClose}
-              aria-label="Close"
+              aria-label={t('close')}
               className="w-9 h-9 -mt-1 -mr-1 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus:ring-2 focus:ring-indigo-300 outline-none shrink-0"
             >
               <X className="w-4 h-4" aria-hidden />
@@ -422,14 +409,14 @@ export function ProofDrawer({
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {screens.length === 0 ? (
             <p className="text-[13px] font-semibold text-slate-500">
-              No screen is still waiting on this push.
+              {t('proof.noneWaiting')}
             </p>
           ) : (
             <>
               <p className="text-[13px] font-black text-slate-800 mb-2.5">
-                Still waiting
+                {t('proof.stillWaiting')}
                 <span className="ml-2 font-semibold text-slate-400">
-                  {screens.length} screen{screens.length === 1 ? '' : 's'} across {groups.size} {noun}
+                  {t('proof.across', { count: screens.length, places: groups.size, noun })}
                 </span>
               </p>
               {Array.from(groups.entries()).map(([location, rows]) => (
@@ -450,10 +437,10 @@ export function ProofDrawer({
           {unnamed > 0 && (
             <div className="rounded-2xl border border-slate-200 bg-slate-50/60 px-4 py-3.5">
               <h3 className="text-[12.5px] font-black text-slate-800">
-                Confirmed or superseded ({unnamed})
+                {t('proof.superseded', { count: unnamed })}
               </h3>
               <p className="text-[12px] font-medium text-slate-500 mt-1.5 leading-relaxed">
-                These screens are no longer waiting on this update.
+                {t('proof.supersededBody')}
               </p>
             </div>
           )}

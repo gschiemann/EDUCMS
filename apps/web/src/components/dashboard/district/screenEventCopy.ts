@@ -10,30 +10,35 @@
  */
 
 import type { ScreenEventKind } from '@/hooks/use-api';
+import type { FleetT } from './fleetCommand';
 
-export const EVENT_COPY: Record<ScreenEventKind, string> = {
-  'refresh-requested': 'Update sent to this screen',
-  'auto-refresh-requested': 'VenueOS asked this screen to reload itself',
-  'refresh-acked': 'Screen confirmed the update',
-  'repair-required': 'Screen needs verifying',
-  'credential-restored': 'Screen’s trust restored',
-  'app-relaunch': 'The player app restarted',
-  'page-reload': 'The player reloaded its page',
-  'update-applied': 'Screen loaded the latest player page',
-  'ota-download': 'Player update downloading',
-  'ota-install': 'Player update installing',
-  'ota-installed': 'Player update installed',
-  'ota-failed': 'Player update failed',
-  'emergency-start': 'Emergency alert started on this screen',
-  'emergency-clear': 'Emergency alert cleared',
-  'engine-start': 'Video started playing',
-  'engine-stop': 'Video stopped playing',
-  'engine-swap': 'Video player switched for smoother playback',
-  'rendition-swap': 'Switched to a lighter copy of the video',
-  'display-schedule': 'On/off schedule turned the screen on or off',
+/** Every kind with a line of its own under `fleetCommand.event.*`. */
+const KNOWN: Record<ScreenEventKind, true> = {
+  'refresh-requested': true,
+  'auto-refresh-requested': true,
+  'refresh-acked': true,
+  'repair-required': true,
+  'credential-restored': true,
+  'app-relaunch': true,
+  'page-reload': true,
+  'update-applied': true,
+  'ota-download': true,
+  'ota-install': true,
+  'ota-installed': true,
+  'ota-failed': true,
+  'emergency-start': true,
+  'emergency-clear': true,
+  'engine-start': true,
+  'engine-stop': true,
+  'engine-swap': true,
+  'rendition-swap': true,
+  'display-schedule': true,
 };
 
-/** Never blank: an unrecognised kind still gets an honest, non-technical line. */
-export function eventCopy(kind: ScreenEventKind): string {
-  return EVENT_COPY[kind] ?? 'Something changed on this screen';
+/**
+ * Never blank: an unrecognised kind still gets an honest, non-technical line.
+ * `t` is `useTranslations('fleetCommand')`.
+ */
+export function eventCopy(kind: ScreenEventKind, t: FleetT): string {
+  return t(`event.${KNOWN[kind] ? kind : 'unknown'}`);
 }

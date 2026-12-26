@@ -51,7 +51,6 @@ import {
 import { useTenantSwitch } from '@/hooks/use-tenant-switch';
 import { useDeployedBundle } from '@/hooks/use-deployed-bundle';
 import { useRefreshWeb } from '@/hooks/use-api';
-import { VERTICAL_LABELS, normalizeVertical } from '@cms/api-types';
 import type {
   FleetResponse, DistrictReadinessResponse, DistrictPendingApprovals, DeploymentRow,
   FleetPulseResponse, FleetPulsePoint,
@@ -60,11 +59,12 @@ import {
   buildFleetCommand, buildLocationPanel, groupInbox,
   atlasRowLines, parseCityState,
   // Shared with the phone's Fleet Command (2026-09-01) — see fleetCommand.ts.
-  ASSURANCE_LABEL, worstLine, locationTone, worstPath,
-  type AssuranceState, type ExceptionRow, type FleetCommandScreen, type LocationRow,
+  assuranceLabel, worstLine, locationTone, worstPath,
+  type AssuranceState, type ExceptionRow, type FleetCommandScreen, type FleetT, type LocationRow,
 } from './fleetCommand';
 import { AnchoredMenu } from '@/components/ui/anchored-menu';
-import { ProofDrawer, timeAgo, type ProofDrawerScreen } from './ProofDrawer';
+import { ProofDrawer, type ProofDrawerScreen } from './ProofDrawer';
+import { timeAgo, useFleetText } from './fleetText';
 import { computeUptime, type DisplayScheduleRow } from './uptime';
 import { UptimeCard } from './UptimeCard';
 import { FleetLiveSummary } from './FleetLiveSummary';
@@ -226,10 +226,6 @@ function inboxRowKey(row: ExceptionRow, i: number): string {
   return `${row.kind}:${row.screenId ?? row.tenantId}:${i}`;
 }
 
-/** Plain-English "what is this column" — never "never-evict tier". */
-const CACHE_HINT =
-  'Screens with emergency content stored locally — they can show an alert even if the network is down.';
-
 /**
  * Is this push still "the current one"? Reads the wall clock at render on
  * purpose — the boundary has to age with the page, and the branch it gates is
@@ -244,10 +240,10 @@ function isRecentPush(createdAt: string): boolean {
 }
 
 /** Wall-clock time of day, e.g. "9:47 AM". Client-only, same reasoning above. */
-function clockTime(ts: string | number): string {
+function clockTime(ts: string | number, dateLocale?: string): string {
   const t = typeof ts === 'number' ? ts : Date.parse(ts);
   if (!Number.isFinite(t)) return '';
-  return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return new Date(t).toLocaleTimeString(dateLocale, { hour: 'numeric', minute: '2-digit' });
 }
 
 /**
@@ -255,16 +251,16 @@ function clockTime(ts: string | number): string {
  * a bare "1:49 PM" above a "7:46 AM" silently spans days. Today keeps the
  * bare clock; yesterday and older name the day.
  */
-export function activityStamp(ts: string | number, now: Date = new Date()): string {
-  const t = typeof ts === 'number' ? ts : Date.parse(ts);
-  if (!Number.isFinite(t)) return '';
-  const d = new Date(t);
+export function activityStamp(ts: string | number, t: FleetT, now: Date = new Date(), dateLocale?: string): string {
+  const at = typeof ts === 'number' ? ts : Date.parse(ts);
+  if (!Number.isFinite(at)) return '';
+  const d = new Date(at);
   const sameDay = (a: Date, b: Date) =>
     a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  if (sameDay(d, now)) return clockTime(t);
+  if (sameDay(d, now)) return clockTime(at, dateLocale);
   const yesterday = new Date(now.getTime() - 86_400_000);
-  if (sameDay(d, yesterday)) return `Yesterday · ${clockTime(t)}`;
-  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} · ${clockTime(t)}`;
+  if (sameDay(d, yesterday)) return t('yesterdayAt', { time: clockTime(at, dateLocale) });
+  return `${d.toLocaleDateString(dateLocale, { month: 'short', day: 'numeric' })} · ${clockTime(at, dateLocale)}`;
 }
 
 // ─── Small presentational atoms ──────────────────────────────────────
@@ -290,6 +286,7 @@ function StatusCell({
  * renders nothing at all rather than a flat line implying "all fine".
  */
 function Sparkline({ series }: { series?: Array<{ ts: number; online: number; total: number }> }) {
+  const { t } = useFleetText();
   if (!series || series.length < 2) return null;
   const W = 54;
   const H = 18;
@@ -304,7 +301,7 @@ function Sparkline({ series }: { series?: Array<{ ts: number; online: number; to
   const stroke = ok ? '#10b981' : '#f43f5e';
   const fill = ok ? 'rgba(16,185,129,0.14)' : 'rgba(244,63,94,0.14)';
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="overflow-visible" role="img" aria-label={ok ? 'All screens answering' : 'Some screens not answering'}>
+    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="overflow-visible" role="img" aria-label={ok ? t('trendOk') : t('trendBad')}>
       <path d={`${line}L${W},${H}L0,${H}Z`} fill={fill} />
       <path d={line} fill="none" stroke={stroke} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
     </svg>
@@ -327,6 +324,7 @@ const SENT_CONFIRM_MS = 3000;
  * "Sent ✓" that fires again on click is a trap.
  */
 function RowPushButton({ screenId, verb }: { screenId: string; verb: 'resync' | 'reconnect' }) {
+  const { t } = useFleetText();
   const refreshWeb = useRefreshWeb();
   const [sent, setSent] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -350,16 +348,16 @@ function RowPushButton({ screenId, verb }: { screenId: string; verb: 'resync' | 
       disabled={refreshWeb.isPending || sent}
       title={
         verb === 'resync'
-          ? 'Send this screen the reload command so it picks up the published content.'
-          : 'Send this screen the reload command — a reload re-establishes its live connection.'
+          ? t('resyncHint')
+          : t('reconnectHint')
       }
       className={`shrink-0 text-[12px] font-bold px-3.5 py-1.5 rounded-lg border disabled:opacity-70 ${
         sent ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : tone
       }`}
     >
       {refreshWeb.isPending
-        ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-label="Sending" />
-        : sent ? 'Sent ✓' : verb === 'resync' ? 'Resync' : 'Reconnect'}
+        ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-label={t('sending')} />
+        : sent ? t('sent') : verb === 'resync' ? t('resync') : t('reconnect')}
     </button>
   );
 }
@@ -369,6 +367,7 @@ function RowPushButton({ screenId, verb }: { screenId: string; verb: 'resync' | 
  * rows send, styled as the mock's solid purple button.
  */
 function InboxResyncButton({ screenId }: { screenId: string }) {
+  const { t } = useFleetText();
   const refreshWeb = useRefreshWeb();
   const [sent, setSent] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -388,14 +387,14 @@ function InboxResyncButton({ screenId }: { screenId: string }) {
       // Held through the confirmation window: a control reading "Sent ✓" that
       // fires again on click is a trap.
       disabled={refreshWeb.isPending || sent}
-      title="Send this screen the reload command so it picks up the published content."
+      title={t('resyncHint')}
       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11.5px] font-bold text-white disabled:opacity-70"
       style={{ background: sent ? '#059669' : 'var(--brand-primary, #4f46e5)' }}
     >
       {refreshWeb.isPending
-        ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-label="Sending" />
+        ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-label={t('sending')} />
         : <RefreshCw className="w-3.5 h-3.5" aria-hidden />}
-      {sent ? 'Sent ✓' : 'Resync'}
+      {sent ? t('sent') : t('resync')}
     </button>
   );
 }
@@ -471,6 +470,7 @@ export function FleetCommandCenter({
   logoUrl?: string | null;
 }) {
   const { switchToTenant, switchingId } = useTenantSwitch();
+  const { t, dateLocale, placeNouns } = useFleetText();
   const router = useRouter();
   // ── Network Atlas — the locations section's second view. ────────────
   // The map is a VIEW of this section, not a second module: FleetRollup no
@@ -543,6 +543,7 @@ export function FleetCommandCenter({
         deployedBundleId,
         history: deployed.history,
         now: gradedAt,
+        t,
         rollupInput: {
           locations: scoped.fleet.locations,
           rootId: fleet.root?.id ?? null,
@@ -551,12 +552,10 @@ export function FleetCommandCenter({
           approvals: scoped.approvals,
         },
       }),
-    [scoped, fleet.root?.id, deployedSha, deployedBundleId, deployed.history, gradedAt],
+    [scoped, fleet.root?.id, deployedSha, deployedBundleId, deployed.history, gradedAt, t],
   );
 
-  const vertical = normalizeVertical((fleet.root as { vertical?: string | null } | null)?.vertical);
-  const nounOne = VERTICAL_LABELS[vertical].singular.toLowerCase();
-  const nounMany = VERTICAL_LABELS[vertical].plural.toLowerCase();
+  const { one: nounOne, many: nounMany } = placeNouns((fleet.root as { vertical?: string | null } | null)?.vertical);
   const n = (count: number) => (count === 1 ? nounOne : nounMany);
 
   const enter = (row: { tenantId: string; slug: string }, path: string) => {
@@ -641,11 +640,11 @@ export function FleetCommandCenter({
   const screensByTenant = useMemo(() => {
     const m = new Map<string, FleetResponse['screens']>();
     for (const s of scoped.fleet.screens) {
-      const t = s.sourceTenant?.id;
-      if (!t) continue;
-      const bucket = m.get(t);
+      const tid = s.sourceTenant?.id;
+      if (!tid) continue;
+      const bucket = m.get(tid);
       if (bucket) bucket.push(s);
-      else m.set(t, [s]);
+      else m.set(tid, [s]);
     }
     return m;
   }, [scoped.fleet.screens]);
@@ -680,10 +679,10 @@ export function FleetCommandCenter({
   const locationGeo = useMemo(() => {
     const m = new Map<string, { lat: number; lng: number }>();
     for (const s of scoped.fleet.screens) {
-      const t = s.sourceTenant?.id;
-      if (!t || m.has(t)) continue;
+      const tid = s.sourceTenant?.id;
+      if (!tid || m.has(tid)) continue;
       if (s.effectiveLatitude == null || s.effectiveLongitude == null) continue;
-      m.set(t, { lat: s.effectiveLatitude, lng: s.effectiveLongitude });
+      m.set(tid, { lat: s.effectiveLatitude, lng: s.effectiveLongitude });
     }
     for (const l of scoped.fleet.locations) {
       if (m.has(l.id)) continue;
@@ -787,7 +786,7 @@ export function FleetCommandCenter({
   // ── The grouped exception inbox (the mock's map-side to-do list) ───
   // Grouped from inboxAll, NOT the capped six: a category header that reports
   // "2" has to mean two.
-  const inboxGroups = useMemo(() => groupInbox(fc.inboxAll), [fc.inboxAll]);
+  const inboxGroups = useMemo(() => groupInbox(fc.inboxAll, t), [fc.inboxAll, t]);
   /**
    * Row → key, computed ONCE over the flat worst-first list. Grouping
    * preserves object identity, so the grouped render and this lookup agree —
@@ -829,13 +828,13 @@ export function FleetCommandCenter({
     const s = fleet.screens.find((x) => x.id === selectedRow.screenId);
     if (!s) return null;
     if (s.status !== 'ONLINE') {
-      return s.lastPingAt ? `Last answered ${timeAgo(s.lastPingAt)}` : 'Not answering check-ins';
+      return s.lastPingAt ? t('lastAnswered', { ago: timeAgo(s.lastPingAt, t, dateLocale) }) : t('notAnswering');
     }
     if (s.pendingRefreshAtMs != null && s.refreshAckMs !== s.pendingRefreshAtMs) {
-      return `Update sent ${timeAgo(s.pendingRefreshAtMs)} · not acknowledged yet`;
+      return t('updateSentAgo', { ago: timeAgo(s.pendingRefreshAtMs, t, dateLocale) });
     }
     return null;
-  }, [selectedRow, fleet.screens]);
+  }, [selectedRow, fleet.screens, t, dateLocale]);
 
   // Scoped to the open panel — no listener sitting on window while the map
   // is closed.
@@ -906,7 +905,7 @@ export function FleetCommandCenter({
       (r) =>
         r.isActive
         && (!!r.previewUrl || !!websiteOf(r))
-        && r.deviceLine.split(' · ').some((part) => part === s.name || part === 'All screens'),
+        && r.deviceLine.split(' · ').some((part) => part === s.name || part === t('allScreens')),
     );
     if (!hit) return null;
     // A website's tile is its screenshot; everything else is the image address.
@@ -1014,16 +1013,16 @@ export function FleetCommandCenter({
     // expected-content-signature exists yet to compare against). The old
     // "Content current" label claimed the stronger thing. "Showing content"
     // (last pill) is the picture-level truth; this one stays app-level.
-    { key: 'content', label: ASSURANCE_LABEL.contentCurrent, Icon: CheckCircle2, pill: fc.assurance.contentCurrent, hint: 'Screens on the latest app with no update waiting.' },
-    { key: 'online', label: ASSURANCE_LABEL.online, Icon: Wifi, pill: fc.assurance.online, hint: 'Screens that are connected right now.' },
-    { key: 'push', label: ASSURANCE_LABEL.pushLive, Icon: Send, pill: fc.assurance.pushLive, hint: 'Screens that get changes instantly. Others update within about 10 seconds.' },
+    { key: 'content', label: assuranceLabel('contentCurrent', t), Icon: CheckCircle2, pill: fc.assurance.contentCurrent, hint: t('assuranceHint.contentCurrent') },
+    { key: 'online', label: assuranceLabel('online', t), Icon: Wifi, pill: fc.assurance.online, hint: t('assuranceHint.online') },
+    { key: 'push', label: assuranceLabel('pushLive', t), Icon: Send, pill: fc.assurance.pushLive, hint: t('assuranceHint.pushLive') },
     // "Emergency setup ready" (2026-09-01): the district check verifies alert
     // content is wired and screens are online — it does NOT verify the alert
     // media is freshly cached on each device (that lives in the location
     // table's own Cache column). The old "ready" wording claimed the fuller
     // guarantee.
-    { key: 'emergency', label: ASSURANCE_LABEL.emergencyReady, Icon: ShieldCheck, pill: fc.assurance.emergencyReady, hint: `${nounMany.charAt(0).toUpperCase() + nounMany.slice(1)} with the right alert content wired and screens online. Does not check that alert media is freshly cached on each device. Off means emergency alerts are turned off at every location — turn them on under Settings → Emergency.` },
-    { key: 'painting', label: ASSURANCE_LABEL.showingContent, Icon: MonitorCheck, pill: fc.assurance.showingContent, hint: 'Screens that reported a picture recently.' },
+    { key: 'emergency', label: assuranceLabel('emergencyReady', t), Icon: ShieldCheck, pill: fc.assurance.emergencyReady, hint: t('assuranceHint.emergencyReady', { places: nounMany.charAt(0).toUpperCase() + nounMany.slice(1) }) },
+    { key: 'painting', label: assuranceLabel('showingContent', t), Icon: MonitorCheck, pill: fc.assurance.showingContent, hint: t('assuranceHint.showingContent') },
   ];
 
   /** Today's schedule, as the page grouped it. Absent payload → no rows. */
@@ -1056,8 +1055,8 @@ export function FleetCommandCenter({
   const pulseSpanMs = hasPulse ? pulsePoints[pulsePoints.length - 1].ts - pulsePoints[0].ts : 0;
   const pulseBuilding = hasPulse && pulseSpanMs < PULSE_FULL_SPAN_MS;
   const pulseSpanLabel = pulseSpanMs >= 60 * 60 * 1000
-    ? `${Math.round(pulseSpanMs / (60 * 60 * 1000))}h`
-    : `${Math.max(1, Math.round(pulseSpanMs / 60_000))}m`;
+    ? t('age.h', { n: Math.round(pulseSpanMs / (60 * 60 * 1000)) })
+    : t('age.m', { n: Math.max(1, Math.round(pulseSpanMs / 60_000)) });
 
   // ── The locations table's row menu ("⋯") ──────────────────────────
   const [expandedLocations, setExpandedLocations] = useState<Set<string>>(() => new Set());
@@ -1076,26 +1075,28 @@ export function FleetCommandCenter({
   }, [menuFor]);
 
   const inboxCount = fc.inbox.length + fc.inboxOverflow;
+  /** A location with no screens yet is a setup step in the list, not an incident. */
+  const incidentCount = fc.inboxAll.filter((row) => row.kind !== 'setup').length;
 
   return (
-    <section aria-label="Overview" className="min-w-0 max-w-full space-y-4">
+    <section aria-label={t('overview')} className="min-w-0 max-w-full space-y-4">
       {/* ─── Header band ─────────────────────────────────────────── */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="min-w-0">
-          <h2 className="text-[26px] leading-tight font-black text-slate-900 tracking-tight">Overview</h2>
+          <h2 className="text-[26px] leading-tight font-black text-slate-900 tracking-tight">{t('overview')}</h2>
           <p className="text-[13px] font-semibold text-slate-500 truncate">
-            {orgName || fleet.root?.name || 'Fleet'}
+            {orgName || fleet.root?.name || t('fleetFallback')}
             <span className="text-slate-300"> · </span>
             {singleLocation
-              ? `${fleet.screens.length} screen${fleet.screens.length === 1 ? '' : 's'}`
-              : `${fc.locations.length} ${n(fc.locations.length)}`}
+              ? t('screensCount', { count: fleet.screens.length })
+              : t('placesCount', { count: fc.locations.length, places: n(fc.locations.length) })}
           </p>
         </div>
 
         {!singleLocation && (
         <LocationFilter locations={fleet.locations} value={scopeIds}
           onChange={(ids) => { setScopeIds(ids); setSelectedTenantId(null); }}
-          label={`Filter ${nounMany}`} allLabel={`All ${nounMany}`} />
+          label={t('filterPlaces', { places: nounMany })} allLabel={t('allPlaces', { places: nounMany })} />
         )}
 
         <div className="ml-auto flex items-center gap-2">
@@ -1103,10 +1104,10 @@ export function FleetCommandCenter({
             href={newPlaylistHref}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-bold text-white"
             style={{ background: 'var(--brand-primary, #4f46e5)' }}
-            title="Pick what to show and publish it to the locations you choose."
+            title={t('pushContentHint')}
           >
             <Upload className="w-4 h-4" aria-hidden />
-            Push content
+            {t('pushContent')}
           </Link>
         </div>
       </div>
@@ -1134,11 +1135,11 @@ export function FleetCommandCenter({
                 <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${PILL_ICON_TONE[pill.state]}`}>
                   <Icon className="w-5 h-5" aria-hidden />
                 </span>
-                <span className="min-w-0 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-1.5">
+                <span className="min-w-0 flex flex-col gap-0.5">
                   <span className="text-[16px] font-black text-slate-900 shrink-0">
-                    {pill.state === 'unknown' ? '—' : pill.state === 'off' ? 'Off' : `${pill.n}/${pill.total}`}
+                    {pill.state === 'unknown' ? '—' : pill.state === 'off' ? t('pill.off') : `${pill.n}/${pill.total}`}
                   </span>
-                  <span className="text-[13px] font-semibold text-slate-500 break-words sm:truncate">{label}</span>
+                  <span className="text-[13px] font-semibold text-slate-500 leading-tight break-words">{label}</span>
                 </span>
               </>
             );
@@ -1146,11 +1147,11 @@ export function FleetCommandCenter({
               <Link
                 key={key}
                 href={drill}
-                title={pill.state === 'off' ? `${hint} Click to open the emergency settings.` : `${hint} Click to see the list.`}
+                title={pill.state === 'off' ? t('pill.titleOff', { hint }) : t('pill.titleList', { hint })}
                 aria-label={
                   pill.state === 'off'
-                    ? `${label}: off at every location — open the emergency settings`
-                    : `${label}: ${pill.n} of ${pill.total} — see the list`
+                    ? t('pill.ariaOff', { label })
+                    : t('pill.ariaList', { label, n: pill.n, total: pill.total })
                 }
                 className={`${CARD} px-4 py-3 flex items-center gap-3 hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-shadow`}
               >
@@ -1165,10 +1166,10 @@ export function FleetCommandCenter({
         </div>
         <p
           className="mt-2 flex items-center gap-1.5 text-[12px] font-semibold text-slate-400"
-          title="“—” means that check hasn’t answered yet."
+          title={t('pill.noAnswer')}
         >
           <Info className="w-3.5 h-3.5 shrink-0" aria-hidden />
-          Each card is a separate check — open it for details
+          {t('pill.legend')}
         </p>
       </div>
 
@@ -1195,7 +1196,7 @@ export function FleetCommandCenter({
                 : { background: '#ecfdf5', borderColor: '#a7f3d0' }
             }
             role="status"
-            aria-label="Content push"
+            aria-label={t('push.aria')}
           >
             <span
               className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-white"
@@ -1208,11 +1209,11 @@ export function FleetCommandCenter({
               <span className="text-slate-300"> — </span>
               {live ? (
                 <span className="text-slate-600 font-semibold">
-                  {d.convergence.converged} of {d.targetCount} screen{d.targetCount === 1 ? '' : 's'} acknowledged
+                  {t('push.progress', { done: d.convergence.converged, count: d.targetCount })}
                 </span>
               ) : (
                 <span className="text-emerald-700 font-semibold">
-                  acknowledged everywhere · {d.targetCount} screen{d.targetCount === 1 ? '' : 's'}
+                  {t('push.settled', { count: d.targetCount })}
                 </span>
               )}
             </p>
@@ -1226,7 +1227,7 @@ export function FleetCommandCenter({
                 />
               </span>
             )}
-            <span className="ml-auto shrink-0">{viewDeploymentButton(d, 'View screens')}</span>
+            <span className="ml-auto shrink-0">{viewDeploymentButton(d, t('viewScreens'))}</span>
           </div>
         );
       })()}
@@ -1238,10 +1239,10 @@ export function FleetCommandCenter({
         {/* Needs attention */}
         <div className={`${CARD} flex flex-col`}>
           <div className="px-5 pt-4 pb-3 flex items-center gap-2.5">
-            <h3 className="text-[17px] font-black text-slate-900">Needs attention</h3>
-            {inboxCount > 0 && (
+            <h3 className="text-[17px] font-black text-slate-900">{t('needsAttention')}</h3>
+            {incidentCount > 0 && (
               <span className="min-w-[24px] h-6 px-2 rounded-full bg-slate-100 text-slate-500 text-[12px] font-black flex items-center justify-center">
-                {inboxCount}
+                {incidentCount}
               </span>
             )}
           </div>
@@ -1253,18 +1254,17 @@ export function FleetCommandCenter({
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden />
                   <p className="text-[13.5px] font-bold text-emerald-800">
                     {singleLocation
-                      ? 'All screens healthy — nothing needs you right now.'
-                      : `All ${fc.locations.length} ${n(fc.locations.length)} healthy — nothing needs you right now.`}
+                      ? t('allHealthyOne')
+                      : t('allHealthy', { count: fc.locations.length, places: n(fc.locations.length) })}
                   </p>
                 </>
               ) : (
                 <>
                   <Loader2 className="w-4 h-4 text-slate-400 animate-spin shrink-0" aria-hidden />
                   <p className="text-[13.5px] font-semibold text-slate-500">
-                    Nothing urgent so far — still waiting on{' '}
-                    {[!fc.coverage.readiness && 'the emergency check', !fc.coverage.approvals && 'the review queue']
-                      .filter(Boolean)
-                      .join(' and ')}.
+                    {t(!fc.coverage.readiness && !fc.coverage.approvals ? 'waiting.both'
+                      : !fc.coverage.readiness ? 'waiting.readiness'
+                      : !fc.coverage.approvals ? 'waiting.approvals' : 'waiting.none')}
                   </p>
                 </>
               )}
@@ -1316,9 +1316,9 @@ export function FleetCommandCenter({
                           onClick={() => openScreen(row, row.screenId!)}
                           disabled={!!switchingId}
                           className="shrink-0 text-[12px] font-bold px-3.5 py-1.5 rounded-lg border border-amber-200 text-amber-600 hover:bg-amber-50 disabled:opacity-60"
-                          title={`Open ${row.screenName ?? 'this screen'} in Screens.`}
+                          title={t('openScreenHint', { name: row.screenName ?? t('thisScreen') })}
                         >
-                          Open
+                          {t('open')}
                         </button>
                       ) : (
                         <button
@@ -1326,9 +1326,9 @@ export function FleetCommandCenter({
                           onClick={() => enter(row, row.path)}
                           disabled={!!switchingId}
                           className="shrink-0 text-[12px] font-bold px-3.5 py-1.5 rounded-lg border border-amber-200 text-amber-600 hover:bg-amber-50 disabled:opacity-70"
-                          title={`Go to ${row.tenantName} to look at this.`}
+                          title={t('goToHint', { name: row.tenantName })}
                         >
-                          Open
+                          {t('open')}
                         </button>
                       )}
                     </div>
@@ -1338,6 +1338,7 @@ export function FleetCommandCenter({
             </ul>
           )}
 
+          {(singleLocation || incidentCount > 0 || fc.inboxOverflow > 0) && (
           <div className="px-5 py-3 border-t border-slate-100 mt-auto">
             {singleLocation ? (
               // Single-location mode has no locations table to scroll to —
@@ -1347,7 +1348,7 @@ export function FleetCommandCenter({
                 className="inline-flex items-center gap-1.5 text-[12.5px] font-black hover:underline underline-offset-2"
                 style={{ color: 'var(--brand-primary, #4f46e5)' }}
               >
-                View all screens <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+                {t('viewAllScreens')} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
               </Link>
             ) : (
               <button
@@ -1357,24 +1358,27 @@ export function FleetCommandCenter({
                 className="inline-flex items-center gap-1.5 text-[12.5px] font-black hover:underline underline-offset-2"
                 style={{ color: 'var(--brand-primary, #4f46e5)' }}
               >
-                {allIncidents ? 'Show fewer' : `View all ${inboxCount} incidents`}{' '}
+                {allIncidents ? t('showFewer')
+                  : incidentCount === inboxCount ? t('viewAllIncidents', { count: inboxCount })
+                  : t('viewAllItems', { count: inboxCount })}{' '}
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden />
               </button>
             )}
           </div>
+          )}
         </div>
 
         {/* Today's Schedule — moved up into the slot the standing
             convergence card used to occupy (2026-08-31 operator ask), which
             is what frees the whole bottom of the page. Same compact grouped
             rows the lower section used to render. */}
-        <div className={`${CARD} flex flex-col`} role="group" aria-label="Today’s Schedule">
+        <div className={`${CARD} flex flex-col`} role="group" aria-label={t('schedule.title')}>
           <div className="px-5 pt-4 pb-3 flex items-center gap-2 flex-wrap">
             <Calendar className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-primary, #4f46e5)' }} aria-hidden />
-            <h3 className="text-[17px] font-black text-slate-900">Today&rsquo;s Schedule</h3>
+            <h3 className="text-[17px] font-black text-slate-900">{t('schedule.title')}</h3>
             {scheduleTotals && scheduleTotals.total > 0 && (
               <span className="text-[12px] font-semibold text-slate-400">
-                {scheduleTotals.playing} playing &middot; {scheduleTotals.total} total
+                {t('schedule.totals', { playing: scheduleTotals.playing, total: scheduleTotals.total })}
               </span>
             )}
             <Link
@@ -1382,18 +1386,18 @@ export function FleetCommandCenter({
               className="ml-auto inline-flex items-center gap-1 text-[12.5px] font-black hover:underline underline-offset-2"
               style={{ color: 'var(--brand-primary, #4f46e5)' }}
             >
-              Manage <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+              {t('schedule.manage')} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
             </Link>
           </div>
           {scheduleRows.length === 0 ? (
             <div className="px-5 pb-5 border-t border-slate-100 pt-4">
-              <p className="text-[13px] font-semibold text-slate-400">Nothing scheduled for today.</p>
+              <p className="text-[13px] font-semibold text-slate-400">{t('schedule.none')}</p>
               <Link
                 href={newPlaylistHref}
                 className="mt-1.5 inline-flex items-center gap-1.5 text-[12.5px] font-black hover:underline underline-offset-2"
                 style={{ color: 'var(--brand-primary, #4f46e5)' }}
               >
-                Create a schedule <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+                {t('schedule.create')} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
               </Link>
             </div>
           ) : (
@@ -1407,14 +1411,14 @@ export function FleetCommandCenter({
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12.5px] font-bold text-slate-900 truncate">{row.name}</span>
                     <span className="block text-[11px] font-semibold text-slate-400 truncate" title={row.deviceLine}>
-                      {row.timeStart || 'All day'}{row.timeEnd ? `–${row.timeEnd}` : ''}
+                      {row.timeStart || t('schedule.allDay')}{row.timeEnd ? `–${row.timeEnd}` : ''}
                       <span className="text-slate-300"> &middot; </span>
-                      {row.deviceCount > 1 ? `${row.deviceCount} screens · ` : ''}{row.deviceLine}
+                      {row.deviceCount > 1 ? `${t('screensCount', { count: row.deviceCount })} · ` : ''}{row.deviceLine}
                     </span>
                   </span>
                   {row.isActive && (
                     <span className="shrink-0 text-[9.5px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">
-                      Live
+                      {t('schedule.live')}
                     </span>
                   )}
                 </>
@@ -1428,7 +1432,7 @@ export function FleetCommandCenter({
                       <Link
                         href={`${playlistsHref}/${encodeURIComponent(row.playlistId)}`}
                         className={`${rowClass} hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-slate-50`}
-                        title={`Open “${row.name}” in the playlist editor`}
+                        title={t('schedule.openEditor', { name: row.name })}
                       >
                         {inner}
                       </Link>
@@ -1447,7 +1451,7 @@ export function FleetCommandCenter({
                 className="inline-flex items-center gap-1.5 text-[12.5px] font-black hover:underline underline-offset-2"
                 style={{ color: 'var(--brand-primary, #4f46e5)' }}
               >
-                +{scheduleRows.length - SCHEDULE_ROWS} more <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+                {t('more', { count: scheduleRows.length - SCHEDULE_ROWS })} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
               </Link>
             </div>
           )}
@@ -1462,9 +1466,9 @@ export function FleetCommandCenter({
             a way in, scheduled sleep as sleep, and the outage tally. */}
         <div className={`${CARD} flex flex-col`}>
           <div className="px-4 pt-3 pb-1 flex items-center gap-2 flex-wrap">
-            <h3 className="text-[14px] font-black text-slate-900">Uptime</h3>
+            <h3 className="text-[14px] font-black text-slate-900">{t('uptime.title')}</h3>
             <span className="text-[11.5px] font-semibold text-slate-400">
-              {pulseBuilding ? `· building history — ${pulseSpanLabel} so far` : '· last 24h'}
+              {pulseBuilding ? t('uptime.building', { span: pulseSpanLabel }) : t('uptime.last24')}
             </span>
           </div>
           {/* min-h-0 + overflow-hidden: the box takes its height FROM the row
@@ -1494,9 +1498,9 @@ export function FleetCommandCenter({
                     locations section in its map view, so it says so. */}
                 <h3 className="text-[19px] font-black text-slate-900 leading-tight capitalize">{nounMany}</h3>
                 <p className="text-[12.5px] font-semibold text-slate-500 truncate">
-                  {orgName || fleet.root?.name || 'Fleet'}
+                  {orgName || fleet.root?.name || t('fleetFallback')}
                   <span className="text-slate-300"> · </span>
-                  {mappableTotal} of {fc.locations.length} {n(fc.locations.length)} on the map
+                  {t('onMap', { shown: mappableTotal, count: fc.locations.length, places: n(fc.locations.length) })}
                 </p>
               </div>
             ) : (
@@ -1505,8 +1509,8 @@ export function FleetCommandCenter({
             <div className="ml-auto flex items-center gap-2">
               <LocationFilter locations={fleet.locations} value={scopeIds}
                 onChange={(ids) => { setScopeIds(ids); setSelectedTenantId(null); }}
-                label={`Filter ${nounMany} by name`} allLabel={`All ${nounMany}`} />
-              <div className="flex bg-slate-100 rounded-lg p-0.5" role="tablist" aria-label="Locations view">
+                label={t('filterPlacesByName', { places: nounMany })} allLabel={t('allPlaces', { places: nounMany })} />
+              <div className="flex bg-slate-100 rounded-lg p-0.5" role="tablist" aria-label={t('view.aria')}>
                 {(['list', 'map'] as const).map((v) => (
                   <button
                     key={v}
@@ -1518,7 +1522,7 @@ export function FleetCommandCenter({
                       view === v ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-600'
                     }`}
                   >
-                    {v}
+                    {t(`view.${v}`)}
                   </button>
                 ))}
               </div>
@@ -1531,14 +1535,14 @@ export function FleetCommandCenter({
                   "make sure this helps you find the issues, drill down and
                   resolve them, not just pretty pictures"): locations → the
                   list view, the screen counts → the Screens page pre-filtered. */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" role="group" aria-label="Fleet totals">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" role="group" aria-label={t('totals.aria')}>
                 {([
                   // Sentence case, always — `capitalize` would title-case the
                   // two-word labels ("App Current") and stop matching the mock.
-                  { key: 'loc', label: nounMany.charAt(0).toUpperCase() + nounMany.slice(1), value: fc.locations.length, Icon: MapPin, bg: 'var(--brand-primary, #4f46e5)', go: { list: true }, hint: `See the ${nounMany} list` },
-                  { key: 'scr', label: 'Screens', value: scoped.fleet.screens.length, Icon: MonitorPlay, bg: '#2563eb', go: { href: screensHref }, hint: 'Open the Screens page' },
-                  { key: 'cur', label: ASSURANCE_LABEL.contentCurrent, value: fc.assurance.contentCurrent.state === 'unknown' ? '—' : fc.assurance.contentCurrent.n, Icon: CheckCircle2, bg: '#10b981', go: fc.assurance.contentCurrent.state === 'unknown' ? null : { href: screenFilterHref('content-behind') }, hint: 'See the screens that are behind' },
-                  { key: 'att', label: 'Need attention', value: attentionCount, Icon: AlertTriangle, bg: '#f97316', go: { href: screenFilterHref('attention') }, hint: 'See the screens that need attention' },
+                  { key: 'loc', label: nounMany.charAt(0).toUpperCase() + nounMany.slice(1), value: fc.locations.length, Icon: MapPin, bg: 'var(--brand-primary, #4f46e5)', go: { list: true }, hint: t('totals.placesHint', { places: nounMany }) },
+                  { key: 'scr', label: t('screens'), value: scoped.fleet.screens.length, Icon: MonitorPlay, bg: '#2563eb', go: { href: screensHref }, hint: t('totals.screensHint') },
+                  { key: 'cur', label: assuranceLabel('contentCurrent', t), value: fc.assurance.contentCurrent.state === 'unknown' ? '—' : fc.assurance.contentCurrent.n, Icon: CheckCircle2, bg: '#10b981', go: fc.assurance.contentCurrent.state === 'unknown' ? null : { href: screenFilterHref('content-behind') }, hint: t('totals.behindHint') },
+                  { key: 'att', label: t('totals.attention'), value: attentionCount, Icon: AlertTriangle, bg: '#f97316', go: { href: screenFilterHref('attention') }, hint: t('totals.attentionHint') },
                 ] as Array<{ key: string; label: string; value: number | string; Icon: typeof MapPin; bg: string; go: { href: string } | { list: true } | null; hint: string }>).map(({ key, label, value, Icon, bg, go, hint }) => {
                   const body = (
                     <>
@@ -1582,10 +1586,9 @@ export function FleetCommandCenter({
                 empty={(
                   <div className="h-[60vh] min-h-[380px] flex flex-col items-center justify-center text-center px-6">
                     <MapPin className="w-8 h-8 text-slate-300" aria-hidden />
-                    <p className="mt-3 text-sm font-bold text-slate-600">No addresses on the map yet.</p>
+                    <p className="mt-3 text-sm font-bold text-slate-600">{t('noAddresses')}</p>
                     <p className="text-[12.5px] text-slate-400 mt-1 max-w-md">
-                      Add an address to a {nounOne}, a screen group, or a screen — that {nounOne} then
-                      gets its own pin here, with its logo and its screen health.
+                      {t('noAddressesHint', { place: nounOne })}
                     </p>
                   </div>
                 )}
@@ -1602,7 +1605,7 @@ export function FleetCommandCenter({
                 {mappableTotal > 0 && mappableCount === 0 && (
                   <div className="absolute top-16 left-1/2 -translate-x-1/2 z-[1000] bg-white rounded-full px-4 py-2 shadow-[0_4px_16px_rgba(15,23,42,0.16)] border border-slate-200">
                     <p className="text-[12px] font-bold text-slate-600">
-                      No {nounMany} match this filter.
+                      {t('noPlacesMatch', { places: nounMany })}
                     </p>
                   </div>
                 )}
@@ -1623,11 +1626,11 @@ export function FleetCommandCenter({
                       unmappedLocations.length > 0 ? 'max-h-[calc(100%-14rem)]' : 'max-h-[calc(100%-1.5rem)]'
                     } bg-white rounded-2xl border border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.14)] overflow-hidden flex flex-col`}
                     role="group"
-                    aria-label="Exception inbox"
+                    aria-label={t('exceptionInbox')}
                   >
                     <div className="px-4 py-2.5 border-b border-slate-100 flex items-center gap-2 shrink-0">
                       <Inbox className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-primary, #4f46e5)' }} aria-hidden />
-                      <h4 className="text-[12.5px] font-black text-slate-800">Exception inbox</h4>
+                      <h4 className="text-[12.5px] font-black text-slate-800">{t('exceptionInbox')}</h4>
                       <span className="ml-auto text-[11px] font-black text-slate-400">{fc.inboxAll.length}</span>
                     </div>
 
@@ -1656,7 +1659,7 @@ export function FleetCommandCenter({
                             {open && g.rows.map((row) => {
                               const key = inboxKeyOf.get(row)!;
                               const on = selectedRowKey === key;
-                              const lines = atlasRowLines(row);
+                              const lines = atlasRowLines(row, t);
                               return (
                                 <button
                                   key={key}
@@ -1688,7 +1691,7 @@ export function FleetCommandCenter({
                             })}
                             {open && g.hidden > 0 && (
                               <p className="px-4 py-1.5 text-[10.5px] font-bold text-slate-400 border-b border-slate-100">
-                                +{g.hidden} more
+                                {t('more', { count: g.hidden })}
                               </p>
                             )}
                           </div>
@@ -1699,7 +1702,7 @@ export function FleetCommandCenter({
                     {/* Detail footer — what is selected, what we actually
                         know about its timing, and the two things to do. */}
                     {selectedRow && (() => {
-                      const lines = atlasRowLines(selectedRow);
+                      const lines = atlasRowLines(selectedRow, t);
                       const pushable = !!selectedRow.screenId
                         && (selectedRow.kind === 'content-behind' || selectedRow.kind === 'push-stale' || selectedRow.kind === 'not-painting');
                       return (
@@ -1724,7 +1727,7 @@ export function FleetCommandCenter({
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[11.5px] font-bold text-slate-600 hover:bg-slate-50"
                               >
                                 <MonitorPlay className="w-3.5 h-3.5" aria-hidden />
-                                Open screen
+                                {t('openScreen')}
                               </button>
                             ) : (
                               <button
@@ -1733,7 +1736,7 @@ export function FleetCommandCenter({
                                 disabled={!!switchingId}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[11.5px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
                               >
-                                Open {nounOne}
+                                {t('openPlace', { place: nounOne })}
                                 <ArrowRight className="w-3.5 h-3.5" aria-hidden />
                               </button>
                             )}
@@ -1747,7 +1750,7 @@ export function FleetCommandCenter({
                 {/* ── Selected location, floating top-right (mock parity) ── */}
                 {selectedLocation && (() => {
                   const tone = locationTone(selectedLocation);
-                  const panel = buildLocationPanel(selectedLocation, tone);
+                  const panel = buildLocationPanel(selectedLocation, tone, t);
                   const ringColor = TONE_HEX[tone];
                   const city = parseCityState(selectedAddress);
                   const lastPush = lastPushByTenant.get(selectedLocation.tenantId);
@@ -1757,15 +1760,15 @@ export function FleetCommandCenter({
                     <div
                       className="absolute top-[60px] lg:top-[60px] right-3 z-[1000] w-[372px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-4.75rem)] bg-white rounded-2xl border border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.16)] overflow-hidden flex flex-col"
                       role="group"
-                      aria-label={`${selectedLocation.name} details`}
+                      aria-label={t('details', { name: selectedLocation.name })}
                     >
                       <div className="px-4 py-2.5 border-b border-slate-100 flex items-center gap-2 shrink-0">
                         <Building2 className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-primary, #4f46e5)' }} aria-hidden />
-                        <h4 className="text-[12.5px] font-black text-slate-800">Selected location</h4>
+                        <h4 className="text-[12.5px] font-black text-slate-800">{t('selectedLocation')}</h4>
                         <button
                           type="button"
                           onClick={() => setSelectedTenantId(null)}
-                          aria-label="Close"
+                          aria-label={t('close')}
                           className="ml-auto w-7 h-7 -mr-1 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus:ring-2 focus:ring-indigo-300 outline-none shrink-0"
                         >
                           <X className="w-3.5 h-3.5" aria-hidden />
@@ -1817,7 +1820,7 @@ export function FleetCommandCenter({
                         )}
 
                         <dl className="px-4 pb-3 border-t border-slate-100 pt-2.5 space-y-2">
-                          <PanelStat Icon={MonitorPlay} label="Screens">
+                          <PanelStat Icon={MonitorPlay} label={t('screens')}>
                             {panel.screensTotal === 0 ? '—' : (
                               // Every count is `gradeMapScreen` (via the row) —
                               // the same verdicts the tiles below print.
@@ -1840,31 +1843,31 @@ export function FleetCommandCenter({
                               </>
                             )}
                           </PanelStat>
-                          <PanelStat Icon={CreditCard} label="Last content change">
+                          <PanelStat Icon={CreditCard} label={t('lastContentChange')}>
                             {lastPush ? (
                               <>
-                                {clockTime(lastPush)}
+                                {clockTime(lastPush, dateLocale)}
                                 <span className="text-slate-300"> · </span>
-                                <span className="font-semibold text-slate-400">{timeAgo(lastPush)}</span>
+                                <span className="font-semibold text-slate-400">{timeAgo(lastPush, t, dateLocale)}</span>
                               </>
                             ) : <span className="text-slate-300">—</span>}
                           </PanelStat>
                           {/* The mock's row here is "Push latency (p95)". We do
                               not measure latency, so this row reports the truth
                               we DO hold: which delivery path the screens are on. */}
-                          <PanelStat Icon={Send} label="Push">
-                            {panel.push === 'live' ? <span className="text-emerald-600">Live</span>
-                              : panel.push === 'slow' ? <span className="text-amber-600">Slow updates</span>
+                          <PanelStat Icon={Send} label={t('col.push')}>
+                            {panel.push === 'live' ? <span className="text-emerald-600">{t('live')}</span>
+                              : panel.push === 'slow' ? <span className="text-amber-600">{t('slowUpdates')}</span>
                                 : <span className="text-slate-300">—</span>}
                           </PanelStat>
                           <PanelStat
                             Icon={ShieldCheck}
-                            label="Emergency cache"
-                            sub={panel.screensTotal > 0 ? `${panel.emergencyCached} of ${panel.screensTotal} screens` : undefined}
+                            label={t('emergencyCache')}
+                            sub={panel.screensTotal > 0 ? t('cachedOf', { n: panel.emergencyCached, total: panel.screensTotal }) : undefined}
                           >
-                            {panel.readiness === 'READY' ? <span className="text-emerald-600">Ready</span>
-                              : panel.readiness === 'NEEDS_ATTENTION' ? <span className="text-amber-600">Gaps</span>
-                                : panel.readiness === 'NOT_CONFIGURED' ? <span className="text-rose-600">Not set up</span>
+                            {panel.readiness === 'READY' ? <span className="text-emerald-600">{t('ready')}</span>
+                              : panel.readiness === 'NEEDS_ATTENTION' ? <span className="text-amber-600">{t('gaps')}</span>
+                                : panel.readiness === 'NOT_CONFIGURED' ? <span className="text-rose-600">{t('notSetUp')}</span>
                                   : <span className="text-slate-300">—</span>}
                           </PanelStat>
                         </dl>
@@ -1873,7 +1876,7 @@ export function FleetCommandCenter({
                         {mine.length > 0 && (
                           <div className="border-t border-slate-100">
                             <div className="px-4 pt-2.5 pb-1.5 flex items-center gap-2">
-                              <h5 className="text-[12px] font-black text-slate-800">Screens</h5>
+                              <h5 className="text-[12px] font-black text-slate-800">{t('screens')}</h5>
                               <button
                                 type="button"
                                 onClick={() => enter(selectedLocation, 'screens')}
@@ -1881,7 +1884,7 @@ export function FleetCommandCenter({
                                 className="ml-auto text-[11.5px] font-black hover:underline underline-offset-2 disabled:opacity-60"
                                 style={{ color: 'var(--brand-primary, #4f46e5)' }}
                               >
-                                View all ({mine.length})
+                                {t('viewAllCount', { count: mine.length })}
                               </button>
                             </div>
                             <div className="px-4 pb-3 grid grid-cols-3 gap-2">
@@ -1896,7 +1899,7 @@ export function FleetCommandCenter({
                                     key={s.id}
                                     type="button"
                                     onClick={() => openScreen(selectedLocation, s.id)}
-                                    title={st.note ? `${s.name} — ${st.note}` : `${s.name} — open this screen`}
+                                    title={st.note ? `${s.name} — ${st.note}` : t('tileOpen', { name: s.name })}
                                     data-map-state={graded?.grade.state}
                                     className="text-left min-w-0"
                                   >
@@ -1944,7 +1947,7 @@ export function FleetCommandCenter({
                           {switchingId === selectedLocation.tenantId && (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
                           )}
-                          Open {nounOne} →
+                          {t('openPlace', { place: nounOne })} →
                         </button>
                       </div>
                     </div>
@@ -1956,7 +1959,7 @@ export function FleetCommandCenter({
                   <div
                     className="absolute bottom-3 left-3 z-[1000] w-[288px] max-w-[calc(100%-1.5rem)] bg-white rounded-2xl border border-slate-200 shadow-[0_8px_30px_rgb(0,0,0,0.14)] px-4 py-3"
                     role="group"
-                    aria-label="Locations not on the map yet"
+                    aria-label={t('unmapped.aria')}
                   >
                     <button
                       type="button"
@@ -1965,7 +1968,7 @@ export function FleetCommandCenter({
                       aria-controls={unmappedListId}
                       className="w-full flex items-center gap-1.5 text-left text-[12px] font-black text-slate-800"
                     >
-                      Not on the map yet
+                      {t('unmapped.title')}
                       <span className="font-black text-slate-400">{unmappedLocations.length}</span>
                       {unmappedOpen ? <ChevronUp className="w-3.5 h-3.5 ml-auto" aria-hidden /> : <ChevronDown className="w-3.5 h-3.5 ml-auto" aria-hidden />}
                     </button>
@@ -1975,7 +1978,7 @@ export function FleetCommandCenter({
                           <span className="block text-[12px] font-bold text-slate-800 truncate">{row.name}</span>
                           {hasAddress ? (
                             <span className="block text-[11px] font-semibold text-slate-400">
-                              Address not located yet.
+                              {t('unmapped.notLocated')}
                             </span>
                           ) : (
                             <button
@@ -1985,7 +1988,7 @@ export function FleetCommandCenter({
                               className="text-[11px] font-black hover:underline underline-offset-2 disabled:opacity-60"
                               style={{ color: 'var(--brand-primary, #4f46e5)' }}
                             >
-                              Add an address →
+                              {t('unmapped.add')}
                             </button>
                           )}
                           {hasAddress && (
@@ -1996,7 +1999,7 @@ export function FleetCommandCenter({
                               className="text-[11px] font-black hover:underline underline-offset-2 disabled:opacity-60"
                               style={{ color: 'var(--brand-primary, #4f46e5)' }}
                             >
-                              Review address →
+                              {t('unmapped.review')}
                             </button>
                           )}
                         </li>
@@ -2033,30 +2036,30 @@ export function FleetCommandCenter({
           ) : (
             <>
               <div className="px-4 sm:px-5 lg:overflow-x-auto">
-                <table className="block lg:table w-full lg:min-w-[820px] text-left" aria-label="Location health">
+                <table className="block lg:table w-full lg:min-w-[820px] text-left" aria-label={t('table.aria')}>
                   <thead className="hidden lg:table-header-group">
                     <tr className="text-[11.5px] font-semibold text-slate-500 border-y border-slate-100">
-                      <th className="px-2 py-2.5 font-semibold">Location</th>
-                      <th className="px-2 py-2.5 font-semibold">Screens</th>
-                      <th className="px-2 py-2.5 font-semibold">Content</th>
-                      <th className="px-2 py-2.5 font-semibold"><span className="sr-only">Trend</span></th>
-                      <th className="px-2 py-2.5 font-semibold">Push</th>
-                      <th className="px-2 py-2.5 font-semibold" title={CACHE_HINT}>Cache</th>
-                      <th className="px-2 py-2.5 font-semibold">Emergency</th>
-                      <th className="px-2 py-2.5 font-semibold">Last change</th>
-                      <th className="px-2 py-2.5" aria-label="Actions" />
+                      <th className="px-2 py-2.5 font-semibold">{t('col.location')}</th>
+                      <th className="px-2 py-2.5 font-semibold">{t('screens')}</th>
+                      <th className="px-2 py-2.5 font-semibold">{t('col.content')}</th>
+                      <th className="px-2 py-2.5 font-semibold"><span className="sr-only">{t('col.trend')}</span></th>
+                      <th className="px-2 py-2.5 font-semibold">{t('col.push')}</th>
+                      <th className="px-2 py-2.5 font-semibold" title={t('cacheHint')}>{t('col.cache')}</th>
+                      <th className="px-2 py-2.5 font-semibold">{t('col.emergency')}</th>
+                      <th className="px-2 py-2.5 font-semibold">{t('col.lastChange')}</th>
+                      <th className="px-2 py-2.5" aria-label={t('col.actions')} />
                     </tr>
                   </thead>
                   <tbody className="block lg:table-row-group relative">
                     {visible.length === 0 && (
-                      <tr><td colSpan={9} className="px-2 py-4 text-sm font-semibold text-slate-400">No {nounOne} matches this filter.</td></tr>
+                      <tr><td colSpan={9} className="px-2 py-4 text-sm font-semibold text-slate-400">{t('noPlaceMatches', { place: nounOne })}</td></tr>
                     )}
                     {visible.map((row) => {
-                      const worst = worstLine(row);
+                      const worst = worstLine(row, t);
                       const cachePct = row.screensTotal > 0
                         ? Math.round((row.emergencyCached / row.screensTotal) * 100)
                         : 0;
-                      const cacheGrade = cachePct >= 90 ? 'Good' : cachePct >= 60 ? 'Fair' : 'Low';
+                      const cacheGrade = cachePct >= 90 ? 'good' : cachePct >= 60 ? 'fair' : 'low';
                       const lastPush = lastPushByTenant.get(row.tenantId);
                       const expanded = expandedLocations.has(row.tenantId);
                       const detailCell = `${expanded ? 'block' : 'hidden'} lg:table-cell min-w-0 px-2 py-1.5 lg:py-3`;
@@ -2072,7 +2075,7 @@ export function FleetCommandCenter({
                               <div className="min-w-0">
                                 <div className="text-slate-900 flex items-center gap-2">
                                   <button type="button" onClick={(event) => { event.stopPropagation(); enter(row, worstPath(row)); }} className="min-w-0 text-left break-words lg:truncate focus-visible:underline">{row.name}</button>
-                                  {row.isSelf && <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 border border-slate-200 rounded px-1 py-0.5 shrink-0">HQ</span>}
+                                  {row.isSelf && <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 border border-slate-200 rounded px-1 py-0.5 shrink-0">{t('hq')}</span>}
                                   {row.pendingApprovals > 0 && (
                                     <span className="text-[9.5px] font-black rounded-full px-1.5 py-0.5 text-white shrink-0" style={{ background: 'var(--brand-primary, #6366f1)' }}>
                                       {row.pendingApprovals}
@@ -2080,58 +2083,58 @@ export function FleetCommandCenter({
                                   )}
                                 </div>
                                 {worst && <div className={`hidden lg:block text-[11px] font-bold ${worst.cls}`}>{worst.text}</div>}
-                                <button type="button" aria-expanded={expanded} aria-label={`Details for ${row.name}`} onClick={event => {
+                                <button type="button" aria-expanded={expanded} aria-label={t('detailsFor', { name: row.name })} onClick={event => {
                                   event.stopPropagation();
                                   setExpandedLocations(current => { const next = new Set(current); if (next.has(row.tenantId)) next.delete(row.tenantId); else next.add(row.tenantId); return next; });
                                 }} className="lg:hidden flex items-center gap-1 min-h-9 text-[11px] font-medium text-slate-500">
-                                  <span>{row.hasScreens ? `${row.screensOnline}/${row.screensTotal} online` : 'No screens yet'}{worst && row.hasScreens ? ` · ${worst.text}` : ''}</span>
+                                  <span>{row.hasScreens ? t('onlineOf', { n: row.screensOnline, total: row.screensTotal }) : t('noScreensYet')}{worst && row.hasScreens ? ` · ${worst.text}` : ''}</span>
                                   <ChevronDown className={`w-3.5 h-3.5 shrink-0 ${expanded ? 'rotate-180' : ''}`} aria-hidden />
                                 </button>
                               </div>
                             </div>
                           </td>
-                          <td className={`${detailCell} text-slate-900 whitespace-nowrap`}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">Screens</span>
+                          <td className={`${detailCell} text-slate-900 whitespace-nowrap`}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">{t('screens')}</span>
                             <span className={row.screensOffline > 0 ? 'text-amber-600' : ''}>{row.screensOnline}</span>
                             <span className="text-slate-300">/{row.screensTotal}</span>
                           </td>
-                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">Content</span>
+                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">{t('col.content')}</span>
                             {!row.hasScreens ? <StatusCell tone="muted">—</StatusCell>
                               : row.contentBehind > 0
-                                ? <StatusCell tone="bad">{row.contentBehind} behind</StatusCell>
-                                : <StatusCell tone="ok">Up to date</StatusCell>}
+                                ? <StatusCell tone="bad">{t('behindCount', { count: row.contentBehind })}</StatusCell>
+                                : <StatusCell tone="ok">{t('upToDate')}</StatusCell>}
                           </td>
-                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">Trend</span>
+                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">{t('col.trend')}</span>
                             <Sparkline series={pulse?.locations?.[row.tenantId]} />
                           </td>
-                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">Push</span>
+                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">{t('col.push')}</span>
                             {!row.hasScreens ? <StatusCell tone="muted">—</StatusCell>
                               : row.pushStale > 0
-                                ? <StatusCell tone="warn" title={`${row.pushStale} screen${row.pushStale === 1 ? '' : 's'} on ~10s check-ins`}>Degraded</StatusCell>
-                                : <StatusCell tone="ok">Live</StatusCell>}
+                                ? <StatusCell tone="warn" title={t('degradedHint', { count: row.pushStale })}>{t('degraded')}</StatusCell>
+                                : <StatusCell tone="ok">{t('live')}</StatusCell>}
                           </td>
-                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">Cache</span>
+                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">{t('col.cache')}</span>
                             {!row.hasScreens ? <StatusCell tone="muted">—</StatusCell> : (
                               <StatusCell
-                                tone={cacheGrade === 'Good' ? 'ok' : 'warn'}
-                                title={`${row.emergencyCached} of ${row.screensTotal} screens — ${CACHE_HINT}`}
+                                tone={cacheGrade === 'good' ? 'ok' : 'warn'}
+                                title={t('cacheTitle', { n: row.emergencyCached, total: row.screensTotal, hint: t('cacheHint') })}
                               >
-                                {cacheGrade} {cachePct}%
+                                {t(`cache.${cacheGrade}`, { pct: cachePct })}
                               </StatusCell>
                             )}
                           </td>
-                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">Emergency</span>
+                          <td className={detailCell}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">{t('col.emergency')}</span>
                             {!row.hasScreens ? <StatusCell tone="muted">—</StatusCell> : (<>
-                              {row.readiness === 'READY' && <StatusCell tone="ok">Ready</StatusCell>}
-                              {row.readiness === 'NEEDS_ATTENTION' && <StatusCell tone="warn">Gaps</StatusCell>}
-                              {row.readiness === 'NOT_CONFIGURED' && <StatusCell tone="bad">Not set up</StatusCell>}
+                              {row.readiness === 'READY' && <StatusCell tone="ok">{t('ready')}</StatusCell>}
+                              {row.readiness === 'NEEDS_ATTENTION' && <StatusCell tone="warn">{t('gaps')}</StatusCell>}
+                              {row.readiness === 'NOT_CONFIGURED' && <StatusCell tone="bad">{t('notSetUp')}</StatusCell>}
                               {row.readiness === 'UNKNOWN' && <StatusCell tone="muted">—</StatusCell>}
                             </>)}
                           </td>
-                          <td className={`${detailCell} whitespace-nowrap`}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">Last change</span>
+                          <td className={`${detailCell} whitespace-nowrap`}><span className="block lg:hidden text-[10px] font-semibold text-slate-500 mb-1">{t('col.lastChange')}</span>
                             {lastPush ? (
                               <>
-                                <div className="text-slate-900">{clockTime(lastPush)}</div>
-                                <div className="text-[11px] font-semibold text-slate-400">{timeAgo(lastPush)}</div>
+                                <div className="text-slate-900">{clockTime(lastPush, dateLocale)}</div>
+                                <div className="text-[11px] font-semibold text-slate-400">{timeAgo(lastPush, t, dateLocale)}</div>
                               </>
                             ) : <span className="text-slate-300">—</span>}
                           </td>
@@ -2143,7 +2146,7 @@ export function FleetCommandCenter({
                                 <button
                                   type="button"
                                   ref={(el) => { rowMenuRefs.current[row.tenantId] = el; }}
-                                  aria-label={`More actions for ${row.name}`}
+                                  aria-label={t('moreActionsFor', { name: row.name })}
                                   aria-expanded={menuFor === row.tenantId}
                                   onClick={(e) => {
                                     e.stopPropagation();
@@ -2157,7 +2160,7 @@ export function FleetCommandCenter({
                                   anchorRef={{ current: rowMenuRefs.current[row.tenantId] ?? null }}
                                   open={menuFor === row.tenantId}
                                   width={176}
-                                  ariaLabel={`Actions for ${row.name}`}
+                                  ariaLabel={t('actionsFor', { name: row.name })}
                                 >
                                   {/* This page closes on any window click; a click inside the
                                       panel must not reach it (same containment the old span had). */}
@@ -2167,14 +2170,14 @@ export function FleetCommandCenter({
                                       onClick={() => { setMenuFor(null); enter(row, worstPath(row)); }}
                                       className="w-full px-3.5 py-2 text-[12.5px] font-bold text-slate-700 hover:bg-slate-50 text-left block"
                                     >
-                                      Open {nounOne}
+                                      {t('openPlace', { place: nounOne })}
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => { setMenuFor(null); enter(row, 'screens'); }}
                                       className="w-full px-3.5 py-2 text-[12.5px] font-bold text-slate-700 hover:bg-slate-50 text-left border-t border-slate-100 block"
                                     >
-                                      View screens
+                                      {t('viewScreens')}
                                     </button>
                                   </span>
                                 </AnchoredMenu>
@@ -2189,7 +2192,7 @@ export function FleetCommandCenter({
               </div>
               <div className="px-5 py-3 mt-auto flex items-center gap-3 flex-wrap">
                 <p className="text-[12px] font-semibold text-slate-400">
-                  Showing {visible.length} of {fc.locations.length} {n(fc.locations.length)}
+                  {t('showing', { shown: visible.length, total: fc.locations.length, places: n(fc.locations.length) })}
                 </p>
                 <button
                   type="button"
@@ -2197,7 +2200,7 @@ export function FleetCommandCenter({
                   className="ml-auto inline-flex items-center gap-1.5 text-[12.5px] font-black hover:underline underline-offset-2"
                   style={{ color: 'var(--brand-primary, #4f46e5)' }}
                 >
-                  View all {nounMany} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+                  {t('viewAllPlaces', { places: nounMany })} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
                 </button>
               </div>
             </>
@@ -2213,7 +2216,7 @@ export function FleetCommandCenter({
             completely"). */}
         <div className={`${CARD} flex flex-col`}>
           <div className="px-5 pt-4 pb-3">
-            <h3 className="text-[17px] font-black text-slate-900">Recent activity</h3>
+            <h3 className="text-[17px] font-black text-slate-900">{t('activity.title')}</h3>
           </div>
           {activity && activity.length > 0 ? (
             <ul className="border-t border-slate-100">
@@ -2235,14 +2238,14 @@ export function FleetCommandCenter({
                       <span className="block text-[11.5px] font-medium text-slate-400 truncate">{row.detail}</span>
                     )}
                   </span>
-                  <span className="text-[11.5px] font-semibold text-slate-400 shrink-0">{activityStamp(row.at)}</span>
+                  <span className="text-[11.5px] font-semibold text-slate-400 shrink-0">{activityStamp(row.at, t, undefined, dateLocale)}</span>
                 </li>
               ))}
             </ul>
           ) : (
             <div className="px-5 pb-5 border-t border-slate-100 pt-4">
               <p className="text-[12.5px] font-semibold text-slate-400">
-                Changes across your {nounMany} will appear here.
+                {t('activity.empty', { places: nounMany })}
               </p>
             </div>
           )}
@@ -2256,7 +2259,7 @@ export function FleetCommandCenter({
               className="inline-flex items-center gap-1.5 text-[12.5px] font-black hover:underline underline-offset-2"
               style={{ color: 'var(--brand-primary, #4f46e5)' }}
             >
-              View all activity <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+              {t('activity.viewAll')} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
             </button>
           </div>
         </div>

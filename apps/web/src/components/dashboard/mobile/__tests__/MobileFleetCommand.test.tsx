@@ -18,10 +18,13 @@
 import * as React from 'react';
 import { render, screen as rtl, within } from '@testing-library/react';
 import { MobileFleetCommand } from '../MobileFleetCommand';
-import { ASSURANCE_LABEL } from '@/components/dashboard/district/fleetCommand';
+import { assuranceLabel } from '@/components/dashboard/district/fleetCommand';
 import type {
   FleetResponse, DistrictReadinessResponse, DistrictPendingApprovals,
 } from '@/hooks/use-api';
+import { createTestTranslator } from '../../../../../test-mocks/next-intl';
+
+const t = createTestTranslator('fleetCommand');
 
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -178,7 +181,7 @@ describe('§8.4 / §19 — unknown is labelled unknown, never green and never ze
   it('renders "Not reported" instead of a 0 / 0 that reads like a measurement', () => {
     draw();
     // The build-info fetch fails closed, so App current cannot be graded.
-    const tile = rtl.getByText(ASSURANCE_LABEL.contentCurrent).closest('div')!.parentElement!;
+    const tile = rtl.getByText(assuranceLabel('contentCurrent', t)).closest('div')!.parentElement!;
     expect(tile.textContent).toContain('Not reported');
     expect(tile.textContent).not.toMatch(/\b0\s*\/\s*0\b/);
     expect(tile.className).toMatch(/slate/);      // gray, per §8.4
@@ -221,7 +224,7 @@ describe('§M04 — the assurance row', () => {
     draw();
     const row = rtl.getByTestId('assurance-row');
     for (const key of ['online', 'showingContent', 'contentCurrent', 'emergencyReady'] as const) {
-      expect(within(row).getByText(ASSURANCE_LABEL[key])).toBeInTheDocument();
+      expect(within(row).getByText(assuranceLabel(key, t))).toBeInTheDocument();
     }
     expect(row.children).toHaveLength(4);
   });
@@ -235,7 +238,7 @@ describe('§M04 — the assurance row', () => {
 
   it('names the emergency denominator in the tenant’s own noun (§M16: never hardcode school)', () => {
     draw({ fleet: { ...fleet, root: { ...fleet.root!, vertical: 'GYM' } } as never });
-    const tile = rtl.getByText(ASSURANCE_LABEL.emergencyReady).closest('div')!.parentElement!;
+    const tile = rtl.getByText(assuranceLabel('emergencyReady', t)).closest('div')!.parentElement!;
     expect(tile.textContent).toMatch(/gyms|locations/i);
     expect(tile.textContent).not.toMatch(/school/i);
   });

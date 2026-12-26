@@ -1156,7 +1156,7 @@ export function ScreenDetailDrawer({
                         style={{ background: 'var(--brand-primary, #4f46e5)' }}
                         aria-hidden
                       />
-                      <span className="font-semibold text-slate-700 flex-1 min-w-0">{eventCopy(ev.kind)}</span>
+                      <span className="font-semibold text-slate-700 flex-1 min-w-0">{eventCopy(ev.kind, (key) => t(`fleetCommand.${key}`))}</span>
                       <span className="text-slate-400 shrink-0 text-[11.5px] font-semibold">
                         {td('agoShort', { ago: compactAge(msOf(ev.createdAt), now) ?? '' })}
                       </span>
