@@ -7,7 +7,7 @@ const INPUT =
   "w-full min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900";
 const BTN =
   "inline-flex items-center justify-center gap-2 min-h-10 px-4 rounded-lg text-sm font-semibold";
-/** The single-use owner link, shown once, with a copy button that says whether it copied. */
+/** The single-use set-up link, shown once, with a copy button that says whether it copied. */
 export function OneTimeLink({
   url,
   expiresAt,

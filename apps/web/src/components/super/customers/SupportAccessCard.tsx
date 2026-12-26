@@ -32,6 +32,11 @@ const errMessage = (e: unknown, fallback: string) => (e instanceof Error && e.me
 export function SupportAccessCard({ orgId, orgName }: { orgId: string; orgName: string }) {
   const t = useTranslations('customerConsole.support');
   const ts = useTranslations('supportAccess');
+  // The customer's page says "approved by you"; here "you" is VenueOS.
+  const kindLabel = (g: SupportGrant) =>
+    g.kind === 'REQUEST' ? t(g.startsAt ? 'kindRequest' : 'kindRequestOnly')
+      : g.kind === 'INVITE' ? t('kindInvite')
+        : g.kind === 'BREAK_GLASS' ? ts('kind.BREAK_GLASS') : ts('kindOther');
   const locale = useLocale();
   const { data, isLoading, isError } = useOrgSupportAccess(orgId);
   const request = useRequestSupportAccess(orgId);
@@ -100,7 +105,7 @@ export function SupportAccessCard({ orgId, orgName }: { orgId: string; orgName: 
             {active.kind === 'BREAK_GLASS' ? <ShieldAlert className="w-4 h-4" aria-hidden /> : <ShieldCheck className="w-4 h-4" aria-hidden />}
             {active.kind === 'BREAK_GLASS' ? t('activeBreakGlass', { until: formatWhen(active.expiresAt, locale) }) : t('active', { until: formatWhen(active.expiresAt, locale) })}
           </div>
-          <div className="mt-1">{ts('scope')}: {scope(active)} · {ts(`kind.${active.kind}`)}{active.decidedByEmail ? ` · ${active.decidedByEmail}` : ''}</div>
+          <div className="mt-1">{ts('scope')}: {scope(active)} · {kindLabel(active)}{active.decidedByEmail ? ` · ${active.decidedByEmail}` : ''}</div>
           <button type="button" className={`${BTN} mt-2 border border-current/40 bg-white/70`} disabled={end.isPending} onClick={() => endOurs(active)}>
             <X className="w-4 h-4" aria-hidden /> {t('endNow')}
           </button>
@@ -169,7 +174,7 @@ export function SupportAccessCard({ orgId, orgName }: { orgId: string; orgName: 
                 <li key={g.id} className="py-2 flex flex-wrap justify-between gap-x-4 gap-y-1">
                   <span>
                     <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold mr-2 ${tone === 'active' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}`}>{ts(`status.${g.status}`)}</span>
-                    {ts(`kind.${g.kind}`)} · {scope(g)}{g.reason ? ` · ${g.reason}` : ''}
+                    {kindLabel(g)} · {scope(g)}{g.reason ? ` · ${g.reason}` : ''}
                   </span>
                   <span className="text-xs text-slate-500">{formatWhen(g.createdAt, locale)}{g.expiresAt ? ` → ${formatWhen(g.expiresAt, locale)}` : ''}</span>
                 </li>

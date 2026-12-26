@@ -281,7 +281,7 @@ describe('customer page', () => {
   it('creates a new one-time owner link and shows it with a copy button', async () => {
     wrap(<CustomerView c={DETAIL} />);
     fireEvent.click(screen.getByRole('tab', { name: 'People' }));
-    fireEvent.click(screen.getByText('Create a new owner link'));
+    fireEvent.click(screen.getByText('Create a new set-up link'));
     const box = await screen.findByTestId('one-time-link');
     expect(within(box).getByDisplayValue('https://app.test/claim-account/TOKEN')).toBeInTheDocument();
     expect(within(box).getByText('Copy link')).toBeInTheDocument();

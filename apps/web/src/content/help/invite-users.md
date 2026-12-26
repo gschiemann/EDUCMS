@@ -42,7 +42,7 @@ If you have SSO enabled, invited users can sign in with their organization accou
 The People page invites one person at a time; there is no CSV invite import. Two ways to onboard many people:
 
 - **SSO** — turn on [single sign-on](/help/sso) and set the default role for new accounts; people are created the first time they sign in.
-- **Many locations at once** — for a multi-location rollout, the **First sign-in links** section of the People page downloads one CSV of one-time sign-in links, one per location, for accounts still on provisioning credentials.
+- **Many locations at once** — for a multi-location rollout, the **Set-up links** section of the People page downloads one CSV of one-time set-up links, one per location, for accounts still on provisioning credentials.
 
 ## Changing roles
 
