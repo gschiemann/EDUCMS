@@ -235,7 +235,7 @@ export function FleetRollup({ fleet }: { fleet: FleetResponse }) {
             <div className="flex-1 overflow-y-auto">
               {tree.length === 0 ? (
                 <div className="px-3 py-10 text-center text-sm text-slate-400">
-                  {tx('noLocationsMatch')}{norm ? ` “${q.trim()}”` : ''}{statusFilter !== 'all' ? tx('in', { statusFilter: statusFilter === 'online' ? tx('online') : tx('offline') }) : ''}.
+                  {tx('noLocationsMatch')}{norm ? ` “${q.trim()}”` : ''}{statusFilter !== 'all' ? tx('in', { statusFilter: statusFilter === 'online' ? tx('online') : tx('offline2') }) : ''}.
                 </div>
               ) : (
                 tree.map((grp) => {

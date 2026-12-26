@@ -3645,7 +3645,7 @@ function BuilderBottomBar() {
               {/* Text alignment — cycles left → center → right → justify.
                   Writes _styles[field].textAlign, applied by BuilderZone. */}
               {smallBtn(
-                tx('alignClickToCycle', { curAlign: curFieldStyle.textAlign || 'left' }),
+                tx('alignCuralignSelectLeftCenterRight', { curAlign: curFieldStyle.textAlign || 'left' }),
                 () => {
                   const cur = curFieldStyle.textAlign || 'left';
                   const next = cur === 'left' ? 'center' : cur === 'center' ? 'right' : cur === 'right' ? 'justify' : 'left';
