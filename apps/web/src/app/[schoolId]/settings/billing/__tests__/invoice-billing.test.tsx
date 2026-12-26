@@ -33,7 +33,7 @@ jest.mock('@/hooks/use-api', () => {
   return { ...actual, useTenant: () => ({ data: { name: 'Acme' } }) };
 });
 jest.mock('@/components/settings/shell/SettingsPageFrame', () => ({
-  SettingsPageFrame: ({ children, context }: { children: React.ReactNode; context?: React.ReactNode }) => <div><aside data-testid="rail">{context}</aside>{children}</div>,
+  SettingsPageFrame: ({ children, context, searchItems }: { children: React.ReactNode; context?: React.ReactNode; searchItems?: Array<{ label: string; anchor?: string }> }) => <div data-testid="frame" data-search={JSON.stringify(searchItems)}><aside data-testid="rail">{context}</aside>{children}</div>,
 }));
 jest.mock('next/navigation', () => ({ useParams: () => ({ schoolId: 'acme' }) }));
 jest.mock('@/components/ui/app-dialog', () => ({ appAlert: jest.fn() }));
@@ -142,6 +142,20 @@ it('INVOICE without a renewal date: no empty renewal line', async () => {
   await screen.findByText('$20.00');
   await screen.findByTestId('offline-billing');
   expect(container).not.toHaveTextContent(/Renews|No billing date/);
+});
+
+it('settings search: "Invoices" lands on the invoice list, and is not offered to a complimentary customer', async () => {
+  const anchors = () => (JSON.parse(screen.getByTestId('frame').getAttribute('data-search')!) as Array<{ anchor: string }>).map((i) => i.anchor);
+  account = { billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: null, invoices: [] };
+  renderPage();
+  const box = await screen.findByTestId('offline-billing');
+  expect(anchors()).toContain('bill-invoices');
+  expect(box.querySelector('#bill-invoices')).toHaveTextContent('No invoices yet.');
+  cleanup();
+  account = { billingMode: 'COMP', cardCheckout: false, invoiceBilled: false, comp: true, poNumber: null, renewalDate: null, invoices: [] };
+  renderPage();
+  await screen.findByText('Complimentary account');
+  expect(anchors()).not.toContain('bill-invoices');
 });
 
 it('COMP: complimentary, no checkout', async () => {

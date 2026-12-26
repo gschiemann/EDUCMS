@@ -307,10 +307,13 @@ export default function BillingPage() {
     () => [
       { label: t('settings.cc.billing.searchPlan'), anchor: 'bill-plan', keywords: ['plan', 'tier', 'license', 'subscription'] },
       { label: t('settings.cc.billing.searchSeats'), anchor: 'bill-plan', keywords: ['seats', 'screens', 'usage', 'limit'] },
-      { label: t('settings.cc.billing.searchInvoices'), anchor: 'bill-invoices', keywords: ['invoice', 'receipt', 'payment', 'pdf'] },
+      // A complimentary organization has no invoices section to land on.
+      ...(offline && !offline.invoiceBilled
+        ? []
+        : [{ label: t('settings.cc.billing.searchInvoices'), anchor: 'bill-invoices', keywords: ['invoice', 'receipt', 'payment', 'pdf'] }]),
       { label: t('billingAi.sectionTitle'), anchor: 'bill-ai', keywords: ['ai', 'artificial intelligence', 'images', 'boards', 'designer'] },
     ],
-    [t],
+    [t, offline],
   );
 
   const context = (
@@ -963,7 +966,7 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
         </dl>
       )}
       {invoiceBilled && (
-        <div className="mt-4">
+        <div id="bill-invoices" className="mt-4 scroll-mt-24">
           <strong className="block text-[13px] font-medium text-slate-900">{t('customerConsole.customerBilling.invoicesTitle')}</strong>
           {account.invoices.length === 0 ? (
             <p className="mt-1 text-[12px] text-slate-500">{t('customerConsole.customerBilling.noInvoices')}</p>
