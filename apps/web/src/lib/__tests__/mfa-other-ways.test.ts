@@ -63,6 +63,7 @@ describe('codeRefusalKey — a refusal with a sentence of its own', () => {
   it.each([
     ['MFA_CODE_ALREADY_USED', 'mfaCodeAlreadyUsed'],
     ['MFA_DAY_LIMIT', 'mfaDayLimit'],
+    ['MFA_SETUP_CHANGED', 'mfaSetupChanged'],
     ['MFA_INVALID_CODE', null],
     [undefined, null],
   ])('%s → %s', (code, key) => {

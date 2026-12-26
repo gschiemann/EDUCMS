@@ -2,6 +2,7 @@ import { HttpException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { LicenseService } from '../license/license.service';
 import { CustomerConsoleService } from './customer-console.service';
+import { AuthController } from '../auth/auth.controller';
 import { OrgSuspensionGate } from './org-suspension.interceptor';
 import { FakeDb } from './customer-console.fakedb-spec';
 import { addMonthsUtc, parseListQuery, STARTER_EMAIL_DOMAIN } from './customer-console.policy';
@@ -567,6 +568,109 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
     expect(db.s.audit.find((a) => a.action === 'CUSTOMER_STARTER_LINK_ISSUED')).toMatchObject({ tenantId: out.id, userId: SUPER });
   });
 
+  // The first link went to the wrong person, who opened it. The right one gets a new link.
+  describe('replacing the owner link', () => {
+    const START = Date.parse('2026-12-26T09:00:00.000Z');
+    const seconds = () => Math.floor(Date.now() / 1000);
+    beforeEach(() => jest.useFakeTimers({ now: START, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] }));
+    afterEach(() => jest.useRealTimers());
+
+    async function openedByTheWrongPerson() {
+      const { db, auth, gate } = setup();
+      const prisma = { client: db.client } as any;
+      const redis = { publisher: null, markUserTokensInvalid: jest.fn(async (..._: any[]) => undefined) };
+      const sessions = { revokeAllForUser: jest.fn(async () => undefined) };
+      const svc = new CustomerConsoleService(
+        prisma, auth as any, new LicenseService(prisma), gate, undefined, undefined, undefined, undefined,
+        redis as any, sessions as any,
+      );
+      const out = await svc.createCustomer(body, SUPER);
+      const owner = () => db.s.users.find((u) => u.tenantId === out.id)!;
+      const token = (url: string) => url.split('/claim-account/')[1];
+      const first = token(out.starterLink.url);
+      await svc.claim(first);
+      const wrong = { iat: seconds() };
+      const signedIn = new AuthController(
+        {
+          hashPassword: async (p: string) => `new:${p}`, verifyPassword: async () => false,
+          requiredEnrollmentEnvelope: async () => null, signSessionToken: () => 'session',
+        } as any,
+        redis as any, prisma,
+      );
+      const finish = (session: { iat?: number }, email: string) =>
+        signedIn.completeSetup({ email, password: 'my-own-password-1' } as any, {
+          headers: {}, ip: '203.0.113.5', user: { id: owner().id, userId: owner().id, tokenIat: session.iat },
+        } as any);
+      const replace = async () => {
+        jest.advanceTimersByTime(60_000);
+        return token((await svc.issueStarterLink(out.id, SUPER)).url);
+      };
+      return { db, svc, auth, redis, sessions, out, owner, first, wrong, finish, replace };
+    }
+
+    it('ends every session an earlier link opened, and set-up links made for the same account', async () => {
+      const c = await openedByTheWrongPerson();
+      const link = { id: 'setup-1', tenantId: c.out.id, userId: c.owner().id, usedAt: null, revokedAt: null as Date | null };
+      c.db.s.setupLinks.push(link);
+      await c.replace();
+      expect(c.redis.markUserTokensInvalid).toHaveBeenCalledWith(c.owner().id);
+      expect(c.sessions.revokeAllForUser).toHaveBeenCalledWith(c.owner().id, expect.any(String));
+      expect(link.revokedAt).toEqual(expect.any(Date));
+    });
+
+    it('a session from the old link cannot finish the account, even a request already past the sign-in check', async () => {
+      const c = await openedByTheWrongPerson();
+      const next = await c.replace();
+      const before = structuredClone(c.owner());
+      for (const session of [c.wrong, {}]) {
+        expect(await code(c.finish(session, 'wrong@person.example'))).toEqual({ status: 401, code: 'SETUP_LINK_REPLACED' });
+      }
+      expect(c.owner()).toMatchObject({ email: before.email, passwordHash: before.passwordHash, mustSetupCredentials: true });
+
+      jest.advanceTimersByTime(60_000);
+      await c.svc.claim(next);
+      await expect(c.finish({ iat: seconds() }, 'right@person.example')).resolves.toMatchObject({ success: true });
+      expect(c.owner()).toMatchObject({ email: 'right@person.example', mustSetupCredentials: false });
+    });
+
+    it('the replacement is written while the old session is finishing: the old session loses', async () => {
+      const c = await openedByTheWrongPerson();
+      jest.advanceTimersByTime(60_000);
+      c.db.beforeTransaction = () => {
+        const old = c.db.s.invites.find((i) => i.userId === c.owner().id)!;
+        c.db.s.invites.push({ ...old, id: 'newer', tokenHash: 'newer', createdAt: new Date() });
+        old.userId = null;
+      };
+      expect(await code(c.finish(c.wrong, 'wrong@person.example'))).toEqual({ status: 401, code: 'SETUP_LINK_REPLACED' });
+      expect(c.owner().mustSetupCredentials).toBe(true);
+    });
+
+    it('two people finish at the same moment: one owns the account, the other changes nothing', async () => {
+      const c = await openedByTheWrongPerson();
+      const results = await Promise.allSettled([c.finish(c.wrong, 'one@person.example'), c.finish(c.wrong, 'two@person.example')]);
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      const winner = results[0].status === 'fulfilled' ? 'one' : 'two';
+      expect(c.owner().email).toBe(`${winner}@person.example`);
+      expect((results.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason.getStatus()).toBe(403);
+    });
+
+    it('a link replaced while its session is being made hands out no session', async () => {
+      const c = await openedByTheWrongPerson();
+      c.auth.login.mockImplementationOnce(async () => {
+        await c.replace();
+        return { access_token: 'late' } as any;
+      });
+      expect(await code(c.svc.claim(c.first))).toEqual({ status: 400, code: 'CLAIM_LINK_INVALID' });
+    });
+
+    it('still makes the new link when the session store is away', async () => {
+      const c = await openedByTheWrongPerson();
+      c.redis.markUserTokensInvalid.mockRejectedValueOnce(new Error('redis down'));
+      await c.replace();
+      expect(await code(c.finish(c.wrong, 'wrong@person.example'))).toMatchObject({ status: 401 });
+    });
+  });
+
   // V-4 (2026-10-11 launch security re-audit): once a customer owns its
   // organisation, a new owner link is a support action like any other.
   describe('V-4 — starter link into a CLAIMED organisation needs support access', () => {
@@ -614,6 +718,29 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
       const row = ctx.db.s.audit.filter((a) => a.action === 'CUSTOMER_STARTER_LINK_ISSUED').pop()!;
       expect(row.supportGrantId).toBe('grant-1');
       expect(ctx.notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ tenantId: out.id }));
+    });
+
+    it.each([
+      ['switched off', { status: 'DISABLED' }],
+      ['removed', { deletedAt: new Date() }],
+    ])('an owner who finished and was then %s does not open it again', async (_, over) => {
+      const ctx = withSupport(false);
+      const out = await claimedOrg(ctx);
+      Object.assign(ctx.db.s.users.find((u) => u.tenantId === out.id)!, over);
+      expect(await code(ctx.svc.issueStarterLink(out.id, SUPER, superPrincipal))).toEqual({ status: 403, code: 'SUPPORT_ACCESS_REQUIRED' });
+      expect(ctx.db.s.users.filter((u) => u.tenantId === out.id)).toHaveLength(1);
+    });
+
+    it('an owner who finishes while the new link is being made wins: no link, and the refusal is audited', async () => {
+      const ctx = withSupport(false);
+      const out = await ctx.svc.createCustomer(body, SUPER);
+      const owner = ctx.db.s.users.find((u) => u.tenantId === out.id)!;
+      ctx.db.beforeTransaction = () =>
+        Object.assign(owner, { mustSetupCredentials: false, status: 'ACTIVE', email: 'owner@riverside.example' });
+      expect(await code(ctx.svc.issueStarterLink(out.id, SUPER, superPrincipal))).toEqual({ status: 403, code: 'SUPPORT_ACCESS_REQUIRED' });
+      expect(ctx.db.s.users.filter((u) => u.tenantId === out.id)).toHaveLength(1);
+      expect(ctx.db.s.audit.some((a) => a.action === 'CUSTOMER_STARTER_LINK_ISSUED')).toBe(false);
+      expect(ctx.db.s.audit.filter((a) => a.action === 'CUSTOMER_STARTER_LINK_DENIED')).toHaveLength(1);
     });
 
     it('an organisation with no finished owner stays open (brand-new provisioning)', async () => {

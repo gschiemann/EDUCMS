@@ -24,7 +24,7 @@ import {
   Principal,
 } from '../support-access/support-access.service';
 import { derivePalette } from '../branding/color-utils';
-import { hasWorkingAdmin } from './working-admin.policy';
+import { assertStillUnclaimed, hasBeenClaimed } from './claimed-organisation.policy';
 import { CustomerConsoleService, asHttp } from './customer-console.service';
 import {
   CustomerInvoiceStorageService,
@@ -81,8 +81,9 @@ export class CustomerBusinessService {
     return org;
   }
   /**
-   * May this person set `tenantId` up, inside the organisation `orgId`? Before the customer has a
-   * working administrator: yes, nobody there could approve support access yet. After: only with it.
+   * May this person set `tenantId` up, inside the organisation `orgId`? Before its first
+   * administrator has finished signing in: yes, nobody there could approve support access yet.
+   * After: only with it. `provisioning` is asked again inside the write (`assertStillUnclaimed`).
    * Returns the marker for the audit row, so the customer can tell what was done before they came.
    */
   private async assertMaySetUp(
@@ -90,7 +91,7 @@ export class CustomerBusinessService {
     orgId: string,
     tenantId: string,
   ): Promise<{ provisioning?: true }> {
-    if (!(await hasWorkingAdmin(this.prisma.client, orgId)))
+    if (!(await hasBeenClaimed(this.prisma.client, orgId)))
       return { provisioning: true };
     await this.support.assertReach(actor, tenantId);
     return {};
@@ -145,6 +146,7 @@ export class CustomerBusinessService {
     )
       throw new BadRequestException('Nothing to change.');
     return this.prisma.client.$transaction(async (tx) => {
+      if (setUp.provisioning) await assertStillUnclaimed(tx, id);
       const before = await tx.tenantBranding.findUnique({
         where: { tenantId: id },
       });
@@ -205,7 +207,7 @@ export class CustomerBusinessService {
     if (!tree.some((t) => t.id === tenantId))
       throw new NotFoundException('Location not found in this customer.');
     // Decided here, on the organisation. OnboardingService's own request-frame guard still runs
-    // unless this says the customer has no working administrator yet.
+    // unless this says nobody has claimed the customer yet.
     const setUp = await this.assertMaySetUp(actor, id, tenantId);
     const inviterId = actorId(actor);
     if (!inviterId)
@@ -219,7 +221,7 @@ export class CustomerBusinessService {
       lastName: text(b.lastName, 80) ?? undefined,
     };
     return setUp.provisioning
-      ? this.onboarding.createInvite(invitation, { provisioning: true })
+      ? this.onboarding.createInvite(invitation, { provisioning: { organisationId: id } })
       : this.onboarding.createInvite(invitation);
   }
 
@@ -285,6 +287,7 @@ export class CustomerBusinessService {
           this.prisma.client.$transaction(
             async (tx) => {
               const org = await this.org(id, tx);
+              if (setUp.provisioning) await assertStillUnclaimed(tx, id);
               const tree = await customerTree(tx, id);
               const parent = tree.find((t) => t.id === parentId);
               if (!parent)

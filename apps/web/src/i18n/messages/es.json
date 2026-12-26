@@ -536,6 +536,7 @@
     "mfaVerifyUnreachable": "No se puede contactar con el servidor para verificar tu código. Inténtalo en un momento.",
     "mfaEnterCodeToFinish": "Introduce el código de 6 dígitos de tu app de autenticación.",
     "mfaCodeMismatch": "Ese código no coincide. Inténtalo de nuevo.",
+    "mfaSetupChanged": "Esta configuración cambió en otra ventana. Empieza de nuevo con el código más reciente para escanear.",
     "mfaCodeAlreadyUsed": "Ese código ya se usó. Espera el siguiente.",
     "mfaDayLimit": "Demasiados códigos incorrectos: los códigos quedan en pausa hasta 24 horas. Usa tu clave de acceso o pide a un administrador que restablezca tu verificación en dos pasos.",
     "mfaBackupCodesTitle": "Guarda tus códigos de respaldo",

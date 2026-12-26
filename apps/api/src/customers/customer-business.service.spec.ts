@@ -415,7 +415,7 @@ describe('customer business boundaries', () => {
   });
 });
 
-describe('setting a customer up before it has a working administrator', () => {
+describe('setting a customer up before its first administrator has finished signing in', () => {
   /** No support access at all: only the "nobody has claimed it" rule can let an action through. */
   const noAccess = (opts?: { claimed?: boolean }) => {
     const ctx = setup(opts);
@@ -448,7 +448,7 @@ describe('setting a customer up before it has a working administrator', () => {
     expect(onboarding.createInvite).toHaveBeenCalledTimes(2);
     expect(onboarding.createInvite).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: 'root', role: 'DISTRICT_ADMIN', inviterId: 'owner' }),
-      { provisioning: true },
+      { provisioning: { organisationId: 'root' } },
     );
     expect(details(db, 'CUSTOMER_BRANDING_UPDATED')).toMatchObject({ provisioning: true, after: { displayName: 'New' } });
     expect(details(db, 'CUSTOMER_LOCATION_CREATED')).toMatchObject({ provisioning: true, name: 'Downtown' });
@@ -456,7 +456,7 @@ describe('setting a customer up before it has a working administrator', () => {
     expect(support.assertReach).not.toHaveBeenCalled();
   });
 
-  it('needs support access again the moment a working administrator exists', async () => {
+  it('needs support access the moment an administrator has finished', async () => {
     const { svc, db, onboarding } = noAccess({ claimed: false });
     const admin = db.addAdmin('root', { mustSetupCredentials: true });
     await svc.createLocation('root', { name: 'Before' }, actor);
@@ -472,15 +472,102 @@ describe('setting a customer up before it has a working administrator', () => {
   it.each([
     ['still setting up their sign-in', { mustSetupCredentials: true }],
     ['invited and not here yet', { status: 'INVITED' }],
-    ['switched off', { status: 'DISABLED' }],
-    ['inactive', { status: 'INACTIVE' }],
-    ['removed', { deletedAt: new Date() }],
+    ['removed before they accepted', { status: 'INVITED', deletedAt: new Date() }],
+    ['switched off before they finished', { status: 'DISABLED', mustSetupCredentials: true }],
     ['not an administrator of the organisation', { role: 'CONTRIBUTOR' }],
+    ['the administrator of one location only', { role: 'SCHOOL_ADMIN', tenantId: 'location' }],
     ['the administrator of another customer', { tenantId: 'foreign' }],
-  ])('a person who is %s is not a working administrator', async (_, over) => {
+  ])('a person who is %s has not claimed the customer', async (_, over) => {
     const { svc, db } = noAccess({ claimed: false });
     db.addAdmin('root', over);
-    for (const act of everyAction(svc)) await expect(act()).resolves.toBeDefined();
+    for (const act of everyAction(svc)) await act();
+    expect(db.s.audit).toHaveLength(3);
+  });
+
+  // Once one person who can approve support access has finished, it is never open again.
+  it.each([
+    ['an administrator who was switched off', { status: 'DISABLED' }],
+    ['an administrator who is inactive', { status: 'INACTIVE' }],
+    ['an administrator who was removed', { deletedAt: new Date() }],
+    ['a school administrator of the organisation itself', { role: 'SCHOOL_ADMIN' }],
+    ['a district administrator who sits in a location', { tenantId: 'location' }],
+    ['a district administrator of a location that was archived', { tenantId: 'closed' }],
+  ])('%s has claimed the customer for good', async (_, over) => {
+    const { svc, db, onboarding } = noAccess({ claimed: false });
+    db.addTenant({ id: 'closed', name: 'Closed', parentId: 'root', archivedAt: new Date() });
+    db.addAdmin('root', over);
+    for (const act of everyAction(svc)) await expect(act()).rejects.toMatchObject(refused);
+    expect(db.s.audit).toHaveLength(0);
+    expect(onboarding.createInvite).not.toHaveBeenCalled();
+  });
+
+  describe('an account that no longer looks like a finished administrator', () => {
+    const at = (n: number) => new Date(Date.UTC(2026, 11, n));
+    const history = (person: Record<string, any>) => {
+      const ctx = noAccess({ claimed: false });
+      const who = ctx.db.addAdmin('root', person);
+      const row = (day: number, action: string, over: Record<string, any>) =>
+        ctx.db.addAudit(who.tenantId, at(day), action, over);
+      return {
+        ...ctx,
+        finished: (day: number, action = 'USER_CREDENTIAL_SETUP_COMPLETED') => row(day, action, { userId: who.id }),
+        role: (day: number, action: string, details: Record<string, any>) =>
+          row(day, action, { userId: 'owner', targetId: who.id, details: JSON.stringify(details) }),
+      };
+    };
+    const changed = 'USER_ROLE_CHANGED';
+    const reissued = { role: 'DISTRICT_ADMIN', status: 'ACTIVE', mustSetupCredentials: true };
+
+    it.each<[string, Record<string, any>, (h: ReturnType<typeof history>) => void]>([
+      ['given a lower role later', { role: 'CONTRIBUTOR' }, (h) => {
+        h.finished(1);
+        h.role(2, changed, { fromRole: 'DISTRICT_ADMIN', toRole: 'CONTRIBUTOR' });
+      }],
+      ['given a lower role, with no record of finishing', { role: 'CONTRIBUTOR' }, (h) =>
+        h.role(2, changed, { fromRole: 'SCHOOL_ADMIN', toRole: 'CONTRIBUTOR' })],
+      ['made an administrator for a while', { role: 'CONTRIBUTOR' }, (h) => {
+        h.finished(1, 'INVITE_ACCEPTED');
+        h.role(2, changed, { fromRole: 'CONTRIBUTOR', toRole: 'DISTRICT_ADMIN' });
+        h.role(3, changed, { fromRole: 'DISTRICT_ADMIN', toRole: 'CONTRIBUTOR' });
+      }],
+      ['given a new password to set up again', reissued, (h) => h.finished(1, 'INVITE_ACCEPTED')],
+      ['set up again in a lower role', { ...reissued, role: 'CONTRIBUTOR' }, (h) => {
+        h.role(1, 'USER_INVITED', { role: 'DISTRICT_ADMIN' });
+        h.finished(2, 'INVITE_ACCEPTED');
+        h.role(3, 'USER_CREATED_DIRECT', { role: 'CONTRIBUTOR' });
+      }],
+    ])('%s: the customer stays claimed', async (_, person, tell) => {
+      const h = history(person);
+      tell(h);
+      const written = h.db.s.audit.length;
+      for (const act of everyAction(h.svc)) await expect(act()).rejects.toMatchObject(refused);
+      expect(h.db.s.audit).toHaveLength(written);
+    });
+
+    it.each<[string, Record<string, any>, (h: ReturnType<typeof history>) => void]>([
+      ['whose role was lowered before they finished', { role: 'CONTRIBUTOR' }, (h) => {
+        h.role(1, 'USER_INVITED', { role: 'DISTRICT_ADMIN' });
+        h.role(2, 'USER_INVITED', { role: 'CONTRIBUTOR', fromRole: 'DISTRICT_ADMIN' });
+        h.finished(3, 'INVITE_ACCEPTED');
+      }],
+      ['who has not finished', { ...reissued }, (h) => h.role(1, 'USER_CREATED_DIRECT', { role: 'DISTRICT_ADMIN' })],
+    ])('a person %s has not claimed it', async (_, person, tell) => {
+      const h = history(person);
+      tell(h);
+      for (const act of everyAction(h.svc)) await act();
+    });
+  });
+
+  it.each([
+    ['branding', 0], ['a location', 1],
+  ])('an administrator who finishes while %s is being saved wins: nothing is written', async (_, index) => {
+    const { svc, db } = noAccess({ claimed: false });
+    const admin = db.addAdmin('root', { mustSetupCredentials: true });
+    db.beforeTransaction = () => { admin.mustSetupCredentials = false; };
+    await expect(everyAction(svc)[index]()).rejects.toMatchObject(refused);
+    expect(db.s.branding).toHaveLength(0);
+    expect(db.s.tenants).toHaveLength(3);
+    expect(db.s.audit).toHaveLength(0);
   });
 
   it('with support access, a claimed customer is changed as before and the trail has no set-up marker', async () => {
@@ -520,7 +607,7 @@ describe('setting a customer up before it has a working administrator', () => {
 
   it('changes nothing when it cannot be established who runs the customer', async () => {
     const { svc, db } = noAccess({ claimed: false });
-    const user = { findFirst: async () => { throw new Error('database away'); } };
+    const user = { findMany: async () => { throw new Error('database away'); } };
     (svc as any).prisma = { client: { ...db.client, user } };
     await expect(svc.createLocation('root', { name: 'X' }, actor)).rejects.toThrow('database away');
     expect(db.s.tenants).toHaveLength(3);

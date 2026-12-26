@@ -71,8 +71,8 @@ export function mfaChallengeId(
 export async function verifyMfaChallengeToken(
   jwt: JwtService,
   token: string,
-): Promise<{ userId: string; rememberMe: boolean; challengeId: string } | null> {
-  let payload: { sub?: unknown; purpose?: unknown; rememberMe?: unknown; jti?: unknown };
+): Promise<{ userId: string; rememberMe: boolean; challengeId: string; issuedAt: number } | null> {
+  let payload: { sub?: unknown; purpose?: unknown; rememberMe?: unknown; jti?: unknown; iat?: unknown };
   try {
     payload = await jwt.verifyAsync(token, {
       secret: requireSecret('JWT_SECRET', {
@@ -92,5 +92,37 @@ export async function verifyMfaChallengeToken(
     userId: payload.sub,
     rememberMe: payload.rememberMe === true,
     challengeId: mfaChallengeId(payload, token),
+    issuedAt: mfaChallengeIssuedAt(payload),
   };
+}
+
+/** When a challenge was minted, in whole seconds. Unknown counts as the oldest there is. */
+export function mfaChallengeIssuedAt(payload: { iat?: unknown } | null | undefined): number {
+  return typeof payload?.iat === 'number' ? payload.iat : 0;
+}
+
+/**
+ * Did an administrator reset this person's two-step sign-in after this sign-in began? Then it is
+ * over: whoever knew the old password must not carry on, least of all to set up a factor of their
+ * own on an account that has just lost its factors. The next sign-in is a new one.
+ *
+ * Read from the reset's own audit row, written in the same transaction as the reset, so it does not
+ * depend on Redis. A challenge lives five minutes: only the tenant's newest rows are looked at. A
+ * failed read throws, and the sign-in stops.
+ */
+export async function endedByFactorReset(
+  client: { auditLog: { findFirst(args: any): Promise<unknown> } },
+  user: { id: string; tenantId: string },
+  issuedAt: number,
+): Promise<boolean> {
+  const reset = await client.auditLog.findFirst({
+    where: {
+      tenantId: user.tenantId,
+      action: 'USER_MFA_RESET',
+      targetId: user.id,
+      createdAt: { gte: new Date(issuedAt * 1000) },
+    },
+    select: { id: true },
+  });
+  return !!reset;
 }

@@ -8,11 +8,13 @@ import { slugForNewTenant } from '../tenants/tenant-slug';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
 import { LicenseService } from '../license/license.service';
+import { SessionRefreshService } from '../auth/session-refresh.service';
+import { RedisService } from '../realtime/redis.service';
 import { SampleDataService } from '../sample-data/sample-data.service';
 import { StarterBoardService } from '../onboarding/starter-board.service';
 import { hashToken, INVITE_TTL_MS } from '../onboarding/onboarding.service';
 import { derivePalette } from '../branding/color-utils';
-import { hasWorkingAdmin } from './working-admin.policy';
+import { assertStillUnclaimed, hasBeenClaimed } from './claimed-organisation.policy';
 import { OrgSuspensionGate } from './org-suspension.interceptor';
 import { SupportAccessService, type Principal } from '../support-access/support-access.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -92,6 +94,8 @@ export class CustomerConsoleService {
     @Optional() private readonly starterBoard?: StarterBoardService,
     @Optional() private readonly supportAccess?: SupportAccessService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly sessions?: SessionRefreshService,
   ) {}
 
   // ─── List ────────────────────────────────────────────────────────────────
@@ -778,6 +782,7 @@ export class CustomerConsoleService {
         invitedById: actorId as string,
         userId: owner.id,
         expiresAt,
+        createdAt: new Date(),
       },
     });
     return owner;
@@ -785,7 +790,7 @@ export class CustomerConsoleService {
 
   /**
    * A fresh single-use owner link. Re-issues for the starter owner that has not finished setup
-   * (and expires every earlier link for it), or — for an organisation that has none, e.g. one
+   * (every earlier link for it, and every set-up session one of them opened, ends), or — for an organisation that has none, e.g. one
    * that signed up on its own and lost its admin — creates a new starter owner.
    */
   async issueStarterLink(id: string, actorId: string | null, actor?: Principal | null) {
@@ -796,27 +801,29 @@ export class CustomerConsoleService {
     // without the customer's approval. Once an owner has finished setup, a new
     // link needs the same thing every other support action needs: an active
     // grant (or break-glass, or an internal org). Brand-new provisioning and
-    // an organisation with no working admin stay open — that is the console's
-    // job. The decision is audited either way.
+    // an organisation whose first administrator never finished stay open —
+    // that is the console's job. The decision is audited either way.
     // The same decision opens the console's other set-up actions (CustomerBusinessService).
-    const claimed = await hasWorkingAdmin(this.prisma.client, id);
+    const claimed = await hasBeenClaimed(this.prisma.client, id);
     let supportGrantId: string | null = null;
     let supportBasis: string | null = null;
+    const denied = () =>
+      this.prisma.client.auditLog
+        .create({
+          data: {
+            tenantId: id,
+            userId: actorId,
+            action: 'CUSTOMER_STARTER_LINK_DENIED',
+            targetType: 'Tenant',
+            targetId: id,
+            details: JSON.stringify({ reason: 'claimed-org-without-support-access' }),
+          },
+        })
+        .catch(() => undefined);
     if (claimed) {
       const decision = this.supportAccess && actor ? await this.supportAccess.reach(actor, id) : null;
       if (!decision?.allowed) {
-        await this.prisma.client.auditLog
-          .create({
-            data: {
-              tenantId: id,
-              userId: actorId,
-              action: 'CUSTOMER_STARTER_LINK_DENIED',
-              targetType: 'Tenant',
-              targetId: id,
-              details: JSON.stringify({ reason: 'claimed-org-without-support-access' }),
-            },
-          })
-          .catch(() => undefined);
+        await denied();
         throw SupportAccessService.refusal();
       }
       supportGrantId = decision.grantId;
@@ -826,8 +833,17 @@ export class CustomerConsoleService {
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
     let issuedOwnerId = '';
+    let claimedMeanwhile = false;
+    let reissuedFor: string | null = null;
     await this.prisma.client.$transaction(async (tx: any) => {
       await this.loadOrg(id, tx);
+      if (!claimed) {
+        // Asked again inside the write: an owner who finishes at this very moment wins.
+        await assertStillUnclaimed(tx, id).catch((e) => {
+          claimedMeanwhile = e instanceof HttpException && e.getStatus() === 403;
+          throw e;
+        });
+      }
       const pending = await tx.user.findFirst({
         where: { tenantId: id, deletedAt: null, mustSetupCredentials: true, email: { endsWith: `@${STARTER_EMAIL_DOMAIN}` } },
         orderBy: { createdAt: 'desc' },
@@ -835,11 +851,27 @@ export class CustomerConsoleService {
       let ownerId: string;
       let reissued = false;
       if (pending && pending.status !== 'DISABLED') {
+        // Held first, and only while it still waits: an owner who is finishing over an earlier link
+        // either has finished (and no link is made) or is refused by `complete-setup` after this.
+        const held = await tx.user.updateMany({
+          where: { id: pending.id, tenantId: id, deletedAt: null, mustSetupCredentials: true, status: { in: ['INVITED', 'ACTIVE'] } },
+          data: { mustSetupCredentials: true },
+        });
+        if (held.count !== 1) {
+          throw new HttpException(
+            { code: 'STARTER_OWNER_CHANGED', message: 'This owner account changed a moment ago. Reload the page and try again.' },
+            HttpStatus.CONFLICT,
+          );
+        }
         // Every earlier link for this owner stops working: expired, and unbound from the user
         // (UserInvite.userId is unique, and a link with no user can never be redeemed).
         await tx.userInvite.updateMany({
           where: { tenantId: id, userId: pending.id },
           data: { userId: null, expiresAt: new Date() },
+        });
+        await tx.accountSetupLink.updateMany({
+          where: { tenantId: id, userId: pending.id, usedAt: null, revokedAt: null },
+          data: { revokedAt: new Date() },
         });
         await tx.userInvite.create({
           data: {
@@ -850,10 +882,13 @@ export class CustomerConsoleService {
             invitedById: actorId as string,
             userId: pending.id,
             expiresAt,
+            // Set-up sessions older than this are over (`complete-setup` compares).
+            createdAt: new Date(),
           },
         });
         ownerId = pending.id;
         reissued = true;
+        reissuedFor = pending.id;
       } else {
         ownerId = (await this.createStarterOwner(tx, id, token, expiresAt, actorId, {})).id;
       }
@@ -875,7 +910,18 @@ export class CustomerConsoleService {
           }),
         },
       });
+    }).catch(async (e: unknown) => {
+      if (claimedMeanwhile) await denied();
+      throw e;
     });
+    // Whoever opened an earlier link may still hold its session. `complete-setup` refuses it by the
+    // new link's date whatever happens here; this ends it everywhere else too.
+    if (reissuedFor) {
+      await this.redis
+        ?.markUserTokensInvalid(reissuedFor)
+        .catch((e: any) => this.logger.warn(`ending set-up sessions of ${reissuedFor} failed: ${e?.message ?? e}`));
+      await this.sessions?.revokeAllForUser(reissuedFor, 'starter-link-replaced');
+    }
     // V-4: an already-claimed organisation hears about it — a new admin-level
     // sign-in link exists. Best-effort; never blocks the link.
     if (claimed && this.notifications) {
@@ -953,11 +999,6 @@ export class CustomerConsoleService {
       // Race-safe: both writes ask again for what was read above, so a link that was replaced, or
       // an account that was finished or switched off a moment ago, does not open.
       const now = new Date();
-      const opened = await tx.userInvite.updateMany({
-        where: { id: invite.id, tenantId: invite.tenantId, userId: user.id, expiresAt: { gt: now } },
-        data: { acceptedAt: invite.acceptedAt ?? now },
-      });
-      if (opened.count !== 1) throw invalid;
       const activated = await tx.user.updateMany({
         where: {
           id: user.id, tenantId: invite.tenantId, email: user.email,
@@ -966,6 +1007,12 @@ export class CustomerConsoleService {
         data: { status: 'ACTIVE' },
       });
       if (activated.count !== 1) throw invalid;
+      // The account first, then its link: the order `issueStarterLink` takes them in.
+      const opened = await tx.userInvite.updateMany({
+        where: { id: invite.id, tenantId: invite.tenantId, userId: user.id, expiresAt: { gt: now } },
+        data: { acceptedAt: invite.acceptedAt ?? now },
+      });
+      if (opened.count !== 1) throw invalid;
       const u = await tx.user.findFirst({ where: { id: user.id, tenantId: invite.tenantId } });
       await tx.auditLog.create({
         data: {
@@ -984,13 +1031,10 @@ export class CustomerConsoleService {
     // this page has no enrollment UI. The session is 1 hour, the API holds it to first-login setup
     // (msc), and `mfaRequired` on the row puts the very next sign-in through two-step enrollment.
     const session = await this.auth.login(live, false, { skipPolicyGate: true });
-    // Finishing the account ends every session made before it. One that was being made at that very
-    // moment is not handed out.
-    const waiting = await this.prisma.client.user.findFirst({
-      where: { id: user.id, tenantId: invite.tenantId, mustSetupCredentials: true, deletedAt: null },
-      select: { id: true },
-    });
-    if (!waiting) throw invalid;
+    // Finishing the account, or replacing this link, ends every session made before it. One that was
+    // being made at that very moment is not handed out.
+    const still = await this.findClaimable(token);
+    if (!still || still.user?.id !== user.id || !this.awaitsSetup(still)) throw invalid;
     return session;
   }
 

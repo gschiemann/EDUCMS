@@ -1078,6 +1078,14 @@ export class UsersController {
       const removed = await tx.passkey.deleteMany({ where: { userId: id } });
       const passkeysRemoved = removed?.count ?? 0;
 
+      // A code already in their mailbox stands in for the factors that are gone. Sign-ins that are
+      // half done end by this transaction's audit row (`endedByFactorReset`).
+      const now = new Date();
+      await tx.mfaEmailCode.updateMany({
+        where: { userId: id, usedAt: null, expiresAt: { gt: now } },
+        data: { expiresAt: now },
+      });
+
       await tx.auditLog.create({
         data: {
           tenantId,

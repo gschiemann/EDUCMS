@@ -536,6 +536,7 @@
     "mfaVerifyUnreachable": "无法连接服务器验证你的验证码，请稍后重试。",
     "mfaEnterCodeToFinish": "请输入验证器应用中的 6 位验证码。",
     "mfaCodeMismatch": "验证码不匹配，请重试。",
+    "mfaSetupChanged": "此设置已在另一个窗口中更改。请使用最新的二维码重新开始。",
     "mfaCodeAlreadyUsed": "这个验证码已经用过了，请等待下一个。",
     "mfaDayLimit": "错误的验证码次数过多，验证码最多暂停使用 24 小时。请使用你的通行密钥，或请管理员重置你的两步验证。",
     "mfaBackupCodesTitle": "保存你的备用码",

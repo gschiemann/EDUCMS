@@ -140,6 +140,73 @@ describe('V-5 per-account login throttle', () => {
     expect(authService.validateUser.mock.calls.length).toBe(checksBefore);
   });
 
+  describe('attempts sent at the same moment', () => {
+    const IP = '10.0.0.99';
+    const PERSON = { id: 'u1', email: 'x@acme.edu', tenantId: 't1' };
+    const at = (ip: string, password: string) => ({ email: 'x@acme.edu', password, ip });
+    async function burst(
+      { controller }: ReturnType<typeof controllerWith>,
+      attempts: Array<{ email: string; password: string; ip: string }>,
+    ) {
+      const all = await Promise.all(attempts.map(({ ip, ...body }) => outcome(controller.login(body as any, req(ip)))));
+      return { all, checked: all.filter((o) => !o.startsWith('429')).length };
+    }
+
+    it('from one network: five are checked, the rest are refused before the password is looked at', async () => {
+      const clock = { now: 5_000_000 };
+      const api = controllerWith(fakeRedis(() => clock.now), (_e, pw) => (pw === 'right' ? PERSON : null));
+      const out = await burst(api, [...Array(60).fill(at(IP, 'no')), at(IP, 'right')]);
+      expect(out.checked).toBe(5);
+      expect(api.authService.validateUser).toHaveBeenCalledTimes(5);
+      expect(out.all.at(-1)).toBe(`429:${AUTH_TEMP_LOCKED}`);
+      // The refused ones are not failures: after the backoff the person signs in.
+      clock.now += backoffMsFor(5) + 1;
+      expect(await outcome(api.controller.login({ email: 'x@acme.edu', password: 'right' } as any, req(IP)))).toBe('ok');
+    });
+
+    it('after a backoff, one at a time', async () => {
+      const clock = { now: 5_000_000 };
+      const api = controllerWith(fakeRedis(() => clock.now), () => null);
+      await burst(api, Array(5).fill(at(IP, 'no')));
+      for (let n = 5; n < LOGIN_LOCK_AFTER; n++) {
+        clock.now += backoffMsFor(n) + 1;
+        expect((await burst(api, Array(10).fill(at(IP, 'no')))).checked).toBe(1);
+      }
+      clock.now += 60_001;
+      expect((await burst(api, [at(IP, 'no')])).checked).toBe(0); // the twentieth locked it
+    });
+
+    it('from many networks: a hundred are checked, and the address is locked', async () => {
+      const clock = { now: 5_000_000 };
+      const api = controllerWith(fakeRedis(() => clock.now), () => null);
+      const out = await burst(api, Array.from({ length: 240 }, (_, i) => at(`198.51.100.${i}`, 'no')));
+      expect(out.checked).toBe(LOGIN_ADDRESS_LOCK_AFTER);
+      expect((await burst(api, [at('203.0.113.50', 'no')])).checked).toBe(0);
+      clock.now += LOGIN_LOCK_MS + 1;
+      expect((await burst(api, [at('203.0.113.50', 'no')])).checked).toBe(1);
+    });
+
+    it('a password that could not be checked is not a wrong one', async () => {
+      const clock = { now: 5_000_000 };
+      const api = controllerWith(fakeRedis(() => clock.now), (_e, pw) => {
+        if (pw === 'away') throw new Error('database away');
+        return pw === 'right' ? PERSON : null;
+      });
+      for (let i = 0; i < 30; i++) {
+        await expect(api.controller.login({ email: 'x@acme.edu', password: 'away' } as any, req(IP))).rejects.toThrow('database away');
+      }
+      expect(await outcome(api.controller.login({ email: 'x@acme.edu', password: 'right' } as any, req(IP)))).toBe('ok');
+    });
+
+    it('many right passwords over a day never add up to a lock', async () => {
+      const clock = { now: 5_000_000 };
+      const api = controllerWith(fakeRedis(() => clock.now), () => PERSON);
+      for (let i = 0; i < LOGIN_ADDRESS_LOCK_AFTER + 20; i++) {
+        expect(await outcome(api.controller.login({ email: 'x@acme.edu', password: 'right' } as any, req(IP)))).toBe('ok');
+      }
+    });
+  });
+
   it('known and unknown addresses get identical answers (not an existence oracle)', async () => {
     const run = async (email: string) => {
       const clock = { now: 9_000_000 };
@@ -212,6 +279,7 @@ describe('V-5 per-account login throttle', () => {
     const broken: LimiterRedis = {
       get: async () => { throw new Error('down'); },
       incr: async () => { throw new Error('down'); },
+      decr: async () => { throw new Error('down'); },
       pexpire: async () => { throw new Error('down'); },
       set: async () => { throw new Error('down'); },
       pttl: async () => { throw new Error('down'); },
@@ -219,6 +287,7 @@ describe('V-5 per-account login throttle', () => {
     };
     const limiter = new LoginAttemptLimiter(() => broken);
     await expect(limiter.check('a@b.c', '10.2.0.1')).resolves.toBeUndefined();
+    await expect(limiter.reserve('a@b.c', '10.2.0.1')).resolves.toBeNull();
     await expect(limiter.recordFailure('a@b.c', '10.2.0.1')).resolves.toBeNull();
     await expect(limiter.recordSuccess('a@b.c', '10.2.0.1')).resolves.toBeUndefined();
     await expect(limiter.clearAfterPasswordReset('a@b.c')).resolves.toBeUndefined();

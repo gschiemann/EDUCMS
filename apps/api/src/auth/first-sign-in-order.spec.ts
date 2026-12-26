@@ -132,7 +132,7 @@ describe('POST /auth/complete-setup — the two-step setup comes next, with no s
           findUnique: jest.fn(async ({ where }: any) =>
             where?.id ? { ...BRANCH, firstName: null, lastName: null, passwordHash: 'h', mustSetupCredentials: true } : null,
           ),
-          update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $transaction: jest.fn(async (fn: any) => fn(prisma.client)),
@@ -162,7 +162,7 @@ describe('POST /auth/complete-setup — the two-step setup comes next, with no s
     expect(authService.signSessionToken).not.toHaveBeenCalled();
     expect(redis.markUserTokensInvalid).toHaveBeenCalledWith('u-tulsa', expect.any(Number));
     // The new address is saved BEFORE the factor is registered under it.
-    expect(prisma.client.user.update).toHaveBeenCalledWith(
+    expect(prisma.client.user.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ email: 'dana@riotcolor.com', mustSetupCredentials: false }) }),
     );
     const details = JSON.parse(prisma.client.auditLog.create.mock.calls[0][0].data.details);
