@@ -33,6 +33,7 @@ import { offlineKey, sortOfflineScreens, type ScreenRowLike } from '@/lib/activi
 import { RecentActivityCard } from '@/components/activity/RecentActivityCard';
 import { ScreensAttention } from '@/components/dashboard/ScreensAttention';
 import { submissionTitle } from '@/components/reviews/submissionTitle';
+import { isSecondPress } from '@/components/reviews/secondPress';
 import {
   useScreens, useScreenGroups, usePlaylists, useAssets, useSchedules,
   useTenantStatus, useApproveAsset, useSubmissions, useTenantBranding, useFleet,
@@ -1104,7 +1105,8 @@ export default function DashboardPage() {
                     </div>
                     {canApprove && (
                       <button
-                        onClick={() => approveAsset.mutate(a.id)}
+                        // The approved file leaves the list; the second click of a double click would approve the next one.
+                        onClick={(e) => { if (!isSecondPress(e)) approveAsset.mutate(a.id); }}
                         disabled={approveAsset.isPending}
                         className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50"
                       >

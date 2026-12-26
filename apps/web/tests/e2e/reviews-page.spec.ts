@@ -12,7 +12,9 @@
  *   2. on a phone the list and the submission are two steps, and the
  *      browser's Back returns to the list;
  *   3. a notification from before the change opens the submission it is about;
- *   4. the queue of uploaded files is readable and tappable on a phone.
+ *   4. the queue of uploaded files is readable and tappable on a phone;
+ *   5. a press decides what was under the pointer when it began: not the newer
+ *      version that arrived meanwhile, not the file that moved up in the list.
  *
  * Every API call is intercepted. `REVIEWS_SHOTS=<dir>` also saves pictures.
  */
@@ -77,13 +79,28 @@ const DETAILS: Record<string, unknown> = {
   },
 };
 const ROWS = [WINTER, DETAILS['black-request'], DETAILS['autumn-request']] as Array<{ status: string }>;
+/** The author took other photos while the reviewer was reading. */
+const NEWER = {
+  ...(DETAILS['winter-request'] as object), revision: 'rev-8',
+  playlists: [{ id: 'winter', name: 'Winter drinks and specials', template: null, items: [item(file('Punch bowl-1920x1080.jpg', 'PENDING_APPROVAL'), 0), item(PHOTOS[2], 1)] }],
+};
+/** The playlist has a design of its own; its files are published as well. */
+const DESIGN = {
+  ...(DETAILS['winter-request'] as object),
+  playlists: [{ id: 'winter', name: 'Winter drinks and specials', template: TEMPLATE, items: PHOTOS.slice(0, 3).map((a, i) => item(a, i)) }],
+};
 
 /** What the page sent when it decided. */
 let decided: Array<{ path: string; body: any }> = [];
 let refuse: { status: number; body: unknown } | null = null;
+type Answer = { status?: number; body?: unknown };
+/** For one test: path → another answer than the usual one, asked each time. It may wait. */
+let instead: Record<string, () => Answer | Promise<Answer>> = {};
+/** The files that wait by themselves. */
+let queue = PHOTOS.slice(0, 2);
 
 async function open(page: Page, role: string, path: string, size: { width: number; height: number }, locale = 'en') {
-  decided = []; refuse = null;
+  decided = []; refuse = null; instead = {}; queue = PHOTOS.slice(0, 2);
   const user = { id: 'me', email: 'nora@riverside-grill.example', role, tenantId: PLACE };
   await page.setViewportSize(size);
   await page.context().addCookies([{ name: 'venueos_locale', value: locale, url: E2E_ORIGIN }]);
@@ -112,7 +129,7 @@ async function open(page: Page, role: string, path: string, size: { width: numbe
     if (p === '/branding/me') body = { displayName: 'Riverside Grill', primaryColor: '#b91c1c' };
     if (p === '/audit' || p === '/audit/recent') body = p === '/audit' ? { items: [], total: 0, limit: 1, offset: 0 } : [];
     if (p === '/assets') body = PHOTOS;
-    if (p === '/assets/pending') body = PHOTOS.slice(0, 2);
+    if (p === '/assets/pending') body = queue;
     if (p === '/submissions') body = url.searchParams.get('status') ? ROWS.filter((r) => r.status === url.searchParams.get('status')) : ROWS;
     if (p === '/notifications') {
       body = { items: [{ id: 'n1', kind: 'INFO', title: 'Your submission was approved', body: 'Lovely, thank you!', link: '/submissions/autumn-request', isRead: false, createdAt: iso(30 * HOUR) }], unreadCount: 1 };
@@ -122,6 +139,12 @@ async function open(page: Page, role: string, path: string, size: { width: numbe
       decided.push({ path: p, body: request.postDataJSON() });
       if (refuse) { status = refuse.status; body = refuse.body; } else body = { ...(DETAILS[one[1]] as object), status: 'APPROVED', outcome: 'AT_ITS_TIMES' };
     } else if (one) { status = DETAILS[one[1]] ? 200 : 404; body = DETAILS[one[1]] ?? { message: 'Submission not found' }; }
+    if (request.method() === 'PUT') {
+      const id = decodeURIComponent(p.split('/')[2]);
+      decided.push({ path: id, body: undefined });
+      queue = queue.filter((f) => f.id !== id);
+    }
+    if (instead[p]) { const answer = await instead[p](); status = answer.status ?? 200; body = answer.body ?? {}; }
     return route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify(body) });
   });
   await page.route('**/api/build-info', (route) => route.fulfill({ contentType: 'application/json', body: '{}' }));
@@ -230,6 +253,73 @@ test.describe('at the desk', () => {
     await expect(page.getByLabel('Note to submitter (optional)')).toHaveValue('Lovely');
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
     await shot(page, 'desk-changed', browserName);
+  });
+
+  test('a newer version that arrives while the pointer is down on Approve is not approved', async ({ page, browserName }) => {
+    await open(page, 'SCHOOL_ADMIN', '/reviews?id=winter-request', DESK);
+    const approve = page.getByRole('button', { name: 'Approve & publish' });
+    const note = page.getByLabel('Note to submitter (optional)');
+    await note.fill('Lovely');
+    // The screens are busy. Told so, the page reads the submission again; that answer waits here.
+    let arrive!: () => void;
+    const onItsWay = new Promise<void>((r) => { arrive = r; });
+    instead['/submissions/winter-request'] = async () => { await onItsWay; return { body: NEWER }; };
+    refuse = { status: 503, body: { code: 'SCHEDULE_TARGET_BUSY', message: 'x' } };
+    await approve.click();
+    await expect(page.getByTestId('review-decision').getByRole('alert')).toContainText('Someone else is changing these screens');
+    refuse = null;
+
+    // The reviewer presses again, and in the middle of the press the new version is there.
+    await approve.hover();
+    await page.mouse.down();
+    arrive();
+    const show = page.getByRole('button', { name: 'Show the new version' });
+    const newPhoto = page.getByRole('button', { name: /^Open Punch bowl/ });
+    await expect(show.or(newPhoto)).toBeVisible();
+    await page.mouse.up();
+    await page.waitForTimeout(700);
+    expect(decided.map((d) => d.body.revision)).toEqual(['rev-7']);
+    await expect(note).toHaveValue('Lovely');
+    await expect(newPhoto).toHaveCount(0);
+    await expect(show).toBeVisible();
+  });
+
+  test('the second click of a double click does not decide the file that moved up', async ({ page }) => {
+    await open(page, 'SCHOOL_ADMIN', '/dashboard', DESK);
+    queue = ['One', 'Two', 'Three'].map((name) => file(`${name}-1920x1080.jpg`, 'PENDING_APPROVAL'));
+    await page.goto(`/${PLACE}/assets/review`);
+    const files = page.getByTestId('queued-file');
+    await expect(files).toHaveCount(3);
+    await files.first().getByRole('button', { name: 'Approve' }).hover();
+    await page.mouse.down({ clickCount: 1 });
+    await page.mouse.up({ clickCount: 1 });
+    await expect(files).toHaveCount(2);
+    // The next file's button is where the first one's was.
+    await expect(files.first().locator('button:hover')).toHaveText('Approve');
+    await expect(files.first().getByRole('button', { name: 'Approve' })).toBeEnabled();
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(700);
+    expect(decided.map((d) => d.path)).toEqual(['One-1920x1080.jpg']);
+  });
+
+  test('a double click on the dashboard\'s own list approves one file as well', async ({ page }) => {
+    await open(page, 'SCHOOL_ADMIN', '/dashboard', DESK);
+    queue = ['One', 'Two', 'Three'].map((name) => file(`${name}-1920x1080.jpg`, 'PENDING_APPROVAL'));
+    instead['/assets'] = () => ({ body: queue });
+    await page.reload();
+    const approve = page.locator('main').getByRole('button', { name: 'Approve', exact: true });
+    await expect(approve).toHaveCount(3);
+    await approve.first().hover();
+    await page.mouse.down({ clickCount: 1 });
+    await page.mouse.up({ clickCount: 1 });
+    await expect(approve).toHaveCount(2);
+    await expect(page.locator('button:hover')).toHaveText('Approve');
+    await expect(approve.first()).toBeEnabled();
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(700);
+    expect(decided.map((d) => d.path)).toEqual(['One-1920x1080.jpg']);
   });
 
   test('the dashboard leads to the files that wait, and names an Editor\'s submissions', async ({ page, browserName }) => {
