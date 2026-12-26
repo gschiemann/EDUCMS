@@ -15,6 +15,7 @@ import { CONFIRM_INPUT_PROPS, isConfirmEnter, typedConfirms } from '@/lib/emerge
 import {
   activeAlertLabel,
   allAlertsAreDrills,
+  alertsOfferingSwitch,
   allClearScopeOf,
   endableAlerts,
   listsSeveralTenantAlerts,
@@ -102,6 +103,9 @@ export function EmergencyOverlay() {
   // overlay covers the location switcher. It lands on their dashboard, where
   // the alert is listed as their own to end.
   const [switching, setSwitching] = useState(false);
+  // One button per organisation: with nothing here to end, the block below the
+  // list has the first raiser's, and the list only another organisation's.
+  const switchInList = alertsOfferingSwitch(alerts, onlyRaisedAbove ? alerts[0].raisedAbove?.tenantId : null);
   const switchTo = (raisedAbove: ActiveAlert['raisedAbove'] | null, className?: string) => (
     <SwitchToRaiser
       raisedAbove={raisedAbove}
@@ -540,7 +544,7 @@ export function EmergencyOverlay() {
                           </span>
                         </span>
                       </div>
-                      {switchTo(a.raisedAbove, 'mt-2')}
+                      {switchInList.has(a) && switchTo(a.raisedAbove, 'mt-2')}
                       <AlertDeliveryLine
                         alert={a}
                         testId="emergency-alert-delivery"

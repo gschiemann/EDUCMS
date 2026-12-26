@@ -447,11 +447,11 @@ describe('EmergencyOverlay — an alert raised by an organisation above (2026-12
       fetchActiveAlerts.mockResolvedValue([DISTRICT_ALERT]);
       await renderOverlay();
       const item = await screen.findByTestId('emergency-alert-raised-above');
-      // In the list, and where the all-clear control would stand.
-      expect(buttons()).toHaveLength(2);
-      const [inItem, inBlock] = buttons();
-      expect(item).toContainElement(inItem);
-      expect(inItem).toHaveAccessibleName('Switch to Lincoln District');
+      // Once: where the all-clear control would stand, not in the list as well.
+      expect(buttons()).toHaveLength(1);
+      const [inBlock] = buttons();
+      expect(item).not.toContainElement(inBlock);
+      expect(inBlock).toHaveAccessibleName('Switch to Lincoln District');
       expect(screen.getByTestId('emergency-overlay-not-yours').compareDocumentPosition(inBlock)).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
@@ -501,6 +501,40 @@ describe('EmergencyOverlay — an alert raised by an organisation above (2026-12
       expect(screen.getByPlaceholderText('Type CLEAR')).toBeInTheDocument();
     });
 
+    describe('one button per organisation', () => {
+      const STATE_ORG = { id: 'st1', name: 'State Office', slug: 'state', parentId: null };
+      const SECOND = { ...tenantAlert('ovr_district_2', 'HOLD'), raisedAbove: DISTRICT_ALERT.raisedAbove };
+      const STATE_ALERT = { ...tenantAlert('ovr_state', 'EVACUATE'), raisedAbove: { tenantId: 'st1', tenantName: 'State Office' } };
+      const names = () => buttons().map((b) => b.textContent);
+      const show = async (alerts: unknown[]) => {
+        mockAccessible = () => ({ data: { current: 't1', tenants: [SCHOOL_ORG, DISTRICT_ORG, STATE_ORG] } });
+        fetchActiveAlerts.mockResolvedValue(alerts as never);
+        await renderOverlay();
+        return screen.findAllByTestId('emergency-alert-raised-above');
+      };
+
+      it('two alerts of the same organisation: one button, in the block below', async () => {
+        const items = await show([DISTRICT_ALERT, SECOND]);
+        expect(names()).toEqual(['Switch to Lincoln District']);
+        for (const item of items) expect(item).not.toContainElement(buttons()[0]);
+      });
+
+      it('two organisations: the first in the block below, the other with its own alert', async () => {
+        const items = await show([DISTRICT_ALERT, STATE_ALERT]);
+        expect(names().sort()).toEqual(['Switch to Lincoln District', 'Switch to State Office']);
+        expect(items[0]).not.toHaveTextContent('Switch to');
+        expect(items[1]).toHaveTextContent('Switch to State Office');
+      });
+
+      it('beside an alert this organisation can end, each organisation has its button in the list', async () => {
+        const items = await show([HOLD, DISTRICT_ALERT, STATE_ALERT]);
+        expect(names()).toEqual(['Switch to Lincoln District', 'Switch to State Office']);
+        expect(items[0]).toHaveTextContent('Switch to Lincoln District');
+        expect(items[1]).toHaveTextContent('Switch to State Office');
+        expect(screen.getByPlaceholderText('Type CLEAR')).toBeInTheDocument();
+      });
+    });
+
     it('after a refused all-clear whose list cannot be read again, the button is there', async () => {
       alsoInDistrict();
       fetchActiveAlerts.mockResolvedValueOnce([{ ...DISTRICT_ALERT, raisedAbove: undefined }]).mockRejectedValue(new Error('offline'));
@@ -512,7 +546,7 @@ describe('EmergencyOverlay — an alert raised by an organisation above (2026-12
       expect(buttons()).toHaveLength(0);
       typeClear();
       await terminate();
-      expect(buttons().length).toBeGreaterThan(0);
+      expect(buttons()).toHaveLength(1);
     });
 
     it('while the switch runs every such button is disabled, and it says so', async () => {

@@ -18,7 +18,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CheckCircle2, Loader2, ShieldAlert, X } from 'lucide-react';
-import { endableAlerts, raisedAboveLine, type ActiveAlert } from '@/lib/emergency-target';
+import { alertsOfferingSwitch, endableAlerts, raisedAboveLine, type ActiveAlert } from '@/lib/emergency-target';
 import { SwitchToRaiser } from '@/components/emergency/SwitchToRaiser';
 import { HoldAlternativeConfirm, useHoldAlternative } from '@/components/emergency/HoldAlternative';
 
@@ -50,6 +50,11 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
   const t = useTranslations();
   // An alert an organisation above raised is listed, never offered to end.
   const endable = endableAlerts(alerts);
+  // One "Switch to ..." per organisation: in the list, and beside a refusal
+  // only while the list does not offer that organisation.
+  const switchInList = alertsOfferingSwitch(alerts);
+  const listOffers = (raiser: ActiveAlert['raisedAbove'] | null) =>
+    [...switchInList].some((a) => a.raisedAbove?.tenantId === raiser?.tenantId);
   const [selectedKey, setSelectedKey] = useState<string | null>(endable.length === 1 ? keyOf(endable[0]) : null);
   const [holding, setHolding] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -222,7 +227,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
                       <span className="block mt-0.5 font-normal text-white/75">
                         {raisedAboveLine(t, a.raisedAbove.tenantName)}
                       </span>
-                      {switchTo(a.raisedAbove, 'mt-2')}
+                      {switchInList.has(a) && switchTo(a.raisedAbove, 'mt-2')}
                     </div>
                   </li>
                 );
@@ -262,7 +267,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
             {t('emergency.target.endFailed', { error })}
           </p>
         )}
-        {error && switchTo(errorRaiser, 'mb-3')}
+        {error && !listOffers(errorRaiser) && switchTo(errorRaiser, 'mb-3')}
 
         {selected && endBlocked && (
           <div className="space-y-3" data-testid="panic-end-blocked">

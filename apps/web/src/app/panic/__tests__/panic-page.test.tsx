@@ -753,7 +753,34 @@ describe('6b — an alert raised by an organisation above', () => {
       expect(buttons()).toHaveLength(0);
     });
 
-    it('after a refused attempt the button stands with the error too', async () => {
+    it('two alerts of the same organisation: one button; another organisation has its own', async () => {
+      mockOrgs = [SCHOOL_ORG, DISTRICT_ORG, { id: 'st1', name: 'State Office', slug: 'state', parentId: null }];
+      listed = [
+        OWN,
+        DISTRICT_ALERT,
+        { ...DISTRICT_ALERT, alertId: 'ovr_district_2' },
+        { ...DISTRICT_ALERT, alertId: 'ovr_state', raisedAbove: { tenantId: 'st1', tenantName: 'State Office' } },
+      ];
+      await openSheet();
+      expect(screen.getAllByTestId('panic-alert-raised-above')).toHaveLength(3);
+      expect(buttons().map((b) => b.textContent)).toEqual(['Switch to Lincoln District', 'Switch to State Office']);
+      expect(screen.getByTestId('panic-hold-to-end')).toBeInTheDocument();
+    });
+
+    it('a refusal whose organisation the list does not offer: the button stands beside the error', async () => {
+      listed = [{ ...DISTRICT_ALERT, raisedAbove: undefined }];
+      await openSheet();
+      allClearEmergency.mockImplementation(async () => ({
+        // The list read again still does not say who raised it.
+        success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1',
+      }));
+      await holdToEnd();
+      const said = within(screen.getByTestId('panic-alerts-sheet')).getByRole('alert');
+      expect(buttons()).toHaveLength(1);
+      expect(said.compareDocumentPosition(buttons()[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('after a refused attempt the button is in the list, not beside the error as well', async () => {
       listed = [{ ...DISTRICT_ALERT, raisedAbove: undefined }];
       await openSheet();
       expect(buttons()).toHaveLength(0);
@@ -762,9 +789,9 @@ describe('6b — an alert raised by an organisation above', () => {
         return { success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1' };
       });
       await holdToEnd();
-      const said = within(screen.getByTestId('panic-alerts-sheet')).getByRole('alert');
-      expect(buttons()).toHaveLength(2);
-      expect(said.compareDocumentPosition(buttons()[1])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(within(screen.getByTestId('panic-alerts-sheet')).getByRole('alert')).toHaveTextContent('NOT sent');
+      expect(buttons()).toHaveLength(1);
+      expect(screen.getByTestId('panic-alert-raised-above')).toContainElement(buttons()[0]);
     });
 
     it('a refused switch says so and changes nothing: same session, same page', async () => {

@@ -151,6 +151,26 @@ export function endableAlerts(alerts: readonly ActiveAlert[]): ActiveAlert[] {
   return alerts.filter((a) => !a.raisedAbove);
 }
 
+/**
+ * The listed alerts whose entry carries the "Switch to {organisation}" button:
+ * the first one of each organisation, leaving out one that has its button
+ * elsewhere on the same surface. One organisation, one button.
+ */
+export function alertsOfferingSwitch(
+  alerts: readonly ActiveAlert[],
+  offeredElsewhere?: string | null,
+): ReadonlySet<ActiveAlert> {
+  const offered = new Set<string>(offeredElsewhere ? [offeredElsewhere] : []);
+  const carriers = new Set<ActiveAlert>();
+  for (const alert of alerts) {
+    const raiser = alert.raisedAbove?.tenantId;
+    if (!raiser || offered.has(raiser)) continue;
+    offered.add(raiser);
+    carriers.add(alert);
+  }
+  return carriers;
+}
+
 /** The scope an alert's all-clear is sent to (see `ActiveAlert.clearScopeType`). */
 export function allClearScopeOf(alert: ActiveAlert): { scopeType: EmergencyScopeType; scopeId: string } {
   return alert.clearScopeType && alert.clearScopeId
