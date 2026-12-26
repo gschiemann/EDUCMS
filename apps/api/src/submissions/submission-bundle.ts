@@ -21,6 +21,13 @@ import { createHash } from 'crypto';
 import { AppRole } from '@cms/database';
 import { PLAYLIST_ITEM_TEMPLATE_SELECT } from '../playlists/playlist-template-select';
 
+/**
+ * `updatedAt` stands for the whole design: every write to a template, its zones
+ * or its scenes moves it, also for what the reviewer's preview leaves out (what
+ * a button does, the idle reset, the brand kit).
+ */
+const TEMPLATE_SELECT = { ...PLAYLIST_ITEM_TEMPLATE_SELECT, updatedAt: true } as const;
+
 /** Comma-separated column → ids. */
 export const fromCsv = (s: string | null | undefined): string[] =>
   (s || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -44,6 +51,7 @@ export interface BundledItem {
   daysOfWeek: string | null;
   timeStart: string | null;
   timeEnd: string | null;
+  transitionType: string | null;
   muted: boolean;
   asset: BundledFile | null;
   template: unknown;
@@ -69,6 +77,7 @@ export interface BundledSchedule {
   priority: number;
   startTime: Date;
   endTime: Date | null;
+  mutedOverride: boolean | null;
 }
 
 export interface SubmissionBundle {
@@ -111,10 +120,10 @@ export async function readSubmissionBundle(
           where: { id: { in: playlistIds }, tenantId },
           include: {
             items: {
-              include: { asset: true, template: { select: PLAYLIST_ITEM_TEMPLATE_SELECT } },
+              include: { asset: true, template: { select: TEMPLATE_SELECT } },
               orderBy: { sequenceOrder: 'asc' },
             },
-            template: { select: PLAYLIST_ITEM_TEMPLATE_SELECT },
+            template: { select: TEMPLATE_SELECT },
           },
           orderBy: { id: 'asc' },
         })
@@ -162,6 +171,7 @@ export function bundleRevision(bundle: SubmissionBundle): string {
         i.daysOfWeek,
         i.timeStart,
         i.timeEnd,
+        i.transitionType,
         i.muted,
       ]),
     ]),
@@ -177,6 +187,7 @@ export function bundleRevision(bundle: SubmissionBundle): string {
       s.priority,
       s.startTime,
       s.endTime,
+      s.mutedOverride,
     ]),
   };
   return createHash('sha256').update(JSON.stringify(seen)).digest('hex').slice(0, 32);

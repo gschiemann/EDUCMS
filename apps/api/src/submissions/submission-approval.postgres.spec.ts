@@ -130,16 +130,35 @@ suite('send for review and approve — real Postgres', () => {
     expect((await state(sub.id)).files.filter(([, status]) => status !== 'PUBLISHED')).toEqual([]);
   });
 
-  it('a page from before the update sends no revision: it may not approve files it never showed', async () => {
+  it('an approval that does not say what the reviewer saw is refused, also when no file waits', async () => {
     const { sub } = await sentForReview([await photo('patio.jpg')]);
-    const before = await state(sub.id);
-    await expect(submissions.approve(admin, sub.id, {} as any)).rejects.toMatchObject(refusedWith('SUBMISSION_CHANGED'));
-    expect(await state(sub.id)).toEqual(before);
+    for (const status of ['PENDING_APPROVAL', 'PUBLISHED']) {
+      await db.asset.updateMany({ where: { tenantId }, data: { status } });
+      const before = await state(sub.id);
+      await expect(submissions.approve(admin, sub.id, {} as any)).rejects.toMatchObject(refusedWith('SUBMISSION_CHANGED'));
+      expect(await state(sub.id)).toEqual(before);
+    }
+  });
 
-    // With nothing waiting it works as before.
-    await db.asset.updateMany({ where: { tenantId }, data: { status: 'PUBLISHED' } });
-    await submissions.approve(admin, sub.id, {} as any);
-    expect((await state(sub.id)).submission).toBe('APPROVED');
+  it('one more screen sent while the request is being approved is not approved with it: it waits in a request of its own', async () => {
+    const { special, draft, sub } = await sentForReview([await photo('patio.jpg')]);
+    const door = await screen('Door');
+    const { revision }: any = await submissions.get(admin, sub.id);
+    // The Editor's click lands at every stage of the approval in turn.
+    const late: Promise<any>[] = [];
+    const real = (submissions as any).recordDecision.bind(submissions);
+    jest.spyOn(submissions as any, 'recordDecision').mockImplementationOnce(async (...args: any[]) => {
+      late.push(send(special.id, door.id));
+      await new Promise((r) => setTimeout(r, 300));
+      return real(...args);
+    });
+
+    await submissions.approve(admin, sub.id, { revision } as any);
+    const [extra] = await Promise.all(late);
+
+    const requests = await db.submission.findMany({ where: { tenantId }, orderBy: { createdAt: 'asc' } });
+    expect(requests.map((r) => [r.status, r.scheduleIds])).toEqual([['APPROVED', draft.id], ['PENDING', extra.id]]);
+    expect((await db.schedule.findUniqueOrThrow({ where: { id: extra.id } })).isActive).toBe(false);
   });
 
   it('a playlist whose only photo was rejected would leave the screen black: refused, the menu keeps playing', async () => {
@@ -240,13 +259,14 @@ suite('send for review and approve — real Postgres', () => {
 
   it('says what happened: nothing on a screen, or only at the chosen times', async () => {
     const files = await submissions.create(editor, { assetIds: [(await photo('logo.png')).id] } as any) as any;
-    expect(await submissions.approve(admin, files.id, {} as any)).toMatchObject({ outcome: 'FILES_ONLY' });
+    const approve = async (id: string) => submissions.approve(admin, id, { revision: ((await submissions.get(admin, id)) as any).revision } as any);
+    expect(await approve(files.id)).toMatchObject({ outcome: 'FILES_ONLY' });
     expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ body: 'The files can be used now. Nothing was put on a screen.' }));
 
     const lunch = await playlist('Lunch', [(await photo('lunch.jpg', 'PUBLISHED')).id]);
     await send(lunch.id, (await screen('Counter')).id, { daysOfWeek: 'mon,tue', timeStart: '11:00', timeEnd: '14:00' });
     const waiting = await db.submission.findFirstOrThrow({ where: { tenantId, status: 'PENDING' } });
-    expect(await submissions.approve(admin, waiting.id, {} as any)).toMatchObject({ outcome: 'AT_ITS_TIMES' });
+    expect(await approve(waiting.id)).toMatchObject({ outcome: 'AT_ITS_TIMES' });
     expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ body: 'It plays on the screens and at the times you chose.' }));
   });
 });

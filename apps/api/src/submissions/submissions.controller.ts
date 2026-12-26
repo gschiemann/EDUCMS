@@ -355,12 +355,10 @@ export class SubmissionsController {
   /**
    * Refuse an approval of anything the reviewer was not shown, and one that
    * would leave a screen black. A page opened before the update sends no
-   * revision; it showed no waiting files, so it may not approve any.
+   * revision: nobody can say what it showed, so it has to be opened again.
    */
-  private assertShown(bundle: SubmissionBundle, sub: { assetIds: string }, revision: string | undefined) {
-    const listed = new Set(fromCsv(sub.assetIds));
-    const shown = revision ? revision === bundleRevision(bundle) : filesWaiting(bundle).every((a) => listed.has(a.id));
-    if (!shown) {
+  private assertShown(bundle: SubmissionBundle, revision: string | undefined) {
+    if (revision !== bundleRevision(bundle)) {
       throw new HttpException(
         { code: 'SUBMISSION_CHANGED', message: 'This request has changed since you opened it. Look at it again, then decide.' },
         HttpStatus.CONFLICT,
@@ -454,7 +452,7 @@ export class SubmissionsController {
     const tenantId = req.user.tenantId as string;
     const sub = await this.waiting(this.prisma.client, tenantId, id);
     const shown = await readSubmissionBundle(this.prisma.client, tenantId, sub);
-    this.assertShown(shown, sub, revision);
+    this.assertShown(shown, revision);
     const shownRevision = bundleRevision(shown);
 
     // Outside the transaction: it may make a picture's 1080p copy.
@@ -477,10 +475,14 @@ export class SubmissionsController {
           lockTimeoutMs: 5_000,
         });
         // Read again behind the lock: preparing took a while, and what goes
-        // live is what was looked at.
+        // live is what was looked at. The request itself is locked as well: the
+        // Editor's next "Send for review" joins an open request, and one that
+        // joined after this read would be approved unseen. It waits here and
+        // then finds the request decided (`fileSubmission` files a new one).
+        await tx.$queryRaw`SELECT id FROM submissions WHERE id = ${id} AND tenant_id = ${tenantId} FOR UPDATE`;
         const current = await this.waiting(tx, tenantId, id);
         const bundle = await readSubmissionBundle(tx, tenantId, current);
-        this.assertShown(bundle, current, shownRevision);
+        this.assertShown(bundle, shownRevision);
         const waitingFiles = filesWaiting(bundle);
         const record = await this.recordDecision(tx, req, id, 'APPROVED', reviewerNote, {
           assetCount: fromCsv(current.assetIds).length,

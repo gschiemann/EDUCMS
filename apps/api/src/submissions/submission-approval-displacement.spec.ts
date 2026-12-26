@@ -29,6 +29,7 @@
 
 import 'reflect-metadata';
 import { AppRole } from '@cms/database';
+import { bundleRevision, readSubmissionBundle } from './submission-bundle';
 import { SubmissionsController } from './submissions.controller';
 
 type Row = {
@@ -136,6 +137,7 @@ function makeController(rows: Row[], screens: ScreenRow[], sub: any) {
     // What a playlist holds is not the subject here (submission-approval.postgres.spec.ts).
     playlist: { findMany: jest.fn(async () => []) },
     auditLog: { create: auditCreate },
+    $queryRaw: jest.fn(async () => []),
     // Support BOTH Prisma $transaction forms so this harness is faithful to
     // whichever the controller uses:
     //   - array form  `$transaction([op, op])` (the PRE-FIX decide()) — awaits
@@ -153,7 +155,12 @@ function makeController(rows: Row[], screens: ScreenRow[], sub: any) {
   const prisma: any = { client };
   const notify: any = { notify: jest.fn().mockResolvedValue({}) };
   const controller = new SubmissionsController(prisma, notify);
-  return { controller, rows, screens, scheduleClient, auditCreate };
+  /** Approve what the page shows at this moment. */
+  const approve = async () =>
+    controller.approve(adminReq as any, sub.id, {
+      revision: bundleRevision(await readSubmissionBundle(client, sub.tenantId, sub)),
+    } as any);
+  return { approve, rows, screens, scheduleClient, auditCreate };
 }
 
 const adminReq = {
@@ -184,8 +191,8 @@ describe('APPROVAL-DISPLACEMENT — approving a draft displaces the competing li
     ];
     const sub = { id: 'sub1', tenantId: 't1', submittedById: 'ed1', status: 'PENDING', assetIds: '', playlistIds: 'plB', scheduleIds: 'schedB' };
 
-    const { controller } = makeController(rows, screens, sub);
-    await controller.approve(adminReq as any, 'sub1', {} as any);
+    const { approve } = makeController(rows, screens, sub);
+    await approve();
 
     const A = rows.find((r) => r.id === 'schedA')!;
     const B = rows.find((r) => r.id === 'schedB')!;
@@ -214,8 +221,8 @@ describe('APPROVAL-DISPLACEMENT — approving a draft displaces the competing li
     ];
     const sub = { id: 'sub2', tenantId: 't1', submittedById: 'ed1', status: 'PENDING', assetIds: '', playlistIds: 'plNew', scheduleIds: 'draftGroup' };
 
-    const { controller } = makeController(rows, screens, sub);
-    await controller.approve(adminReq as any, 'sub2', {} as any);
+    const { approve } = makeController(rows, screens, sub);
+    await approve();
 
     expect(rows.find((r) => r.id === 'oldGroup')!.isActive).toBe(false);
     expect(rows.find((r) => r.id === 'pinA')!.isActive).toBe(false);
@@ -238,8 +245,8 @@ describe('APPROVAL-DISPLACEMENT — approving a draft displaces the competing li
     ];
     const sub = { id: 'sub3', tenantId: 't1', submittedById: 'ed1', status: 'PENDING', assetIds: '', playlistIds: 'plB', scheduleIds: 'schedB' };
 
-    const { controller } = makeController(rows, screens, sub);
-    await controller.approve(adminReq as any, 'sub3', {} as any);
+    const { approve } = makeController(rows, screens, sub);
+    await approve();
 
     // BOTH stay active — append mode intentionally coexists.
     expect(rows.find((r) => r.id === 'schedA')!.isActive).toBe(true);
@@ -259,8 +266,8 @@ describe('APPROVAL-DISPLACEMENT — approving a draft displaces the competing li
     ];
     const sub = { id: 'sub4', tenantId: 't1', submittedById: 'ed1', status: 'PENDING', assetIds: '', playlistIds: 'plB', scheduleIds: 'schedB' };
 
-    const { controller } = makeController(rows, screens, sub);
-    await controller.approve(adminReq as any, 'sub4', {} as any);
+    const { approve } = makeController(rows, screens, sub);
+    await approve();
 
     expect(rows.find((r) => r.id === 'schedA')!.isActive).toBe(false);
     expect(rows.find((r) => r.id === 'schedB')!.isActive).toBe(true);
