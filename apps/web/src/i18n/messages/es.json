@@ -2008,7 +2008,8 @@
         "removeLabel": "Eliminar {name}",
         "removeConfirm": "¿Eliminar?",
         "removeFailed": "No se pudo eliminar la ubicación.",
-        "archiveNote": "Al quitar una ubicación, deja de aparecer en esta lista. Sus pantallas y usuarios se conservan.",
+        "removeHasScreens": "{name} todavía tiene {count, plural, one {# pantalla vinculada. Desvincúlala} other {# pantallas vinculadas. Desvincúlalas}} primero: las pantallas de una ubicación eliminada dejan de recibir alertas.",
+        "archiveNote": "Al eliminar una ubicación, se oculta y se cierra la sesión de sus usuarios, que ya no pueden entrar. No se puede eliminar una ubicación con pantallas vinculadas.",
         "empty": "Todavía no hay más ubicaciones. Todo funciona bajo la cuenta principal.",
         "loadFailed": "No se pudieron cargar las ubicaciones.",
         "countLabel": "Ubicaciones",
@@ -8975,6 +8976,7 @@
   "activityFeed": {
     "viewAll": "Ver toda la actividad",
     "empty": "Aquí aparecen los cambios del equipo: listas, pantallas, alertas y personas.",
+    "atLocation": "{location}: {text}",
     "actor": {
       "you": "Usted",
       "support": "El soporte de VenueOS",
@@ -9237,6 +9239,8 @@
       "USER_MFA_RESET": "{actor} restableció el inicio de sesión en dos pasos de {subject}",
       "USER_EMAIL_CHANGED": "{actor} cambió una dirección de correo",
       "USER_NAME_CHANGED": "{actor} cambió el nombre de su perfil",
+      "CUSTOMER_STARTER_LINK_ISSUED": "{actor} creó un enlace de configuración de cuenta para un propietario de la organización",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "{actor} pidió enviar por correo un enlace de configuración de cuenta a {subject}",
       "USER_ALERT_EMAILS_CHANGED": {
         "on": "{actor} activó sus correos de alerta",
         "off": "{actor} desactivó sus correos de alerta",
@@ -9284,6 +9288,22 @@
       "TENANT_POSTER_STANDARD_CHANGED": "{actor} cambió el tamaño de póster",
       "CHILD_TENANT_CREATED": "{actor} agregó {subject}",
       "CHILD_TENANT_DELETED": "{actor} quitó {subject}",
+      "TENANT_ARCHIVED": "{actor} quitó {subject}",
+      "TENANT_UNARCHIVED": "{actor} restauró {subject}",
+      "CUSTOMER_LOCATION_CREATED": "{actor} agregó {subject}",
+      "CUSTOMER_BRANDING_UPDATED": "{actor} actualizó la marca",
+      "SCREEN_PIN_SET": "{actor} configuró el PIN de pantalla",
+      "SCREEN_PIN_CHANGED": "{actor} cambió el PIN de pantalla",
+      "SCREEN_PIN_CLEARED": "{actor} quitó el PIN de pantalla",
+      "tenant": {
+        "content_approval": {
+          "toggled": {
+            "on": "{actor} activó la aprobación antes de publicar contenido",
+            "off": "{actor} desactivó la aprobación antes de publicar contenido",
+            "changed": "{actor} cambió la aprobación antes de publicar contenido"
+          }
+        }
+      },
       "ADOPT_BRANDING": "{actor} actualizó la marca",
       "ADOPT_BRANDING_MANUAL": "{actor} actualizó la marca",
       "REVERT_BRANDING": "{actor} volvió a la marca anterior",
@@ -9325,6 +9345,7 @@
       "BILLING_TRIAL_STARTED": "Comenzó la prueba gratuita",
       "LICENSE_UPSERT": "Se actualizó el plan",
       "LICENSE_STATUS_CHANGED": "Cambió el estado del plan",
+      "CUSTOMER_ALLOCATION_UPDATED": "{actor} cambió cuántas pantallas puede tener una ubicación",
       "AI_BOARD_PACK_PURCHASED": "{actor} compró un paquete de diseños con IA",
       "SPORTS_GAME_CREATED": "{actor} configuró {subject}",
       "SPORTS_SCREENS_SHOWN": "{actor} mostró el partido en las pantallas",

@@ -2008,7 +2008,8 @@
         "removeLabel": "Remove {name}",
         "removeConfirm": "Remove?",
         "removeFailed": "Could not remove the location.",
-        "archiveNote": "Removing a location hides it from this list. Its screens and users are kept.",
+        "removeHasScreens": "{name} still has {count, plural, one {# paired screen. Unpair it} other {# paired screens. Unpair them}} first: the screens of a removed location stop receiving alerts.",
+        "archiveNote": "Removing a location hides it and signs its people out; they can no longer sign in. A location with paired screens cannot be removed.",
         "empty": "No other locations yet. Everything runs under the primary account.",
         "loadFailed": "Could not load the locations.",
         "countLabel": "Locations",
@@ -8975,6 +8976,7 @@
   "activityFeed": {
     "viewAll": "View all activity",
     "empty": "Changes you and your team make show up here — playlists, screens, alerts and people.",
+    "atLocation": "{location}: {text}",
     "actor": {
       "you": "You",
       "support": "VenueOS support",
@@ -9237,6 +9239,8 @@
       "USER_MFA_RESET": "{actor} reset two-step sign-in for {subject}",
       "USER_EMAIL_CHANGED": "{actor} changed an email address",
       "USER_NAME_CHANGED": "{actor} changed a profile name",
+      "CUSTOMER_STARTER_LINK_ISSUED": "{actor} created a set-up link for an organization owner",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "{actor} asked for a set-up link to be emailed to {subject}",
       "USER_ALERT_EMAILS_CHANGED": {
         "on": "{actor} turned on personal alert emails",
         "off": "{actor} turned off personal alert emails",
@@ -9284,6 +9288,22 @@
       "TENANT_POSTER_STANDARD_CHANGED": "{actor} changed the poster size",
       "CHILD_TENANT_CREATED": "{actor} added {subject}",
       "CHILD_TENANT_DELETED": "{actor} removed {subject}",
+      "TENANT_ARCHIVED": "{actor} removed {subject}",
+      "TENANT_UNARCHIVED": "{actor} restored {subject}",
+      "CUSTOMER_LOCATION_CREATED": "{actor} added {subject}",
+      "CUSTOMER_BRANDING_UPDATED": "{actor} updated the brand",
+      "SCREEN_PIN_SET": "{actor} set the screen PIN",
+      "SCREEN_PIN_CHANGED": "{actor} changed the screen PIN",
+      "SCREEN_PIN_CLEARED": "{actor} removed the screen PIN",
+      "tenant": {
+        "content_approval": {
+          "toggled": {
+            "on": "{actor} turned on approval before content goes live",
+            "off": "{actor} turned off approval before content goes live",
+            "changed": "{actor} changed approval before content goes live"
+          }
+        }
+      },
       "ADOPT_BRANDING": "{actor} updated the brand",
       "ADOPT_BRANDING_MANUAL": "{actor} updated the brand",
       "REVERT_BRANDING": "{actor} went back to the previous brand",
@@ -9325,6 +9345,7 @@
       "BILLING_TRIAL_STARTED": "The free trial started",
       "LICENSE_UPSERT": "The plan was updated",
       "LICENSE_STATUS_CHANGED": "The plan status changed",
+      "CUSTOMER_ALLOCATION_UPDATED": "{actor} changed how many screens a location can have",
       "AI_BOARD_PACK_PURCHASED": "{actor} bought an AI board pack",
       "SPORTS_GAME_CREATED": "{actor} set up {subject}",
       "SPORTS_SCREENS_SHOWN": "{actor} showed the game on screens",

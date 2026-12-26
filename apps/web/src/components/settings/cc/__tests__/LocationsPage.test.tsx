@@ -63,7 +63,9 @@ it('names the primary account as a location when there are no children', async (
     screen.getByText('No other locations yet. Everything runs under the primary account.'),
   ).toBeInTheDocument();
   // Archiving is explained rather than implied.
-  expect(screen.getByText(/Removing a location hides it from this list/)).toBeInTheDocument();
+  expect(
+    screen.getByText('Removing a location hides it and signs its people out. A location with paired screens cannot be removed.'),
+  ).toBeInTheDocument();
 });
 
 it('removes a child only on the SECOND tap, through the archive endpoint', async () => {
@@ -121,4 +123,25 @@ it('derives the full slug when the name is typed one keystroke at a time', async
       body: JSON.stringify({ name: 'Lincoln High', slug: 'lincoln-high' }),
     })),
   );
+});
+
+it.each([
+  [1, 'Lincoln High still has 1 paired screen. Unpair it first: the screens of a removed location stop receiving alerts.'],
+  [4, 'Lincoln High still has 4 paired screens. Unpair them first: the screens of a removed location stop receiving alerts.'],
+])('a location with %i paired screen(s) is not removed, and the page says what to do', async (count, message) => {
+  routes([
+    { id: 'c1', name: 'Lincoln High', slug: 'lincoln-high', createdAt: '2026-01-01T00:00:00.000Z', _count: { screens: count, users: 2 } },
+  ]);
+  const answer = apiFetch.getMockImplementation()!;
+  apiFetch.mockImplementation(async (path: string, opts?: any) => {
+    if (!path.endsWith('/archive')) return answer(path, opts);
+    // As api-client raises a refusal: the server's own sentence, its code and its body.
+    const body = { code: 'TENANT_ARCHIVE_HAS_SCREENS', count, message: 'server sentence' };
+    throw Object.assign(new Error(body.message), { status: 409, code: body.code, body });
+  });
+  renderInShell(<SettingsLocationsPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove Lincoln High' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Lincoln High' }));
+  expect(await screen.findByText(message)).toHaveAttribute('role', 'alert');
+  expect(screen.queryByText('server sentence')).not.toBeInTheDocument();
 });

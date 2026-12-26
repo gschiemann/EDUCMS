@@ -52,7 +52,8 @@ const at = (i: ActivityItem) => {
   return Number.isFinite(t) ? t : 0;
 };
 
-const actorKey = (i: ActivityItem) => `${i.actor?.kind ?? 'system'}:${i.actor?.userId ?? ''}`;
+/** Who, and at which location: one line never folds two schools' alerts together. */
+const actorKey = (i: ActivityItem) => `${i.actor?.kind ?? 'system'}:${i.actor?.userId ?? ''}:${i.location ?? ''}`;
 
 /** Rows that collapse to their newest state (a toggle flipped twice is one change). */
 const LATEST_WINS = new Set([
@@ -280,6 +281,8 @@ const RULES: Record<string, Rule> = {
   USER_EMAIL_CHANGED: { icon: 'role', noun: 'person' },
   USER_NAME_CHANGED: { icon: 'role' },
   USER_ALERT_EMAILS_CHANGED: { icon: 'settings', variant: onOff },
+  CUSTOMER_STARTER_LINK_ISSUED: { icon: 'key' },
+  CUSTOMER_STARTER_EMAIL_REQUESTED: { icon: 'key', noun: 'person' },
   // Security
   MFA_EMAIL_CODE_SUCCESS: { icon: 'signIn', variant: (g) => (deviceKey(g.head.facts?.device) ? 'device' : 'plain') },
   PASSKEY_REGISTERED: { icon: 'key', variant: (g) => (g.head.facts?.label ? 'label' : 'plain') },
@@ -308,6 +311,14 @@ const RULES: Record<string, Rule> = {
   TENANT_POSTER_STANDARD_CHANGED: { icon: 'settings' },
   CHILD_TENANT_CREATED: { icon: 'location', noun: 'location', form: 'noun' },
   CHILD_TENANT_DELETED: { icon: 'location', noun: 'location', form: 'noun' },
+  TENANT_ARCHIVED: { icon: 'location', noun: 'location', form: 'noun' },
+  TENANT_UNARCHIVED: { icon: 'location', noun: 'location', form: 'noun' },
+  CUSTOMER_LOCATION_CREATED: { icon: 'location', noun: 'location', form: 'noun' },
+  CUSTOMER_BRANDING_UPDATED: { icon: 'brand' },
+  SCREEN_PIN_SET: { icon: 'key' },
+  SCREEN_PIN_CHANGED: { icon: 'key' },
+  SCREEN_PIN_CLEARED: { icon: 'key' },
+  'tenant.content_approval.toggled': { icon: 'settings', variant: onOff },
   ADOPT_BRANDING: { icon: 'brand' },
   ADOPT_BRANDING_MANUAL: { icon: 'brand' },
   REVERT_BRANDING: { icon: 'brand' },
@@ -347,6 +358,7 @@ const RULES: Record<string, Rule> = {
   BILLING_TRIAL_STARTED: { icon: 'billing' },
   LICENSE_UPSERT: { icon: 'billing' },
   LICENSE_STATUS_CHANGED: { icon: 'billing' },
+  CUSTOMER_ALLOCATION_UPDATED: { icon: 'billing' },
   AI_BOARD_PACK_PURCHASED: { icon: 'billing' },
   // Sports
   SPORTS_GAME_CREATED: { icon: 'sports', noun: 'game', form: 'noun' },
@@ -481,6 +493,8 @@ export function describeActivity(g: ActivityGroup, o: DescribeOptions): Activity
   let text: string;
   try {
     text = o.t(key, values);
+    // A school's alert in its district's log says which school.
+    if (head.location) text = o.t('atLocation', { location: head.location, text });
   } catch {
     return null;
   }

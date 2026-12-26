@@ -136,6 +136,10 @@ export class AuditController {
     // 2026-10-24 — one shelf of the customer allowlist (content, screens,
     // emergency, team, security, settings, …): the Activity page's chips.
     @Query('category') category?: string,
+    // '1' — a district's log also lists the alerts and drills of the locations
+    // directly below it. Asked for by the Activity page only; every other
+    // reader of this route (Settings' drill log, …) stays one organisation.
+    @Query('locationAlerts') locationAlerts?: string,
   ) {
     const tenantId = req.user.tenantId;
     const limit = clampInt(limitStr, 50, 1, 200);
@@ -143,7 +147,9 @@ export class AuditController {
     const view = resolveAuditView(req, viewRaw);
 
     const base = this.buildWhere(tenantId, { from, to, actorId, action, apiKeyId });
-    const where = view === 'activity' ? customerActivityWhere(base, action, category) : base;
+    const locations = await this.alertLocations(req, view, locationAlerts);
+    const where =
+      view === 'activity' ? customerActivityWhere(base, action, category, { locationIds: [...locations.keys()] }) : base;
     // An action customers never see: an empty page, not a query.
     if (!where) return { items: [], total: 0, limit, offset, view };
 
@@ -162,7 +168,7 @@ export class AuditController {
     // Customer rows keep every column they always had (the Settings pages read
     // `details` and `user` off them) and gain the names and facts the Activity
     // page writes its sentences from. Additive: no existing reader changes.
-    const activity = await toActivityItems(this.prisma, rows as unknown as ActivityRow[]);
+    const activity = await toActivityItems(this.prisma, rows as unknown as ActivityRow[], locations);
     const items = (rows as any[]).map((row, i) => ({
       ...row,
       category: activity[i]?.category,
@@ -171,6 +177,7 @@ export class AuditController {
       target: activity[i]?.target ?? null,
       targetKey: activity[i]?.targetKey ?? null,
       facts: activity[i]?.facts ?? {},
+      ...(activity[i]?.location ? { location: activity[i].location } : {}),
     }));
     return { items, total, limit, offset, view };
   }
@@ -193,13 +200,16 @@ export class AuditController {
     @Query('apiKeyId') apiKeyId?: string,
     @Query('view') viewRaw?: string,
     @Query('category') category?: string,
+    @Query('locationAlerts') locationAlerts?: string,
   ) {
     const tenantId = req.user.tenantId;
     const base = this.buildWhere(tenantId, { from, to, actorId, action, apiKeyId });
     // The export is the same log the page shows: a customer exports their
     // activity, the owner exports the raw trail.
     const view = resolveAuditView(req, viewRaw);
-    const where = view === 'activity' ? customerActivityWhere(base, action, category) : base;
+    const locations = await this.alertLocations(req, view, locationAlerts);
+    const where =
+      view === 'activity' ? customerActivityWhere(base, action, category, { locationIds: [...locations.keys()] }) : base;
 
     // Hard cap to protect memory in case the caller omits filters. One row
     // past the cap is read only to know whether the cap cut anything; the
@@ -219,6 +229,9 @@ export class AuditController {
     // `apiKeyId` is appended rather than slotted next to the actor columns so
     // an existing consumer parsing this CSV by position keeps working.
     const header = ['timestamp', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'apiKeyId'];
+    // Last, and only when the file can hold rows of a location below: which one
+    // (empty = the caller's own organisation).
+    if (locations.size) header.push('location');
     const lines = [header.join(',')];
     for (const row of items) {
       lines.push(
@@ -231,6 +244,7 @@ export class AuditController {
           row.targetId ?? '',
           row.details ?? '',
           row.apiKeyId ?? '',
+          ...(locations.size ? [locations.get(row.tenantId) ?? ''] : []),
         ]
           .map(csvEscape)
           .join(','),
@@ -254,6 +268,7 @@ export class AuditController {
             action: filterText(action),
             apiKeyId: filterText(apiKeyId),
             category: filterText(category),
+            locationAlerts: locations.size ? true : undefined,
           },
           rows: items.length,
           truncated,
@@ -268,6 +283,22 @@ export class AuditController {
       `attachment; filename="audit-${new Date().toISOString().slice(0, 10)}.csv"`,
     );
     res.send(csv);
+  }
+
+  /**
+   * The organisations directly below the caller's (id → name) whose alerts this
+   * request may list: a district administrator's, when the request asks. Empty
+   * for everyone else, so their log stays their own organisation's.
+   */
+  private async alertLocations(req: any, view: AuditView, asked?: string): Promise<Map<string, string>> {
+    const role = req.user.role;
+    if (asked !== '1' || view !== 'activity' || !req.user.tenantId) return new Map();
+    if (role !== AppRole.DISTRICT_ADMIN && role !== AppRole.SUPER_ADMIN) return new Map();
+    const below = await this.prisma.client.tenant.findMany({
+      where: { parentId: req.user.tenantId, archivedAt: null },
+      select: { id: true, name: true },
+    });
+    return new Map(below.map((t) => [t.id, t.name]));
   }
 
   private buildWhere(
