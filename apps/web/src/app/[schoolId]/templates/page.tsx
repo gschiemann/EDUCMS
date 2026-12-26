@@ -1021,6 +1021,7 @@ export default function TemplatesPage() {
   // the builder for drag-adjustment. The duplicate inherits all zones
   // at their %-positions; widgets self-scale to fit the new aspect.
   const [adaptTemplate, setAdaptTemplate] = useState<Template | null>(null);
+  const [adaptStartMode, setAdaptStartMode] = useState<'PORTRAIT' | undefined>(undefined);
 
   // Hide the mobile tab bar while any page-level overlay is open so its
   // footer/action row clears the bottom of the screen. Covers the Create
@@ -3409,6 +3410,7 @@ export default function TemplatesPage() {
         <AdaptForLedModal
           source={adaptTemplate}
           portraitSibling={portraitSiblingFor(adaptTemplate)}
+          startMode={adaptStartMode}
           onClose={() => setAdaptTemplate(null)}
           onAdapt={async ({ screenWidth, screenHeight, orientation }) => {
             // 2026-05-14 — auto-route to the portrait sibling whenever
@@ -3796,7 +3798,7 @@ export default function TemplatesPage() {
                     putOnScreenBusy={puttingOnScreenId === t.id}
                     onDuplicate={() => handleDuplicate(t)}
                     onExport={() => handleExport(t)}
-                    onAdaptForLED={() => setAdaptTemplate(t)}
+                    onAdaptForLED={() => { setAdaptStartMode(undefined); setAdaptTemplate(t); }}
                     // `DELETE /templates/:id` is admin-only, so a CONTRIBUTOR
                     // gets no Delete row at all — the same "absent, not
                     // disabled" shape a RESTRICTED_VIEWER already sees.
@@ -3862,7 +3864,7 @@ export default function TemplatesPage() {
                       template={t}
                       portraitSibling={portraitSiblingFor(t)}
                       onPreview={(active) => setPreviewTemplate(active)}
-                      onAdaptForLED={isViewer ? undefined : () => setAdaptTemplate(t)}
+                      onAdaptForLED={isViewer ? undefined : () => { setAdaptStartMode(undefined); setAdaptTemplate(t); }}
                       onUseForGame={() => router.push(`/${params?.schoolId ?? ''}/sports?templateId=${encodeURIComponent(t.id)}&surface=${sportsSurfaceForCategory(t.category)}&newGame=1`)}
                       isViewerDisabled={isViewer}
                       categoryLabel={categoryChipLabel(t.category)}
@@ -3954,15 +3956,13 @@ export default function TemplatesPage() {
           // but it just returns them to the main page… better to remove the
           // button"). Hiding the action beats letting them click into a gated
           // route that bounces back. They keep the read-only preview.
-          onCustomize={!isViewer && previewTemplate.isSystem ? () => {
-            const t = previewTemplate;
+          onCustomize={!isViewer && previewTemplate.isSystem ? (shown) => {
             setPreviewTemplate(null);
-            openTemplate(t);
+            openTemplate(shown);
           } : undefined}
-          onEdit={!isViewer && !previewTemplate.isSystem ? () => {
-            const t = previewTemplate;
+          onEdit={!isViewer && !previewTemplate.isSystem ? (shown) => {
             setPreviewTemplate(null);
-            openTemplate(t);
+            openTemplate(shown);
           } : undefined}
           // §4.4 — the LANDSCAPE / PORTRAIT switch now lives in the
           // preview, where it isn't competing with the artwork on a
@@ -3982,13 +3982,15 @@ export default function TemplatesPage() {
             void handleDuplicate(t);
           } : undefined}
           onExport={!isViewer && !previewTemplate.isSystem ? () => { void handleExport(previewTemplate); } : undefined}
-          onAdaptForLED={!isViewer ? () => {
+          onAdaptForLED={!isViewer ? (shown) => {
             const t = previewTemplate;
             setPreviewTemplate(null);
+            // Keep the landscape board as the source (the picker moves between
+            // the two) and start on the shape that was being looked at.
+            setAdaptStartMode(shown.id === t.id ? undefined : 'PORTRAIT');
             setAdaptTemplate(t);
           } : undefined}
-          onUseForGame={SPORTS_GAME_CATEGORIES.has(previewTemplate.category) && !isViewer ? () => {
-            const t = previewTemplate;
+          onUseForGame={SPORTS_GAME_CATEGORIES.has(previewTemplate.category) && !isViewer ? (t) => {
             setPreviewTemplate(null);
             router.push(`/${params?.schoolId ?? ''}/sports?templateId=${encodeURIComponent(t.id)}&surface=${sportsSurfaceForCategory(t.category)}&newGame=1`);
           } : undefined}
@@ -4628,24 +4630,25 @@ export function TemplatePreviewModal({
 }: {
   template: Template;
   /** When a portrait sibling exists, the LANDSCAPE / PORTRAIT switch lives
-   *  here rather than over the card's artwork (§4.4, §7.2). */
+   *  here rather than over the card's artwork (§4.4, §7.2). Every action is
+   *  handed the board that is on screen, so what was chosen is what opens. */
   portraitSibling?: Template;
   onClose: () => void;
   /** Opens the "Adapt for LED" canvas-size picker, duplicates the
    *  template at the new dimensions, opens the builder. Available
    *  on both system presets and custom templates. */
-  onAdaptForLED?: () => void;
+  onAdaptForLED?: (shown: Template) => void;
   /** Opens the builder with the system preset loaded. Nothing is
    *  written to the DB here — save-as-copy in the builder does that. */
-  onCustomize?: () => void;
+  onCustomize?: (shown: Template) => void;
   /** Opens an existing custom template in the builder. */
-  onEdit?: () => void;
+  onEdit?: (shown: Template) => void;
   /** §8.2 secondary — create a playlist from this board and publish it. */
   onPutOnScreen?: () => void;
   onDuplicate?: () => void;
   onExport?: () => void;
   /** Sports surfaces only (§8.3). */
-  onUseForGame?: () => void;
+  onUseForGame?: (shown: Template) => void;
   /** §8.2 — "Show usage summary and affected playlists/screens." Unknown
    *  usage shows nothing, exactly as on the card. */
   usage?: TemplateUsageState;
@@ -4731,7 +4734,7 @@ export function TemplatePreviewModal({
   // secondary action lives behind the tray's own overflow.
   const trayMenu: OverflowItem[] = [];
   if (onDuplicate) trayMenu.push({ key: 'duplicate', label: tx('duplicate'), icon: Copy, onSelect: onDuplicate });
-  if (onAdaptForLED) trayMenu.push({ key: 'adapt', label: tx('adaptToScreenSize'), icon: Settings2, onSelect: onAdaptForLED });
+  if (onAdaptForLED) trayMenu.push({ key: 'adapt', label: tx('adaptToScreenSize'), icon: Settings2, onSelect: () => onAdaptForLED(active) });
   if (onExport) trayMenu.push({ key: 'export', label: tx('exportTemplate'), icon: Download, onSelect: onExport });
 
   // Portal to document.body so the modal isn't trapped inside the
@@ -4857,7 +4860,7 @@ export function TemplatePreviewModal({
             {onEdit && (
               <button
                 type="button"
-                onClick={onEdit}
+                onClick={() => onEdit(active)}
                 className="rounded-full px-4 py-2 text-xs font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                 style={{ backgroundColor: 'var(--brand-primary, #4f46e5)' }}
               >
@@ -4867,7 +4870,7 @@ export function TemplatePreviewModal({
             {onCustomize && (
               <button
                 type="button"
-                onClick={onCustomize}
+                onClick={() => onCustomize(active)}
                 className="flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                 style={{ backgroundColor: 'var(--brand-primary, #4f46e5)' }}
               >
@@ -4887,7 +4890,7 @@ export function TemplatePreviewModal({
             {!onPutOnScreen && onAdaptForLED && (
               <button
                 type="button"
-                onClick={onAdaptForLED}
+                onClick={() => onAdaptForLED(active)}
                 className="flex items-center gap-1.5 rounded-full border border-white/20 px-4 py-2 text-xs font-bold text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
                 <Settings2 className="h-3.5 w-3.5" /> {tTpl('adaptToScreen')}
@@ -4896,7 +4899,7 @@ export function TemplatePreviewModal({
             {onUseForGame && (
               <button
                 type="button"
-                onClick={onUseForGame}
+                onClick={() => onUseForGame(active)}
                 className="flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-amber-400/10 px-4 py-2 text-xs font-bold text-amber-200 hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
                 <Trophy className="h-3.5 w-3.5" /> {tTpl('useForGame')}
@@ -4939,6 +4942,7 @@ export function TemplatePreviewModal({
 function AdaptForLedModal({
   source,
   portraitSibling,
+  startMode,
   onClose,
   onAdapt,
   pending,
@@ -4950,6 +4954,8 @@ function AdaptForLedModal({
    *  better fit than squeezing the landscape widget into a tall
    *  zone. (2026-05-14 operator ask.) */
   portraitSibling?: Template;
+  /** The shape to start on when the operator was already looking at one. */
+  startMode?: 'PORTRAIT';
   onClose: () => void;
   onAdapt: (canvas: { screenWidth: number; screenHeight: number; orientation: 'LANDSCAPE' | 'PORTRAIT' }) => void | Promise<void>;
   pending: boolean;
@@ -4959,7 +4965,7 @@ function AdaptForLedModal({
   // the picker to portrait; otherwise landscape. Operator can flip.
   const sourceOrient: 'LANDSCAPE' | 'PORTRAIT' =
     (source.screenHeight || 1080) > (source.screenWidth || 1920) ? 'PORTRAIT' : 'LANDSCAPE';
-  const [mode, setMode] = useState<'PORTRAIT' | 'LANDSCAPE' | 'CUSTOM'>(sourceOrient);
+  const [mode, setMode] = useState<'PORTRAIT' | 'LANDSCAPE' | 'CUSTOM'>(startMode ?? sourceOrient);
   // String state so the operator can fully CLEAR the field and type a
   // fresh value. The old `parseInt(e.target.value) || 1920` snapped the
   // field back to 1920 the instant it went empty (operator: "every time
