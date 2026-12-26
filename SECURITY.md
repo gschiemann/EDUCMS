@@ -94,8 +94,9 @@ these will be closed politely:
 
 Testing is welcome within these limits:
 
-1. **Use your own tenant and your own data.** Sign up for a trial rather than
-   testing against a live school district.
+1. **Use an account you are allowed to use, and your own data.** Self-service
+   sign-up is closed: ask us for a test organisation. Never test against a live
+   school or business.
 2. **Do not access, modify, delete, or retain data that is not yours.** If you
    access someone else's data by accident, stop, and tell us what you saw so we
    can meet our notification obligations.
@@ -185,20 +186,15 @@ deliberately, because "we built it," "it is configured," "it is switched on in
 production," and "we have proven it against the vendor" are four different
 claims and only the first is answerable from source code.
 
-- **MFA (TOTP) is implemented, and enforced on a dated schedule rather than
-  from day one.** Enrollment, verification, backup codes, an encrypted secret
-  at rest, and a forced-enrollment path that lets a held-back privileged user
-  enrol without first holding a full session all ship
-  (`apps/api/src/auth/mfa.controller.ts`). One policy module decides who must
-  hold a second factor — SUPER_ADMIN / DISTRICT_ADMIN / SCHOOL_ADMIN, anyone
-  carrying `canTriggerPanic`, plus any per-account override
-  (`apps/api/src/auth/mfa-policy.ts:66`) — and both login and session refresh
-  consult it (`auth.service.ts:345`, `auth.service.ts:537`). The **derived**
-  requirement is advisory until **2026-10-04** and blocking after
-  (`mfa-policy.ts:81`, `mfa-policy.ts:218`); a per-account override blocks
-  immediately. Until that date a privileged account that has not enrolled can
-  still sign in on a password alone. An env var can move the deadline or, as
-  break-glass, switch the derived requirement off entirely.
+- **A second factor is required for administrators.** TOTP with backup codes
+  (encrypted secret at rest) or a passkey; an account held back can enrol
+  without first holding a full session. One policy module decides who must:
+  SUPER_ADMIN / DISTRICT_ADMIN / SCHOOL_ADMIN, anyone carrying
+  `canTriggerPanic`, plus any per-account override
+  (`apps/api/src/auth/mfa-policy.ts`). Its grace period ended on 2026-10-04.
+  An organization can still switch the role-based requirement off for itself,
+  and an env var can move the date or, as break-glass, switch it off for all;
+  a per-account override blocks regardless.
 - **SSO: OIDC is functional. SAML is not.** OIDC login, callback, issuer
   discovery, state/nonce binding, and an `enabled` gate on both the login and
   the callback are real code against `openid-client` 5.7.1
@@ -237,4 +233,4 @@ claims and only the first is answerable from source code.
 
 ---
 
-*Last reviewed: 2026-12-24*
+*Last reviewed: 2026-12-26*

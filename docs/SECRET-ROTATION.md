@@ -24,7 +24,7 @@ Where secrets live (never print a value — `gh secret list` prints names only):
 | secret | GitHub secret | Railway (API) | Vercel (web) | local `.env` | notes |
 |---|---|---|---|---|---|
 | Postgres password (`DATABASE_URL`, `DIRECT_URL`) | `SUPABASE_DB_URL` → **DB Backup** (`db-backup.yml`) | ✅ `DATABASE_URL`, `DIRECT_URL` | — | ✅ | also `.mcp.json`; pooler session mode, port 5432 (docs/ENVIRONMENT.md) |
-| `SUPABASE_SERVICE_ROLE_KEY` | `SUPABASE_SERVICE_ROLE_KEY` + `SUPABASE_URL` → **Android Player APK** release publish (non-blocking step) | ✅ | — | ✅ | storage uploads + APK bucket signed URLs |
+| `SUPABASE_SERVICE_ROLE_KEY` | `SUPABASE_SERVICE_ROLE_KEY` → **Android Player APK** release publish (non-blocking step; that step also reads `SUPABASE_URL`, not set on 2026-12-26) | ✅ | — | ✅ | storage uploads + APK bucket signed URLs |
 | `BACKUP_ENC_KEY` | `BACKUP_ENC_KEY` → **DB Backup** | — | — | — | rotating it makes OLDER artifacts undecryptable — keep the previous key until they expire (30 days) |
 | `JWT_SECRET`, `SESSION_SECRET` | — | ✅ | — | ✅ | a straight swap signs every operator out (sessions + user JWTs); no window exists for these two |
 | `DEVICE_SECRET_KEY`, `DEVICE_JWT_SECRET` (+ optional `_PREVIOUS` companions) | — | ✅ | — | ✅ | **rotate ONLY through the `_PREVIOUS` window below** — a straight swap of `DEVICE_JWT_SECRET` 401s the WHOLE fleet until re-pair, and a straight swap of `DEVICE_SECRET_KEY` makes every stored credential (POS / streaming / ads / social tokens, BYOK AI keys, MFA secrets, kiosk Wi-Fi) unreadable at once |
@@ -32,8 +32,8 @@ Where secrets live (never print a value — `gh secret list` prints names only):
 | `SPORTS_BEACON_SECRET`, `PROXY_RENDER_SECRET` | — | ✅ | — | optional | `PROXY_RENDER_SECRET` unset ⇒ derives from `DEVICE_SECRET_KEY` |
 | Prod smoke login | `PROD_SMOKE_EMAIL`, `PROD_SMOKE_PASSWORD` → **Prod Smoke** (`prod-smoke.yml`, incl. `webkit-nav`) | — | — | — | a dedicated smoke user; rotate its password in the app, then the two secrets |
 | Android signing | `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` → **Android Player APK** | — | — | — | keystore also in iCloud + password manager; a lost keystore = a new app identity |
-| On-call routine | `ROUTINE_FIRE_URL`, `ROUTINE_FIRE_TOKEN` → **Workflow failure → issue + on-call routine** | — | — | — | token minted once in the routine's UI; re-mint = re-set the secret |
-| Lighthouse | `LHCI_GITHUB_APP_TOKEN` → **Lighthouse CI** | — | — | — | |
+| On-call routine | `ROUTINE_FIRE_URL`, `ROUTINE_FIRE_TOKEN` → **Workflow failure → issue + on-call routine** (not set on 2026-12-26) | — | — | — | token minted once in the routine's UI; re-mint = re-set the secret |
+| Lighthouse | `LHCI_GITHUB_APP_TOKEN` → **Lighthouse CI** | — | — | — | not set on 2026-12-26 |
 | Playwright CI tenant | `PLAYWRIGHT_ADMIN_TOKEN`, `PLAYWRIGHT_TENANT_ID` → **CI & Security** | — | — | — | not present in `gh secret list` today — the jobs that use them skip when unset |
 | Provider keys (`RESEND_API_KEY`, `ANTHROPIC_API_KEY`, `PEXELS_API_KEY`, `GOOGLE_MAPS_API_KEY`, POS `*_CLIENT_SECRET`, `CLEVER_*`, `CANVA_*`, `INSTAGRAM_*`, `META_*`, `STRIPE_*`) | — | ✅ | `NEXT_PUBLIC_*` only | ✅ | each provider's dashboard is the source; unset = the feature degrades, never crashes (docs/ENVIRONMENT.md) |
 | Redis (`REDIS_URL`) | — | ✅ | — | ✅ | |

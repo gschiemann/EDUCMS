@@ -116,7 +116,8 @@ If any other screen shows the drill: end it at once and treat it as an incident
 
 ## For security auditors
 
-**What you get:** a test organisation with sign-ins as a location administrator, and this public
+**What you get:** a test organisation with sign-ins as a location administrator (the first sign-in
+asks you to set up a second step: an authenticator app or a passkey), and this public
 repository (source-available, all rights reserved: read it, do not reuse it; see `LICENSE`).
 Self-service sign-up is closed. Ask if you need a second organisation to test separation.
 

@@ -29,7 +29,8 @@ apps/
   web/                 Next.js web dashboard on port 3000 (or $PORT)
   player/              Android kiosk player (SHIPPED — release-signed APKs, gated by
                        apps/player/HARDWARE-QUALIFICATION.md; not "future")
-  edge/                Edge functions
+  edge/                Edge functions (nothing deploys it)
+  renderer/            Headless Chromium service for board previews (its own Railway service)
 
 packages/
   database/            Prisma schema + @prisma/client, seed script
@@ -52,6 +53,10 @@ pnpm install                 # Install all dependencies
 pnpm db:push                 # Push the schema (prisma db push) — a schema DIFF, NOT migrations
 pnpm db:seed                 # Seed test data (tenants, users, templates)
 ```
+
+Needs Node 22 and pnpm 10.34.9. The `db:*` commands need a **local** `DATABASE_URL` and `DIRECT_URL`
+and refuse any other. To run the whole product without setting anything up:
+`node scripts/venueos.cjs rehearsal` (`docs/DEPLOY.md`).
 
 ### Development
 ```bash
