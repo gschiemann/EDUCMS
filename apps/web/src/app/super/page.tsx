@@ -145,14 +145,17 @@ export default function SuperPage() {
     return tc.has(key) ? tc(key) : code;
   };
 
-  /** Ask for the seat count. Null = cancelled, or not a whole number (said so). */
-  const askSeats = async (title: string, message: string, defaultValue: string): Promise<number | null> => {
-    const typed = await appPrompt({ title, message, defaultValue });
-    if (typed === null) return null;
-    const n = /^\d+$/.test(typed.trim()) ? Number(typed) : 0;
-    if (n >= 1) return n;
-    await appAlert({ message: tc('detail.invalidSeats'), tone: 'warn' });
-    return null;
+  /** Ask for the seat count. A wrong answer keeps the question open and says why. Null = cancelled. */
+  const askSeats = async (title: string, question: string, defaultValue: string): Promise<number | null> => {
+    let message = question;
+    for (;;) {
+      const typed = await appPrompt({ title, message, defaultValue });
+      if (typed === null) return null;
+      const n = /^\d+$/.test(typed.trim()) ? Number(typed) : 0;
+      if (n >= 1) return n;
+      message = `${tc('detail.invalidSeats')}\n\n${question}`;
+      defaultValue = typed;
+    }
   };
 
   /** Name the customer and every value that changes, old and new, before anything is sent. */
@@ -174,7 +177,14 @@ export default function SuperPage() {
     });
   };
 
+  /** The plans the older license route takes. "Comp seats" keeps the plan, so it works on these only. */
+  const COMP_PLANS = ['PILOT', 'STANDARD', 'ENTERPRISE', 'EDU_DISTRICT', 'RESTAURANT_CHAIN'];
+
   const handleComp = async (t: SuperTenantRow) => {
+    if (!COMP_PLANS.includes(t.tier)) {
+      await appAlert({ message: tc('detail.compNotForPlan', { name: t.name, plan: planName(t.tier) }), tone: 'warn' });
+      return;
+    }
     const n = await askSeats(
       `Comp seats for ${t.name}`,
       'How many seats? (current: ' + t.seatLimit + ')',
@@ -474,7 +484,7 @@ export default function SuperPage() {
                           </div>
                         </td>
                         <td className="px-4 py-2.5 text-slate-600">{t.billingMode}</td>
-                        <td className="px-4 py-2.5 text-slate-600">{t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : '—'}</td>
+                        <td className="px-4 py-2.5 text-slate-600">{formatDate(t.expiresAt, locale)}</td>
                         <td className="px-4 py-2.5 text-right">
                           {actingId === t.id ? (
                             <Loader2 className="w-4 h-4 animate-spin inline text-slate-400" />

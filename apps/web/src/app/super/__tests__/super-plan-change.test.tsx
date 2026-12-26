@@ -12,6 +12,7 @@ const PAID: SuperTenantRow = {
   tier: 'ANNUAL', status: 'PAST_DUE', billingMode: 'PURCHASE_ORDER', seatLimit: 40, seatsUsed: 4, atLimit: false,
   monthlyPriceCents: 2000, expiresAt: '2027-07-01T00:00:00.000Z', notes: 'On paper', screensOnline: 4,
 };
+let row = PAID;
 const comp = jest.fn();
 const upsert = jest.fn();
 const appConfirm = jest.fn(async (_: any) => true);
@@ -20,7 +21,7 @@ const appAlert = jest.fn(async (_: any) => true);
 jest.mock('next/navigation', () => ({ useRouter: () => ({ back: jest.fn() }) }));
 jest.mock('@/lib/store', () => ({ useAppStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'owner', role: 'SUPER_ADMIN' } }) }));
 jest.mock('@/hooks/use-api', () => ({
-  useSuperTenants: () => ({ data: [PAID], isLoading: false }),
+  useSuperTenants: () => ({ data: [row], isLoading: false }),
   useCompSeats: () => ({ mutate: comp }),
   useUpsertLicense: () => ({ mutate: upsert }),
 }));
@@ -38,7 +39,7 @@ const press = (name: string) => {
   fireEvent.click(screen.getByText('Advanced platform tools'));
   fireEvent.click(screen.getByRole('button', { name }));
 };
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => { jest.clearAllMocks(); row = PAID; });
 
 it('"Standard" names the customer, each change and what stays, then sends only the changes', async () => {
   press('Standard');
@@ -57,6 +58,7 @@ it('"Standard" names the customer, each change and what stays, then sends only t
 });
 
 it('"Comp seats" does not name a plan change, and sends no plan', async () => {
+  row = { ...PAID, tier: 'STANDARD' };
   press('Comp seats');
   await waitFor(() => expect(comp).toHaveBeenCalled());
   expect(appConfirm.mock.calls[0][0].message).not.toContain('Plan:');
@@ -65,6 +67,7 @@ it('"Comp seats" does not name a plan change, and sends no plan', async () => {
 });
 
 it.each(['Standard', 'Enterprise', 'Comp seats'])('%s: Cancel sends nothing', async (name) => {
+  row = { ...PAID, tier: 'PILOT' };
   appConfirm.mockResolvedValueOnce(false);
   press(name);
   await waitFor(() => expect(appConfirm).toHaveBeenCalled());
@@ -73,9 +76,17 @@ it.each(['Standard', 'Enterprise', 'Comp seats'])('%s: Cancel sends nothing', as
   expect(upsert).not.toHaveBeenCalled();
 });
 
-it('says so when the seat count is not a whole number', async () => {
+it('keeps asking, and says why, when the seat count is not a whole number', async () => {
   appPrompt.mockResolvedValueOnce('abc');
   press('Standard');
-  await waitFor(() => expect(appAlert).toHaveBeenCalledWith(expect.objectContaining({ message: 'Enter a whole number of screens.' })));
-  expect(appConfirm).not.toHaveBeenCalled();
+  await waitFor(() => expect(appPrompt).toHaveBeenCalledTimes(2));
+  expect(appPrompt.mock.calls[1][0]).toMatchObject({ message: expect.stringContaining('Enter a whole number of screens.'), defaultValue: 'abc' });
+  await waitFor(() => expect(upsert.mock.calls[0][0]).toMatchObject({ seatLimit: 25 }));
+});
+
+it('"Comp seats" on a plan it does not take says so in plain words and sends nothing', async () => {
+  press('Comp seats');
+  await waitFor(() => expect(appAlert).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Lincoln High is on the Annual plan') })));
+  expect(appPrompt).not.toHaveBeenCalled();
+  expect(comp).not.toHaveBeenCalled();
 });

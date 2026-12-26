@@ -7816,6 +7816,7 @@
       "invoiceEffectPAST_DUE": "The customer is listed as past due here and sees the invoice as overdue. Their screens keep playing.",
       "invoiceEffectVOID": "The invoice is cancelled and no longer counts as owed.",
       "invoiceNoUndo": "This page cannot undo it.",
+      "compNotForPlan": "{name} is on the {plan} plan, and “Comp seats” does not work with it. Open the customer to change how they are billed.",
       "planChangeTitle": "Change the plan of {name}?",
       "planChangeKept": "The paid-until date ({date}), the price and the notes stay as they are.",
       "markVoid": "Void",
