@@ -1304,3 +1304,8 @@ export * from './led-canvas-fold';
 // "Show code on screen" acknowledged by value (2026-12-11) — the register
 // guard and the fleet-row fields ("Showing on the screen").
 export * from './restore-code-ack';
+
+// Who plays when several schedules reach one screen: what a publish switches
+// off and the order a screen gets its rules in. The API decides with it, the
+// dashboard asks and explains with it.
+export * from './schedule-rules';
