@@ -457,6 +457,35 @@ describe('GET /emergency/active when the organisations above cannot be read', ()
   });
 });
 
+describe('a row that is not found is a failed read, never "nothing above" (2026-12-26)', () => {
+  it.each([
+    ['the organisation above', DISTRICT],
+    ['the caller’s own', SCHOOL],
+  ])('%s: the list says "unknown", and an all-clear for a group alert is refused', async (_n, missing) => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(
+      { scopeType: 'group', scopeId: GYM, overridePayload: { type: 'hold', severity: 'CRITICAL' } } as any,
+      schoolAdmin,
+    );
+    const published = w.published.length;
+    w.tenants.delete(missing);
+    expect(await w.emergency.activeAlerts(schoolAdmin)).toMatchObject({ aboveUnknown: true });
+    await expect(w.emergency.clearEmergency(raised.overrideId, clear('group', GYM), schoolAdmin)).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'ALERT_RAISER_UNKNOWN' },
+    });
+    expect(w.published).toHaveLength(published);
+    expect(w.overrides.size).toBe(2);
+  });
+
+  it('an archived organisation above still ends the walk, and a caller of no organisation is as before', async () => {
+    const w = makeWorld();
+    w.tenants.get(DISTRICT)!.archivedAt = new Date();
+    expect(await w.emergency.activeAlerts(schoolAdmin)).toEqual({ alerts: [] });
+    expect(await w.emergency.activeAlerts({ user: { id: 'u-none', role: 'SUPER_ADMIN' } })).toEqual({ alerts: [] });
+  });
+});
+
 describe('a refused scope leaves an audit row on the caller’s own organisation', () => {
   const attempt = async (w: World, p: () => Promise<unknown>, status: number) => {
     const audits = w.auditLogs.length;

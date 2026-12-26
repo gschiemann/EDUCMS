@@ -1967,6 +1967,7 @@ export class EmergencyController {
             where: { id: callerTenantId },
             select: { parentId: true },
           });
+          if (!own) throw new Error('their own row was not found');
           return organisationsAbove(this.prisma.client.tenant, parentIdOf(own));
         })(),
         this.districtPreReadBudgetMs,
@@ -3703,15 +3704,18 @@ export class EmergencyController {
     // A failed read lists what this route always listed, and says that what
     // is on above is unknown (`aboveUnknown`): never the same as "none".
     let aboveUnknown = false;
-    const above = alertIdentityDisabled()
-      ? []
-      : await organisationsAbove(
+    let above: OrganisationAbove[] = [];
+    if (!alertIdentityDisabled()) {
+      try {
+        if (!tenants.has(rootId)) throw new Error('own row not found');
+        above = await organisationsAbove(
           this.prisma.client.tenant,
           parentIdOf(tenants.get(rootId)),
-        ).catch(() => {
-          aboveUnknown = true;
-          return [] as OrganisationAbove[];
-        });
+        );
+      } catch {
+        aboveUnknown = true;
+      }
+    }
     const screenName = new Map<string, string>((screenRows as any[]).map((s) => [s.id, s.name]));
     const paintProof = new Map<string, PaintProofRow>((screenRows as any[]).map((s) => [s.id, s]));
     const isActive = (t: any) => !!t?.emergencyStatus && t.emergencyStatus !== 'INACTIVE';

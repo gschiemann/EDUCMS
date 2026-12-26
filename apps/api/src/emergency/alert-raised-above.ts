@@ -65,7 +65,8 @@ interface TenantReader {
  * Every organisation above, nearest first, starting at `parentId`. One read
  * per level (a district above a school = one), none for an organisation with
  * no parent. Stops at an archived organisation, as the manifest's own walk
- * does; depth-bounded and cycle-guarded. Throws when a read throws.
+ * does; depth-bounded and cycle-guarded. Throws when a read throws, and when an
+ * organisation the tree names is not found: that is not "nothing above".
  */
 export async function organisationsAbove(
   tenants: TenantReader,
@@ -91,7 +92,8 @@ export async function organisationsAbove(
         emergencyTriggeredAt: true,
       },
     })) as OrganisationAbove | null;
-    if (!row || row.archivedAt) break;
+    if (!row) throw new Error(`organisation ${cursor} was not found`);
+    if (row.archivedAt) break;
     out.push(row);
     cursor = row.parentId ?? null;
   }
