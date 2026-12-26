@@ -15,6 +15,7 @@ import { StarterBoardService } from '../onboarding/starter-board.service';
 import { hashToken, INVITE_TTL_MS } from '../onboarding/onboarding.service';
 import { derivePalette } from '../branding/color-utils';
 import { assertStillUnclaimed, hasBeenClaimed } from './claimed-organisation.policy';
+import { NOT_CUSTOMER_SLUGS } from './not-customers';
 import { OrgSuspensionGate } from './org-suspension.interceptor';
 import { SupportAccessService, type Principal } from '../support-access/support-access.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -74,13 +75,6 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
  * SuperCustomersController); every write is one transaction with its AuditLog
  * row, and every AuditLog row on a license carries `before` / `after` / `changed`.
  */
-/**
- * Organisations that are never customers and never belong in the customer
- * roster: the security-event sink and the "VenueOS automated checks" org the
- * CI production smoke signs into (seeded as Springfield; renamed 2026-10-11).
- */
-const NOT_CUSTOMER_SLUGS = new Set(['__system__', 'springfield-district']);
-
 @Injectable()
 export class CustomerConsoleService {
   private readonly logger = new Logger(CustomerConsoleService.name);

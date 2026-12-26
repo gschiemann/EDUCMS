@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, ArrowLeft, Cpu, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, Cpu, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { useTranslations } from 'next-intl';
 import { appConfirm } from '@/components/ui/app-dialog';
@@ -255,14 +255,8 @@ export default function SuperAiPage() {
       <div className="max-w-6xl mx-auto space-y-6">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <button
-              onClick={() => router.push('/super')}
-              className="text-xs font-bold text-slate-500 hover:text-slate-800 flex items-center gap-1 mb-2"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Owner control panel
-            </button>
-            <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
-              <Cpu className="w-6 h-6 text-indigo-600" /> AI models &amp; usage
+            <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-slate-900">
+              <Cpu className="h-6 w-6 text-indigo-600" aria-hidden /> AI models &amp; usage
             </h1>
             <p className="text-sm text-slate-500 mt-1 max-w-2xl">
               Models upgrade themselves: every day we check the vendors, test any newer version on our key, and switch

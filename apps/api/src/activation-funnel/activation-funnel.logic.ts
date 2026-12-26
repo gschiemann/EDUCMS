@@ -10,6 +10,7 @@
  */
 
 import { SYSTEM_TENANT_ID } from '../security/system-tenant';
+import { NOT_CUSTOMER_SLUGS } from '../customers/not-customers';
 
 export const FUNNEL_STAGES = [
   'SIGNED_UP',
@@ -126,6 +127,50 @@ export function isExcludedFromFunnel(tenant: TenantExclusionInput): boolean {
   if (tenant.id === SYSTEM_TENANT_ID) return true;
   if (DEMO_TENANT_SLUG_PREFIXES.some((prefix) => tenant.slug.startsWith(prefix))) return true;
   return false;
+}
+
+/** One organization or location, as the "nothing on a screen yet" question needs it. */
+export interface OrganizationProgress {
+  id: string;
+  name: string;
+  slug: string;
+  parentId: string | null;
+  hasPairedScreen: boolean;
+  hasPublished: boolean;
+}
+
+/**
+ * The CUSTOMERS that have not put anything on a screen yet, as the owner's home
+ * page says it. Not the same question as the stages above: those rate every
+ * location by itself and ask for a self-made board first, so one customer with
+ * forty locations read as forty customers, and one that only plays pictures and
+ * video read as never started.
+ *
+ * A customer is a top-level organization of the customer list. It has started
+ * once a screen is paired and something was published anywhere in it: a district
+ * may publish to its schools' screens, so the two need not be in the same place.
+ */
+export function customersNotStarted(rows: ReadonlyArray<OrganizationProgress>): Array<{ id: string; name: string }> {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const rootOf = (row: OrganizationProgress): string | null => {
+    let cur: OrganizationProgress | undefined = row;
+    for (let steps = 0; cur?.parentId; steps++) {
+      if (steps > rows.length) return null; // a loop in the tree belongs to nobody
+      cur = byId.get(cur.parentId);
+    }
+    return cur?.id ?? null; // a location of an archived organization has no root here
+  };
+  const paired = new Set<string>();
+  const published = new Set<string>();
+  for (const row of rows) {
+    const root = rootOf(row);
+    if (!root) continue;
+    if (row.hasPairedScreen) paired.add(root);
+    if (row.hasPublished) published.add(root);
+  }
+  return rows
+    .filter((r) => !r.parentId && !NOT_CUSTOMER_SLUGS.has(r.slug) && !(paired.has(r.id) && published.has(r.id)))
+    .map((r) => ({ id: r.id, name: r.name }));
 }
 
 /** Median of a number array. Null for an empty array (no data, not zero). */

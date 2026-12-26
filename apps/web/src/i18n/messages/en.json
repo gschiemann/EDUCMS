@@ -7915,7 +7915,6 @@
       "creating": "Creating…",
       "nameRequired": "Enter the organization name.",
       "createdTitle": "{name} is ready",
-      "createdBody": "Send this one-time link to the customer's owner:",
       "openCustomer": "Open customer",
       "createAnother": "Create another"
     },

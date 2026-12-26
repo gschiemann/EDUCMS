@@ -95,6 +95,7 @@ function answer(path: string, search: URLSearchParams): unknown {
       efficiency: { score: 100, worstOffenders: [] }, banner: { active: false, message: null }, meta: { budgetGb: 250, slowQueryThresholdMs: 200, note: 'Sample' },
     };
     case '/super/activation-funnel': return {
+      customersNotStarted: [{ id: 'riverbend', name: 'Riverbend Library' }, { id: 'juniper', name: 'Juniper Coffee' }],
       recentTenants: [funnelRow('riverbend', 'Riverbend Library', 'SIGNED_UP'), funnelRow('juniper', 'Juniper Coffee', 'BOARD_CREATED')],
       aggregate: { totalTenants: 6, excludedTenants: 0, stageCounts, medianHoursToMilestone: { boardCreated: 1, screenPaired: 2, published: 3, renderProven: 4 }, activationRate: { overall: { reached: 4, total: 6, pct: 67 }, last30Days: { reached: 0, total: 2, pct: 0 } } },
       excluded: { count: 0, note: '' }, meta: { generatedAt: iso(), definition: '' },

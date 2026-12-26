@@ -7915,7 +7915,6 @@
       "creating": "Creando…",
       "nameRequired": "Introduce el nombre de la organización.",
       "createdTitle": "{name} está listo",
-      "createdBody": "Envía este enlace de un solo uso al propietario del cliente:",
       "openCustomer": "Abrir cliente",
       "createAnother": "Crear otro"
     },

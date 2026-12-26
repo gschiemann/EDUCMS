@@ -146,6 +146,31 @@ test.describe('owner console on a phone', () => {
     expect(console_.errors).toEqual([]);
   });
 
+  test('a customer is a card: nothing is cut off, and a tap anywhere on it opens their page', async ({ page }) => {
+    await mockOwnerConsole(page);
+    await page.goto('/super/customers');
+    const card = page.getByTestId('customer-row').first();
+    await expect(card).toBeVisible();
+    await expect(card.getByText('Per month')).toBeVisible();
+    const cut = await card.evaluate((row) => {
+      const box = row.closest('table')!.parentElement!;
+      return { inside: box.scrollWidth - box.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    expect(cut.inside).toBeLessThanOrEqual(1);
+    expect(cut.page).toBeLessThanOrEqual(1);
+    const size = (await card.boundingBox())!;
+    await card.tap({ position: { x: size.width / 2, y: size.height - 8 } });
+    await expect(page).toHaveURL(/\/super\/customers\/c1$/);
+  });
+
+  test('the chosen section of a customer’s page is in sight', async ({ page }) => {
+    await mockOwnerConsole(page);
+    await page.goto('/super/customers/c1#customer-activity');
+    const tab = page.getByRole('tab', { name: 'Activity' });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toBeInViewport({ ratio: 1 });
+  });
+
   test('a bug report opens from the list', async ({ page }) => {
     await mockOwnerConsole(page);
     await page.goto('/super/bugs');

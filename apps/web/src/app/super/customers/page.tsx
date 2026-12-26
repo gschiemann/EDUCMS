@@ -313,8 +313,10 @@ function CustomersRoster({ query }: { query: string }) {
               </p>
             ) : (
               <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-                <table className="w-full text-sm min-w-[960px]">
-                  <thead>
+                {/* Below a desk's width each customer is a card: the cells that say how they
+                    are doing, each with its own label, and the whole card opens the page. */}
+                <table className="block w-full text-sm lg:table lg:min-w-[960px]">
+                  <thead className="hidden lg:table-header-group">
                     <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-100">
                       <th className="px-4 py-3">{t("colName")}</th>
                       <th className="px-4 py-3">{t("colScreens")}</th>
@@ -326,17 +328,17 @@ function CustomersRoster({ query }: { query: string }) {
                       <th className="px-4 py-3">{t("colActivity")}</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="block lg:table-row-group">
                     {data.rows.map((r) => (
                       <tr
                         key={r.id}
-                        className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60"
+                        className="relative flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-slate-100 p-4 last:border-0 hover:bg-slate-50/60 lg:static lg:table-row lg:border-slate-50 lg:p-0"
                         data-testid="customer-row"
                       >
-                        <td className="px-4 py-3">
+                        <td className="order-1 w-[calc(100%-8rem)] lg:w-auto lg:px-4 lg:py-3">
                           <Link
                             href={`/super/customers/${r.id}`}
-                            className="font-semibold text-slate-900 hover:text-indigo-700"
+                            className="font-semibold text-slate-900 after:absolute after:inset-0 hover:text-indigo-700 lg:after:hidden"
                           >
                             {r.name}
                           </Link>
@@ -348,7 +350,7 @@ function CustomersRoster({ query }: { query: string }) {
                             {r.locations > 0 && (
                               <Link
                                 href={`/super/customers/${r.id}#customer-locations`}
-                                className="ml-2 inline-flex items-center text-indigo-700"
+                                className="relative ml-2 inline-flex items-center text-indigo-700"
                               >
                                 {t("locations", { count: r.locations })}
                                 <ChevronRight className="h-3 w-3" aria-hidden />
@@ -356,22 +358,23 @@ function CustomersRoster({ query }: { query: string }) {
                             )}
                           </div>
                         </td>
-                        <td className="px-4 py-3 tabular-nums">
+                        <td className="order-3 tabular-nums lg:px-4 lg:py-3">
+                          <CardLabel>{t("colScreens")}</CardLabel>
                           <span
                             className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${TONE_CLASSES[seatTone(r.seatsUsed, r.seatLimit)]}`}
                           >
                             {r.seatsUsed} / {r.seatLimit ?? "—"}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="hidden px-4 py-3 lg:table-cell">
                           {r.plan === "MONTHLY" || r.plan === "ANNUAL"
                             ? t(`plan.${r.plan}`)
                             : (r.plan ?? "—")}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="hidden px-4 py-3 lg:table-cell">
                           {t(`billing.${r.billingMode ?? "NONE"}`)}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="order-2 w-28 text-right lg:w-auto lg:px-4 lg:py-3 lg:text-left">
                           <span
                             className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${TONE_CLASSES[statusTone(r.status)]}`}
                           >
@@ -389,13 +392,15 @@ function CustomersRoster({ query }: { query: string }) {
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3 tabular-nums">
+                        <td className="order-4 tabular-nums lg:px-4 lg:py-3">
+                          <CardLabel>{t("colMonthly")}</CardLabel>
                           {formatCents(monthlyBillCents(r), locale)}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className={`order-5 lg:table-cell lg:px-4 lg:py-3 ${r.renewalDate ? "" : "hidden"}`}>
+                          <CardLabel>{t("colRenewal")}</CardLabel>
                           {formatDate(r.renewalDate, locale)}
                         </td>
-                        <td className="px-4 py-3 text-slate-500">
+                        <td className="hidden px-4 py-3 text-slate-500 lg:table-cell">
                           {r.lastActivityAt
                             ? formatDate(r.lastActivityAt, locale)
                             : t("never")}
@@ -437,6 +442,11 @@ function CustomersRoster({ query }: { query: string }) {
       </div>
     </div>
   );
+}
+
+/** On a card the column's name stands beside the value; at the desk the table's head says it. */
+function CardLabel({ children }: { children: React.ReactNode }) {
+  return <span className="mr-1.5 text-xs text-slate-500 lg:hidden">{children}</span>;
 }
 
 function CustomersAtAddress() {

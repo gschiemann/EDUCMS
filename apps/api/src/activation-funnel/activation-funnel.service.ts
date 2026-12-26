@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  customersNotStarted,
   deriveStage,
   isExcludedFromFunnel,
   medianOf,
@@ -179,7 +180,7 @@ export class ActivationFunnelService {
 
     const allTenants = await this.prisma.client.tenant.findMany({
       where: { archivedAt: null },
-      select: { id: true, name: true, slug: true, vertical: true, createdAt: true, archivedAt: true },
+      select: { id: true, name: true, slug: true, vertical: true, parentId: true, createdAt: true, archivedAt: true },
       orderBy: { createdAt: 'desc' },
     });
     const tenants = allTenants.filter((t) => !isExcludedFromFunnel(t));
@@ -187,7 +188,7 @@ export class ActivationFunnelService {
     const excludedCount = allTenants.length - tenants.length;
 
     if (tenantIds.length === 0) {
-      return this.buildResponse([], excludedCount, now);
+      return { ...this.buildResponse([], excludedCount, now), customersNotStarted: [] };
     }
 
     const [boardRows, screenRows, publishAuditRows, scheduleRows] = await Promise.all([
@@ -267,7 +268,18 @@ export class ActivationFunnelService {
       };
     });
 
-    return this.buildResponse(rows, excludedCount, now);
+    const parentOf = new Map(tenants.map((t) => [t.id, t.parentId]));
+    return {
+      ...this.buildResponse(rows, excludedCount, now),
+      customersNotStarted: customersNotStarted(rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        parentId: parentOf.get(r.id) ?? null,
+        hasPairedScreen: !!r.firstScreenPairedAt,
+        hasPublished: !!r.firstPublishedAt,
+      }))),
+    };
   }
 
   private buildResponse(rows: FunnelTenantRow[], excludedCount: number, now: Date) {

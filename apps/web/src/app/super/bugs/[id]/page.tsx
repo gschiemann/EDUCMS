@@ -18,7 +18,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { AppLocale } from '@/i18n/config';
+import { localizedRoleLabel } from '@/i18n/vertical-copy';
 import {
   AlertCircle,
   ArrowLeft,
@@ -209,8 +211,8 @@ export default function SuperBugDetailPage() {
               <ArrowLeft className="w-4 h-4" />
             </Link>
             <div>
-              <h1 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
-                <Bug className="w-5 h-5 text-slate-700" /> Bug{' '}
+              <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight text-slate-900">
+                <Bug className="h-6 w-6 text-indigo-600" aria-hidden /> Bug{' '}
                 <span className="font-mono text-sm text-slate-500 font-normal">{bug.id.slice(0, 8)}</span>
                 <StatusPill status={bug.status} />
               </h1>
@@ -664,13 +666,14 @@ export default function SuperBugDetailPage() {
 // ─── Subcomponents ────────────────────────────────────────────────────
 
 function ReporterCard({ bug }: { bug: BugDetail }) {
+  const locale = useLocale();
   const r = bug.capturedContext.reporter;
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
       <h3 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Reporter</h3>
       <div className="text-sm font-bold text-slate-800">{r.email || '—'}</div>
       <div className="text-[11px] text-slate-500">
-        {r.role} · {r.tenantSlug || '—'}
+        {localizedRoleLabel(locale as AppLocale, r.role)} · {r.tenantSlug || '—'}
       </div>
       <div className="text-[11px] text-slate-400 font-mono mt-1.5 break-all">
         <span className="font-bold text-slate-500">URL:</span> {bug.capturedContext.url || bug.pathname || '—'}

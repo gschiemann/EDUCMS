@@ -51,7 +51,7 @@ it.each([
     if (p.split('?')[0] === path) throw failure(500);
     if (p === '/super/activation-funnel') {
       const rate = { reached: 0, total: 0, pct: null };
-      return { recentTenants: [], aggregate: { totalTenants: 0, excludedTenants: 0, stageCounts: {}, medianHoursToMilestone: { boardCreated: null, screenPaired: null, published: null, renderProven: null }, activationRate: { overall: rate, last30Days: rate } }, excluded: { count: 0, note: '' }, meta: { generatedAt: '', definition: '' } };
+      return { customersNotStarted: [], recentTenants: [], aggregate: { totalTenants: 0, excludedTenants: 0, stageCounts: {}, medianHoursToMilestone: { boardCreated: null, screenPaired: null, published: null, renderProven: null }, activationRate: { overall: rate, last30Days: rate } }, excluded: { count: 0, note: '' }, meta: { generatedAt: '', definition: '' } };
     }
     return { rows: [] };
   });

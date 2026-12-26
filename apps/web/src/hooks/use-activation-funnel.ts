@@ -22,6 +22,8 @@ export interface RateStat {
 }
 
 export interface FunnelResponse {
+  /** Customers (not locations) with nothing on a screen yet. Absent on an older server. */
+  customersNotStarted?: Array<{ id: string; name: string }>;
   recentTenants: FunnelTenantRow[];
   aggregate: {
     totalTenants: number;

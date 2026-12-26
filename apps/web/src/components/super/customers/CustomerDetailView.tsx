@@ -5,7 +5,7 @@
  * link, ARC invoices, locations, admins, audited history). Rendered by /super/customers/[id].
  */
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   ArrowLeft,
@@ -16,6 +16,8 @@ import {
   PlayCircle,
 } from "lucide-react";
 import { appConfirm, appPrompt } from "@/components/ui/app-dialog";
+import type { AppLocale } from "@/i18n/config";
+import { localizedRoleLabel } from "@/i18n/vertical-copy";
 import { OneTimeLink } from "./OneTimeLink";
 export { OneTimeLink } from "./OneTimeLink";
 import {
@@ -91,6 +93,16 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
     setSection(key);
     window.history.replaceState(null, "", `#customer-${key}`);
   };
+  // On a phone the row of tabs is wider than the window: the chosen one is brought into sight.
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabs.current;
+    const tab = document.getElementById(`customer-tab-${section}`);
+    if (!row || !tab) return;
+    const at = row.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    row.scrollLeft += box.left - at.left - (at.width - box.width) / 2;
+  }, [section]);
   const openAccess = () => {
     selectSection("access");
     document.getElementById("customer-tab-access")?.focus();
@@ -129,6 +141,7 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
         </header>
 
         <div
+          ref={tabs}
           role="tablist"
           aria-label={tb("customerSections")}
           className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 text-sm font-medium text-slate-600"
@@ -225,16 +238,24 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
                 {t("detail.adminsSection")}
               </h2>
               <ul className="divide-y divide-slate-100 text-sm">
-                {c.admins.map((a) => (
-                  <li key={a.id} className="py-2">
-                    <div className="break-all">{a.email ?? a.name ?? "—"}</div>
-                    <div className="text-xs text-slate-500">
-                      {a.role}
-                      {a.atLocation && <> · {t("detail.atLocation")}</>}
-                      {a.awaitingSetup && <> · {t("detail.awaitingSetup")}</>}
-                    </div>
-                  </li>
-                ))}
+                {c.admins.map((a) => {
+                  // The role as the app names it. Before the set-up link is used
+                  // there is no address to show, so the role leads.
+                  const role = a.atLocation
+                    ? t("detail.atLocation")
+                    : localizedRoleLabel(locale as AppLocale, a.role);
+                  const who = a.email ?? a.name;
+                  return (
+                    <li key={a.id} className="py-2">
+                      <div className="break-all">{who ?? role}</div>
+                      <div className="text-xs text-slate-500">
+                        {[who && role, a.awaitingSetup && t("detail.awaitingSetup")]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           </div>
