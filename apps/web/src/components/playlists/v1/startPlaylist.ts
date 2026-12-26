@@ -7,6 +7,7 @@
  * two playlists" question as the other doors, screen by screen, and stands the
  * other playlist down on those screens only.
  */
+import { toast } from 'sonner';
 import { askScreenConflicts } from './conflictPrompt';
 import {
   describeScreenConflicts, FALLBACK_TIER_PRIORITY, findScreenConflicts, isFallbackTierRule, strongestOutcome,
@@ -18,6 +19,13 @@ export interface StandDownOps {
   setScreenActive: (args: { playlistId: string; screenId: string; active: boolean }) => Promise<unknown>;
   updateSchedule: (args: { id: string; priority: number }) => Promise<unknown>;
   toggleSchedule: (id: string) => Promise<unknown>;
+}
+
+/** What both doors answer (PUT /playlists/:id/active and …/screens/:id/active). */
+interface StartAnswer {
+  heldForPlaybackCopy?: number | boolean;
+  /** An Editor's schedules nobody has approved: left off, by id. */
+  waitingForReview?: string[];
 }
 
 interface SwitchOn {
@@ -96,16 +104,21 @@ async function switchOn(opts: SwitchOn, rulesByScreen: Map<string, OpsScheduleRe
   if (!answer.proceed) return false;
 
   // Start first: a refused start must not leave a screen with nothing on it.
-  const result = await opts.start();
+  const result = await opts.start() as StartAnswer | null | undefined;
+  const leftOff = new Set(result?.waitingForReview);
+  if (leftOff.size > 0) toast(opts.t('leftForReview', { count: leftOff.size }));
   // Rules held for a playback copy publish later, and that publish stands the
   // other playlist down itself; until then the screen keeps what it shows.
-  if ((result as { heldForPlaybackCopy?: number | boolean } | null | undefined)?.heldForPlaybackCopy) return true;
+  if (result?.heldForPlaybackCopy) return true;
 
   const done = new Set<string>();
   for (const { screenId, mine, conflicts } of perScreen) {
+    // Where only a schedule waiting for review would play, nothing changed.
+    const on = mine.filter((rule) => !leftOff.has(rule.id));
+    if (on.length === 0) continue;
     for (const c of conflicts) {
       try {
-        await standDown(c.playlistId, screenId, mine);
+        await standDown(c.playlistId, screenId, on);
       } catch (err) {
         await opts.onStandDownError(c.playlistName, err);
       }

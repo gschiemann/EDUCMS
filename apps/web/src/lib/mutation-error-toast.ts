@@ -22,7 +22,7 @@
  * than regex-matching prose.
  */
 
-import { REQUEST_ERRORS_EN, isServerBusy, requestErrorText } from '@/i18n/request-errors';
+import { REQUEST_ERRORS_EN, refusalText, requestErrorText } from '@/i18n/request-errors';
 
 /** Generic "we couldn't save it" line — the safe default. */
 export const FALLBACK_ERROR_MESSAGE =
@@ -146,7 +146,8 @@ export function humanizeMutationError(err: unknown): string {
 
   const status = typeof e.status === 'number' ? e.status : null;
   if (status === 401) return requestErrorText('session');
-  if (isServerBusy(e.body)) return requestErrorText('busy');
+  const known = refusalText(e.body);
+  if (known) return known;
 
   const serverMessage = pickServerMessage(e);
   if (isHumanReadable(serverMessage)) return serverMessage;

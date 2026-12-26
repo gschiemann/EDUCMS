@@ -10777,7 +10777,8 @@
     "confirmKeepOne": "Mantener ambas",
     "confirmKeepMany": "Mantener todas",
     "replaceEverything": "Reemplazar todo",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "leftForReview": "{count, plural, one {# programación sigue apagada: aún no está aprobada. Decídela en Revisiones.} other {# programaciones siguen apagadas: aún no están aprobadas. Decídelas en Revisiones.}}"
   },
   "termsGate": {
     "title": "Antes de continuar",
@@ -12375,7 +12376,9 @@
     "burst": "Varios cambios no se guardaron. ¿Problemas de conexión?",
     "busy": "El servidor está ocupado en este momento. Inténtalo de nuevo en un momento.",
     "reconnect": "No se pudo restablecer tu sesión. Inténtalo de nuevo.",
-    "sessionEnded": "La sesión caducó. Inicia sesión de nuevo."
+    "sessionEnded": "La sesión caducó. Inicia sesión de nuevo.",
+    "pendingReview": "Parte de esta lista se envió a revisión y no está aprobada. Decídelo primero en Revisiones.",
+    "screensBusy": "Se está guardando otro cambio en estas pantallas. Inténtalo de nuevo en un momento."
   },
   "uiKit": {
     "dialog": {

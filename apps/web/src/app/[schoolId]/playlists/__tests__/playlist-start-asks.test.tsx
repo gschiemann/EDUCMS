@@ -11,7 +11,10 @@ const PLAYLISTS = [
   { id: 'p1', name: 'Fall Assembly', items: [] },
   { id: 'p2', name: 'Lobby Loop', items: [] },
 ];
-const SCREENS = [{ id: 's1', name: 'Cafeteria', status: 'ONLINE', screenGroupId: null }];
+const SCREENS = [
+  { id: 's1', name: 'Cafeteria', status: 'ONLINE', screenGroupId: null },
+  { id: 's2', name: 'Gym', status: 'ONLINE', screenGroupId: null },
+];
 const since = new Date(Date.now() - 86400000).toISOString();
 const rule = (over: Record<string, unknown>) => ({ screenGroupId: null, screenId: 's1', startTime: since, ...over });
 let SCHEDULES: unknown[] = [];
@@ -68,6 +71,9 @@ jest.mock('@/components/playlists/PlaylistCreateWizard', () => ({ PlaylistCreate
 jest.mock('@/components/playlists/PublishToLocationsModal', () => ({ PublishToLocationsModal: () => null }));
 jest.mock('@/components/playlists/PlaylistPreviewThumb', () => ({ PlaylistPreviewThumb: () => <div data-testid="thumb" /> }));
 
+const toast = jest.fn();
+jest.mock('sonner', () => ({ toast: (...a: unknown[]) => toast(...a) }));
+
 import PlaylistsPage from '../page';
 
 async function start() {
@@ -88,6 +94,7 @@ beforeEach(() => {
   appConfirm.mockReset().mockResolvedValue(true);
   appChoose.mockReset();
   appAlert.mockReset().mockResolvedValue(undefined);
+  toast.mockReset();
 });
 
 describe('starting a playlist from its card', () => {
@@ -111,6 +118,22 @@ describe('starting a playlist from its card', () => {
     await start();
     await waitFor(() => expect(appAlert).toHaveBeenCalled());
     expect(setScreenActive).not.toHaveBeenCalled();
+  });
+
+  // Seen in the review of 2026-12-26: Start leaves an Editor's schedule off
+  // until it is approved. The screen it reaches keeps what it shows.
+  it('a schedule left off for review stands nothing down there, and is said', async () => {
+    SCHEDULES = [
+      rule({ id: 'draft', playlistId: 'p1', isActive: false }),
+      rule({ id: 'mine', playlistId: 'p1', isActive: false, screenId: 's2' }),
+      rule({ id: 'theirs', playlistId: 'p2', isActive: true }),
+      rule({ id: 'theirs2', playlistId: 'p2', isActive: true, screenId: 's2' }),
+    ];
+    setActive.mockResolvedValue({ count: 1, waitingForReview: ['draft'] });
+    await start();
+    await waitFor(() => expect(setScreenActive).toHaveBeenCalledTimes(1));
+    expect(setScreenActive).toHaveBeenCalledWith({ playlistId: 'p2', screenId: 's2', active: false });
+    expect(toast).toHaveBeenCalledWith('1 schedule stays off: it is not approved yet. Decide it under Reviews.');
   });
 
   it('a timed playlist over an always-on one: Keep both moves the always-on one to the fallback tier', async () => {

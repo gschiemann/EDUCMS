@@ -10777,7 +10777,8 @@
     "confirmKeepOne": "两者都保留",
     "confirmKeepMany": "全部保留",
     "replaceEverything": "全部替换",
-    "cancel": "取消"
+    "cancel": "取消",
+    "leftForReview": "{count, plural, other {# 个排期仍处于关闭状态：尚未批准。请在“审核”中处理。}}"
   },
   "termsGate": {
     "title": "继续之前",
@@ -12375,7 +12376,9 @@
     "burst": "多项更改未保存——网络连接有问题吗？",
     "busy": "服务器目前繁忙，请稍后重试。",
     "reconnect": "无法恢复你的登录会话，请重试。",
-    "sessionEnded": "登录已过期，请重新登录。"
+    "sessionEnded": "登录已过期，请重新登录。",
+    "pendingReview": "此播放列表的一部分已送审，尚未批准。请先在“审核”中处理。",
+    "screensBusy": "正在保存对这些屏幕的另一项更改，请稍后重试。"
   },
   "uiKit": {
     "dialog": {

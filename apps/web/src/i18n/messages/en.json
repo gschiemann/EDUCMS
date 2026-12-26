@@ -10777,7 +10777,8 @@
     "confirmKeepOne": "Keep both",
     "confirmKeepMany": "Keep them all",
     "replaceEverything": "Replace everything",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "leftForReview": "{count, plural, one {# schedule stays off: it is not approved yet. Decide it under Reviews.} other {# schedules stay off: they are not approved yet. Decide them under Reviews.}}"
   },
   "termsGate": {
     "title": "Before you continue",
@@ -12375,7 +12376,9 @@
     "burst": "Several changes didn't save — connection trouble?",
     "busy": "The server is busy right now. Please try again in a moment.",
     "reconnect": "Can’t reconnect your session. Please try again.",
-    "sessionEnded": "Session expired. Please log in again."
+    "sessionEnded": "Session expired. Please log in again.",
+    "pendingReview": "Part of this playlist was sent for review and is not approved. Decide it under Reviews first.",
+    "screensBusy": "Another change to these screens is being saved. Please try again in a moment."
   },
   "uiKit": {
     "dialog": {
