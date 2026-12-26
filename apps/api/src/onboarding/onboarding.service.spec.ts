@@ -13,6 +13,7 @@ import { fakeRedis } from '../../test/fake-redis';
 import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { SSO_PROVISIONED_NO_PASSWORD_HASH } from '../auth/sso-provisioned-account';
 import { expireResetLinks } from '../auth/password-reset-links';
+import { STARTER_EMAIL_DOMAIN } from '../customers/customer-console.policy';
 
 type Row = Record<string, any>;
 
@@ -177,6 +178,11 @@ function createInMemoryPrisma() {
         if (!row) throw new Error('Invite not found');
         Object.assign(row, data);
         return row;
+      },
+      updateMany: async ({ where, data }: any) => {
+        const hits = invites.filter((i) => matches(i, where));
+        hits.forEach((i) => Object.assign(i, data));
+        return { count: hits.length };
       },
     },
     emailLog: {
@@ -1250,6 +1256,64 @@ describe('OnboardingService', () => {
       const teacher = state.users.find((u) => u.email === 'teacher@happy.edu')!;
       expect(teacher.status).toBe('ACTIVE');
       expect(teacher.tenantId).toBe(admin.user.tenantId);
+    });
+
+    describe('an invitation that changes while it is being accepted', () => {
+      const PASSWORD = 'teacher-password-1';
+      const GONE = 'This invitation is no longer valid.';
+      async function invited() {
+        const admin = await service.signup({ districtName: 'Race District', slug: 'race', adminEmail: 'admin@race.edu', password: 'admin-password-race' });
+        const send = () =>
+          service.createInvite({ inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'teacher@race.edu', role: 'CONTRIBUTOR' });
+        await send();
+        const token = sentToken('invite', 'teacher@race.edu');
+        const user = state.users.find((u) => u.email === 'teacher@race.edu')!;
+        const invite = state.invites.find((i) => i.userId === user.id)!;
+        return { send, token, user, invite };
+      }
+      /** Runs `meanwhile` between the look at the invitation and the write. */
+      const acceptWhile = (token: string, meanwhile: () => unknown) => {
+        const auth = (service as any).authService as AuthService;
+        const hash = auth.hashPassword.bind(auth);
+        jest.spyOn(auth, 'hashPassword').mockImplementationOnce(async (password) => {
+          await meanwhile();
+          return hash(password);
+        });
+        return service.acceptInvite({ token, password: PASSWORD });
+      };
+
+      it.each<[string, (c: Awaited<ReturnType<typeof invited>>) => unknown]>([
+        ['sent again: only the newest link counts', (c) => c.send()],
+        ['ran out', (c) => { c.invite.expiresAt = new Date(Date.now() - 1); }],
+        ['accepted by another request', (c) => { c.invite.acceptedAt = new Date(); }],
+        ['no longer bound to this person', (c) => { c.invite.userId = null; }],
+        ['the person was switched off', (c) => { c.user.status = 'DISABLED'; }],
+        ['the person already has an account', (c) => { c.user.status = 'ACTIVE'; }],
+      ])('%s: refused, and nothing is written', async (_, change) => {
+        const c = await invited();
+        let before = '';
+        await expect(acceptWhile(c.token, async () => {
+          await change(c);
+          before = JSON.stringify([state.users, state.invites, state.auditLogs]);
+        })).rejects.toThrow(GONE);
+        expect(JSON.stringify([state.users, state.invites, state.auditLogs])).toBe(before);
+      });
+    });
+
+    it('an owner link is not an invitation: refused on this page, before anything is written', async () => {
+      const admin = await service.signup({ districtName: 'Owner District', slug: 'owner', adminEmail: 'admin@owner.edu', password: 'admin-password-owner' });
+      const email = `owner-0123456789ab@${STARTER_EMAIL_DOMAIN}`;
+      // INVITED here, so that only the address tells the two apart.
+      state.users.push({ id: 'owner-1', tenantId: admin.user.tenantId, email, passwordHash: 'x', role: 'DISTRICT_ADMIN', status: 'INVITED', deletedAt: null });
+      const token = 'an-owner-link-token';
+      state.invites.push({
+        id: 'owner-invite', tenantId: admin.user.tenantId, email, role: 'DISTRICT_ADMIN', tokenHash: hashToken(token),
+        invitedById: null, userId: 'owner-1', expiresAt: new Date(Date.now() + 60_000), acceptedAt: null,
+      });
+      const before = JSON.stringify([state.users, state.invites, state.auditLogs]);
+      await expect(service.getInvitePreview(token)).rejects.toThrow('This invitation is no longer valid.');
+      await expect(service.acceptInvite({ token, password: 'teacher-password-1' })).rejects.toThrow('This invitation is no longer valid.');
+      expect(JSON.stringify([state.users, state.invites, state.auditLogs])).toBe(before);
     });
 
     it('a leftover invite token cannot UN-DISABLE an account the operator just cut off', async () => {
