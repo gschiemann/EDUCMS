@@ -13,12 +13,13 @@
  *   - NEVER claim what VenueOS does not do: no "police have been notified",
  *     "help is on the way", "doors are locked". VenueOS only puts the alert on
  *     the screens;
- *   - no drill wording here: a drill keeps its own board, marked DRILL;
+ *   - no drill wording here: a drill shows these same lines between the DRILL
+ *     mark and a closing line (`systemEmergencyBoardText`);
  *   - English, Spanish and Chinese.
  *
  * Where it is used:
  *   - the manifest's bulletproof fallback board (apps/api screens.controller,
- *     `DEFAULT_EMERGENCY`) — a LIVE alert of a known type with no content of
+ *     `DEFAULT_EMERGENCY`) — an alert of a known type with no content of
  *     its own, no operator-typed message and no scope note. Anything the
  *     organization set always wins; this never overwrites an organization's
  *     own text or media (nothing is written anywhere);
@@ -122,6 +123,12 @@ export function standardEmergencyText(kind: EmergencyWordingKind, locale: Emerge
  * Display-only: nothing here is transmitted or keyed on.
  */
 export const EMERGENCY_DRILL_MARK = 'DRILL — THIS IS A DRILL';
+/**
+ * The last line of a drill board that shows a type's standard words. Kept this
+ * short so the board stays at (or within 8% of) the live board's text size on a
+ * portrait screen, and whole on a landscape one.
+ */
+export const EMERGENCY_DRILL_CLOSING = 'This is a drill.';
 
 /** The headline word for a type: operators look for "FIRE" and schools drill EVACUATE, so the wall says both. */
 export function systemEmergencyTypeLabel(type: string): string {
@@ -138,8 +145,13 @@ export function systemEmergencyBoardText(a: {
   const drillMark = a.isDrill ? `${EMERGENCY_DRILL_MARK}\n\n` : '';
   if (a.textBlob) return `${drillMark}${a.textBlob}`;
   if (a.scopeNote) return `${drillMark}${label} — ${a.scopeNote}\n\nFollow standard procedures.`;
-  if (a.isDrill) return `${EMERGENCY_DRILL_MARK}\n\n${label} DRILL\n\nFollow standard procedures. This is not a real emergency.`;
   const kind = emergencyWordingKind(a.type);
+  if (a.isDrill) {
+    // People practise the instruction they will be given: the live words, marked.
+    return kind
+      ? `${drillMark}${standardEmergencyText(kind)}\n\n${EMERGENCY_DRILL_CLOSING}`
+      : `${drillMark}${label} DRILL\n\nFollow standard procedures. This is not a real emergency.`;
+  }
   return kind
     ? standardEmergencyText(kind)
     : `EMERGENCY NOTIFICATION\n\n${label} PROTOCOL ACTIVE\n\nPlease follow standard procedures`;

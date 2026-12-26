@@ -1391,7 +1391,7 @@ describe('9 — a click with no press of its own: arm, then confirm', () => {
     fireEvent.click(screen.getByTestId('emergency-mode-drill'));
     fireEvent.click(screen.getByRole('button', { name: /^Start Hold drill/ }));
     expect(confirmDialog()).toHaveAccessibleName('Start this drill?');
-    expect(confirmDialog()).toHaveTextContent('Screens will say DRILL');
+    expect(confirmDialog()).toHaveTextContent('The standard message says DRILL; your own pictures and videos play as they are.');
     await wait(3000);
     fireEvent.click(confirmButton());
     await flush(10);

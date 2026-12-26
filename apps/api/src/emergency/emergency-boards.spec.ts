@@ -391,11 +391,9 @@ describe('the staged system board IS the manifest board', () => {
     expect(drill.template.bgColor).toBe('#3730a3');
     expect(drill.template.screenWidth).toBe(1080);
     expect((drill.template.zones[0] as any).defaultConfig.fontSize).toBe(140);
-    expect(
-      (drill.template.zones[0] as any).defaultConfig.content.startsWith(
-        'DRILL — THIS IS A DRILL\n\nHOLD DRILL',
-      ),
-    ).toBe(true);
+    expect((drill.template.zones[0] as any).defaultConfig.content).toBe(
+      'DRILL — THIS IS A DRILL\n\nHOLD\n\nStay in your room or area.\nKeep the halls clear.\n\nThis is a drill.',
+    );
     const led = systemEmergencyBoard({
       type: 'HOLD',
       severity: 'CRITICAL',
