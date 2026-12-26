@@ -4,7 +4,7 @@
 dashboard. Screens on the wall show their content and, when someone raises an alert, the alert.
 A late or forged alert is the failure to prevent; everything else is ordinary software.
 
-**Start here:** `docs/HANDOVER-FIRST-WEEK.md` (days 1 to 5, and the page for auditors). The full
+**Next page:** `docs/HANDOVER-FIRST-WEEK.md` (days 1 to 5, and the page for auditors). The full
 plan is `docs/INFRASTRUCTURE-HANDOVER.md`.
 
 ## What runs where
