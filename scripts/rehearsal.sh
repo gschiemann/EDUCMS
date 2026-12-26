@@ -59,7 +59,7 @@ build() {
   clean pnpm --filter "./packages/*" --if-present run build > /dev/null
   mkdir -p -m 700 "$STATE"
   (cd apps/api && clean pnpm run build) > "$STATE/build-api.log" 2>&1 & local api=$!
-  (cd apps/web && rm -rf .next && clean NEXT_PUBLIC_API_URL="$API" NEXT_PUBLIC_SUPABASE_URL="$FILES" pnpm exec next build) > "$STATE/build-web.log" 2>&1 & local web=$!
+  (cd apps/web && rm -rf .next && clean node scripts/emit-locale-catalogs.cjs && clean NEXT_PUBLIC_API_URL="$API" NEXT_PUBLIC_SUPABASE_URL="$FILES" pnpm exec next build) > "$STATE/build-web.log" 2>&1 & local web=$!
   wait "$api" || { tail -20 "$STATE/build-api.log"; die "the API did not build"; }
   wait "$web" || { tail -20 "$STATE/build-web.log"; die "the web app did not build"; }
 }

@@ -5,12 +5,14 @@
  *   node scripts/rehearsal-storage.cjs <port> <folder>
  *
  * The API and the browser talk to Supabase Storage. This answers the calls they
- * make — buckets, whole files, ranges, signed addresses, resumable uploads —
- * from a folder, so that a person can upload a picture or a video, see it, put
+ * make — buckets, whole files, ranges, resized pictures, signed addresses,
+ * resumable uploads — from a folder, so that a person can upload a picture or a video, see it, put
  * it on a screen and delete it, with no account and no network.
  *
- * It is not a test of Supabase: no file type or size is refused, and a token is
- * never checked. What it does keep is the one refusal the product relies on: a
+ * It is not a test of Supabase: no file type or size is refused, a token is
+ * never checked, and a picture asked for at a size (render/image/public) comes
+ * back as it was stored. Not answered: copy, move, render/image/sign; `list`
+ * is always empty. What it does keep is the one refusal the product relies on: a
  * second file at an address that is taken. It listens on this machine only, and
  * whoever is on this machine may read and write it: never for real content.
  */
@@ -145,6 +147,11 @@ async function answer(req, res) {
     return json(res, 200, { id: rest[0], name: rest[0], public: true, message: 'ok' });
   }
   if (area === 'upload' && rest[0] === 'resumable') return resumable(req, res, rest[2]);
+  // The dashboard asks for thumbnails here (lib/asset-image.ts). Nothing on this
+  // machine resizes, so the stored file is the answer.
+  if (area === 'render' && rest[0] === 'image' && rest[1] === 'public' && (req.method === 'GET' || req.method === 'HEAD')) {
+    return send(req, res, rest.slice(2).join('/'));
+  }
   if (area !== 'object') return json(res, 404, { message: 'not here' });
 
   const verbs = rest[0] === 'upload' ? 2 : ['public', 'authenticated', 'sign', 'list'].includes(rest[0]) ? 1 : rest[0] === 'info' ? (rest[1] === 'public' ? 2 : 1) : 0;
