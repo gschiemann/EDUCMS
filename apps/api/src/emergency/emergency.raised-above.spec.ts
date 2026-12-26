@@ -31,6 +31,7 @@ import { CLEAR_REFUSED_ACTION } from './tenant-alert-identity';
 import {
   DISTRICT,
   EVERY_SCREEN,
+  GYM,
   OTHER,
   SCHOOL,
   SCHOOL_IDS,
@@ -500,6 +501,41 @@ describe('a refused scope leaves an audit row on the caller’s own organisation
     expect(await attempt(w, () => w.emergency.clearEmergency('ovr_x', clear('tenant', DISTRICT), schoolAdmin), 403)).toEqual([]);
     const [row] = await attempt(w, () => w.emergency.clearEmergency('ovr_x', clear('tenant', 'x'.repeat(5000)), schoolAdmin), 403);
     expect(row.targetId).toHaveLength(200);
+  });
+});
+
+describe('an alert is never sent with an id an all-clear reads as "no id given"', () => {
+  const targets = [['tenant', SCHOOL], ['group', GYM], ['device', 'gym-1']] as const;
+  const ids = ['clear_3f0e9a52-6d1c-4b7e-9a55-0c2f6c1d8e11', 'global_clear', ' clear_x '];
+  const send = (scopeType: string, scopeId: string, overrideId: string, isDrill: boolean) =>
+    ({ scopeType, scopeId, overridePayload: { type: 'lockdown', severity: 'CRITICAL', overrideId, ...(isDrill ? { isDrill } : {}) } }) as any;
+
+  it.each(
+    targets.flatMap(([t, id]) => ids.flatMap((o) => [false, true].map((d) => [t, o, d ? 'drill' : 'live', id] as const))),
+  )('%s, %j, %s: refused 400; no push, no override row, one audit row', async (scopeType, overrideId, mode, scopeId) => {
+    const w = makeWorld();
+    const isDrill = mode === 'drill';
+    await expect(w.emergency.triggerEmergency(send(scopeType, scopeId, overrideId, isDrill), schoolAdmin)).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'ALERT_ID_RESERVED', message: expect.stringContaining('not sent') },
+    });
+    expect(w.published).toEqual([]);
+    expect(w.client.screenEmergencyOverride.upsert).not.toHaveBeenCalled();
+    expect(w.tenants.get(SCHOOL)!.emergencyStatus).toBe('INACTIVE');
+    expect(await emergencyMap(w)).toEqual(only([]));
+    expect(w.auditLogs).toHaveLength(1);
+    expect(w.auditLogs[0]).toMatchObject({
+      action: isDrill ? 'TRIGGER_EMERGENCY_DRILL_REFUSED' : 'TRIGGER_EMERGENCY_REFUSED',
+      tenantId: SCHOOL, userId: schoolAdmin.user.id, targetType: scopeType, targetId: scopeId,
+    });
+    expect(JSON.parse(w.auditLogs[0].details)).toMatchObject({ reason: 'ALERT_ID_RESERVED', status: 400, isDrill, requestedAlertId: overrideId });
+  });
+
+  it.each(targets)('%s: an ordinary id still works', async (scopeType, scopeId) => {
+    const w = makeWorld();
+    const res: any = await w.emergency.triggerEmergency(send(scopeType, scopeId, 'ovr_ordinary', false), schoolAdmin);
+    expect(res).toMatchObject({ success: true, overrideId: 'ovr_ordinary' });
+    expect((await emergencyMap(w))['gym-1']).toBe(true);
   });
 });
 

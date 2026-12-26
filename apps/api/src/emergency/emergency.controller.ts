@@ -183,6 +183,7 @@ import {
   isRecordNotFound,
   isTenantAlertActive,
   namedAlertId,
+  ALERT_ID_RESERVED_CODE,
   onePerKeptAlert,
   tenantAlertChanged,
   tenantClearGuard,
@@ -1143,6 +1144,29 @@ export class EmergencyController {
       req,
       { isDrill: drillAsked, type: overridePayload?.type },
     );
+
+    // An alert may not carry an id that an all-clear reads as "no id given":
+    // such an alert could never be named when it is ended. Both sides ask
+    // `namedAlertId`. No client sends one; a trigger without an id gets one below.
+    if (overridePayload?.overrideId && !namedAlertId(overridePayload.overrideId)) {
+      const message = 'This alert was not sent: its id is reserved for ending alerts. Send it again without an id.';
+      await this.auditRefusal({
+        action: drillAsked ? DRILL_REFUSED_ACTION : TRIGGER_REFUSED_ACTION,
+        tenantId: ownedTenantId,
+        scopeType,
+        scopeId,
+        req,
+        details: {
+          reason: ALERT_ID_RESERVED_CODE,
+          status: 400,
+          message,
+          isDrill: drillAsked,
+          type: overridePayload.type,
+          requestedAlertId: String(overridePayload.overrideId).slice(0, 200),
+        },
+      });
+      throw new BadRequestException({ code: ALERT_ID_RESERVED_CODE, message });
+    }
 
     // SECURITY (Lane-1 re-audit P0): verify the override's playlistId belongs
     // to the scope's tenant — same shape as the panic-settings fix in
