@@ -26,6 +26,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { API_URL } from '@/lib/api-url';
+import { isServerBusy, requestErrorText } from '@/i18n/request-errors';
 import { apiFetch } from '@/lib/api-client';
 import { useUIStore } from '@/store/ui-store';
 import { useLocaleSwitch } from '@/i18n/I18nProvider';
@@ -72,7 +73,7 @@ export default function AcceptInvitePage({
         const data = await res.json();
         if (cancelled) return;
         if (res.ok) setPreview(data);
-        else setPreviewError(data.message || t('invalid'));
+        else setPreviewError(isServerBusy(data) ? requestErrorText('busy') : data.message || t('invalid'));
       } catch {
         if (!cancelled) setPreviewError(t('unreachable'));
       }
@@ -121,7 +122,7 @@ export default function AcceptInvitePage({
         // fact been accepted — a dead end on an account that was already live.
         router.push('/login?reason=invite-mfa');
       } else {
-        setError(data.message || t('acceptFailed'));
+        setError(isServerBusy(data) ? requestErrorText('busy') : data.message || t('acceptFailed'));
       }
     } catch {
       setError(t('unreachable'));

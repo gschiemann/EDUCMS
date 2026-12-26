@@ -291,7 +291,7 @@ export default function ScreensPage() {
       refetchAll();
     } catch (e: any) {
       if (isPairBillingError(e)) setPairBillingError({ code: e.code, body: e.body });
-      else setPairError(e.message || 'Invalid pairing code');
+      else setPairError(e.message || t('pairPhone.invalidCode'));
     } finally {
       setPairing(false);
     }

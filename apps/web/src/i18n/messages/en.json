@@ -11361,5 +11361,15 @@
       "manageThisLocation": "Manage this location",
       "otherState": "Other"
     }
+  },
+  "requestErrors": {
+    "notSaved": "That change didn't save — check your connection and try again.",
+    "offline": "Can't reach the server — check your connection and try again.",
+    "session": "Your session expired — please sign in again.",
+    "server": "The server had a problem saving that — please try again.",
+    "burst": "Several changes didn't save — connection trouble?",
+    "busy": "The server is busy right now. Please try again in a moment.",
+    "reconnect": "Can’t reconnect your session. Please try again.",
+    "sessionEnded": "Session expired. Please log in again."
   }
 }

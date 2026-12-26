@@ -11361,5 +11361,15 @@
       "manageThisLocation": "Administrar esta ubicación",
       "otherState": "Otros"
     }
+  },
+  "requestErrors": {
+    "notSaved": "Ese cambio no se guardó. Revisa tu conexión e inténtalo de nuevo.",
+    "offline": "No se puede conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
+    "session": "Tu sesión caducó. Inicia sesión de nuevo.",
+    "server": "El servidor tuvo un problema al guardar. Inténtalo de nuevo.",
+    "burst": "Varios cambios no se guardaron. ¿Problemas de conexión?",
+    "busy": "El servidor está ocupado en este momento. Inténtalo de nuevo en un momento.",
+    "reconnect": "No se pudo restablecer tu sesión. Inténtalo de nuevo.",
+    "sessionEnded": "La sesión caducó. Inicia sesión de nuevo."
   }
 }
