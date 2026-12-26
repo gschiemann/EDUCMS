@@ -212,6 +212,34 @@ describe('customer page', () => {
     expect(screen.getByLabelText('Renewal date')).toHaveValue('2099-03-01');
   });
 
+  it('late in a Pacific afternoon, everything pressed today says today, and saving a note leaves the paid term alone', async () => {
+    // 16:05 on Dec 25 in Los Angeles is already Dec 26 in UTC.
+    const real = Date.prototype.toLocaleDateString;
+    const spy = jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, l?: any, o?: any) {
+      return real.call(this, l, { timeZone: 'America/Los_Angeles', ...o });
+    });
+    try {
+      const now = '2026-12-26T00:05:00.000Z';
+      const end = '2099-12-26T00:05:00.000Z';
+      wrap(<CustomerView c={{
+        ...DETAIL,
+        license: { ...DETAIL.license!, contractRenewalDate: end, expiresAt: end },
+        invoices: [{ ...DETAIL.invoices[0], sentAt: now, dueAt: '2027-01-24T00:00:00.000Z', paidAt: now, status: 'PAID', overdue: false }],
+      }} />);
+      expect(screen.getByText('Paid through Dec 25, 2099.')).toBeInTheDocument();
+      expect(screen.getByLabelText('Renewal date')).toHaveValue('2099-12-25');
+      expect(document.body).toHaveTextContent(/Dec 25, 2026/);
+      expect(document.body).toHaveTextContent(/· Dec 25, 2026/);
+      // A typed due date stays the day that was typed.
+      expect(document.body).toHaveTextContent(/Jan 24, 2027/);
+      expect(document.body).not.toHaveTextContent(/Dec 26/);
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body.renewalDate).toBe(end));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('a typed renewal date is not called paid; the button still sends that date', async () => {
     const d = '2098-03-01T00:00:00.000Z';
     wrap(<CustomerView c={{ ...DETAIL, invoices: [], license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: null } }} />);
