@@ -6988,7 +6988,7 @@
       "linkReady": "一次性所有者链接——请发送给客户：",
       "copy": "复制链接",
       "copied": "已复制",
-      "linkSingleUse": "仅可使用一次，{date} 过期。客户将设置自己的电子邮件、密码和两步验证，并成为所有者。",
+      "linkSingleUse": "在账户设置完成之前可以再次打开，{date} 过期。客户将设置自己的电子邮件、密码和两步验证，并成为所有者。",
       "locationsSection": "地点",
       "noLocations": "暂无地点。",
       "adminsSection": "管理员",
