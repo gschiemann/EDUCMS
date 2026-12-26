@@ -20,7 +20,7 @@ import { useTranslations } from 'next-intl';
 import { apiFetch } from '@/lib/api-client';
 import { API_URL } from '@/lib/api-url';
 import { setBrandFontSheets } from '@/lib/brand-fonts';
-import { brandWebsite, type TenantBranding } from '@/lib/branding';
+import { brandWebsite, type BrandPalette, type TenantBranding } from '@/lib/branding';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -457,8 +457,8 @@ function BrandingEditor({ mode, initial, onAdopted, vertical }: BrandingWizardPr
   const [primary, setPrimary] = useState<string>((initial as any)?.palette?.primary || '#4f46e5');
   const [accent, setAccent] = useState<string>((initial as any)?.palette?.accent || '#ec4899');
   // The full palette, and which pair of colors it was worked out from.
-  const [derived, setDerived] = useState<{ key: string; palette: any } | null>(() => {
-    const p = (initial as any)?.palette;
+  const [derived, setDerived] = useState<{ key: string; palette: BrandPalette } | null>(() => {
+    const p = initial?.palette as BrandPalette | undefined;
     return p ? { key: `${p.primary}|${p.accent}`, palette: p } : null;
   });
   const derivedPalette = derived?.palette ?? null;
@@ -579,13 +579,13 @@ function BrandingEditor({ mode, initial, onAdopted, vertical }: BrandingWizardPr
     }
   }, [url, mode, scanCacheKey, t]);
 
-  const derive = useCallback(async (p: string, a: string): Promise<any> => {
+  const derive = useCallback(async (p: string, a: string): Promise<BrandPalette> => {
     if (mode === 'demo') {
       // Demo mode runs math client-side so we don't need auth
       const { derivePaletteClient } = await import('./palette-client');
-      return derivePaletteClient(p, a);
+      return derivePaletteClient(p, a) as unknown as BrandPalette;
     }
-    return apiFetch<any>('/branding/derive-palette', {
+    return apiFetch<BrandPalette>('/branding/derive-palette', {
       method: 'POST',
       body: JSON.stringify({ primaryHex: p, accentHex: a }),
     });
@@ -696,7 +696,7 @@ function BrandingEditor({ mode, initial, onAdopted, vertical }: BrandingWizardPr
       return;
     }
     // What the person did not touch is taken from the saved brand as it is now.
-    const stored = (saved as any)?.palette;
+    const stored = saved?.palette as BrandPalette | undefined;
     const nextPrimary: string = whole || changed.primary || !stored?.primary ? primary : stored.primary;
     const nextAccent: string = whole || changed.accent || !stored?.accent ? accent : stored.accent;
     const nextLogoBg = whole || changed.logoBg || !isLogoBackground(stored?.logoBackground)
