@@ -12,8 +12,9 @@ const TIERS = [
   { id: 'ANNUAL', name: 'Annual', blurb: '', monthlyPriceCents: null, annualPriceCents: 24000, features: [], recommended: true },
 ];
 let account: any = null;
+let monthlyPriceCents: number | null = 2000;
 const apiFetch = jest.fn(async (path: string) => {
-  if (path === '/license/current') return { tier: 'ANNUAL', seatLimit: 10, seatsUsed: 3, status: 'ACTIVE', isPilot: false, monthlyPriceCents: 2000 };
+  if (path === '/license/current') return { tier: 'ANNUAL', seatLimit: 10, seatsUsed: 3, status: 'ACTIVE', isPilot: false, monthlyPriceCents };
   if (path === '/license/tiers') return TIERS;
   if (path === '/billing/invoices') return { stripeEnabled: true, invoices: [] };
   if (path === '/billing/status') return { stripeEnabled: true };
@@ -38,7 +39,10 @@ function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={qc}><BillingPage /></QueryClientProvider>);
 }
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  monthlyPriceCents = 2000;
+});
 
 it('INVOICE: says billed by invoice, shows PO + ARC invoices, and offers no card checkout', async () => {
   account = {
@@ -91,6 +95,15 @@ it('INVOICE: one renewal date everywhere, the price per screen, and no monthly s
   expect(within(screen.getByTestId('rail')).getByText('Dec 25, 2027')).toBeInTheDocument();
   expect(container).not.toHaveTextContent(/This month|No billing date|Next invoice|Payment service|Stripe|monthly bill|customer portal/i);
   expect(container).toHaveTextContent('Questions about your plan or an invoice?');
+});
+
+it.each([null, 0])('INVOICE with no price set (%s): no price line at all', async (price) => {
+  monthlyPriceCents = price;
+  account = { billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: null, invoices: [] };
+  const { container } = renderPage();
+  await screen.findByTestId('offline-billing');
+  await screen.findByText('Screens in use');
+  expect(container).not.toHaveTextContent(/\$|\/ month|No charge|free trial/i);
 });
 
 it('INVOICE without a renewal date: no empty renewal line', async () => {

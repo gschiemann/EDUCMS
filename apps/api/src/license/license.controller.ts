@@ -6,16 +6,17 @@ import { DenyDevicePrincipalGuard } from '../auth/deny-device-principal.guard';
 import { LICENSE_TIERS, getLicenseTier, recommendedTiersForVertical } from '@cms/api-types';
 
 /**
- * The price was set by hand on the license that pays for this tenant: billed by invoice / purchase
- * order / complimentary, or priced without a card subscription. A card customer pays the tier price.
+ * The license that pays for this tenant has its own price: billed by invoice / purchase order /
+ * complimentary (also when no price was entered: then there is none to show), or priced by hand
+ * without a card subscription. A card customer pays the tier price.
  */
 function hasOwnPrice(lic: Record<string, any> | null | undefined): boolean {
   if (!lic) return false;
-  if ((lic.billingMode ?? 'CARD') !== 'CARD') return lic.monthlyPriceCents != null || lic.packagePriceCents != null;
+  if ((lic.billingMode ?? 'CARD') !== 'CARD') return true;
   return !lic.stripeSubscriptionId && lic.monthlyPriceCents > 0;
 }
 
-/** Per screen per month; null when the contract is one fixed package price. */
+/** Per screen per month; null when none was entered, or the contract is one fixed package price. */
 function ownPriceCents(lic: Record<string, any> | null | undefined): number | null {
   return lic?.packagePriceCents != null ? null : lic?.monthlyPriceCents ?? null;
 }

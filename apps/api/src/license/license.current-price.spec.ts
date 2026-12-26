@@ -28,8 +28,9 @@ describe('GET /license/current price', () => {
     expect(await priceOf({ billingMode: 'INVOICE', monthlyPriceCents: 2400, aiIncluded: true })).toBe(2400);
   });
 
-  it('INVOICE without a price: the tier price, as before', async () => {
-    expect(await priceOf({ billingMode: 'INVOICE', monthlyPriceCents: null })).toBe(ANNUAL.monthlyPriceCents);
+  it.each(['INVOICE', 'PURCHASE_ORDER'])('%s without a price: no price, never the tier price', async (billingMode) => {
+    expect(await priceOf({ billingMode, monthlyPriceCents: null })).toBeNull();
+    expect(await priceOf({ billingMode, monthlyPriceCents: null, aiIncluded: true })).toBeNull();
   });
 
   it('INVOICE with a fixed package price: no per-screen price', async () => {
