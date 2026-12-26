@@ -223,6 +223,8 @@ export function AppDialogHost() {
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
   /** The middle answer of a three-answer `appChoose`. */
   const alternateBtnRef = useRef<HTMLButtonElement>(null);
+  /** The box of an `appPrompt`. */
+  const inputRef = useRef<HTMLInputElement>(null);
   // Container ref for the Tab focus trap (a11y wave, 2026-08-24) — scopes
   // the "what's focusable right now" query to just this dialog's DOM.
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -271,13 +273,20 @@ export function AppDialogHost() {
     // confirmation parks on Cancel instead. A keyboard/D-pad operator who
     // hits Enter on reflex should not have deleted live signage; every
     // other tone keeps the fast path on Confirm.
+    //
+    // A question with a box starts in the box, its text selected: what is typed
+    // next replaces the suggestion, and Enter answers (2026-12-26).
+    if (current.kind === 'prompt') {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
     const initial =
       current.kind === 'confirm' && ((current as ConfirmRequest).initialFocus
         ? (current as ConfirmRequest).initialFocus === 'cancel'
         : current.tone === 'danger')
         ? cancelBtnRef.current || confirmBtnRef.current
         : confirmBtnRef.current;
-    requestAnimationFrame(() => { (initial || confirmBtnRef.current)?.focus(); });
+    if (current.kind !== 'prompt') requestAnimationFrame(() => { (initial || confirmBtnRef.current)?.focus(); });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -452,6 +461,7 @@ export function AppDialogHost() {
               <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">{current.message}</p>
               {current.kind === 'prompt' && (
                 <input
+                  ref={inputRef}
                   type="text"
                   autoFocus
                   value={promptValue}
