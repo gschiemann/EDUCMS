@@ -16,6 +16,7 @@ function setup(asset: any = video) {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockResolvedValue({}),
       findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
     },
     screen: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     auditLog: { create: jest.fn().mockResolvedValue({}), findFirst: jest.fn().mockResolvedValue(null) },
@@ -46,7 +47,12 @@ function setup(asset: any = video) {
   );
   // These tests focus on pending publications; skip the 15-minute legacy scan.
   (service as any).lastLegacyBackfillAt = Date.now();
-  return { service, prisma, tx, jobs, storage, signer, redis };
+  /** One held rule: what the round finds, and what it reads again behind the lock. */
+  const held = (rule: any) => {
+    prisma.client.schedule.findMany.mockResolvedValueOnce([rule]);
+    tx.schedule.findFirst.mockResolvedValue(rule);
+  };
+  return { service, prisma, tx, jobs, storage, signer, redis, held };
 }
 
 describe('media publication gate', () => {
@@ -170,17 +176,17 @@ describe('media publication gate', () => {
       renditions: { '1080p': { url: 'https://example.com/1080.mp4', sha256: 'a'.repeat(64), size: 40_000_000 } },
     } };
     const h = setup(ready);
-    h.prisma.client.schedule.findMany.mockResolvedValueOnce([{
+    h.held({
       id: 'rule-1', tenantId: 'tenant', playlistId: 'playlist-1',
       playlist: { items: [{ asset: ready }] }, screen: { resolution: '1920 x 1080' },
       screenGroup: null, screenId: 'screen-1', screenGroupId: null,
       mode: 'replace', daysOfWeek: null, timeStart: null, timeEnd: null, priority: 0,
-    }]);
+    });
     await h.service.sweep();
     expect(h.tx.schedule.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: { pendingMedia: false, pendingMediaError: null },
     }));
-    // It begins the moment it goes on the air, not when it was sent to wait.
+    // Nothing says when it was decided, so it begins now (held-publish.postgres.spec.ts has the trail).
     const { data } = h.tx.schedule.update.mock.calls[0][0];
     expect(data).toEqual({ isActive: true, startTime: expect.any(Date) });
     expect(Math.abs(data.startTime.getTime() - Date.now())).toBeLessThan(5_000);
@@ -203,13 +209,13 @@ describe('media publication gate', () => {
       .filter(([a]: any[]) => a.data.priority === -1).flatMap(([a]: any[]) => a.where.id.in);
     const lunchLands = async (audit: { details: string } | null) => {
       const h = setup(ready);
-      h.prisma.client.schedule.findMany.mockResolvedValueOnce([{
+      h.held({
         id: 'lunch', tenantId: 'tenant', playlistId: 'lunch-menu',
         playlist: { items: [{ asset: ready }] }, screen: { resolution: '1920 x 1080' },
         screenGroup: null, screenId: 'screen-1', screenGroupId: null,
         mode: 'replace', daysOfWeek: null, timeStart: '11:00', timeEnd: '14:00', priority: 0,
         startTime: new Date('2026-12-01T00:00:00Z'), endTime: null,
-      }]);
+      });
       h.tx.schedule.findMany = jest.fn().mockResolvedValue([always]);
       h.tx.auditLog.findFirst.mockResolvedValue(audit);
       await h.service.sweep();
@@ -227,6 +233,20 @@ describe('media publication gate', () => {
       expect(keptAsFallback(h)).toEqual([]);
       expect(switchedOff(h)).toEqual(['always']);
     });
+  });
+
+  it('one that cannot go live this round does not keep the others waiting', async () => {
+    const h = setup();
+    const rule = (id: string) => ({
+      id, tenantId: 'tenant', playlistId: id, playlist: { items: [] }, screen: null, screenGroup: null,
+      screenId: `screen-${id}`, screenGroupId: null, mode: 'replace', priority: 0,
+    });
+    h.prisma.client.schedule.findMany.mockResolvedValueOnce([rule('busy'), rule('ready')]);
+    h.tx.schedule.findFirst.mockResolvedValue(rule('ready'));
+    h.prisma.client.$transaction.mockRejectedValueOnce(new Error('canceling statement due to lock timeout'));
+    await h.service.sweep();
+    expect(h.tx.schedule.update.mock.calls.map(([a]: any[]) => a.where.id)).toEqual(['ready']);
+    expect(h.redis.publish).toHaveBeenCalledTimes(1);
   });
 
   it('answers per rule: only the rules whose target needs a copy wait', async () => {

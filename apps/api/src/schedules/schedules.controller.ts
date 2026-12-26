@@ -13,7 +13,7 @@ import { scopedTargetWhere } from '../user-scope/user-scope.context';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
-import { AppRole } from '@cms/database';
+import { AppRole, type Schedule } from '@cms/database';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
 // CC-2 go-dark fallback — shared with playlists.controller (P0-1 fix,
 // launch-sprint Day 1): any path that removes/deactivates schedules must
@@ -23,6 +23,7 @@ import { reactivateFallbackIfDark as reactivateFallbackIfDarkShared } from './go
 // 2026-07-03): flipping a staged draft to active must displace competing live
 // schedules for the same target exactly as a direct publish does.
 import {
+  cancelWaitingPublishes,
   displaceCompetingActiveSchedules,
   isLockTimeout,
   keepAlwaysOnAsFallback,
@@ -55,6 +56,16 @@ class DisplacementUnconfirmed extends Error {
     super('SCHEDULE_DISPLACEMENT_UNCONFIRMED');
   }
 }
+
+/** A stored rule, asked about as the one that takes its screens (schedule-displacement.ts). */
+const asIncoming = (rule: Schedule) => ({
+  tenantId: rule.tenantId,
+  screenId: rule.screenId,
+  screenGroupId: rule.screenGroupId,
+  excludeScheduleId: rule.id,
+  incoming: rule,
+  incomingPlaylistId: rule.playlistId,
+});
 
 @Controller('api/v1/schedules')
 @UseGuards(JwtAuthGuard, RbacGuard)
@@ -377,6 +388,9 @@ export class SchedulesController {
           // (hours 2026-09-16, dates 2026-12-26); the fallback tier is exempt
           // in both directions.
           await displaceCompetingActiveSchedules(tx, displacement);
+        } else if (replaces) {
+          // It has to wait for its own copy, but it is the newer decision.
+          await cancelWaitingPublishes(tx, displacement);
         }
 
         // UPSERT, NOT APPEND (2026-05-05): each (playlist, target) resolves to
@@ -386,8 +400,9 @@ export class SchedulesController {
         // a row whose end has passed goes with it. A booking for later leaves the
         // rule that plays it today: without it the screen is dark until then. A
         // DRAFT only ever collapses other drafts — never a live rule, which may
-        // belong to an admin (2026-06-26 content-integrity guard). The AuditLog
-        // keeps the history the deleted row carried.
+        // belong to an admin (2026-06-26 content-integrity guard), nor one that
+        // goes live when its copy is ready. The AuditLog keeps the history the
+        // deleted row carried.
         if (body.playlistId && (screenId || screenGroupId)) {
           const priorRows = await tx.schedule.findMany({
             where: {
@@ -398,12 +413,14 @@ export class SchedulesController {
               ...(activateNow ? {} : { isActive: false }),
             },
             select: {
-              id: true, isActive: true, mode: true, startTime: true, endTime: true,
+              id: true, isActive: true, pendingMedia: true, mode: true, startTime: true, endTime: true,
               daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
             },
           });
+          const isDraft = !activateNow && !pendingMedia;
           const isOver = (r: any) => !!r.endTime && new Date(r.endTime).getTime() < nowMs;
           const givesWay = (r: any): boolean => {
+            if (isDraft && r.pendingMedia) return false;
             if (isOver(r)) return windowsCollide(r, incoming);
             const outcome = ruleOutcome(r, incoming, { nowMs, samePlaylist: true });
             // A row that is switched off keeps no screen on.
@@ -759,6 +776,10 @@ export class SchedulesController {
           ...schedule, screenId: effectiveScreenId, screenGroupId: effectiveScreenGroupId,
         }));
       }
+      // On, or on as soon as its copy is ready: the newer decision either way.
+      if (activatesDraft && schedule.mode !== 'append') {
+        await cancelWaitingPublishes(tx, asIncoming({ ...schedule, ...data }));
+      }
       const updated = await tx.schedule.update({
         where: { id, tenantId: req.user.tenantId },
         data,
@@ -853,8 +874,12 @@ export class SchedulesController {
     // is impossible.
     const goesLive = !schedule.isActive && !needsCopy && !cancelPending;
     const res = await this.prisma.client.$transaction(async (tx) => {
-      // Switched on again: the newest decision, so it begins now.
+      // Switched on again: the newest decision, so it begins now, and no publish
+      // that still waits comes on over it.
       const begins = goesLive ? await startWhenLive(tx, schedule) : {};
+      if ((goesLive || needsCopy) && schedule.mode !== 'append') {
+        await cancelWaitingPublishes(tx, asIncoming(schedule));
+      }
       const updated = await tx.schedule.update({
         where: { id, tenantId: req.user.tenantId },
         data: {

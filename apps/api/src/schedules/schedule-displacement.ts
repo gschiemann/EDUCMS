@@ -34,11 +34,16 @@
  *  - Runs inside the caller's transaction (`tx`) so the displacement + the
  *    go-live commit atomically.
  *
+ *  - It also cancels a publish that still WAITS for its 1080p copy and would be
+ *    switched off if it were on (2026-12-26): it would go live minutes later
+ *    and replace this newer decision.
+ *
  * `tx` is any Prisma-client-like object exposing `schedule.findMany` and
  * `schedule.updateMany` (the real client, or a `$transaction` tx handle).
  *
  * Returns the number of rows deactivated.
  */
+import { currentAuditActor } from '../audit/audit-actor';
 import {
   FALLBACK_PRIORITY,
   keepsAsFallback,
@@ -99,10 +104,11 @@ export async function keepAlwaysOnAsFallback(
     /** The playlist going live — its own rules are never kept as a fallback for itself. */
     incomingPlaylistId: string;
     incoming: RuleFields;
+    newerRuleIds?: string[];
     nowMs?: number;
   },
 ): Promise<string[]> {
-  const { tenantId, screenId, screenGroupId, incomingPlaylistId, incoming } = opts;
+  const { tenantId, screenId, screenGroupId, incomingPlaylistId, incoming, newerRuleIds } = opts;
   const nowMs = opts.nowMs ?? Date.now();
   // Cheap exit before any read: an always-on, current publish keeps nothing.
   if (!keepsAsFallback({}, incoming, nowMs)) return [];
@@ -110,14 +116,10 @@ export async function keepAlwaysOnAsFallback(
   if (!replaceOr.length) return [];
   const candidates = await tx.schedule.findMany({
     where: { tenantId, isActive: true, OR: replaceOr },
-    select: {
-      id: true, playlistId: true, mode: true,
-      startTime: true, endTime: true,
-      daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
-    },
+    select: RULE_COLUMNS,
   });
   const kept = (candidates ?? [])
-    .filter((c: any) => c.playlistId !== incomingPlaylistId)
+    .filter((c: any) => c.playlistId !== incomingPlaylistId && !newerRuleIds?.includes(c.id))
     .filter((c: any) => keepsAsFallback(c, incoming, nowMs))
     .map((c: any) => c.id);
   if (!kept.length) return [];
@@ -157,6 +159,8 @@ export async function displaceCompetingActiveSchedules(
   const replaceOr = await competingTargetOr(tx, tenantId, screenId, screenGroupId);
 
   if (!replaceOr.length) return 0;
+  // The worker's go-live is no new decision: what still waits is newer than it.
+  if (!opts.newerRuleIds) await cancelWaiting(tx, replaceOr, opts);
 
   const where: any = { tenantId, isActive: true, OR: replaceOr };
   // Never deactivate the row that IS going live (approval path: the draft is
@@ -204,9 +208,117 @@ interface DisplacementAnswer {
   incomingPlaylistId?: string | null;
   /** The operator answered "Replace everything". */
   replaceEverything?: boolean;
+  /**
+   * Only from the worker that switches a held publish on: the active rules that
+   * were decided after that publish (`rulesDecidedSince`). They stay as they are.
+   */
+  newerRuleIds?: string[];
   /** One clock for the whole request. */
   nowMs?: number;
 }
+
+/**
+ * THE NEWER DECISION ALSO ENDS WHAT STILL WAITS (2026-12-26). A publish held for
+ * its 1080p copy goes live by itself minutes later. Published over it in the
+ * meantime, the newer playlist played until then, and was switched off by the
+ * older one. So every waiting rule that this one would switch off if it were on
+ * is cancelled with it; one that keeps some of its time goes on waiting.
+ *
+ * `displaceCompetingActiveSchedules` does this for each go-live. The doors that
+ * decide without displacing (a publish that has to wait itself, a rule switched
+ * on by its id) call it directly.
+ */
+export async function cancelWaitingPublishes(tx: any, opts: WaitingQuestion): Promise<void> {
+  const replaceOr = await competingTargetOr(tx, opts.tenantId, opts.screenId, opts.screenGroupId);
+  if (replaceOr.length) await cancelWaiting(tx, replaceOr, opts);
+}
+
+interface WaitingQuestion extends DisplacementAnswer {
+  tenantId: string;
+  screenId: string | null;
+  screenGroupId: string | null;
+  excludeScheduleId?: string | null;
+  incoming?: RuleFields | null;
+}
+
+async function cancelWaiting(tx: any, replaceOr: any[], opts: WaitingQuestion): Promise<void> {
+  const { tenantId, incoming, incomingPlaylistId } = opts;
+  const waiting = await tx.schedule.findMany({
+    where: { tenantId, isActive: false, pendingMedia: true, pendingMediaError: null, OR: replaceOr },
+    select: RULE_COLUMNS,
+  });
+  const over = (waiting ?? []).filter((w: any) =>
+    w.id !== opts.excludeScheduleId &&
+    shouldDisplace(w, incoming, {
+      nowMs: opts.nowMs,
+      replaceEverything: !!opts.replaceEverything,
+      samePlaylist: !!incomingPlaylistId && w.playlistId === incomingPlaylistId,
+    }),
+  );
+  if (!over.length) return;
+  await tx.schedule.updateMany({
+    where: { tenantId, id: { in: over.map((w: any) => w.id) } },
+    data: { isActive: false, pendingMedia: false },
+  });
+  const userId = currentAuditActor()?.userId ?? null;
+  await tx.auditLog.createMany({
+    data: over.map((w: any) => ({
+      tenantId,
+      userId,
+      action: 'SCHEDULE_WAITING_CANCELLED',
+      targetType: 'Schedule',
+      targetId: w.id,
+      details: JSON.stringify({
+        reason: 'newer_publish',
+        playlistId: w.playlistId,
+        screenId: w.screenId,
+        screenGroupId: w.screenGroupId,
+        newerPlaylistId: incomingPlaylistId ?? null,
+      }),
+    })),
+  });
+}
+
+/**
+ * For the worker that switches a held publish on: which active rules on these
+ * screens were decided after it (`sinceMs`)? Those that began since then, and
+ * those published since then for a date that is still ahead.
+ */
+export async function rulesDecidedSince(
+  tx: any,
+  opts: { tenantId: string; screenId: string | null; screenGroupId: string | null; sinceMs: number; nowMs: number },
+): Promise<string[]> {
+  const { tenantId, sinceMs, nowMs } = opts;
+  if (sinceMs >= nowMs) return [];
+  const replaceOr = await competingTargetOr(tx, tenantId, opts.screenId, opts.screenGroupId);
+  const active: Array<{ id: string; startTime: Date }> = replaceOr.length
+    ? await tx.schedule.findMany({ where: { tenantId, isActive: true, OR: replaceOr }, select: RULE_COLUMNS })
+    : [];
+  if (!active?.length) return [];
+  const published: Array<{ targetId: string | null }> = await tx.auditLog.findMany({
+    where: {
+      tenantId,
+      action: { in: ['SCHEDULE_CREATED', 'SCHEDULE_TOGGLED'] },
+      targetId: { in: active.map((r) => r.id) },
+      createdAt: { gt: new Date(sinceMs) },
+    },
+    select: { targetId: true },
+  });
+  const since = new Set((published ?? []).map((a) => a.targetId));
+  return active
+    .filter((r) => {
+      const began = new Date(r.startTime).getTime();
+      return since.has(r.id) || (began > sinceMs && began <= nowMs);
+    })
+    .map((r) => r.id);
+}
+
+/** What `ruleOutcome` needs to know about a stored rule, and what names it. */
+const RULE_COLUMNS = {
+  id: true, playlistId: true, screenId: true, screenGroupId: true, mode: true,
+  startTime: true, endTime: true,
+  daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
+} as const;
 
 /** The window-aware candidate read — shared by the write and the preview. */
 async function selectDisplacedByWindow(
@@ -216,16 +328,10 @@ async function selectDisplacedByWindow(
   answer: DisplacementAnswer,
 ): Promise<DisplacedRule[]> {
   const nowMs = answer.nowMs ?? Date.now();
-  const candidates = await tx.schedule.findMany({
-    where,
-    select: {
-      id: true, playlistId: true, screenId: true, screenGroupId: true, mode: true,
-      startTime: true, endTime: true,
-      daysOfWeek: true, timeStart: true, timeEnd: true, priority: true,
-    },
-  });
+  const candidates = await tx.schedule.findMany({ where, select: RULE_COLUMNS });
   return (candidates ?? [])
     .filter((c: any) =>
+      !answer.newerRuleIds?.includes(c.id) &&
       shouldDisplace(c, incoming, {
         nowMs,
         replaceEverything: !!answer.replaceEverything,
@@ -268,12 +374,15 @@ export async function previewCompetingDisplacement(
  * own date when that is still ahead. Two bookings for the same first day store
  * the same midnight, so one made later begins a second after the active ones it
  * meets on these screens: the newest decision goes first on that day too.
- * Reads the other rules only for a date still ahead.
+ * Reads the other rules only for a date still ahead. The worker that switches a
+ * held publish on passes the moment it was decided as `nowMs`, and the rules
+ * decided after it: those are to go first.
  */
 export async function startWhenLive(
   tx: any,
   rule: RuleDates & { id?: string; tenantId: string; screenId?: string | null; screenGroupId?: string | null },
   nowMs: number = Date.now(),
+  newerRuleIds: string[] = [],
 ): Promise<{ startTime?: Date }> {
   const from = rule.startTime ? new Date(rule.startTime).getTime() : 0;
   if (!(from > nowMs + START_SLACK_MS)) return liveFrom(rule, nowMs);
@@ -289,7 +398,7 @@ export async function startWhenLive(
     where: { tenantId, isActive: true, startTime: { gte: new Date(from), lt: new Date(from + START_SLACK_MS) }, OR: meets },
     select: { id: true, startTime: true },
   });
-  return liveFrom(rule, nowMs, (others ?? []).filter((r: { id: string }) => r.id !== rule.id));
+  return liveFrom(rule, nowMs, (others ?? []).filter((r: { id: string }) => r.id !== rule.id && !newerRuleIds.includes(r.id)));
 }
 
 /** Postgres `lock_not_available` (55P03) — the `lock_timeout` set below fired. */
