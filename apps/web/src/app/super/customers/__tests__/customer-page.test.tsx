@@ -260,7 +260,7 @@ describe('recent changes', () => {
     ['CUSTOMER_SUSPENDED', { reason: 'Unpaid' }, 'Suspended. Reason: Unpaid'],
     ['CUSTOMER_SUSPENDED', {}, 'Suspended.'],
     ['CUSTOMER_INVOICE_CREATED', { before: null, after: { number: 'A-1', amountCents: 50000, currency: 'usd', status: 'SENT' } }, 'Invoice A-1 added: $500.00.'],
-    ['CUSTOMER_INVOICE_UPDATED', { before: { number: 'A-1', status: 'SENT' }, after: { number: 'A-1', status: 'PAID' } }, 'Invoice A-1: Sent → Paid.'],
+    ['CUSTOMER_INVOICE_UPDATED', { before: { number: 'A-1', status: 'SENT' }, after: { number: 'A-1', status: 'PAID' } }, 'Invoice A-1: Unpaid → Paid.'],
     ['CUSTOMER_PAID_YEAR', { termEnd: '2027-12-26T12:00:00.000Z', invoice: 'A-1' }, /^Paid for 12 months, until .*2027, with invoice A-1\.$/],
     ['CUSTOMER_ALLOCATION_UPDATED', { before: null, after: 5 }, 'Screens for one location: shared → 5.'],
     ['CUSTOMER_STARTER_EMAIL_REQUESTED', { email: 'o@a.example' }, 'An e-mail with the set-up link was requested for o@a.example.'],
@@ -272,5 +272,48 @@ describe('recent changes', () => {
     const item = screen.getByRole('listitem');
     expect(within(item).getByText(text)).toBeTruthy();
     expect(item.textContent).toMatch(/Dec 26, 2026.*(AM|PM).*me@v\.example/);
+  });
+});
+
+describe('what needs the customer’s approval is said before the form is filled in', () => {
+  const needs = /To change the logo, add a location or invite somebody, you need their approval/;
+  const runsItsOwnAccount = () => {
+    detail = { ...base(), starterLogin: { ...base().starterLogin!, state: 'set_up' } } as CustomerDetail;
+  };
+
+  it('once somebody there has signed in: on Locations, People and Branding, with the way to ask', async () => {
+    runsItsOwnAccount();
+    show(<CustomerView c={detail} />);
+    for (const name of ['Locations', 'People', 'Branding']) {
+      tab(name);
+      const panel = within(screen.getByRole('tabpanel', { name }));
+      expect(await panel.findByText(needs)).toBeTruthy();
+    }
+    fireEvent.click(within(screen.getByRole('tabpanel', { name: 'Branding' })).getByRole('button', { name: 'Ask for support access' }));
+    expect(screen.getByRole('tab', { name: 'Support access' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Support access' }));
+  });
+
+  it('says so when they were asked and have not answered', async () => {
+    runsItsOwnAccount();
+    support = { ...none(), pending: [grant({ status: 'REQUESTED', active: false, startsAt: null, expiresAt: null })] };
+    show(<CustomerView c={detail} />);
+    tab('Locations');
+    const panel = within(screen.getByRole('tabpanel', { name: 'Locations' }));
+    expect(await panel.findByText(/Alpha Diner has not answered your request yet/)).toBeTruthy();
+    expect(panel.getByRole('button', { name: 'See the request' })).toBeTruthy();
+  });
+
+  it.each([
+    ['nobody there has signed in yet', () => {}],
+    ['they said yes', () => { runsItsOwnAccount(); support = { ...none(), active: grant(), reach: 'grant' }; }],
+    ['they said yes for one location', () => { runsItsOwnAccount(); support = { ...none(), active: grant({ scopeTenantIds: ['l1'] }) }; }],
+    ['it is one of our own organisations', () => { runsItsOwnAccount(); support = { ...none(), reach: 'internal', internal: true }; }],
+  ])('not when %s', async (_why, arrange) => {
+    arrange();
+    show(<CustomerView c={detail} />);
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/support-access'))).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByText(needs)).toBeNull();
   });
 });

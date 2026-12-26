@@ -155,6 +155,12 @@
         "notes": "notes",
         "aiIncluded": "AI"
       }
+    },
+    "approval": {
+      "needed": "{name} runs this account now. To change the logo, add a location or invite somebody, you need their approval.",
+      "asked": "{name} has not answered your request yet. To change the logo, add a location or invite somebody, you need their approval.",
+      "ask": "Ask for support access",
+      "seeRequest": "See the request"
     }
   }
 }

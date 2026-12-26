@@ -7865,7 +7865,7 @@
       "invoiceAmountInvalid": "请输入金额，例如 1200 或 1200.50。",
       "invoiceNumberRequired": "请输入发票号。",
       "invoiceStatus": {
-        "SENT": "已发送",
+        "SENT": "待付款",
         "PAID": "已付款",
         "PAST_DUE": "逾期",
         "VOID": "已作废"

@@ -7865,7 +7865,7 @@
       "invoiceAmountInvalid": "Enter the amount, like 1200 or 1200.50.",
       "invoiceNumberRequired": "Enter the invoice number.",
       "invoiceStatus": {
-        "SENT": "Sent",
+        "SENT": "Unpaid",
         "PAID": "Paid",
         "PAST_DUE": "Past due",
         "VOID": "Void"

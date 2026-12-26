@@ -6,7 +6,11 @@
  *      says whose it is and until when, "Leave" comes back to this page;
  *   2. a missing second sign-in step is said here, with the way to set it up;
  *   3. an open invoice is settled in the list of all invoices;
- *   4. the changes read as sentences, in three languages.
+ *   4. the changes read as sentences, in three languages;
+ *   5. back from a customer the list is as it was left, and the menu's
+ *      "Customers" shows everyone;
+ *   6. what needs the customer's approval is said above the form, and a
+ *      customer with a lock opens the page where VenueOS asks them.
  *
  * Every request is mocked. OWNER_CONSOLE_SHOTS=<folder> keeps the pictures.
  */
@@ -50,7 +54,7 @@ const INSIDE: Record<string, unknown> = {
 };
 
 /** The session's organization, as the server would know it after a switch. */
-async function open(page: Page, path: string, opts: { locale?: 'en' | 'es' | 'zh'; refuse?: string } = {}) {
+async function open(page: Page, path: string, opts: { locale?: 'en' | 'es' | 'zh'; refuse?: string; notAsked?: boolean } = {}) {
   let at = 'internal';
   const org = () => ORGS.find((o) => o.id === at)!;
   const me = () => ({ ...owner, tenantId: at, tenantSlug: org().slug, tenantName: org().name });
@@ -63,11 +67,14 @@ async function open(page: Page, path: string, opts: { locale?: 'en' | 'es' | 'zh
         const claims = Buffer.from(JSON.stringify({ sub: owner.id, tenantId: at, role: owner.role, exp: 4102444800 })).toString('base64');
         return { json: { access_token: `fixture.${claims}.fixture`, user: me() } };
       }
-      if (route === '/tenants/accessible') return { json: { current: at, tenants: ORGS } };
+      if (route === '/tenants/accessible') return { json: { current: at, tenants: ORGS.map((o) => (opts.notAsked && o.id === 'c1' ? { ...o, supportAccess: null } : o)) } };
       if (route === '/tenants' || route === '/tenants/me') return { json: org() };
       if (route === '/auth/me' || route === '/users/me') return { json: me() };
-      if (route === '/super/customers/c1/support-access') return { json: access() };
-      if (route === '/super/customers/c1') return { json: { ...(ownerConsoleAnswers(route) as object), activity: HISTORY } };
+      if (route === '/super/customers/c1/support-access') return { json: opts.notAsked ? { ...access(), active: null, reach: null } : access() };
+      if (route === '/super/customers/c1') {
+        const customer = ownerConsoleAnswers(route) as { starterLogin: object };
+        return { json: { ...customer, activity: HISTORY, ...(opts.notAsked ? { starterLogin: { ...customer.starterLogin, state: 'set_up' } } : {}) } };
+      }
       return at === 'internal' || route.startsWith('/super') ? undefined : { json: INSIDE[route] ?? [] };
     },
   });
@@ -156,6 +163,71 @@ for (const [locale, sentence] of [['en', 'Paid for 12 months, until'], ['es', 'P
     await expect(page.getByText(sentence)).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('#customer-panel-activity')).not.toContainText(/CUSTOMER_|LICENSE_/);
     await look(page, `activity-${locale}`);
+    expect(server.errors).toEqual([]);
+  });
+}
+
+test('back from a customer, the list is as it was left; the menu shows everyone', async ({ page }) => {
+  await page.setViewportSize(SIZES.desktop);
+  const server = await open(page, '/super/customers');
+  const status = page.getByRole('combobox', { name: 'Status', exact: true });
+  const words = page.getByRole('searchbox');
+  const customer = page.getByRole('link', { name: 'Northstar Learning' }).first();
+  const lists: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/super/customers?')) lists.push(r.url()); });
+  await expect(customer).toBeVisible({ timeout: 30_000 });
+  await status.selectOption('past_due');
+  await words.fill('north');
+  await expect.poll(() => lists.at(-1)).toMatch(/q=north/);
+  const asLeft = async () => {
+    await expect(page).toHaveURL(/\/super\/customers$/);
+    await expect(status).toHaveValue('past_due');
+    await expect(words).toHaveValue('north');
+  };
+
+  await customer.click();
+  await expect(page.getByRole('tab', { name: 'Support access' })).toBeVisible();
+  await page.goBack();
+  await asLeft();
+
+  await customer.click();
+  await page.getByRole('link', { name: 'All customers' }).click();
+  await asLeft();
+  // A reload is the same visit.
+  await page.reload();
+  await asLeft();
+
+  await customer.click();
+  await expect(page.getByRole('tab', { name: 'Support access' })).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: 'Customers', exact: true }).click();
+  await expect(page).toHaveURL(/\/super\/customers$/);
+  await expect(status).toHaveValue('');
+  await expect(words).toHaveValue('');
+  expect(server.errors).toEqual([]);
+});
+
+for (const [size, viewport] of Object.entries(SIZES)) {
+  test(`a customer who has not said yes: said above the form, and one press to ask them (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const server = await open(page, '/super/customers/c1#customer-locations', { notAsked: true });
+    const panel = page.locator('#customer-panel-locations');
+    await expect(panel).toContainText('Northstar Learning runs this account now.', { timeout: 30_000 });
+    expect(await noSideways(page)).toBeLessThanOrEqual(0);
+    await look(page, `approval-${size}`);
+    await panel.getByRole('button', { name: 'Ask for support access' }).click();
+    const access = page.getByRole('tab', { name: 'Support access' });
+    await expect(access).toHaveAttribute('aria-selected', 'true');
+    await expect(access).toBeFocused();
+
+    // From the app: the customer is already known to the page, so it is drawn at once, before the
+    // address has changed. The tab must still be the one the link names.
+    await page.getByRole('link', { name: 'Back to dashboard' }).click();
+    await expect(page).toHaveURL(/\/internal\/dashboard/);
+    await page.getByRole('button', { name: /VenueOS Lab/ }).filter({ visible: true }).first().click();
+    await page.getByRole('button', { name: /Northstar Learning/ }).click();
+    await expect(page).toHaveURL(/\/super\/customers\/c1#customer-access$/);
+    await expect(access).toHaveAttribute('aria-selected', 'true');
+    expect(server.calls.filter((c) => c.path === '/tenants/switch')).toEqual([]);
     expect(server.errors).toEqual([]);
   });
 }

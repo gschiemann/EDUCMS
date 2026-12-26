@@ -5,7 +5,7 @@
  * link, ARC invoices, locations, admins, audited history). Rendered by /super/customers/[id].
  */
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   ArrowLeft,
@@ -25,7 +25,9 @@ import {
   CustomerLocationsCard,
 } from "./CustomerWorkspacePanels";
 import { ConsoleSelect } from "@/components/super/ConsoleSelect";
+import { customerListAddress, returnToCustomerList } from "@/lib/customer-list-memory";
 import { CustomerActivity } from "./CustomerActivity";
+import { CustomerApprovalNote } from "./CustomerApprovalNote";
 import { InvoiceActions } from "./InvoiceActions";
 import { InvoiceStatusButtons } from "./InvoiceStatusButtons";
 import { SupportAccessCard } from "./SupportAccessCard";
@@ -62,6 +64,12 @@ const BTN =
 const errMessage = (e: unknown, fallback: string) =>
   e instanceof Error && e.message ? e.message : fallback;
 
+const addressTab = () => window.location.hash.replace("#customer-", "");
+const onAddressTab = (changed: () => void) => {
+  window.addEventListener("hashchange", changed);
+  return () => window.removeEventListener("hashchange", changed);
+};
+
 export function CustomerView({ c }: { c: CustomerDetail }) {
   const t = useTranslations("customerConsole");
   const locale = useLocale();
@@ -74,22 +82,25 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
     "access",
     "activity",
   ] as const;
-  const [section, setSection] = useState<string>(() => {
-    const requested =
-      typeof window === "undefined"
-        ? ""
-        : window.location.hash.replace("#customer-", "");
-    return sections.some((key) => key === requested) ? requested : "billing";
-  });
+  // The tab the address names. Read as a store, because a link inside the app draws this page
+  // before the address has changed: React reads it once more when the page is there.
+  const named = useSyncExternalStore(onAddressTab, addressTab, () => "");
+  const [chosen, setSection] = useState("");
+  const section = chosen || (sections.some((key) => key === named) ? named : "billing");
   const selectSection = (key: string) => {
     setSection(key);
     window.history.replaceState(null, "", `#customer-${key}`);
+  };
+  const openAccess = () => {
+    selectSection("access");
+    document.getElementById("customer-tab-access")?.focus();
   };
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-6 sm:px-6">
       <div className="max-w-5xl mx-auto space-y-4">
         <Link
-          href="/super/customers"
+          href={customerListAddress()}
+          onClick={returnToCustomerList}
           className="inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden /> {t("detail.back")}
@@ -173,7 +184,9 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
           id="customer-panel-locations"
           aria-labelledby="customer-tab-locations"
           hidden={section !== "locations"}
+          className="space-y-4"
         >
+          <CustomerApprovalNote c={c} onOpenAccess={openAccess} />
           <CustomerLocationsCard c={c} />
         </div>
         <div
@@ -181,7 +194,9 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
           id="customer-panel-branding"
           aria-labelledby="customer-tab-branding"
           hidden={section !== "branding"}
+          className="space-y-4"
         >
+          <CustomerApprovalNote c={c} onOpenAccess={openAccess} />
           <CustomerBrandingCard c={c} />
         </div>
         <div
@@ -201,6 +216,7 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
           hidden={section !== "people"}
           className="space-y-4"
         >
+          <CustomerApprovalNote c={c} onOpenAccess={openAccess} />
           <CustomerInviteCard c={c} />
           <OwnerLinkCard c={c} />
           <div className="grid gap-4 md:grid-cols-2">

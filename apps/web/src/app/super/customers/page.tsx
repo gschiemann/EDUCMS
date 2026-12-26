@@ -41,6 +41,7 @@ import {
   VERTICAL_IDS,
   type ListFilters,
 } from "@/lib/customer-console";
+import { keepCustomerList, keptCustomerList } from "@/lib/customer-list-memory";
 
 /** The filters an address asks for: the overview's tiles link here with one. */
 function filtersFromAddress(
@@ -73,11 +74,15 @@ function CustomersRoster({ query }: { query: string }) {
   // reachable.
   const accessEnded =
     mounted && new URLSearchParams(query).get("accessEnded") === "1";
-  const [filters, setFilters] = useState<ListFilters>(() => ({
-    ...DEFAULT_FILTERS,
-    ...filtersFromAddress(query),
-  }));
-  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<ListFilters>(
+    () =>
+      keptCustomerList(query) ?? {
+        ...DEFAULT_FILTERS,
+        ...filtersFromAddress(query),
+      },
+  );
+  useEffect(() => keepCustomerList(query, filters), [query, filters]);
+  const [search, setSearch] = useState(filters.q);
   // Debounce the search box so typing is one request, not one per keystroke.
   useEffect(() => {
     const id = window.setTimeout(

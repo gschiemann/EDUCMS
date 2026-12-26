@@ -155,6 +155,12 @@
         "notes": "notas",
         "aiIncluded": "IA"
       }
+    },
+    "approval": {
+      "needed": "{name} ya administra esta cuenta. Para cambiar el logotipo, añadir una ubicación o invitar a alguien necesitas su aprobación.",
+      "asked": "{name} aún no ha respondido a tu solicitud. Para cambiar el logotipo, añadir una ubicación o invitar a alguien necesitas su aprobación.",
+      "ask": "Pedir acceso de soporte",
+      "seeRequest": "Ver la solicitud"
     }
   }
 }
