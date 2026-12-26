@@ -293,9 +293,9 @@ describe('Emergency settings page', () => {
     // One sentence up front; the detail is one tap away (2026-10-12 settings copy pass).
     const note = screen.getByTestId('emergency-content-mode-note');
     expect(note).toHaveTextContent('What screens show during a practice drill.');
-    expect(note).not.toHaveTextContent('still shows a DRILL banner');
+    expect(note).not.toHaveTextContent('The standard message is marked DRILL');
     fireEvent.click(within(note).getByRole('button', { name: 'Learn more' }));
-    expect(note).toHaveTextContent('still shows a DRILL banner');
+    expect(note).toHaveTextContent('The standard message is marked DRILL; your own pictures and videos play as they are.');
     expect(screen.getByTestId('emergency-drill-log')).toBeInTheDocument();
     expect(screen.getByTestId('emergency-drill-log-empty')).toBeInTheDocument();
 

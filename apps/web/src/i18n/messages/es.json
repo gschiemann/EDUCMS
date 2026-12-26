@@ -372,11 +372,11 @@
       "live": "REAL",
       "drill": "SIMULACRO",
       "liveHint": "Emergencia real. Las pantallas muestran el contenido de emergencia real.",
-      "drillHint": "Solo práctica. Las pantallas muestran el contenido del simulacro con un aviso de SIMULACRO. Vuelve a REAL cada vez que se abre.",
+      "drillHint": "Solo práctica. Las pantallas muestran el contenido del simulacro. Vuelve a REAL cada vez que se abre.",
       "modeBadge": "MODO SIMULACRO",
       "modalTitle": "Iniciar un simulacro",
-      "configuredIn": "El contenido del simulacro se configura en <b>Ajustes → Emergencia → Simulacro</b>. Un tipo sin contenido de simulacro reproduce su contenido real, marcado como SIMULACRO.",
-      "willSend": "Esto iniciará de inmediato un <b>SIMULACRO</b>: {summary}. Todas las pantallas mostrarán un aviso de SIMULACRO.",
+      "configuredIn": "El contenido del simulacro se configura en <b>Ajustes → Emergencia → Simulacro</b>. Un tipo sin contenido de simulacro reproduce su contenido real. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
+      "willSend": "Esto iniciará de inmediato un <b>SIMULACRO</b>: {summary}. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
       "sending": "Iniciando simulacro…",
       "sendingTo": "Iniciando simulacro: {summary}…",
       "fire": "Iniciar simulacro",
@@ -384,7 +384,7 @@
       "alertPrefix": "Simulacro: {label}",
       "badge": "Simulacro",
       "panicTitle": "Activar simulacro",
-      "panicHint": "MODO SIMULACRO — mantenga pulsado cualquier botón 3 segundos para iniciar un simulacro. Las pantallas dirán SIMULACRO.",
+      "panicHint": "MODO SIMULACRO — mantenga pulsado cualquier botón 3 segundos para iniciar un simulacro. El mensaje estándar dice SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
       "buttonAria": "Iniciar simulacro de {type}. Mantenga pulsado 3 segundos para enviar, o actívelo para confirmar en un segundo paso.",
       "broadcasted": "Simulacro iniciado",
       "announceSending": "Iniciando simulacro: {summary}.",
@@ -393,14 +393,14 @@
       "announceModeDrill": "Modo simulacro. La próxima alerta será un simulacro de práctica.",
       "announceModeLive": "Modo real. La próxima alerta será una emergencia real.",
       "overlayTitle": "SIMULACRO ACTIVO",
-      "overlayDesc": "Se envió el contenido del simulacro a las pantallas, con un aviso de SIMULACRO. Es una práctica, no una emergencia real.",
+      "overlayDesc": "Se envió el contenido del simulacro a las pantallas. Es una práctica, no una emergencia real.",
       "overlaySr": "Simulacro de emergencia activo. Se envió el contenido del simulacro a las pantallas. Para terminarlo, escriba CLEAR y autorice el fin de la alerta.",
       "terminate": "Terminar simulacro (fin de alerta)",
       "playerBanner": "SIMULACRO — ESTO ES UN SIMULACRO",
       "playerBannerSub": "Simulacro de práctica · No es una emergencia real",
       "inProgress": "Simulacro en curso",
       "viewDrill": "Ver simulacro",
-      "dashboardDesc": "Se envió el contenido del simulacro a las pantallas, con un aviso de SIMULACRO. Es solo una práctica, no una emergencia real.",
+      "dashboardDesc": "Se envió el contenido del simulacro a las pantallas. Es solo una práctica, no una emergencia real.",
       "confirmAria": "Escriba {word} para confirmar y luego pulse Intro o el botón Iniciar simulacro."
     },
     "holdAlt": {
@@ -408,7 +408,7 @@
       "titleDrill": "¿Iniciar este simulacro?",
       "titleEnd": "¿Finalizar esta alerta?",
       "bodyLive": "{summary}. No se envía nada hasta que pulse Enviar alerta. Esto sustituye a mantener pulsado el botón 3 segundos.",
-      "bodyDrill": "{summary}. Las pantallas dirán SIMULACRO. No se envía nada hasta que pulse Iniciar simulacro. Esto sustituye a mantener pulsado el botón 3 segundos.",
+      "bodyDrill": "{summary}. El mensaje estándar dice SIMULACRO; las imágenes y los videos propios se muestran tal como son. No se envía nada hasta que pulse Iniciar simulacro. Esto sustituye a mantener pulsado el botón 3 segundos.",
       "bodyEnd": "{label}. La alerta sigue activa hasta que pulse Enviar fin de alerta. Esto sustituye a mantener pulsado el botón 3 segundos.",
       "waiting": "El botón de confirmación se desbloquea en 3 segundos.",
       "ready": "Listo. Confirme para continuar o pulse Cancelar.",
@@ -1343,7 +1343,7 @@
           "typeUnknown": "Desconocido",
           "drillContent": "Contenido de simulacro",
           "drillContentCount": "{count} de {total} tipos",
-          "drillContentBody": "El contenido de simulacro es independiente del contenido real y no se califica. Un tipo sin contenido de simulacro propio usa su contenido real, marcado SIMULACRO."
+          "drillContentBody": "El contenido de simulacro es independiente del contenido real y no se califica. Un tipo sin contenido de simulacro propio usa su contenido real. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son."
         },
         "search": {
           "enable": "Activar las alertas de emergencia",
@@ -1360,10 +1360,10 @@
             "ariaLabel": "Contenido real o de simulacro"
           },
           "liveNote": "Lo que muestran las pantallas durante una emergencia real.",
-          "drillNote": "Lo que muestran las pantallas durante un simulacro. Un tipo sin contenido de simulacro reproduce su contenido real; la pantalla sigue mostrando el aviso de SIMULACRO. El contenido del simulacro se guarda en cada pantalla igual que el contenido real.",
+          "drillNote": "Lo que muestran las pantallas durante un simulacro. Un tipo sin contenido de simulacro reproduce su contenido real. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son. El contenido del simulacro se guarda en cada pantalla igual que el contenido real.",
           "screenAriaLabel": "Contenido real o de simulacro para esta pantalla",
           "screenLiveNote": "Lo que muestra esta pantalla durante una emergencia real. Los espacios vacíos usan el contenido real de la organización.",
-          "screenDrillNote": "Lo que muestra esta pantalla durante un simulacro. Los espacios vacíos usan el contenido de simulacro de la organización y, después, el contenido real de esta pantalla; siempre con el aviso de SIMULACRO.",
+          "screenDrillNote": "Lo que muestra esta pantalla durante un simulacro. Los espacios vacíos usan el contenido de simulacro de la organización y, después, el contenido real de esta pantalla. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
           "log": {
             "title": "Registro de simulacros",
             "desc": "Simulacros recientes, del registro de auditoría: qué se ejecutó, dónde, quién lo inició y cuánto duró.",
@@ -1404,7 +1404,7 @@
         },
         "practice": {
           "title": "Practica con un simulacro",
-          "desc": "Esto abre la página de Emergencia en SIMULACRO. Comprueba que el interruptor diga SIMULACRO antes de enviar. Cada pantalla muestra SIMULACRO, para que nadie lo confunda con una emergencia real.",
+          "desc": "Esto abre la página de Emergencia en SIMULACRO. Comprueba que el interruptor diga SIMULACRO antes de enviar. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
           "action": "Abrir la página de Emergencia en SIMULACRO"
         }
       },
@@ -8556,7 +8556,7 @@
     "portrait": "Vertical",
     "addOwn": "Agrega tu propia imagen o video (opcional)",
     "emptyLive": "No hay imagen ni video propio para esta forma de pantalla.",
-    "emptyDrill": "No hay contenido de simulacro: un simulacro muestra el contenido real, marcado como SIMULACRO.",
+    "emptyDrill": "No hay contenido de simulacro: un simulacro muestra el contenido real.",
     "tooLarge": "Demasiado grande ({size} MB). El límite es de 500 MB.",
     "bindFailed": "Se subió, pero no se pudo agregar a esta alerta. Inténtalo de nuevo.",
     "badResponse": "El servidor envió una respuesta que no pudimos leer. Inténtalo de nuevo.",

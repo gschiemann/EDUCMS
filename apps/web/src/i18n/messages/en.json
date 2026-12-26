@@ -372,11 +372,11 @@
       "live": "LIVE",
       "drill": "DRILL",
       "liveHint": "Real emergency. Screens show the live emergency content.",
-      "drillHint": "Practice only. Screens show drill content with a DRILL banner. Resets to LIVE every time this opens.",
+      "drillHint": "Practice only. Screens show your drill content. Resets to LIVE every time this opens.",
       "modeBadge": "DRILL MODE",
       "modalTitle": "Start a Drill",
-      "configuredIn": "Drill content is configured in <b>Settings → Emergency → Drill</b>. A type with no drill content plays its live content, still marked DRILL.",
-      "willSend": "This will immediately start a <b>DRILL</b>: {summary}. Every screen will show a DRILL banner.",
+      "configuredIn": "Drill content is configured in <b>Settings → Emergency → Drill</b>. A type with no drill content plays its live content. The standard message is marked DRILL; your own pictures and videos play as they are.",
+      "willSend": "This will immediately start a <b>DRILL</b>: {summary}. The standard message is marked DRILL; your own pictures and videos play as they are.",
       "sending": "Starting drill…",
       "sendingTo": "Starting drill: {summary}…",
       "fire": "Start Drill",
@@ -384,7 +384,7 @@
       "alertPrefix": "Drill: {label}",
       "badge": "Drill",
       "panicTitle": "Drill Trigger",
-      "panicHint": "DRILL MODE — press and hold any button for 3 seconds to start a practice drill. Screens will say DRILL.",
+      "panicHint": "DRILL MODE — press and hold any button for 3 seconds to start a practice drill. The standard message says DRILL; your own pictures and videos play as they are.",
       "buttonAria": "Start {type} drill. Hold for 3 seconds to broadcast, or activate it to confirm in a second step.",
       "broadcasted": "Drill started",
       "announceSending": "Starting drill: {summary}.",
@@ -393,14 +393,14 @@
       "announceModeDrill": "Drill mode. The next alert will be a practice drill.",
       "announceModeLive": "Live mode. The next alert will be a real emergency.",
       "overlayTitle": "DRILL ACTIVE",
-      "overlayDesc": "Drill content was sent to the screens, with a DRILL banner. This is a practice drill, not a real emergency.",
+      "overlayDesc": "Drill content was sent to the screens. This is a practice drill, not a real emergency.",
       "overlaySr": "Emergency drill active. Drill content was sent to the screens. To end the drill, type CLEAR and authorize the all-clear.",
       "terminate": "End Drill (All Clear)",
       "playerBanner": "DRILL — THIS IS A DRILL",
       "playerBannerSub": "Practice drill · Not a real emergency",
       "inProgress": "Drill in progress",
       "viewDrill": "View drill",
-      "dashboardDesc": "Drill content was sent to the screens, with a DRILL banner. Practice only, not a real emergency.",
+      "dashboardDesc": "Drill content was sent to the screens. Practice only, not a real emergency.",
       "confirmAria": "Type {word} to confirm, then press Enter or Start Drill"
     },
     "holdAlt": {
@@ -408,7 +408,7 @@
       "titleDrill": "Start this drill?",
       "titleEnd": "End this alert?",
       "bodyLive": "{summary}. Nothing is sent until you press Send alert. This takes the place of holding the button for 3 seconds.",
-      "bodyDrill": "{summary}. Screens will say DRILL. Nothing is sent until you press Start drill. This takes the place of holding the button for 3 seconds.",
+      "bodyDrill": "{summary}. The standard message says DRILL; your own pictures and videos play as they are. Nothing is sent until you press Start drill. This takes the place of holding the button for 3 seconds.",
       "bodyEnd": "{label}. The alert stays on until you press Send all-clear. This takes the place of holding the button for 3 seconds.",
       "waiting": "The confirm button unlocks in 3 seconds.",
       "ready": "Ready. Confirm to go ahead, or Cancel.",
@@ -1343,7 +1343,7 @@
           "typeUnknown": "Unknown",
           "drillContent": "Drill content",
           "drillContentCount": "{count} of {total} types",
-          "drillContentBody": "Drill content is separate from live content and is not graded. A type with no drill content of its own drills with its live content, marked DRILL."
+          "drillContentBody": "Drill content is separate from live content and is not graded. A type with no drill content of its own drills with its live content. The standard message is marked DRILL; your own pictures and videos play as they are."
         },
         "search": {
           "enable": "Enable emergency alerts",
@@ -1360,10 +1360,10 @@
             "ariaLabel": "Live or drill content"
           },
           "liveNote": "What screens show during a real emergency.",
-          "drillNote": "What screens show during a practice drill. A type with no drill content plays its live content — the screen still shows a DRILL banner. Drill content is cached on every screen like live content.",
+          "drillNote": "What screens show during a practice drill. A type with no drill content plays its live content. The standard message is marked DRILL; your own pictures and videos play as they are. Drill content is cached on every screen like live content.",
           "screenAriaLabel": "Live or drill content for this screen",
           "screenLiveNote": "What this screen shows during a real emergency. Empty slots fall back to the organization's live content.",
-          "screenDrillNote": "What this screen shows during a practice drill. Empty slots fall back to the organization's drill content, then to this screen's live content — always under a DRILL banner.",
+          "screenDrillNote": "What this screen shows during a practice drill. Empty slots fall back to the organization's drill content, then to this screen's live content. The standard message is marked DRILL; your own pictures and videos play as they are.",
           "log": {
             "title": "Drill log",
             "desc": "Recent drills, from the audit trail: what was run, where, who started it, and how long it lasted.",
@@ -1404,7 +1404,7 @@
         },
         "practice": {
           "title": "Practice with a drill",
-          "desc": "This opens the Emergency page set to DRILL. Check that the switch says DRILL before you send. Every screen shows DRILL, so nobody mistakes it for the real thing.",
+          "desc": "This opens the Emergency page set to DRILL. Check that the switch says DRILL before you send. The standard message is marked DRILL; your own pictures and videos play as they are.",
           "action": "Open the Emergency page in DRILL"
         }
       },
@@ -8556,7 +8556,7 @@
     "portrait": "Portrait",
     "addOwn": "Add your own picture or video (optional)",
     "emptyLive": "No picture or video of your own for this screen shape.",
-    "emptyDrill": "No drill content — a drill shows the live content, marked DRILL.",
+    "emptyDrill": "No drill content — a drill shows the live content.",
     "tooLarge": "Too large ({size} MB). The limit is 500 MB.",
     "bindFailed": "Uploaded, but it could not be added to this alert. Try again.",
     "badResponse": "The server sent an answer we could not read. Try again.",

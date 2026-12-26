@@ -46,9 +46,9 @@ There is deliberately **no API-key or integration route** for triggering or clea
 Every trigger surface — the Emergency button's dialog and the `/panic` page — has a **LIVE | DRILL** switch.
 
 - It **starts on LIVE every time** the dialog or page opens and is never remembered. Flipping it to DRILL is something you do on purpose, each time, so a real emergency can never go out as a practice because a switch was left on yesterday.
-- **DRILL** uses indigo instead of red and says "DRILL" in the confirmation sentence. Screens show the drill content with a **"THIS IS A DRILL"** banner, so nobody mistakes it for the real thing.
+- **DRILL** uses indigo instead of red and says "DRILL" in the confirmation sentence. Screens show the drill content. The standard message is marked **"THIS IS A DRILL"**; your own pictures and videos play as they are, with no drill mark added.
 - **Live always wins.** A drill will not start while a live alert is active, and a live alert that arrives during a drill ends the drill.
-- Drill content is set on the **Drill** tab of **Settings → Emergency** (next to **Live**). A type with no drill content plays its live content, still under the DRILL banner. You can also give a single screen its own drill content.
+- Drill content is set on the **Drill** tab of **Settings → Emergency** (next to **Live**). A type with no drill content plays its live content: the standard message is marked DRILL, your own pictures and videos play as they are. You can also give a single screen its own drill content.
 - The **Drill log**, on the same tab, lists recent drills from the audit trail: what ran, where, who started it, and how long it lasted.
 - Ending a drill (**End Drill (All Clear)**) uses the same all-clear step as a real alert.
 
@@ -108,7 +108,7 @@ Run a **drill** at the start of each term or season, and again after any change 
 
 1. Open **Settings → Emergency** and check the Readiness panel shows every screen ready.
 2. Open the Emergency button, flip the switch to **DRILL**, and pick a small target — a test screen group or a single screen — so you don't alarm the whole building.
-3. Confirm the screens show the drill content with the **"THIS IS A DRILL"** banner, and that the Drill log records it.
+3. Confirm the screens show the drill content (the standard message says **"THIS IS A DRILL"**), and that the Drill log records it.
 4. End the drill with the all-clear and confirm the screens return to normal.
 
 Only run a whole-building drill when everyone has been told it is coming.

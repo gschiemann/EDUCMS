@@ -551,8 +551,9 @@ function Chapter5Emergency() {
           &mdash; it always starts on LIVE. Pick a small target (a test group
           or one screen), choose an alert type, then type the confirm word
           or hold the button for 3 seconds. Targeted screens show your drill
-          content with a <strong>&ldquo;THIS IS A DRILL&rdquo;</strong>
-          banner, and the drill is recorded in the Drill log
+          content (the standard message is marked
+          <strong> &ldquo;THIS IS A DRILL&rdquo;</strong>; your own pictures and
+          videos play as they are), and the drill is recorded in the Drill log
           on Settings &rarr; Emergency. End it with the all-clear. A live
           alert always wins over a drill.
         </Step>

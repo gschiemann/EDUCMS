@@ -13,10 +13,34 @@ describe('the system board — one rule for the manifest, the staging and the pl
     expect(systemEmergencyBoardText({ type: 'MEDICAL', isDrill: false })).toBe(standardEmergencyText('medical'));
     expect(systemEmergencyBoardText({ type: 'EVACUATE', isDrill: false })).toBe(standardEmergencyText('evacuate'));
   });
-  it('a drill says so first and never uses the live standard words', () => {
-    const text = systemEmergencyBoardText({ type: 'HOLD', isDrill: true });
-    expect(text.startsWith('DRILL — THIS IS A DRILL\n\nHOLD DRILL')).toBe(true);
-    expect(text).toContain('This is not a real emergency.');
+  // The exact live boards, as literals: a drill change must never move them.
+  const LIVE_BOARDS = {
+    lockdown: 'LOCKDOWN\n\nLocks, lights, out of sight.\nStay quiet. Do not open the door.',
+    secure: 'SECURE\n\nGet inside. Lock outside doors.\nStay inside until you are told it is safe.',
+    hold: 'HOLD\n\nStay in your room or area.\nKeep the halls clear.',
+    evacuate: 'EVACUATE\n\nLeave the building now.\nGo to your meeting point.',
+    weather: 'SEVERE WEATHER\n\nGo to your shelter area now.\nStay away from windows.',
+    medical: 'MEDICAL EMERGENCY\n\nKeep this area clear.\nFollow staff directions.',
+  } as const;
+  it.each(EMERGENCY_WORDING_KINDS)('the live %s board is byte for byte the approved text', (kind) => {
+    expect(systemEmergencyBoardText({ type: kind.toUpperCase(), isDrill: false })).toBe(LIVE_BOARDS[kind]);
+    expect(systemEmergencyBoardText({ type: kind, isDrill: false })).toBe(LIVE_BOARDS[kind]);
+  });
+  it.each(EMERGENCY_WORDING_KINDS)('a %s drill shows the live instruction between the drill mark and the closing line', (kind) => {
+    for (const type of [kind, kind.toUpperCase()]) {
+      const text = systemEmergencyBoardText({ type, isDrill: true });
+      expect(text).toBe(`DRILL — THIS IS A DRILL\n\n${LIVE_BOARDS[kind]}\n\nThis is a drill.`);
+      const lines = text.split('\n');
+      expect(lines[0]).toBe('DRILL — THIS IS A DRILL');
+      for (const line of LIVE_BOARDS[kind].split('\n')) expect(lines).toContain(line);
+      expect(lines[lines.length - 1]).toBe('This is a drill.');
+    }
+  });
+  it('a drill with a scope note, or of an unknown type, is byte for byte what it was', () => {
+    expect(systemEmergencyBoardText({ type: 'EVACUATE', isDrill: true, scopeNote: 'North wing' }))
+      .toBe('DRILL — THIS IS A DRILL\n\nFIRE — EVACUATE — North wing\n\nFollow standard procedures.');
+    expect(systemEmergencyBoardText({ type: 'CUSTOM', isDrill: true }))
+      .toBe('DRILL — THIS IS A DRILL\n\nCUSTOM DRILL\n\nFollow standard procedures. This is not a real emergency.');
   });
   it("the operator's text wins, then the scope note; EVACUATE is labelled FIRE — EVACUATE", () => {
     expect(systemEmergencyBoardText({ type: 'LOCKDOWN', isDrill: false, textBlob: 'Stay put' })).toBe('Stay put');
@@ -25,7 +49,8 @@ describe('the system board — one rule for the manifest, the staging and the pl
       .toBe('FIRE — EVACUATE — North wing\n\nFollow standard procedures.');
   });
   it('an unknown type keeps the generic board', () => {
-    expect(systemEmergencyBoardText({ type: 'CUSTOM', isDrill: false })).toContain('CUSTOM PROTOCOL ACTIVE');
+    expect(systemEmergencyBoardText({ type: 'CUSTOM', isDrill: false }))
+      .toBe('EMERGENCY NOTIFICATION\n\nCUSTOM PROTOCOL ACTIVE\n\nPlease follow standard procedures');
   });
   it('colour: drill indigo, CRITICAL/HIGH red, anything else amber', () => {
     expect(systemEmergencyBoardColor('CRITICAL', true)).toBe('#3730a3');
