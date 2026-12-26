@@ -11,6 +11,7 @@ import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen as rtl, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ScreenDetailDrawer } from '../ScreenDetailDrawer';
+import { appConfirm } from '@/components/ui/app-dialog';
 import { buildScreenOps, type OpsScreen } from '../screenOps';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -134,6 +135,17 @@ beforeEach(() => {
 });
 
 describe('ScreenDetailDrawer for an end user (2026-10-22)', () => {
+  it('removing a screen says it stops receiving emergency alerts, on the button and in the question', async () => {
+    renderDrawer(screenRow());
+    fireEvent.click(rtl.getByRole('tab', { name: 'Settings' }));
+    const remove = rtl.getByRole('button', { name: /Remove this screen/ });
+    expect(remove).toHaveTextContent('Stops content and emergency alerts until it is paired again.');
+    await act(async () => { fireEvent.click(remove); });
+    expect(appConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('no longer receives emergency alerts until you pair it again'),
+    }));
+  });
+
   it('a silent live channel is no banner; the fact waits under Technical details', () => {
     renderDrawer(screenRow({ pushChannel: 'stale', lastPushConnectedAt: ago(14 * HOUR) }));
     expect(rtl.queryByText(/Push delayed/)).not.toBeInTheDocument();
