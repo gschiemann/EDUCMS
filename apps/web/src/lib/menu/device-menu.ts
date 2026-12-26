@@ -155,8 +155,13 @@ function getApiRoot(): string {
   // path. Found independently by two review agents on the same day; the
   // player's own getApiRoot (app/player/page.tsx) already strips the suffix
   // — this one now does the same, and the test pins the built URL.
-  const fromEnv =
-    (typeof process !== 'undefined' && (process as any).env?.NEXT_PUBLIC_API_URL) || '';
+  //
+  // ── THE LITERAL (2026-12-25) ───────────────────────────────────────
+  // Next.js bakes the address in only where the source says exactly
+  // `process.env.NEXT_PUBLIC_API_URL`. Any other spelling (a cast, optional
+  // chaining, a computed key) stays a run-time read of an empty object, and
+  // every screen then asked the WEB address, which has no menu route.
+  const fromEnv = process.env.NEXT_PUBLIC_API_URL || '';
   const root = fromEnv || (typeof window !== 'undefined' ? window.location.origin : '');
   return root.replace(/\/$/, '').replace(/\/api\/v1$/, '');
 }
