@@ -175,7 +175,7 @@ function makePlaylistsController(rows: FakeSchedule[]) {
       },
       playlistItem: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
-        create: jest.fn().mockResolvedValue({}),
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       asset: { count: jest.fn().mockResolvedValue(1) },
       schedule: { findFirst: scheduleFindFirstMock },
@@ -185,7 +185,7 @@ function makePlaylistsController(rows: FakeSchedule[]) {
       screen: { findFirst: jest.fn().mockResolvedValue(null) },
       screenEmergencyOverride: { findFirst: jest.fn().mockResolvedValue(null) },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
-      $transaction: jest.fn().mockImplementation((ops: any) => Promise.all(ops)),
+      $transaction: jest.fn().mockImplementation((work: any) => (typeof work === 'function' ? work(prismaService.client) : Promise.all(work))),
     },
   };
   const controller = new PlaylistsController(
