@@ -140,15 +140,22 @@ export class AuthController {
     @Body(new ZodValidationPipe(LoginInputSchema)) body: LoginInput,
     @Req() req: Request,
   ) {
-    // V-5 (2026-10-11): backoff / soft lock, checked BEFORE the password is
-    // verified so a correct guess during a lock is refused too. Keyed on the
+    // V-5 (2026-10-11): backoff / soft lock, checked AND counted BEFORE the password
+    // is verified, so a correct guess during a lock is refused too and attempts sent
+    // at the same moment cannot share one count. Keyed on the
     // typed address, whether or not an account exists, and the network the
     // request came from (the client address the per-IP limits use).
     const ip = clientIpFromRequest(req);
-    await this.loginLimiter.check(body.email, ip);
-    const user = await this.authService.validateUser(body.email, body.password);
+    const attempt = await this.loginLimiter.reserve(body.email, ip);
+    let user: Awaited<ReturnType<AuthService['validateUser']>>;
+    try {
+      user = await this.authService.validateUser(body.email, body.password);
+    } catch (e) {
+      await this.loginLimiter.release(attempt);
+      throw e;
+    }
     if (!user) {
-      const outcome = await this.loginLimiter.recordFailure(body.email, ip);
+      const outcome = await this.loginLimiter.recordFailure(body.email, ip, attempt);
       if (outcome?.locked) {
         await this.auditLoginAttempt(req, body.email, null, 'AUTH_LOGIN_LOCKED', {
           failures: outcome.failures,
@@ -165,7 +172,7 @@ export class AuthController {
       });
       throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS', message: 'Invalid credentials' });
     }
-    await this.loginLimiter.recordSuccess(body.email, ip);
+    await this.loginLimiter.recordSuccess(body.email, ip, attempt);
     const session = await this.authService.login(user, body.rememberMe);
     // THE POST-SIGN-IN PASSKEY OFFER (2026-09-22) — mint site 1 of exactly 3
     // (the others are MfaController.challenge and MfaEmailCodeController
