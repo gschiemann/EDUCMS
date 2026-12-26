@@ -26,6 +26,11 @@ import { isOnByDate } from './schedule-window-overlap';
  *    over plays nothing now (2026-12-26), and neither is brought back.
  *  - No candidate → returns null (target is genuinely empty; manifest-side
  *    defaults take over).
+ *  - A GROUP publish switched off its members' own rules as well. When it goes
+ *    and the group has no older rule, every member screen on which nothing
+ *    plays any more gets its own newest one back (2026-12-26). Until then two
+ *    screens with a playlist each stayed dark after a group publish was
+ *    deleted.
  *  - Never an Editor's draft that nobody approved (2026-12-26). It is off like
  *    a rule that was replaced, and as the newest one it was the first choice:
  *    taking a playlist off a screen put a request still waiting for review, or
@@ -34,40 +39,39 @@ import { isOnByDate } from './schedule-window-overlap';
  *    fallback commit atomically — a screen is never momentarily dark
  *    between the two writes.
  *
- * Returns the id of the schedule it re-activated, or null.
+ * Returns the id of the (first) schedule it re-activated, or null.
  */
 export async function reactivateFallbackIfDark(
   tx: any,
   opts: FallbackQuestion & { userId: string | null },
 ): Promise<string | null> {
   const { tenantId, userId, removedScheduleId } = opts;
-  const candidate = await findFallbackRule(tx, opts);
-  if (!candidate) return null;
+  const back = await findFallbackRules(tx, opts);
+  const auditRows = back.map((rule) => ({
+    tenantId,
+    userId,
+    action: 'SCHEDULE_AUTO_REACTIVATED',
+    targetType: 'Schedule',
+    targetId: rule.id,
+    details: JSON.stringify({
+      reason: 'prevent_screen_blank',
+      removedScheduleId,
+      playlistId: rule.playlistId,
+      screenId: rule.screenId,
+      screenGroupId: rule.screenGroupId,
+      priority: rule.priority,
+    }),
+  }));
 
-  await tx.schedule.update({
-    where: { id: candidate.id, tenantId },
-    data: { isActive: true },
-  });
-
-  await tx.auditLog.create({
-    data: {
-      tenantId,
-      userId,
-      action: 'SCHEDULE_AUTO_REACTIVATED',
-      targetType: 'Schedule',
-      targetId: candidate.id,
-      details: JSON.stringify({
-        reason: 'prevent_screen_blank',
-        removedScheduleId,
-        playlistId: candidate.playlistId,
-        screenId: candidate.screenId,
-        screenGroupId: candidate.screenGroupId,
-        priority: candidate.priority,
-      }),
-    },
-  });
-
-  return candidate.id;
+  if (back.length === 1) {
+    await tx.schedule.update({ where: { id: back[0].id, tenantId }, data: { isActive: true } });
+    await tx.auditLog.create({ data: auditRows[0] });
+  } else if (back.length) {
+    // The screens of a group: one statement each, however many they are.
+    await tx.schedule.updateMany({ where: { tenantId, id: { in: back.map((r) => r.id) } }, data: { isActive: true } });
+    await tx.auditLog.createMany({ data: auditRows });
+  }
+  return back[0]?.id ?? null;
 }
 
 /** Which target lost a rule, and what must not be brought back for it. */
@@ -102,7 +106,7 @@ export interface FallbackRule {
  * Also what a dialog asks before the removal, so that it can say it.
  */
 export async function findFallbackRule(tx: any, opts: FallbackQuestion): Promise<FallbackRule | null> {
-  const { tenantId, screenId, screenGroupId, removedScheduleId, excludePlaylistId } = opts;
+  const { tenantId, screenId, screenGroupId, removedScheduleId } = opts;
   const nowMs = opts.nowMs ?? Date.now();
 
   // A schedule targets exactly ONE thing. Build the exact-target match:
@@ -134,7 +138,59 @@ export async function findFallbackRule(tx: any, opts: FallbackQuestion): Promise
   });
   if ((active ?? []).some((r) => isOnByDate(r, nowMs))) return null;
 
-  // Find the best inactive candidate for the SAME target to promote.
+  return (await candidatesFor(tx, opts, targetWhere, nowMs))[0] ?? null;
+}
+
+/**
+ * READ-ONLY: everything that comes back when this rule goes. One rule for the
+ * same target or, for a group that has no older one, the members' own rules.
+ */
+export async function findFallbackRules(tx: any, opts: FallbackQuestion): Promise<FallbackRule[]> {
+  const same = await findFallbackRule(tx, opts);
+  if (same) return [same];
+  return opts.screenGroupId && !opts.screenId ? findMemberFallbackRules(tx, opts, opts.screenGroupId) : [];
+}
+
+/** For each member screen of a group on which nothing plays: its own best switched-off rule. */
+async function findMemberFallbackRules(tx: any, opts: FallbackQuestion, groupId: string): Promise<FallbackRule[]> {
+  const { tenantId, removedScheduleId } = opts;
+  const nowMs = opts.nowMs ?? Date.now();
+  const members: Array<{ id: string }> = await tx.screen.findMany({
+    where: { tenantId, screenGroupId: groupId },
+    select: { id: true },
+  });
+  const memberIds = (members ?? []).map((m) => m.id);
+  if (!memberIds.length) return [];
+
+  const active: Array<{ screenId: string | null; startTime: Date | null; endTime: Date | null }> = await tx.schedule.findMany({
+    where: {
+      tenantId,
+      isActive: true,
+      id: { not: removedScheduleId },
+      OR: [{ screenId: null, screenGroupId: groupId }, { screenId: { in: memberIds }, screenGroupId: null }],
+    },
+    select: { screenId: true, startTime: true, endTime: true },
+  });
+  const covered = new Set((active ?? []).filter((r) => isOnByDate(r, nowMs)).map((r) => r.screenId));
+  if (covered.has(null)) return []; // another rule of the group plays on all of them
+  const dark = memberIds.filter((id) => !covered.has(id));
+  if (!dark.length) return [];
+
+  const best = new Map<string | null, FallbackRule>();
+  for (const c of await candidatesFor(tx, opts, { screenId: { in: dark }, screenGroupId: null }, nowMs)) {
+    if (!best.has(c.screenId)) best.set(c.screenId, c);
+  }
+  return [...best.values()];
+}
+
+/** The switched-off rules of a target that may come back, the best one first. */
+async function candidatesFor(
+  tx: any,
+  opts: FallbackQuestion,
+  targetWhere: { screenId: string | null | { in: string[] }; screenGroupId: string | null },
+  nowMs: number,
+): Promise<FallbackRule[]> {
+  const { tenantId, removedScheduleId, excludePlaylistId } = opts;
   // priority DESC, then most-recent startTime DESC (no updatedAt column).
   const found: Array<FallbackRule & { startTime: Date | null; endTime: Date | null }> = await tx.schedule.findMany({
     where: {
@@ -150,5 +206,5 @@ export async function findFallbackRule(tx: any, opts: FallbackQuestion): Promise
   });
   const candidates = (found ?? []).filter((c) => isOnByDate(c, nowMs));
   const drafts = new Set(await unapprovedDrafts(tx, tenantId, candidates.map((c) => c.id)));
-  return candidates.find((c) => !drafts.has(c.id)) ?? null;
+  return candidates.filter((c) => !drafts.has(c.id));
 }

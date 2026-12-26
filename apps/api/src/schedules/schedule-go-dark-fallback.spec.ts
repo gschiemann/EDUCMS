@@ -21,6 +21,9 @@
  *   - Dates count (2026-12-26): something booked for later neither covers a
  *     screen now nor takes anything off it, a rule that is over is not brought
  *     back, and a screen its group still plays on is not dark.
+ *   - A GROUP publish switched off the members' own rules too: when it goes and
+ *     the group has no older rule, each dark member gets its own back
+ *     (2026-12-26).
  *
  * Unit-level: the controller is constructed directly with a mocked Prisma
  * whose `$transaction` runs the callback against the same `tx` mocks, so we
@@ -77,12 +80,25 @@ function makeController(
       Object.assign(row, data);
       return { ...row };
     }),
+    updateMany: jest.fn(async ({ where, data }: any) => {
+      const hit = rows.filter((r) => matchWhere(r, where));
+      hit.forEach((r) => Object.assign(r, data));
+      return { count: hit.length };
+    }),
   };
+  // One recorder for both ways to write audit rows.
+  const auditCreateMany = jest.fn(async ({ data }: any) => {
+    data.forEach((d: any) => auditCreate({ data: d }));
+    return { count: data.length };
+  });
 
   const tx = {
     schedule: scheduleClient,
     screen: {
       findFirst: jest.fn(async ({ where }: any) => ({ screenGroupId: groupOf[where.id] ?? null })),
+      findMany: jest.fn(async ({ where }: any) =>
+        Object.keys(groupOf).filter((id) => groupOf[id] === where.screenGroupId).map((id) => ({ id })),
+      ),
     },
     submission: {
       findMany: jest.fn(async ({ where }: any) =>
@@ -91,6 +107,7 @@ function makeController(
     },
     auditLog: {
       create: auditCreate,
+      createMany: auditCreateMany,
       findMany: jest.fn(async ({ where }: any) =>
         where.user.role === AppRole.CONTRIBUTOR
           ? stagedByEditor.filter((id) => where.targetId.in.includes(id)).map((targetId) => ({ targetId }))
@@ -123,11 +140,11 @@ function makeController(
   const notify: any = { notify: jest.fn().mockResolvedValue({}) };
 
   const controller = new SchedulesController(prisma, redis, signer, notify);
-  return { controller, rows, auditCreate, scheduleClient };
+  return { controller, rows, auditCreate, scheduleClient, tx };
 }
 
 // Minimal Prisma-where evaluator covering the shapes the controller uses:
-//   { id, tenantId, isActive, screenId, screenGroupId, id: { not } }
+//   { id, tenantId, isActive, screenId, screenGroupId }, { not }, { in }, OR
 function matchWhere(r: Row, where: any): boolean {
   if (!where) return true;
   for (const [k, v] of Object.entries(where)) {
@@ -135,8 +152,12 @@ function matchWhere(r: Row, where: any): boolean {
       if (!(v as any[]).some((w) => matchWhere(r, w))) return false;
       continue;
     }
-    if (k === 'id' && v && typeof v === 'object' && 'not' in (v as any)) {
-      if (r.id === (v as any).not) return false;
+    if (v && typeof v === 'object' && 'not' in (v as any)) {
+      if ((r as any)[k] === (v as any).not) return false;
+      continue;
+    }
+    if (v && typeof v === 'object' && 'in' in (v as any)) {
+      if (!(v as any).in.includes((r as any)[k])) return false;
       continue;
     }
     if (v === undefined) continue;
@@ -437,5 +458,104 @@ describe('CC-2 — group-target fallback', () => {
     await controller.remove(adminReq as any, 'live');
 
     expect(rows.find((r) => r.id === 'prev')!.isActive).toBe(true);
+  });
+});
+
+/**
+ * Finding 11 of the 2026-12-26 review. Two screens each had a playlist of their
+ * own, the group got one for both, and the group's was taken away: both screens
+ * stayed dark although each had something to show.
+ */
+describe('a group publish that goes gives its members their own rules back', () => {
+  const group = (over: Partial<Row> & Pick<Row, 'id'>) => row({ screenId: null, screenGroupId: 'g1', ...over });
+  const members = { scr1: 'g1', scr2: 'g1' };
+  const on = (rows: Row[]) => rows.filter((r) => r.isActive).map((r) => r.id).sort();
+  const promoted = (auditCreate: jest.Mock) =>
+    auditCreate.mock.calls.map((c) => c[0].data).filter((d) => d.action === 'SCHEDULE_AUTO_REACTIVATED');
+  const takeAway = {
+    'deleted': (c: SchedulesController) => c.remove(adminReq as any, 'group'),
+    'switched off': (c: SchedulesController) => c.toggle(adminReq as any, 'group'),
+    'switched off by PUT': (c: SchedulesController) => c.update(adminReq as any, 'group', { isActive: false } as any),
+  };
+
+  it.each(Object.entries(takeAway))('%s: every member plays its own again, one audit row each', async (_how, act) => {
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      row({ id: 'a' }),
+      row({ id: 'b', screenId: 'scr2' }),
+    ];
+    const { controller, auditCreate } = makeController(rows, [], [], members);
+    await act(controller);
+    expect(on(rows)).toEqual(['a', 'b']);
+    const trail = promoted(auditCreate);
+    expect(trail.map((d) => d.targetId).sort()).toEqual(['a', 'b']);
+    expect(trail.every((d) => d.tenantId === 't1' && d.userId === 'a1')).toBe(true);
+    expect(JSON.parse(trail[0].details)).toMatchObject({ removedScheduleId: 'group', screenId: 'scr1', screenGroupId: null });
+  });
+
+  it('a member that something still covers is left alone', async () => {
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      row({ id: 'own-live', isActive: true }),
+      row({ id: 'a' }),
+      row({ id: 'b', screenId: 'scr2' }),
+    ];
+    const { controller } = makeController(rows, [], [], members);
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toEqual(['b', 'own-live']);
+  });
+
+  it('an older rule of the group comes back first, and with it every member is covered', async () => {
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      group({ id: 'older' }),
+      row({ id: 'a' }),
+      row({ id: 'b', screenId: 'scr2' }),
+    ];
+    const { controller } = makeController(rows, [], [], members);
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toEqual(['older']);
+  });
+
+  it('another rule of the group that is still on covers them all', async () => {
+    const rows = [group({ id: 'group', isActive: true }), group({ id: 'lunch', isActive: true }), row({ id: 'a' })];
+    const { controller, auditCreate } = makeController(rows, [], [], members);
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toEqual(['lunch']);
+    expect(promoted(auditCreate)).toEqual([]);
+  });
+
+  it('the conditions are those of a single screen: approved, begun, not over, not waiting, the newest', async () => {
+    const day = (n: number) => new Date(Date.now() + n * 24 * 3_600_000);
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      row({ id: 'draft', startTime: day(-1) }),
+      row({ id: 'waiting', startTime: day(-1), pendingMedia: true }),
+      row({ id: 'over', startTime: day(-3), endTime: day(-2) }),
+      row({ id: 'booked', startTime: day(5) }),
+      row({ id: 'last', startTime: day(-5) }),
+      row({ id: 'first', startTime: day(-9) }),
+      row({ id: 'only-a-draft', screenId: 'scr2', startTime: day(-1) }),
+    ];
+    const { controller } = makeController(
+      rows, [{ status: 'PENDING', scheduleIds: 'draft' }], ['only-a-draft'], members,
+    );
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toEqual(['last']);
+  });
+
+  it('a hundred screens take a few queries, not a hundred', async () => {
+    const screens = Array.from({ length: 100 }, (_, i) => `s${i}`);
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      ...screens.map((id) => row({ id: `own-${id}`, screenId: id })),
+    ];
+    const { controller, tx } = makeController(rows, [], [], Object.fromEntries(screens.map((id) => [id, 'g1'])));
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toHaveLength(100);
+    const queries = Object.entries(tx).flatMap(([, model]) => Object.values(model as Record<string, jest.Mock>))
+      .reduce((n, fn) => n + (fn.mock?.calls.length ?? 0), 0);
+    // `auditCreate` records each of the hundred rows that ONE createMany wrote.
+    expect(queries - 100).toBeLessThan(15);
   });
 });
