@@ -153,6 +153,10 @@ Run it before a release that touches sign-in, customer set-up, the owner console
 ports, gives every process an empty environment, and refuses to start where a settings file (`.env`)
 is present, because on the lead's machine those point at production. It is not part of CI.
 
+Uploads work there too: `scripts/rehearsal-storage.cjs` stands in for Supabase Storage and keeps the files
+in `.rehearsal/files`. After `up`, the copy stays at http://localhost:3210 for walking by hand. A second copy
+beside the first, from another worktree: `REHEARSAL_PORT_SHIFT=1`, for `build` as well as for `up`.
+
 ### Post-push: WATCH CI TO GREEN — do not declare "done" before it resolves (2026-05-31)
 
 `pnpm preflight` is NOT proof CI will pass. It skips Docker AND it runs on
