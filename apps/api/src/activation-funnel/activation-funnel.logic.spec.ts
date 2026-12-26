@@ -8,6 +8,7 @@
  */
 
 import {
+  customersNotStarted,
   deriveStage,
   isExcludedFromFunnel,
   medianOf,
@@ -196,5 +197,30 @@ describe('rateOf (pure)', () => {
 
   it('is 100 when everyone reached it', () => {
     expect(rateOf(4, 4)).toEqual({ reached: 4, total: 4, pct: 100 });
+  });
+});
+
+describe('customersNotStarted (pure): the sentence on the owner\'s home page', () => {
+  const org = (id: string, over = {}) => ({ id, name: id, slug: id, parentId: null as string | null, hasPairedScreen: false, hasPublished: false, ...over });
+  const at = (parentId: string) => ({ parentId });
+  const on = { hasPairedScreen: true, hasPublished: true };
+
+  it('counts customers, not their locations', () => {
+    const rows = [org('district'), org('school-1', at('district')), org('school-2', at('district')), org('cafe', on)];
+    expect(customersNotStarted(rows)).toEqual([{ id: 'district', name: 'district' }]);
+  });
+
+  it('a customer has started once anything plays anywhere in it, also when the district publishes to a school\'s screen', () => {
+    const rows = [org('district', { hasPublished: true }), org('school', { ...at('district'), hasPairedScreen: true }), org('annex', { ...at('school') })];
+    expect(customersNotStarted(rows)).toEqual([]);
+  });
+
+  it('a paired screen without content, or content without a screen, is not "on a screen"', () => {
+    expect(customersNotStarted([org('a', { hasPairedScreen: true }), org('b', { hasPublished: true })]).map((c) => c.id)).toEqual(['a', 'b']);
+  });
+
+  it('leaves out what the customer list leaves out, and a location of an archived organization', () => {
+    const rows = [org('checks', { slug: 'springfield-district' }), org('left-over', at('archived')), org('loop', at('loop'))];
+    expect(customersNotStarted(rows)).toEqual([]);
   });
 });

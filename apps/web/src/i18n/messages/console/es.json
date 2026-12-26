@@ -40,6 +40,8 @@
       "unknown": "Algunas respuestas no se pudieron cargar.",
       "screensOff": "{off, plural, one {1 pantalla sin conexión} other {# pantallas sin conexión}}, de {total}",
       "screensOk": "{total, plural, =0 {Todavía no hay pantallas} one {La única pantalla está en línea} other {Las # pantallas están en línea}}",
+      "screensOkQuiet": "Todas las pantallas que deben estar encendidas están en línea",
+      "screensQuiet": "{count, plural, one {Otra está inactiva o apagada a propósito} other {Otras # están inactivas o apagadas a propósito}}",
       "alertsOn": "{count, plural, one {Hay una alerta activa en 1 organización} other {Hay una alerta activa en # organizaciones}}",
       "alertsOk": "No hay ninguna alerta activa",
       "bugsNew": "{count, plural, one {1 informe de error nuevo} other {# informes de errores nuevos}}",

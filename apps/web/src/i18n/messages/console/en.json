@@ -40,6 +40,8 @@
       "unknown": "Some answers could not be loaded.",
       "screensOff": "{off, plural, one {1 screen is offline} other {# screens are offline}}, of {total}",
       "screensOk": "{total, plural, =0 {No screens are set up yet} one {The only screen is online} other {All # screens are online}}",
+      "screensOkQuiet": "Every screen that should be on is online",
+      "screensQuiet": "{count, plural, one {1 other is inactive or off on purpose} other {# others are inactive or off on purpose}}",
       "alertsOn": "{count, plural, one {An alert is on at 1 organization} other {An alert is on at # organizations}}",
       "alertsOk": "No alert is on",
       "bugsNew": "{count, plural, one {1 new bug report} other {# new bug reports}}",

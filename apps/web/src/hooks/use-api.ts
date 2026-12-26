@@ -4462,6 +4462,10 @@ export type SuperTenantRow = {
   // server-side by /super/tenants. Older API versions may omit them;
   // UI treats missing as 0 / 100% / false.
   screensOnline?: number;
+  /** Offline and not meant to be, as the customer's own dashboard judges it. */
+  screensDown?: number;
+  /** Off on purpose, or inactive. */
+  screensQuiet?: number;
   emergencyActive?: boolean;
   canaryPercent?: number;
   openIncidents24h?: number;

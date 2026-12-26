@@ -51,14 +51,15 @@ export function PlatformHealthList({ followUps }: { followUps: FollowUps }) {
       : { state: 'failed' as const, text: failedText, retry: () => void query.refetch() };
 
   const orgs: SuperTenantRow[] | null = Array.isArray(tenants.data) ? tenants.data : null;
-  const off = (o: SuperTenantRow) => Math.max(0, o.seatsUsed - (o.screensOnline ?? 0));
+  // As the customer's own dashboard counts it: a screen that is off on purpose, or unused, is not offline.
+  const off = (o: SuperTenantRow) => o.screensDown ?? Math.max(0, o.seatsUsed - (o.screensOnline ?? 0));
   const total = orgs?.reduce((n, o) => n + o.seatsUsed, 0) ?? 0;
   const offCount = orgs?.reduce((n, o) => n + off(o), 0) ?? 0;
+  const quiet = orgs?.reduce((n, o) => n + (o.screensQuiet ?? 0), 0) ?? 0;
   const incidents = orgs?.reduce((n, o) => n + (o.openIncidents24h ?? 0), 0) ?? 0;
   const alerts = (orgs ?? []).filter((o) => o.emergencyActive);
   const newBugs = Array.isArray(bugs.data) ? bugs.data.length : null;
-  const stages = funnel.data?.aggregate?.stageCounts;
-  const unfinished = stages ? (stages.SIGNED_UP ?? 0) + (stages.BOARD_CREATED ?? 0) + (stages.SCREEN_PAIRED ?? 0) : null;
+  const notStarted = Array.isArray(funnel.data?.customersNotStarted) ? funnel.data.customersNotStarted : null;
 
   const orgRead = read(tenants, orgs !== null, t('screensFailed'));
   const lines: Line[] = [
@@ -72,8 +73,11 @@ export function PlatformHealthList({ followUps }: { followUps: FollowUps }) {
       {
         key: 'screens', icon: MonitorX,
         state: offCount ? 'look' as const : 'fine' as const,
-        text: offCount ? t('screensOff', { off: offCount, total }) : t('screensOk', { total }),
-        detail: offCount ? names([...orgs!].filter(off).sort((a, b) => off(b) - off(a)).map((o) => `${o.name} (${off(o)})`)) : undefined,
+        text: offCount ? t('screensOff', { off: offCount, total }) : quiet ? t('screensOkQuiet') : t('screensOk', { total }),
+        detail: [
+          offCount ? names([...orgs!].filter(off).sort((a, b) => off(b) - off(a)).map((o) => `${o.name} (${off(o)})`)) : null,
+          quiet ? t('screensQuiet', { count: quiet }) : null,
+        ].filter(Boolean).join(' · ') || undefined,
       },
       {
         key: 'incidents', icon: Wrench,
@@ -90,10 +94,11 @@ export function PlatformHealthList({ followUps }: { followUps: FollowUps }) {
       }),
     },
     {
-      key: 'setup', icon: UserRoundCog, href: '/super?tools=1#platform-tools',
-      ...(read(funnel, unfinished !== null, t('setupFailed')) ?? {
-        state: unfinished ? 'look' as const : 'fine' as const,
-        text: unfinished ? t('setupOpen', { count: unfinished }) : t('setupOk'),
+      key: 'setup', icon: UserRoundCog, href: notStarted?.length === 1 ? `/super/customers/${notStarted[0].id}` : undefined,
+      ...(read(funnel, notStarted !== null, t('setupFailed')) ?? {
+        state: notStarted!.length ? 'look' as const : 'fine' as const,
+        text: notStarted!.length ? t('setupOpen', { count: notStarted!.length }) : t('setupOk'),
+        detail: notStarted!.length ? names(notStarted!.map((c) => c.name)) : undefined,
       }),
     },
     {

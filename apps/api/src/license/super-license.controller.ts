@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query, Req, UseGuards, HttpException, HttpStatus } from '@nestjs/common';
+import { Body, Controller, Get, Optional, Param, Post, Put, Query, Req, UseGuards, HttpException, HttpStatus } from '@nestjs/common';
 
 // HIGH-2 audit fix: enums for the License columns. Whitelisting these
 // catches malformed admin payloads (`{ status: "PIZZA" }` would have
@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LicenseService } from './license.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { isEmergencyStatusActive } from '../emergency/emergency-status';
+import { ScreenAttentionService } from '../notifications/screen-attention/screen-attention.service';
 
 /**
  * The platform-wide asset wipe is OFF by default (Muse beta 2026-10-07).
@@ -54,6 +55,7 @@ export class SuperLicenseController {
     private readonly prisma: PrismaService,
     private readonly license: LicenseService,
     private readonly storage: SupabaseStorageService,
+    @Optional() private readonly attention?: ScreenAttentionService,
   ) {}
 
   /** List every tenant with its license summary + paired-screen count.
@@ -63,9 +65,14 @@ export class SuperLicenseController {
    *  trouble without having to dive into each tenant's /screens page:
    *
    *    - screensOnline   live count (last ping within 2 min)
+   *    - screensDown     offline and not meant to be, as the customer's own
+   *                      dashboard judges it (screen-attention-policy.ts)
+   *    - screensQuiet    off on purpose, or inactive. Both are absent when the
+   *                      question could not be answered: never a zero then
    *    - emergencyActive 1/0 — is the tenant in an active alert
    *    - canaryPercent   100 = full rollout, else mid-canary
-   *    - openIncidents24h count of INFRA_EVENT notifications in last 24h
+   *    - openIncidents24h count of INFRA_EVENT notifications in last 24h, a
+   *                      location's own and not the copy its parent gets
    *
    *  Computed in ONE round trip via concurrent Prisma queries so the
    *  endpoint stays under ~300 ms for fleets up to a few thousand
@@ -96,7 +103,7 @@ export class SuperLicenseController {
 
     // Parallel: per-tenant ONLINE counts + per-tenant INFRA_EVENT count.
     // groupBy is one query each, scales linearly with tenant count.
-    const [onlineByTenant, incidentsByTenant] = await Promise.all([
+    const [onlineByTenant, incidentsByTenant, attention] = await Promise.all([
       this.prisma.client.screen.groupBy({
         by: ['tenantId'],
         where: {
@@ -111,9 +118,11 @@ export class SuperLicenseController {
         where: {
           kind: 'INFRA_EVENT' as any,
           createdAt: { gte: since24h },
+          NOT: { dedupeKey: { startsWith: 'infra-event-hq:' } },
         },
         _count: { _all: true },
       }).catch(() => []),
+      this.attention?.forScope({ tenantId: { in: tenants.map((t: any) => t.id) }, pairedAt: { not: null } }).catch(() => null) ?? null,
     ]);
 
     const onlineMap = new Map<string, number>();
@@ -124,6 +133,14 @@ export class SuperLicenseController {
     for (const row of incidentsByTenant as any[]) {
       if (row.tenantId) incidentMap.set(row.tenantId, row._count?._all ?? 0);
     }
+
+    const perTenant = (entries: ReadonlyArray<{ tenantId: string | null }>) => {
+      const counts = new Map<string, number>();
+      for (const e of entries) if (e.tenantId) counts.set(e.tenantId, (counts.get(e.tenantId) ?? 0) + 1);
+      return counts;
+    };
+    const down = attention && perTenant(attention.down);
+    const quiet = attention && perTenant([...attention.resting, ...attention.dormant]);
 
     return tenants.map((t: any) => {
       const seatLimit = t.license?.seatLimit ?? LicenseService.PILOT_SEAT_LIMIT;
@@ -139,6 +156,7 @@ export class SuperLicenseController {
         notes: t.license?.notes ?? null,
         // Phase B closeout rollups
         screensOnline: onlineMap.get(t.id) ?? 0,
+        ...(down && quiet ? { screensDown: down.get(t.id) ?? 0, screensQuiet: quiet.get(t.id) ?? 0 } : {}),
         emergencyActive: isEmergencyStatusActive(t.emergencyStatus),
         canaryPercent: t.canaryFleetPercent ?? 100,
         openIncidents24h: incidentMap.get(t.id) ?? 0,

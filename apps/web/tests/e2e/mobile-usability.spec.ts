@@ -68,7 +68,7 @@ async function setup(page: Page, opts: { failFirst?: boolean; delayBetaBrand?: b
         profit: { monthlyCostCents: 0, estimatedMonthlyProfitCents: 0, marginPercent: null, coverage: 'partial' } },
       '/super/customers': { rows: [], total: 0, page: 1, pageSize: 5, pages: 0 },
       '/super/capacity': { enabled: true, thresholds: { warnPct: 70, criticalPct: 85 }, metrics: [], checklist: [], note: 'Synthetic test' },
-      '/super/activation-funnel': { recentTenants: [], aggregate: { totalTenants: 0, excludedTenants: 0,
+      '/super/activation-funnel': { customersNotStarted: [], recentTenants: [], aggregate: { totalTenants: 0, excludedTenants: 0,
         stageCounts: { SIGNED_UP: 0, BOARD_CREATED: 0, SCREEN_PAIRED: 0, PUBLISHED: 0, RENDER_PROVEN: 0 },
         medianHoursToMilestone: { boardCreated: null, screenPaired: null, published: null, renderProven: null },
         activationRate: { overall: { reached: 0, total: 0, pct: null }, last30Days: { reached: 0, total: 0, pct: null } } },

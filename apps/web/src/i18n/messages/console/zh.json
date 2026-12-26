@@ -40,6 +40,8 @@
       "unknown": "部分信息无法加载。",
       "screensOff": "{off, plural, other {# 块屏幕离线}}，共 {total} 块",
       "screensOk": "{total, plural, =0 {还没有设置屏幕} other {全部 # 块屏幕在线}}",
+      "screensOkQuiet": "应开启的屏幕全部在线",
+      "screensQuiet": "另有 {count} 块不活跃或按计划关闭",
       "alertsOn": "{count, plural, other {# 个组织正在播放警报}}",
       "alertsOk": "没有正在播放的警报",
       "bugsNew": "{count, plural, other {# 份新的问题报告}}",
