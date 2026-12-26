@@ -6991,6 +6991,7 @@
     "cannotPrepare": "{count, plural, other {{files} 无法为 1080p 屏幕准备。请移除或替换后重新发布。}}之前的内容仍在屏幕上显示。",
     "notNow": "{count, plural, other {{files} 的 1080p 副本暂时无法生成。}}之前的内容仍在屏幕上显示——请一分钟后重新发布。",
     "notApproved": "{count, plural, other {{files} 尚未获批准，屏幕会变黑。请先在“审核”中批准，然后重新发布。}}之前的内容仍在屏幕上显示。",
+    "notApprovedForLocations": "{count, plural, other {{files} 尚未获批准，因此此播放列表未发布到各地点。请先在“审核”中批准，然后重新发布。}}屏幕上的内容没有变化。",
     "quoted": "“{name}”",
     "separator": "、",
     "andMore": "{names}以及另外 {count} 个文件"

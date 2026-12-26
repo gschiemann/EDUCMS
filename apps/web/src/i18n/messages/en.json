@@ -6991,6 +6991,7 @@
     "cannotPrepare": "{count, plural, one {{files} can't be prepared for 1080p screens. Remove or replace it, then publish again.} other {These files can't be prepared for 1080p screens: {files}. Remove or replace them, then publish again.}} The previous content stays on screen.",
     "notNow": "{count, plural, one {The 1080p copy of {files} couldn't be made just now.} other {The 1080p copies of {files} couldn't be made just now.}} The previous content stays on screen — publish again in a minute.",
     "notApproved": "{count, plural, one {{files} is not approved yet, so the screen would stay black. Approve it under Reviews, then publish again.} other {None of these files is approved yet, so the screen would stay black: {files}. Approve them under Reviews, then publish again.}} The previous content stays on screen.",
+    "notApprovedForLocations": "{count, plural, one {{files} is not approved yet, so this playlist was not sent to the locations. Approve it under Reviews, then publish again.} other {These files are not approved yet, so this playlist was not sent to the locations: {files}. Approve them under Reviews, then publish again.}} Nothing changed on the screens.",
     "quoted": "“{name}”",
     "separator": ", ",
     "andMore": "{names} and {count} more"

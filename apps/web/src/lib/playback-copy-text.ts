@@ -26,7 +26,10 @@ export interface PlaybackCopyFile {
 export type PlaybackCopyT = (key: string, values?: Record<string, string | number>) => string;
 
 const REFUSAL_CODES = new Set(['IMAGE_PLAYBACK_COPY_FAILED', 'VIDEO_PLAYBACK_COPY_QUEUE_FAILED']);
-/** A publish of a playlist in which no file is approved: 409, `files` names them. */
+/**
+ * A publish of a playlist in which no file is approved: 409, `files` names them.
+ * A publish to other locations answers it for a single unapproved file (`'locations'`).
+ */
 const NOT_APPROVED = 'PLAYLIST_FILES_NOT_APPROVED';
 const NAMES_SHOWN = 5;
 const NAME_CHARS = 80;
@@ -60,7 +63,7 @@ function wordsFor(t: PlaybackCopyT, files: PlaybackCopyFile[], retryable: boolea
 }
 
 /** The translated words for a refused publish, or null when `err` is not one that names files. */
-export function playbackCopyErrorText(t: PlaybackCopyT, err: unknown): string | null {
+export function playbackCopyErrorText(t: PlaybackCopyT, err: unknown, to?: 'locations'): string | null {
   const e = (err && typeof err === 'object' ? err : {}) as { code?: unknown; body?: unknown };
   const code = String(e.code);
   if (code !== NOT_APPROVED && !REFUSAL_CODES.has(code)) return null;
@@ -68,7 +71,10 @@ export function playbackCopyErrorText(t: PlaybackCopyT, err: unknown): string | 
   const files = playbackCopyFiles(body.files);
   if (!files) return null;
   if (code === NOT_APPROVED) {
-    return t('notApproved', { count: files.length, files: playbackCopyFileList(t, files.map((f) => f.name)) });
+    return t(to === 'locations' ? 'notApprovedForLocations' : 'notApproved', {
+      count: files.length,
+      files: playbackCopyFileList(t, files.map((f) => f.name)),
+    });
   }
   return wordsFor(t, files, body.retryable === true);
 }
@@ -78,8 +84,8 @@ export function playbackCopyErrorText(t: PlaybackCopyT, err: unknown): string | 
  * when it is a refused publish that names files. Every caller shows
  * `err.message`, so this is the one place the words change.
  */
-export function withPlaybackCopyText<E>(t: PlaybackCopyT, err: E): E {
-  const text = playbackCopyErrorText(t, err);
+export function withPlaybackCopyText<E>(t: PlaybackCopyT, err: E, to?: 'locations'): E {
+  const text = playbackCopyErrorText(t, err, to);
   if (text && err instanceof Error) err.message = text;
   return err;
 }

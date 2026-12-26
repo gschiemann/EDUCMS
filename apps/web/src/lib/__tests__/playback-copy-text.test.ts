@@ -72,6 +72,14 @@ describe('a refused publish names its files', () => {
     );
   });
 
+  it('a publish to other locations is refused for one unapproved file: no word of a black screen', () => {
+    // PlaylistDistributionService.publishToFleet
+    const body = { code: 'PLAYLIST_FILES_NOT_APPROVED', message: 'x', files: [{ assetId: 'p1', name: 'patio.jpg' }] };
+    expect(withPlaybackCopyText(t, apiError(body), 'locations').message).toBe(
+      '“patio.jpg” is not approved yet, so this playlist was not sent to the locations. Approve it under Reviews, then publish again. Nothing changed on the screens.',
+    );
+  });
+
   it('withPlaybackCopyText rewrites the message every caller shows — and leaves any other error alone', () => {
     const err = withPlaybackCopyText(t, apiError({ ...TWO_BAD, message: 'SERVER SENTENCE' }));
     expect(err.message).toBe(TWO_BAD.message);

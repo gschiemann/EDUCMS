@@ -4103,7 +4103,7 @@ export function usePublishToFleet() {
         body: JSON.stringify({ screenIds }),
       }).catch((e: unknown) => {
         // A file that waits for review is named in the reader's language.
-        throw withPlaybackCopyText(tCopy, e);
+        throw withPlaybackCopyText(tCopy, e, 'locations');
       }),
   });
 }
