@@ -47,6 +47,8 @@ import {
   buildDistrictRollup, filterScorecards,
   type SchoolScorecard,
 } from './districtRollup';
+import { alertBlockOf, type AlertBlock } from './fleetCommand';
+import { useFleetText } from './fleetText';
 
 /** Which needs-action dimension the list below is currently filtered to.
  *  `noLockdown` and `alertGaps` are kept SEPARATE (not one 'emergency' key)
@@ -86,6 +88,7 @@ export function DistrictCommandCenter({
   districtName?: string | null;
 }) {
   const { switchToTenant, switchingId } = useTenantSwitch();
+  const { t } = useFleetText();
   const [focus, setFocus] = useState<Focus>(null);
   const [q, setQ] = useState('');
   const [showHealthy, setShowHealthy] = useState(false);
@@ -141,9 +144,12 @@ export function DistrictCommandCenter({
       headline: `${hit.length} ${n(hit.length)} can’t ${anchorVerb}`,
       // 2026-10-26 — standard wording: every alert type now has a standard
       // message when a school has no content of its own, so content can no
-      // longer make a school NOT_CONFIGURED. Only a broken delivery chain
-      // (database / message signer — a platform fault) still does.
-      detail: hit.length === 1
+      // longer make a school NOT_CONFIGURED. A broken delivery chain
+      // (database / message signer — a platform fault) does, and so does
+      // having no screen online.
+      detail: alertBlockOf('NOT_CONFIGURED', readiness?.delivery?.status) === 'offline'
+        ? t('row.noScreenOnlineDetail')
+        : hit.length === 1
         ? `Alerts can’t reach ${hit[0].name}’s screens right now. This is a VenueOS problem, not your setup — contact support.`
         : 'Alerts can’t reach these screens right now. This is a VenueOS problem, not your setup — contact support.',
       schools: hit, path: 'settings/emergency',
@@ -354,11 +360,13 @@ export function DistrictCommandCenter({
           <div className={schoolCount > 12 ? 'max-h-[560px] overflow-y-auto' : ''}>
             <ul className="divide-y divide-slate-50">
               {attention.map((s) => (
-                <SchoolRow key={s.tenantId} school={s} switchingId={switchingId} onEnter={enter} />
+                <SchoolRow key={s.tenantId} school={s} switchingId={switchingId} onEnter={enter}
+                  alertBlock={alertBlockOf(s.readiness, readiness?.delivery?.status)} />
               ))}
               {!collapseHealthy &&
                 healthy.map((s) => (
-                  <SchoolRow key={s.tenantId} school={s} switchingId={switchingId} onEnter={enter} />
+                  <SchoolRow key={s.tenantId} school={s} switchingId={switchingId} onEnter={enter}
+                  alertBlock={alertBlockOf(s.readiness, readiness?.delivery?.status)} />
                 ))}
             </ul>
             {collapseHealthy && (
@@ -388,12 +396,14 @@ export function DistrictCommandCenter({
  * school's worst problem is fixed, not on a generic dashboard.
  */
 function SchoolRow({
-  school: s, switchingId, onEnter,
+  school: s, switchingId, onEnter, alertBlock,
 }: {
+  alertBlock: AlertBlock | null;
   school: SchoolScorecard;
   switchingId: string | null;
   onEnter: (s: SchoolScorecard, path: string) => void;
 }) {
+  const { t } = useFleetText();
   const dest = destinationFor(s);
   const switching = switchingId === s.tenantId;
   const dot =
@@ -441,7 +451,7 @@ function SchoolRow({
               {s.notPainting} not painting
             </Chip>
           )}
-          {s.readiness === 'NOT_CONFIGURED' && <Chip tone="rose" Icon={ShieldAlert}>Alerts can’t send</Chip>}
+          {s.readiness === 'NOT_CONFIGURED' && <Chip tone="rose" Icon={ShieldAlert}>{alertBlock === 'delivery' ? 'Alerts can’t send' : t('alertBlock.offline')}</Chip>}
           {s.readiness === 'NEEDS_ATTENTION' && (
             <Chip tone="amber" Icon={Siren}>
               Screens may miss alerts

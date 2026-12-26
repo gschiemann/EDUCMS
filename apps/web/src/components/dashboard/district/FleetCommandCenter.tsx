@@ -1867,7 +1867,8 @@ export function FleetCommandCenter({
                           >
                             {panel.readiness === 'READY' ? <span className="text-emerald-600">{t('ready')}</span>
                               : panel.readiness === 'NEEDS_ATTENTION' ? <span className="text-amber-600">{t('gaps')}</span>
-                                : panel.readiness === 'NOT_CONFIGURED' ? <span className="text-rose-600">{t('notSetUp')}</span>
+                                : panel.readiness === 'NOT_CONFIGURED' ? <span className="text-rose-600">{t(`alertBlock.${panel.alertBlock ?? 'offline'}`)}</span>
+                                : panel.readiness === 'DISABLED' ? <span className="text-slate-500">{t('pill.off')}</span>
                                   : <span className="text-slate-300">—</span>}
                           </PanelStat>
                         </dl>
@@ -2126,7 +2127,8 @@ export function FleetCommandCenter({
                             {!row.hasScreens ? <StatusCell tone="muted">—</StatusCell> : (<>
                               {row.readiness === 'READY' && <StatusCell tone="ok">{t('ready')}</StatusCell>}
                               {row.readiness === 'NEEDS_ATTENTION' && <StatusCell tone="warn">{t('gaps')}</StatusCell>}
-                              {row.readiness === 'NOT_CONFIGURED' && <StatusCell tone="bad">{t('notSetUp')}</StatusCell>}
+                              {row.readiness === 'NOT_CONFIGURED' && <StatusCell tone="bad">{t(`alertBlock.${row.alertBlock ?? 'offline'}`)}</StatusCell>}
+                              {row.readiness === 'DISABLED' && <StatusCell tone="muted">{t('pill.off')}</StatusCell>}
                               {row.readiness === 'UNKNOWN' && <StatusCell tone="muted">—</StatusCell>}
                             </>)}
                           </td>

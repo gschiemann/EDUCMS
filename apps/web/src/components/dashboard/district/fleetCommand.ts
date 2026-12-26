@@ -154,7 +154,26 @@ export interface ConvergenceSummary {
   settled: boolean;
 }
 
+/**
+ * Why a location's readiness is NOT_CONFIGURED. Never "no alert content":
+ * every alert type has a standard message (@cms/api-types emergency-wording),
+ * so an armed location with nothing of its own can still show an alert.
+ *   'delivery'  VenueOS itself cannot send alerts right now.
+ *   'offline'   none of the location's screens was online at the check.
+ */
+export type AlertBlock = 'delivery' | 'offline';
+
+export function alertBlockOf(
+  readiness: SchoolScorecard['readiness'],
+  deliveryStatus: string | null | undefined,
+): AlertBlock | null {
+  if (readiness !== 'NOT_CONFIGURED') return null;
+  return deliveryStatus === 'missing' ? 'delivery' : 'offline';
+}
+
 export interface LocationRow extends SchoolScorecard {
+  /** Set only when readiness is NOT_CONFIGURED — see `alertBlockOf`. */
+  alertBlock?: AlertBlock | null;
   /**
    * Screens `gradeMapScreen` grades 'behind': an update was sent and is not
    * confirmed past the grace window. A screen on the previous web player is
@@ -281,22 +300,6 @@ function gradeOf(s: FleetCommandScreen, nowMs?: number) {
 /** Screen display name, never blank — an unnamed row is unactionable. */
 function screenName(t: FleetT, s: FleetCommandScreen): string {
   return s.name?.trim() || t('unnamedScreen');
-}
-
-/** The readiness API names alert types in English; translate the ones we know. */
-const ALERT_TYPE_KEY: Record<string, string> = {
-  lockdown: 'lockdown',
-  evacuate: 'evacuate',
-  'fire / evacuate': 'evacuate',
-  hold: 'hold',
-  secure: 'secure',
-  weather: 'weather',
-  shelter: 'shelter',
-  medical: 'medical',
-};
-function alertTypeName(t: FleetT, raw: string): string {
-  const key = ALERT_TYPE_KEY[raw.trim().toLowerCase()];
-  return key ? t(`alertType.${key}`) : raw;
 }
 
 /**
@@ -581,6 +584,7 @@ export function buildFleetCommand(input: {
       pushStale: pushStaleByTenant.get(sc.tenantId) ?? 0,
       emergencyCached: cachedByTenant.get(sc.tenantId) ?? 0,
       hasScreens: sc.screensTotal > 0,
+      alertBlock: alertBlockOf(sc.readiness, input.rollupInput.readiness?.delivery?.status),
     }))
     .sort((a, b) =>
       // Screenless locations park at the bottom — they have nothing to
@@ -725,6 +729,15 @@ export function buildFleetCommand(input: {
   for (const sc of locations) {
     if (!sc.hasScreens) continue; // screenless → single 'setup' row below
     if (sc.readiness === 'NOT_CONFIGURED') {
+      if (sc.alertBlock === 'delivery') {
+        inbox.push({
+          kind: 'emergency', tenantId: sc.tenantId, tenantName: sc.name, slug: sc.slug,
+          headline: t('row.cantAlert', { name: sc.name }),
+          detail: t('row.cantAlertDetail'),
+          path: 'settings/emergency', count: 1,
+        });
+        continue;
+      }
       // An unstated industry (2026-09-24) is graded as a school by default —
       // say THAT, and point at the two ways out, instead of accusing a gym of
       // having no lockdown content. Greg: "emergency alert still showing even
@@ -740,10 +753,8 @@ export function buildFleetCommand(input: {
       }
       inbox.push({
         kind: 'emergency', tenantId: sc.tenantId, tenantName: sc.name, slug: sc.slug,
-        headline: t('row.cantAlert', { name: sc.name }),
-        detail: sc.missingTypes.length
-          ? t('row.cantAlertTypes', { types: sc.missingTypes.map((m) => alertTypeName(t, m)).join(', ') })
-          : t('row.cantAlertNone'),
+        headline: t('row.noScreenOnline', { name: sc.name }),
+        detail: t('row.noScreenOnlineDetail'),
         path: 'settings/emergency', count: 1,
       });
     }
@@ -968,6 +979,7 @@ export interface LocationPanelStats {
   push: 'live' | 'slow' | 'unknown';
   emergencyCached: number;
   readiness: LocationRow['readiness'];
+  alertBlock: AlertBlock | null;
   statusLabel: string;
   statusTone: 'ok' | 'warn' | 'bad';
 }
@@ -1021,8 +1033,9 @@ export function worstLine(
 /** The wordless half of `worstLine`: the ring and the click target need only this. */
 function worstFact(row: LocationRow): { key: string; tone: 'muted' | 'warn' | 'bad'; count: number } | null {
   if (!row.hasScreens) return { key: 'noScreens', tone: 'muted', count: 0 };
+  if (row.alertBlock === 'delivery') return { key: 'cantAlert', tone: 'bad', count: 0 };
   if (row.readiness === 'NOT_CONFIGURED' && row.emergencyVerticalStated === false) return { key: 'industryUnset', tone: 'bad', count: 0 };
-  if (row.readiness === 'NOT_CONFIGURED') return { key: 'cantAlert', tone: 'bad', count: 0 };
+  if (row.readiness === 'NOT_CONFIGURED') return { key: 'noScreenOnline', tone: 'bad', count: 0 };
   if (row.notPainting > 0) return { key: 'noPicture', tone: 'bad', count: row.notPainting };
   if (row.screensOffline > 0) return { key: 'offline', tone: 'warn', count: row.screensOffline };
   if (row.contentBehind > 0) return { key: 'behind', tone: 'warn', count: row.contentBehind };
@@ -1045,6 +1058,7 @@ export function locationTone(row: LocationRow): 'ok' | 'warn' | 'bad' {
 /** Where a click on this location lands — keyed off the SAME precedence. */
 export function worstPath(row: LocationRow): string {
   if (!row.hasScreens) return 'screens';
+  if (row.alertBlock === 'delivery') return 'settings/emergency';
   if (row.readiness === 'NOT_CONFIGURED' && row.emergencyVerticalStated === false) return 'settings/organization';
   if (row.readiness === 'NOT_CONFIGURED') return 'settings/emergency';
   return worstFact(row) ? 'screens' : 'dashboard';
@@ -1071,6 +1085,7 @@ export function buildLocationPanel(row: LocationRow, tone: 'ok' | 'warn' | 'bad'
     push: !row.hasScreens || row.screensOnline === 0 ? 'unknown' : row.pushStale > 0 ? 'slow' : 'live',
     emergencyCached: row.emergencyCached,
     readiness: row.readiness,
+    alertBlock: row.alertBlock ?? null,
     statusLabel: t(`status.${tone}`),
     statusTone: tone,
   };

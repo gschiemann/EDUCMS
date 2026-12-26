@@ -993,7 +993,7 @@
           "checking": "Comprobando…",
           "emergencyReady": "Listas",
           "emergencyAttention": "Requiere atención",
-          "emergencyNotSet": "Sin configurar",
+          "emergencyNotSet": "No están listas",
           "emergencyOff": "Desactivadas",
           "trial": "Prueba gratuita · {days, plural, one {queda # día} other {quedan # días}}",
           "trialEnded": "La prueba gratuita terminó",
@@ -2423,7 +2423,7 @@
       "days": "{count, plural, one {# día} other {# días}}",
       "actionOffline": "{count, plural, one {# pantalla está sin conexión} other {# pantallas están sin conexión}}: revise la alimentación y la red.",
       "actionDark": "{count, plural, one {# pantalla no ha confirmado imagen} other {# pantallas no han confirmado imagen}} en más de 5 minutos.",
-      "actionEmergency": "{count, plural, one {# ubicación aún no puede} other {# ubicaciones aún no pueden}} mostrar una alerta de emergencia.",
+      "actionEmergency": "{count, plural, one {# ubicación tiene} other {# ubicaciones tienen}} pantallas que podrían no recibir una alerta de emergencia.",
       "actionDrift": "{count, plural, one {# pantalla no ha confirmado la actualización que se le envió.} other {# pantallas no han confirmado la actualización que se les envió.}}",
       "allGood": "Todo se está reproduciendo. Nada requiere su atención ahora.",
       "noScreens": "Aún no hay pantallas aquí.",
@@ -7698,10 +7698,10 @@
       "unconfirmed": "{count} no confirmadas"
     },
     "fix": {
+      "openAlertSettings": "Abrir los ajustes de alertas",
       "aria": "Qué resolver aquí",
       "title": "Resuélvalo aquí",
-      "emergencyGap": "Esta ubicación aún no puede mostrar una alerta de emergencia.",
-      "addAlertContent": "Agregar contenido de alerta",
+      "emergencyGap": "Las pantallas de aquí podrían no recibir una alerta de emergencia.",
       "askAdmin": "Esto requiere un administrador; pídale que lo haga.",
       "offlineTitle": "{count, plural, one {# pantalla sin conexión} other {# pantallas sin conexión}}",
       "lastAnswered": "Respondió por última vez hace {ago}",
@@ -8633,9 +8633,9 @@
       "exercise": "Última práctica"
     },
     "detail": {
-      "content_allOwn": "Los {total} tipos de alerta usan tu propia imagen o video.",
-      "content_someStandard": "{own} de {total} tipos de alerta usan tu propia imagen o video; los demás muestran su mensaje estándar.",
-      "content_allStandard": "Los {total} tipos de alerta están listos con su mensaje estándar.",
+      "content_allOwn": "{total, plural, =6 {Los 6 tipos de alerta usan tu propia imagen o video.} other {Los # tipos de alerta que se comprueban para tu sector usan tu propia imagen o video. Los demás muestran un mensaje estándar si no añades el tuyo.}}",
+      "content_someStandard": "{total, plural, =6 {{own} de 6 tipos de alerta usan tu propia imagen o video; los demás muestran su mensaje estándar.} other {{own} de los # tipos de alerta que se comprueban para tu sector usan tu propia imagen o video. Los que no la tienen muestran su mensaje estándar.}}",
+      "content_allStandard": "Todos los tipos de alerta están listos. Los que no tienen tu propia imagen o video muestran un mensaje estándar.",
       "delivery_ok": "La entrega instantánea, la comprobación de respaldo y la firma de mensajes funcionan.",
       "delivery_fallback": "La entrega instantánea está en modo de respaldo: las alertas siguen llegando, en unos 20 segundos en lugar de al instante.",
       "delivery_down": "Las alertas no se pueden entregar ahora. Es un problema de VenueOS, no de tu configuración: contacta al soporte.",
@@ -10708,14 +10708,9 @@
       "d": "hace {n} d"
     },
     "yesterdayAt": "Ayer · {time}",
-    "alertType": {
-      "lockdown": "Confinamiento",
-      "evacuate": "Incendio / Evacuación",
-      "hold": "Permanecer en el aula",
-      "secure": "Perímetro seguro",
-      "weather": "Meteorología",
-      "shelter": "Refugio",
-      "medical": "Emergencia médica"
+    "alertBlock": {
+      "offline": "Sin conexión en la última comprobación",
+      "delivery": "VenueOS no puede enviar"
     },
     "assurance": {
       "contentCurrent": "App al día",
@@ -10728,7 +10723,7 @@
       "contentCurrent": "Pantallas con la última versión de la app y sin actualizaciones en espera.",
       "online": "Pantallas conectadas en este momento.",
       "pushLive": "Pantallas que reciben los cambios al instante. Las demás se actualizan en unos 10 segundos.",
-      "emergencyReady": "{places} con el contenido de alerta correcto asignado y pantallas en línea. No comprueba que cada dispositivo tenga guardada la versión más reciente de los archivos de alerta. «Desactivado» significa que las alertas de emergencia están desactivadas en todas las ubicaciones; actívalas en Ajustes → Emergencia.",
+      "emergencyReady": "{places} con las alertas activadas y todas las pantallas en línea. Una alerta muestra tu propia imagen o video, o un mensaje estándar si no has añadido nada. No comprueba que cada dispositivo tenga guardada la versión más reciente de los archivos de alerta. «Desactivado» significa que las alertas de emergencia están desactivadas en todas las ubicaciones; actívalas en Ajustes → Emergencia.",
       "showingContent": "Pantallas que han confirmado una imagen hace poco."
     },
     "pill": {
@@ -10751,7 +10746,7 @@
       "setup": "Falta configurar"
     },
     "short": {
-      "emergency": "Sin contenido de alerta asignado",
+      "emergency": "Ahora no puede mostrar una alerta",
       "not-painting": "Sin imagen confirmada",
       "offline": "Sin conexión",
       "content-behind": "Contenido atrasado",
@@ -10761,12 +10756,13 @@
       "setup": "Aún no hay pantallas configuradas"
     },
     "row": {
+      "noScreenOnlineDetail": "Los mensajes de alerta están listos, pero hace falta una pantalla en línea para mostrarlos. También puedes añadir tus propias imágenes o videos en Ajustes → Emergencia.",
+      "noScreenOnline": "{name}: ninguna pantalla estaba en línea en la última comprobación de alertas",
+      "cantAlertDetail": "Es un problema de VenueOS, no de tu configuración. Contacta al soporte.",
       "moreAt": "+{count} más en {name}",
       "industryUnset": "{name}: sin sector definido; las alertas de emergencia están activadas de forma predeterminada",
       "industryUnsetDetail": "Define el sector en Ajustes → Organización, o desactiva las alertas en Ajustes → Emergencia.",
-      "cantAlert": "{name} no puede mostrar una alerta de emergencia",
-      "cantAlertTypes": "Sin contenido asignado para: {types}.",
-      "cantAlertNone": "Sin contenido de alerta asignado.",
+      "cantAlert": "Las alertas de emergencia no pueden llegar a {name} en este momento",
       "notPainting": {
         "headline": "{name} · Sin imagen confirmada",
         "detail": "Responde, pero lleva más de 5 minutos sin confirmar una imagen.",
@@ -10804,9 +10800,10 @@
       }
     },
     "worst": {
+      "noScreenOnline": "Ninguna pantalla en línea en la última comprobación de alertas",
       "noScreens": "Aún no hay pantallas configuradas",
       "industryUnset": "Sector sin definir; las alertas se evalúan como las de una escuela",
-      "cantAlert": "No puede mostrar una alerta de emergencia",
+      "cantAlert": "Las alertas no pueden llegar en este momento",
       "noPicture": "{count} sin imagen confirmada",
       "offline": "{count} sin conexión",
       "behind": "{count} con contenido atrasado"
@@ -10913,7 +10910,6 @@
     "cachedOf": "{n} de {total} pantallas",
     "ready": "Listo",
     "gaps": "Incompleto",
-    "notSetUp": "Sin configurar",
     "viewAllCount": "Ver todas ({count})",
     "tileOpen": "{name}: abrir esta pantalla",
     "unmapped": {

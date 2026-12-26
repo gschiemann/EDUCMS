@@ -270,7 +270,7 @@ describe('§M04 — location exceptions', () => {
     const cards = rtl.getAllByTestId('location-card');
     expect(cards[0]).toHaveAttribute('data-tone', 'bad');
     expect(cards[0].textContent).toContain('Peak West');
-    expect(cards[0].textContent).toContain('Can’t display an emergency alert');
+    expect(cards[0].textContent).toContain('No screen online at the last alert check');
     // §M04: the action routes to where the fix lives, not a generic page.
     expect(cards[0].getAttribute('href')).toBe('/west/settings/emergency');
   });

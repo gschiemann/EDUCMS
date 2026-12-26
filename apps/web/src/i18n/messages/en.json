@@ -993,7 +993,7 @@
           "checking": "Checking…",
           "emergencyReady": "Ready",
           "emergencyAttention": "Needs attention",
-          "emergencyNotSet": "Not set up",
+          "emergencyNotSet": "Not ready",
           "emergencyOff": "Off",
           "trial": "Free trial · {days, plural, one {# day} other {# days}} left",
           "trialEnded": "Free trial ended",
@@ -2423,7 +2423,7 @@
       "days": "{count, plural, one {# day} other {# days}}",
       "actionOffline": "{count, plural, one {# screen is offline} other {# screens are offline}} — check power and network.",
       "actionDark": "{count, plural, one {# screen hasn’t confirmed a picture} other {# screens haven’t confirmed a picture}} in over 5 minutes.",
-      "actionEmergency": "{count, plural, one {# location can’t} other {# locations can’t}} show an emergency alert yet.",
+      "actionEmergency": "{count, plural, one {# location has} other {# locations have}} screens that may miss an emergency alert.",
       "actionDrift": "{count, plural, one {# screen hasn’t confirmed the update it was sent.} other {# screens haven’t confirmed the update they were sent.}}",
       "allGood": "Everything is playing. Nothing needs you right now.",
       "noScreens": "No screens here yet.",
@@ -7698,10 +7698,10 @@
       "unconfirmed": "{count} unconfirmed"
     },
     "fix": {
+      "openAlertSettings": "Open alert settings",
       "aria": "What to fix here",
       "title": "Fix it here",
-      "emergencyGap": "This location can’t show an emergency alert yet.",
-      "addAlertContent": "Add alert content",
+      "emergencyGap": "Screens here may miss an emergency alert.",
       "askAdmin": "This needs an admin — ask one to do it.",
       "offlineTitle": "{count, plural, one {# screen offline} other {# screens offline}}",
       "lastAnswered": "Last answered {ago} ago",
@@ -8633,9 +8633,9 @@
       "exercise": "Last practiced"
     },
     "detail": {
-      "content_allOwn": "All {total} alert types use your own picture or video.",
-      "content_someStandard": "{own} of {total} alert types use your own picture or video; the others show their standard message.",
-      "content_allStandard": "All {total} alert types are ready with their standard message.",
+      "content_allOwn": "{total, plural, =6 {All 6 alert types use your own picture or video.} other {The # alert types checked for your industry use your own picture or video. The others show a standard message unless you add your own.}}",
+      "content_someStandard": "{total, plural, =6 {{own} of 6 alert types use your own picture or video; the others show their standard message.} other {{own} of the # alert types checked for your industry use your own picture or video. Any type without one shows its standard message.}}",
+      "content_allStandard": "Every alert type is ready. Types without your own picture or video show a standard message.",
       "delivery_ok": "Instant delivery, the backup check and message signing are all working.",
       "delivery_fallback": "Instant delivery is in backup mode — alerts still arrive, within about 20 seconds instead of instantly.",
       "delivery_down": "Alerts can’t be delivered right now. This is a VenueOS problem, not your setup — contact support.",
@@ -10708,14 +10708,9 @@
       "d": "{n}d ago"
     },
     "yesterdayAt": "Yesterday · {time}",
-    "alertType": {
-      "lockdown": "Lockdown",
-      "evacuate": "Fire / Evacuate",
-      "hold": "Hold",
-      "secure": "Secure",
-      "weather": "Weather",
-      "shelter": "Shelter",
-      "medical": "Medical"
+    "alertBlock": {
+      "offline": "Offline at last check",
+      "delivery": "VenueOS can’t send"
     },
     "assurance": {
       "contentCurrent": "App current",
@@ -10728,7 +10723,7 @@
       "contentCurrent": "Screens on the latest app with no update waiting.",
       "online": "Screens that are connected right now.",
       "pushLive": "Screens that get changes instantly. Others update within about 10 seconds.",
-      "emergencyReady": "{places} with the right alert content wired and screens online. Does not check that alert media is freshly cached on each device. Off means emergency alerts are turned off at every location — turn them on under Settings → Emergency.",
+      "emergencyReady": "{places} with alerts on and every screen online. An alert shows your own picture or video, or a standard message if you have not added one. Does not check that alert media is freshly cached on each device. Off means emergency alerts are turned off at every location — turn them on under Settings → Emergency.",
       "showingContent": "Screens that reported a picture recently."
     },
     "pill": {
@@ -10751,7 +10746,7 @@
       "setup": "Needs setup"
     },
     "short": {
-      "emergency": "No alert content wired",
+      "emergency": "Can’t show an alert right now",
       "not-painting": "No picture confirmed",
       "offline": "Offline",
       "content-behind": "Behind on content",
@@ -10761,12 +10756,13 @@
       "setup": "No screens set up yet"
     },
     "row": {
+      "noScreenOnlineDetail": "Alert messages are ready, but a screen has to be online to show one. You can also add your own pictures or videos under Settings → Emergency.",
+      "noScreenOnline": "{name}: no screen was online at the last alert check",
+      "cantAlertDetail": "This is a VenueOS problem, not your setup. Contact support.",
       "moreAt": "+{count} more at {name}",
       "industryUnset": "{name}: industry not set — emergency alerts are on by default",
       "industryUnsetDetail": "Set the industry under Settings → Organization, or turn alerts off under Settings → Emergency.",
-      "cantAlert": "{name} can’t display an emergency alert",
-      "cantAlertTypes": "No content wired for: {types}.",
-      "cantAlertNone": "No alert content wired.",
+      "cantAlert": "Emergency alerts can’t reach {name} right now",
       "notPainting": {
         "headline": "{name} · No picture confirmed",
         "detail": "Answering, but no confirmed picture for 5+ minutes.",
@@ -10804,9 +10800,10 @@
       }
     },
     "worst": {
+      "noScreenOnline": "No screen online at the last alert check",
       "noScreens": "No screens set up yet",
       "industryUnset": "Industry not set — alerts graded as a school",
-      "cantAlert": "Can’t display an emergency alert",
+      "cantAlert": "Alerts can’t reach it right now",
       "noPicture": "{count} no picture confirmed",
       "offline": "{count} offline",
       "behind": "{count} behind on content"
@@ -10913,7 +10910,6 @@
     "cachedOf": "{n} of {total} screens",
     "ready": "Ready",
     "gaps": "Gaps",
-    "notSetUp": "Not set up",
     "viewAllCount": "View all ({count})",
     "tileOpen": "{name} — open this screen",
     "unmapped": {
