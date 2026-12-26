@@ -113,13 +113,19 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 import { cryptoPlatformConfig } from './crypto.config';
 import { requireSecret } from '../security/required-secret';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
-import { MFA_CHALLENGE_PURPOSE } from './mfa-challenge-token';
+import {
+  endedByFactorReset,
+  MFA_CHALLENGE_PURPOSE,
+  mfaChallengeId,
+  mfaChallengeIssuedAt,
+} from './mfa-challenge-token';
 import { MfaRateLimiter } from './mfa-rate-limiter';
 import { evaluateMfaPolicy } from './mfa-policy';
 import { tenantMfaEnforced } from './tenant-mfa-enforcement';
 import { assertEnrollmentRequired } from './mfa-required-enrollment-gate';
 import { isLoginEligible, loginEligibility } from './login-eligibility';
 import { isSsoProvisionedNoPassword } from './sso-provisioned-account';
+import { Prisma } from '@cms/database';
 import { hasBackupCodes, issueBackupCodes } from './mfa-backup-codes';
 import {
   resolveRelyingParty,
@@ -257,6 +263,14 @@ function verificationFailed(): UnauthorizedException {
  *  never 401: the dashboard ends the session on a 401. */
 function registrationFailed(): ForbiddenException {
   return new ForbiddenException(VERIFICATION_FAILED);
+}
+
+/** The partial `mfaToken` is expired, not ours, or its sign-in is finished. */
+function challengeOver(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: 'MFA_TOKEN_INVALID',
+    message: 'MFA token is invalid or expired. Sign in again.',
+  });
 }
 
 interface PasskeyRow {
@@ -553,12 +567,19 @@ export class PasskeyController {
     let backupCodes: string[] | undefined;
     if (!hasBackupCodes(user.mfaBackupCodes)) {
       const issued = await issueBackupCodes();
+      // Only while there still are none: codes another request has just handed
+      // out keep working, and only codes that were stored are shown.
       // ten-ok: identity SELF-update — user was loaded by the authenticated JWT principal's own id
-      await this.prisma.client.user.update({
-        where: { id: user.id },
+      const { count } = await this.prisma.client.user.updateMany({
+        where: {
+          id: user.id,
+          mfaBackupCodes: {
+            equals: (user.mfaBackupCodes ?? Prisma.AnyNull) as any,
+          },
+        },
         data: { mfaBackupCodes: issued.stored as any },
       });
-      backupCodes = issued.plain;
+      if (count === 1) backupCodes = issued.plain;
     }
 
     await this.audit(req, user.tenantId, user.id, 'PASSKEY_REGISTERED', {
@@ -774,7 +795,8 @@ export class PasskeyController {
     @Body(new ZodValidationPipe(MfaVerifySchema)) body: MfaVerifyBody,
     @Req() req: Request,
   ) {
-    const { userId, rememberMe } = await this.userIdFromMfaToken(body.mfaToken);
+    const { userId, rememberMe, challengeId, issuedAt } =
+      await this.userIdFromMfaToken(body.mfaToken);
 
     // The SAME per-user budget TOTP attempts spend, checked before any
     // expensive crypto. A second factor with its own separate allowance would
@@ -808,6 +830,8 @@ export class PasskeyController {
       this.rateLimiter.record(userId, false);
       throw verificationFailed();
     }
+    if (await endedByFactorReset(this.prisma.client, user, issuedAt))
+      throw challengeOver();
 
     const pending = await this.takeChallenge(challengeKey('mfa', userId));
     if (!pending) {
@@ -842,6 +866,8 @@ export class PasskeyController {
     }
 
     await this.recordUse(passkey.id, verified.newCounter);
+    if (!(await this.rateLimiter.finishChallenge(challengeId)))
+      throw challengeOver();
     await this.audit(req, user.tenantId, user.id, 'PASSKEY_MFA_SUCCESS', {
       passkeyId: passkey.id,
       label: passkey.deviceLabel,
@@ -953,10 +979,8 @@ export class PasskeyController {
     body: RequiredPasskeyVerifyBody,
     @Req() req: Request,
   ) {
-    const { user, rememberMe } = await this.requiredEnrollmentUser(
-      body.mfaToken,
-      req,
-    );
+    const { user, rememberMe, challengeId, issuedAt } =
+      await this.requiredEnrollmentUser(body.mfaToken, req);
 
     // The SAME per-user budget a TOTP attempt spends, checked before any
     // expensive crypto. A second-factor lane with its own separate allowance
@@ -1021,7 +1045,22 @@ export class PasskeyController {
       // satisfy the policy (so login stops offering enrollment) while a lost
       // phone would have nothing to fall back on. Both writes land or neither
       // does.
+      //
+      // And only for the account the gate saw: the user row is written first,
+      // so two requests for one account go one after the other, and the second
+      // finds the factor (or the reset) the first one left and changes nothing.
       created = await this.prisma.client.$transaction(async (tx) => {
+        // ten-ok: identity SELF-update — the same verified principal
+        const held = await tx.user.updateMany({
+          where: { id: user.id, mfaTotpVerifiedAt: null },
+          data: { mfaBackupCodes: issued.stored as any },
+        });
+        if (
+          held.count !== 1 ||
+          (await tx.passkey.count({ where: { userId: user.id } })) > 0 ||
+          (await endedByFactorReset(tx, user, issuedAt))
+        )
+          throw challengeOver();
         // ten-ok: userId is the principal of the VERIFIED partial mfaToken
         const row = await tx.passkey.create({
           data: {
@@ -1033,11 +1072,10 @@ export class PasskeyController {
             deviceLabel: body.label ?? null,
           },
         });
-        // ten-ok: identity SELF-update — the same verified principal
-        await tx.user.update({
-          where: { id: user.id },
-          data: { mfaBackupCodes: issued.stored as any },
-        });
+        // After the credential, not before: a refused one ("already
+        // registered") must leave this set-up open for another try.
+        if (!(await this.rateLimiter.finishChallenge(challengeId)))
+          throw challengeOver();
         return row;
       });
     } catch (err: any) {
@@ -1328,8 +1366,19 @@ export class PasskeyController {
    */
   private async userIdFromMfaToken(
     mfaToken: string,
-  ): Promise<{ userId: string; rememberMe: boolean | undefined }> {
-    let payload: { sub?: string; purpose?: string; rememberMe?: boolean };
+  ): Promise<{
+    userId: string;
+    rememberMe: boolean | undefined;
+    challengeId: string;
+    issuedAt: number;
+  }> {
+    let payload: {
+      sub?: string;
+      purpose?: string;
+      rememberMe?: boolean;
+      jti?: string;
+      iat?: number;
+    };
     try {
       payload = await this.jwt.verifyAsync(mfaToken, {
         secret: requireSecret('JWT_SECRET', {
@@ -1338,10 +1387,7 @@ export class PasskeyController {
         algorithms: USER_JWT_ALGORITHMS,
       });
     } catch {
-      throw new UnauthorizedException({
-        code: 'MFA_TOKEN_INVALID',
-        message: 'MFA token is invalid or expired. Sign in again.',
-      });
+      throw challengeOver();
     }
     // The `purpose` claim is the critical guard — a normal session JWT lacks
     // it, so a stolen access token cannot be traded for a second-factor pass.
@@ -1351,7 +1397,15 @@ export class PasskeyController {
         message: 'MFA token is invalid.',
       });
     }
-    return { userId: payload.sub, rememberMe: payload.rememberMe };
+    const challengeId = mfaChallengeId(payload, mfaToken);
+    if (await this.rateLimiter.challengeFinished(challengeId))
+      throw challengeOver();
+    return {
+      userId: payload.sub,
+      rememberMe: payload.rememberMe,
+      challengeId,
+      issuedAt: mfaChallengeIssuedAt(payload),
+    };
   }
 
   /**
@@ -1380,7 +1434,8 @@ export class PasskeyController {
    * is an oracle for which accounts exist and in what state.
    */
   private async requiredEnrollmentUser(mfaToken: string, req: Request) {
-    const { userId, rememberMe } = await this.userIdFromMfaToken(mfaToken);
+    const { userId, rememberMe, challengeId, issuedAt } =
+      await this.userIdFromMfaToken(mfaToken);
 
     // ten-ok: identity SELF-lookup — userId is the sub of the VERIFIED partial mfaToken minted at password-check
     const user = await this.prisma.client.user.findUnique({
@@ -1433,8 +1488,10 @@ export class PasskeyController {
       });
       throw verificationFailed();
     }
+    if (await endedByFactorReset(this.prisma.client, user, issuedAt))
+      throw challengeOver();
 
-    return { user, rememberMe };
+    return { user, rememberMe, challengeId, issuedAt };
   }
 
   private requireUserId(req: Request): string {

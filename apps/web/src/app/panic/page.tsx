@@ -1,6 +1,6 @@
 "use client";
 
-import { ShieldAlert, Loader2, AlertTriangle, CheckCircle2, Flame, LogIn, Hand, Lock, HeartPulse, CloudLightning, ShieldOff, Volume2, VolumeX } from 'lucide-react';
+import { ShieldAlert, Loader2, AlertCircle, AlertTriangle, CheckCircle2, Flame, LogIn, Hand, Lock, HeartPulse, CloudLightning, ShieldOff, Volume2, VolumeX } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -17,7 +17,11 @@ import { warnIfMisconfigured, isLikelyMisconfigured } from '@/lib/api-url';
 // session check is still the bounded /users/me read (6 s, LIFE-SAFETY
 // 2026-06-16) — it moved into the hook. See @/lib/panic-auth for the rules.
 import { usePanicAuth } from './usePanicAuth';
-import { failedStatusOf, type PanicCredential } from '@/lib/panic-auth';
+import { failedStatusOf, markSignInFormAsked, needsAccountSetup, type PanicCredential } from '@/lib/panic-auth';
+// 2026-12-25 — a 403 has several reasons; this page says the one it was.
+import { PANIC_PHONE_UNAVAILABLE, emergencyRefusalOf, type EmergencyRefusal } from '@/lib/emergency-refusal';
+// 2026-12-25 — first-login setup, the dashboard's own screen (see showSetup).
+import { CredentialSetupGate } from '@/components/auth/CredentialSetupGate';
 // 2026-11-14 — panic phones: this phone's own credential (HttpOnly cookie,
 // read only by /api/panic/*). It sends and reads; it never ends an alert.
 import { hasPanicMarker, panicActive, panicEnd, panicEnroll, panicTargets, panicTrigger } from '@/lib/panic-device-client';
@@ -44,12 +48,16 @@ import { allClearEmergency } from '@/lib/emergency-send';
 import { fetchActiveAlerts, fetchEmergencyTargets } from '@/lib/emergency-api';
 import {
   DEFAULT_EMERGENCY_MODE,
+  takePracticeOpen,
   activeAlertLabel,
+  allAlertsAreDrills,
   allClearScopeOf,
   allScreensTarget,
+  endableAlerts,
   isAllScreens,
   isSameAlert,
   listsSeveralTenantAlerts,
+  raisedAboveLine,
   targetChipLabel,
   targetSummary,
   typeIdOf,
@@ -82,6 +90,18 @@ const HOLD_DURATION_MS = 3000;
 // can still act on it. Never a silent drop: the outcome is always shown.
 const PRESS_AUTH_WAIT_MS = 6000;
 
+/**
+ * An alert sent from this page. `replacedBy` (2026-12-26): another alert took
+ * its place at the same target; the page then describes, and waits on, that one.
+ */
+type SentAlert = { overrideId?: string; target: EmergencyTarget; isDrill?: boolean; replacedBy?: ActiveAlert };
+
+/** How long the panel says what was ended (see `endedLabel`). */
+const ENDED_NOTE_MS = 8000;
+
+/** For this long after it appears, the set-up step takes no touches (see showSetup). */
+const SETUP_SETTLE_MS = 500;
+
 /** Where every sign-in from this page goes — back here, with the reason shown. */
 const PANIC_SIGN_IN_URL = '/login?redirect=/panic&reason=panic';
 /** A FRESH sign-in (the login page does not skip it for a signed-in browser) — what keeping a phone ready needs. */
@@ -96,7 +116,10 @@ async function readActive(c: PanicCredential): Promise<ActiveAlert[]> {
   if (c.kind === 'session') return fetchActiveAlerts(c.token, 4000);
   const r = await panicActive();
   if (!r.ok) throw new Error(`/api/panic/active failed: ${r.outcome === 'refused' ? 401 : r.status || 503}`);
-  return Array.isArray(r.body?.alerts) ? (r.body.alerts as ActiveAlert[]) : [];
+  // As in fetchActiveAlerts: a list the server could not finish is a failed read.
+  if (r.body?.aboveUnknown === true) throw new Error('/api/panic/active: what is on above is unknown');
+  if (!Array.isArray(r.body?.alerts)) throw new Error('/api/panic/active: the answer has no list');
+  return r.body.alerts as ActiveAlert[];
 }
 async function readTargets(c: PanicCredential): Promise<EmergencyTargets> {
   if (c.kind === 'session') return fetchEmergencyTargets(c.token);
@@ -136,35 +159,39 @@ const PAGE_STYLE: React.CSSProperties = {
   background:
     'radial-gradient(135% 90% at 50% -10%, #16203b 0%, #0b1124 46%, #070a13 100%)',
 };
+// drill-palette (globals.css): indigo on this page only ever means drill, so it
+// never follows an organisation's colour. The sheets are drawn inside this root.
 const PAGE_CLS =
-  'fixed top-0 right-0 bottom-0 left-0 text-white flex flex-col overscroll-none select-none';
+  'drill-palette fixed top-0 right-0 bottom-0 left-0 text-white flex flex-col overscroll-none select-none';
 
 // ── The idle panel's four shapes (2026-11-23; see @/hooks/use-panic-layout) ──
 // Every class string is a module-level literal so Tailwind sees it whole. The
 // TALL strings are the panel's classes from before this change, character for
-// character; 800 px and taller renders exactly what it did.
+// character; 800 px and taller renders exactly what it did. (2026-12-25: 8 px
+// less around the title, which pays for the line that says where
+// an alert goes; the buttons keep their size.)
 //
 // DENSE (compact and both landscapes): spacing only, nothing hidden. About
 // 296.5 px of stack with the alert line at 390 wide (331.9 before), 242.5
 // without (275.9).
-const HEADER_CLS = 'flex justify-between items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3';
+const HEADER_CLS = 'flex justify-between items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-2';
 const HEADER_DENSE_CLS = 'flex justify-between items-center gap-3 px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1';
 const AUTH_LINE_CLS = 'mx-5 mb-1 flex items-center justify-center gap-2 rounded-xl bg-white/[0.04] ring-1 ring-white/10 px-3 py-2 text-[11px] font-semibold text-white/75';
 const AUTH_LINE_DENSE_CLS = 'mx-5 mb-1 flex items-center justify-center gap-2 rounded-xl bg-white/[0.04] ring-1 ring-white/10 px-3 py-1 text-[11px] font-semibold text-white/75';
-const TITLE_CLS = 'px-5 pb-2 text-center';
-const TITLE_DENSE_CLS = 'px-5 pb-1 text-center';
+const TITLE_CLS = 'px-5 pb-1 text-center';
+const TITLE_DENSE_CLS = 'px-5 pb-0.5 text-center';
 const H1_CLS = 'text-[1.35rem] font-black tracking-tight text-white';
 const H1_DENSE_CLS = 'text-[1.35rem] font-black tracking-tight text-white leading-tight';
 const HOLD_HINT_CLS = 'text-[11px] mt-1';
 const HOLD_HINT_DENSE_CLS = 'text-[11px] mt-0.5';
 const CONTROLS_CLS = 'px-5 pb-1 space-y-2';
-const CONTROLS_DENSE_CLS = 'px-5 pb-1 space-y-1.5';
+const CONTROLS_DENSE_CLS = 'px-5 pb-1 space-y-1';
 // THE GRID: the same element in the same slot in every shape; only its class
 // and style change. Each button is `h-full` (its row) capped by
 // `--panic-btn-max` (its column, from the viewport width, and 156 px), so it
 // is min(row, column, 156) and round. Longhand sides only, never `inset`.
 const GRID_CLS = 'flex-1 min-h-0 grid grid-cols-2 grid-rows-3 gap-x-5 gap-y-4 px-5 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] place-items-center';
-const GRID_COMPACT_CLS = 'flex-1 min-h-0 grid grid-cols-3 grid-rows-2 gap-x-4 gap-y-3 px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] place-items-center';
+const GRID_COMPACT_CLS = 'flex-1 min-h-0 grid grid-cols-3 grid-rows-2 gap-x-4 gap-y-3 px-3 pt-1 pb-[max(0.625rem,env(safe-area-inset-bottom))] place-items-center';
 const GRID_COMPACT_STYLE = { '--panic-btn-max': 'min(156px, calc((100vw - 3.5rem) / 3))' } as React.CSSProperties;
 // Landscape: the grid is `fixed` to the right of the status column, out of
 // the root's flow, so the column can scroll (to the card) while the buttons
@@ -211,6 +238,17 @@ export default function MobilePanicPage() {
   const credential: PanicCredential | null = authState.status === 'ready' ? authState.credential : null;
   const verifiedUser: any = credential?.user ?? null;
   const verifiedToken: string | null = credential?.token ?? null;
+  // 2026-12-25 — ACCOUNT SETUP NOT FINISHED. The API refuses every alert, and
+  // both reads below, from such an account until it is. The page used to show
+  // the buttons anyway and then blame the person's authority.
+  const setupNeeded = needsAccountSetup(authState);
+  // "Sign in", "Switch account" and "Re-Login" lead to the form, whatever
+  // session this tab holds. Open again, this page has had its answer.
+  useEffect(() => { markSignInFormAsked(false); }, []);
+  const goToSignInForm = () => {
+    markSignInFormAsked(true);
+    router.push(PANIC_SIGN_IN_URL);
+  };
   // LIFE-SAFETY (2026-05-23 launch audit P0 #1): on a forgotten-env
   // deploy the page would silently fall back to localhost; surface
   // it instead so the operator knows their alert path is broken.
@@ -264,16 +302,42 @@ export default function MobilePanicPage() {
   // the operator flips it again. Drill = indigo chrome + "DRILL" on every
   // button; the 3-second hold is the same.
   const [mode, setMode] = useState<EmergencyMode>(DEFAULT_EMERGENCY_MODE);
+  // The one exception (2026-12-25): "Practice with a drill" in Settings asks
+  // for DRILL for the visit that link makes (`takePracticeOpen`: once, within a
+  // minute, never from the address alone). Everything else still opens in LIVE,
+  // and a person whose link could not be honoured is told so.
+  const [practiceRefused, setPracticeRefused] = useState(false);
+  useEffect(() => {
+    const asked = takePracticeOpen();
+    if (asked === 'open') setMode('drill');
+    if (asked === 'refused') setPracticeRefused(true);
+  }, []);
   const isDrill = mode === 'drill';
   // Live alerts (each with its target) — from the 5 s poll below, which used
   // to read only the tenant-wide status and so could not see, or wait on, a
   // group / one-screen alert.
   const [activeAlerts, setActiveAlerts] = useState<ActiveAlert[] | null>(null);
   const [alertsSheetOpen, setAlertsSheetOpen] = useState(false);
+  // 2026-12-25 — the last alert was ended from the sheet, which has closed:
+  // for a few seconds the hint's place says what ended.
+  const [endedLabel, setEndedLabel] = useState<string | null>(null);
+  useEffect(() => {
+    if (!endedLabel) return;
+    const done = setTimeout(() => setEndedLabel(null), ENDED_NOTE_MS);
+    return () => clearTimeout(done);
+  }, [endedLabel]);
   // The alert this page just sent: what the "Broadcasted" screen describes and
   // waits on. A ref copy for the poll, which must not restart when it changes.
-  const [sentAlert, setSentAlert] = useState<{ overrideId?: string; target: EmergencyTarget; isDrill?: boolean } | null>(null);
-  const firedRef = useRef<{ overrideId?: string; target: EmergencyTarget; isDrill?: boolean } | null>(null);
+  const [sentAlert, setSentAlert] = useState<SentAlert | null>(null);
+  const firedRef = useRef<SentAlert | null>(null);
+  // The alert sent from here ended while others are on: what is still on, for
+  // a few seconds in the hint's place, as `endedLabel` is.
+  const [othersOn, setOthersOn] = useState<string | null>(null);
+  useEffect(() => {
+    if (!othersOn) return;
+    const done = setTimeout(() => setOthersOn(null), ENDED_NOTE_MS);
+    return () => clearTimeout(done);
+  }, [othersOn]);
   // The overrideId of an "All screens" alert sent from this page, so its
   // all-clear pairs with the trigger in the audit log. Since EMG-01 the
   // active list carries the tenant-wide alert's own id, which wins; this is
@@ -283,6 +347,21 @@ export default function MobilePanicPage() {
 
   const allScreens = allScreensTarget(verifiedUser?.tenantId ?? '', targets?.allScreensCount ?? null);
   const target: EmergencyTarget = chosenTarget ?? allScreens;
+  // 2026-12-25 — the reach in words, with the organisation's name: shown under
+  // "Send to" before a button is pressed, while one is held, and in the
+  // confirmation that stands in for the hold. The
+  // words the dashboard's alert dialog uses. Only from this person's own
+  // targets answer; without one it says nothing, and the alert still sends.
+  const reachWords = (to: EmergencyTarget): React.ReactNode => {
+    const own = targets && verifiedUser && targets.tenantId === verifiedUser.tenantId ? targets : null;
+    if (!own?.tenantName) return null;
+    const b = (chunks: React.ReactNode) => <strong className="font-bold text-white">{chunks}</strong>;
+    if (isAllScreens(to)) return t.rich('emergency.target.reachAll', { org: own.tenantName, count: own.allScreensCount, b });
+    const row = (to.scopeType === 'group' ? own.groups : own.screens).find((r) => r.id === to.scopeId);
+    return row?.tenantName && row.tenantId !== own.tenantId
+      ? t.rich('emergency.target.reachOneAt', { org: own.tenantName, target: targetChipLabel(t, to), place: row.tenantName, b })
+      : t.rich('emergency.target.reachOne', { org: own.tenantName, target: targetChipLabel(t, to), b });
+  };
   // EMG-01 review round 2 — a tenant-wide entry is keyed by its tenant AND its
   // id, so two entries never share a key even if a server lists one alert on
   // two tenants (the sheet's list key and its selection).
@@ -292,7 +371,8 @@ export default function MobilePanicPage() {
   // id it replaced. If the list cannot be re-read, the sheet would otherwise
   // keep offering the replaced alert and every hold would get another 409. A
   // fresh hold on that entry ends the alert the message named instead.
-  const supersededRef = useRef<{ tenantId: string; replacedId: string; alertId: string; isDrill: boolean } | null>(null);
+  // At any target since 2026-12-26: `scope` is the entry's own.
+  const supersededRef = useRef<{ scope: string; replacedId: string; alertId: string; isDrill: boolean } | null>(null);
   const alertTypeName = (apiType: string | null) => {
     const id = typeIdOf(apiType);
     return id ? typeName(id) : (apiType || t('emergency.active'));
@@ -300,7 +380,16 @@ export default function MobilePanicPage() {
   // EMG-01 review round 3 — with two tenant-wide alerts listed (the
   // district's and a school's own), each is named by its location.
   const nameLocation = listsSeveralTenantAlerts(activeAlerts ?? []);
-  const alertLabel = (a: ActiveAlert) => activeAlertLabel(t, alertTypeName(a.type), a, { nameLocation });
+  const alertLabel = (a: ActiveAlert) =>
+    activeAlertLabel(t, alertTypeName(a.type), a, { nameLocation, homeTenantId: verifiedUser?.tenantId ?? null });
+
+  /** For the poll, which outlives a render. */
+  const alertLabelRef = useRef(alertLabel);
+  alertLabelRef.current = alertLabel;
+
+  // The dashboard overlay's rule: indigo only when every alert on is a drill.
+  // Fixed colours: the indigo classes follow the organisation's own colour.
+  const onlyDrillsOn = allAlertsAreDrills(activeAlerts ?? []);
 
   // A11y audit (2026-05-25): update the live region so a screen reader
   // follows the trigger lifecycle.
@@ -323,6 +412,44 @@ export default function MobilePanicPage() {
   // the event was resolved (rather than the screen silently flipping
   // out of the triggered view).
   const [justCleared, setJustCleared] = useState(false);
+  /** The pending return to the panel after "All Clear". */
+  const allClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** "All Clear" was taken back early: the next list says what is on. */
+  const allClearTakenBack = useRef(false);
+  /** Take "All Clear" back before its time, on the screen and in the words announced. */
+  const dropAllClear = () => {
+    if (allClearTimer.current) {
+      clearTimeout(allClearTimer.current);
+      allClearTakenBack.current = true;
+      setAnnouncement('');
+    }
+    allClearTimer.current = null;
+    setJustCleared(false);
+  };
+
+  // 2026-12-26 — the list is read by the poll and after an all-clear, and
+  // answers can arrive out of order. One to an OLDER request than the last one
+  // applied is dropped (null), and so is one asked for before the server
+  // answered an all-clear (`endAlert`). A list with an alert in it takes back
+  // an "All Clear" still on the screen, in the words last announced too.
+  const activeReads = useRef({ asked: 0, applied: 0 });
+  const readAndApplyActive = async (c: PanicCredential, stillWanted: () => boolean = () => true): Promise<ActiveAlert[] | null> => {
+    const read = ++activeReads.current.asked;
+    const alerts = await readActive(c);
+    if (!stillWanted() || read < activeReads.current.applied) return null;
+    activeReads.current.applied = read;
+    // Newer than the last 409: each entry names its own alert again.
+    supersededRef.current = null;
+    setActiveAlerts(alerts);
+    if (alerts.length > 0) dropAllClear();
+    if (alerts.length > 0 && allClearTakenBack.current) {
+      const on = alerts.find((a) => firedRef.current && isSameAlert(a, firedRef.current)) ?? alerts[0];
+      announce(`${alertLabelRef.current(on)}. ${t(on.isDrill === true ? 'emergency.panic.drillOnNow' : 'emergency.panic.liveOnNow')}.`);
+    }
+    allClearTakenBack.current = false;
+    return alerts;
+  };
 
   // Poll /emergency/status while sitting on the 'triggered' or
   // 'idle-with-active-emergency' screen so the mobile app mirrors
@@ -335,7 +462,7 @@ export default function MobilePanicPage() {
     // Only poll once we have a session + only in states where an
     // emergency COULD be active.
     if (phase !== 'triggered' && phase !== 'idle') return;
-    if (!credential || !verifiedUser?.tenantId) return;
+    if (!credential || !verifiedUser?.tenantId || setupNeeded) return;
     const readWith = credential;
 
     let cancelled = false;
@@ -350,17 +477,44 @@ export default function MobilePanicPage() {
         // moment a targeted alert was sent. 4s < the 5s poll interval, so a
         // stalled poll is aborted before the next one fires — no pile-up of
         // hung requests.
-        const alerts = await readActive(readWith);
-        if (cancelled) return;
-        setActiveAlerts(alerts);
+        const alerts = await readAndApplyActive(readWith, () => !cancelled);
+        if (!alerts) return;
         const sent = firedRef.current;
-        const stillOn = sent ? alerts.some((a) => isSameAlert(a, sent)) : true;
-        if (!stillOn && phase === 'triggered') {
+        if (phase !== 'triggered' || !sent) return;
+        // An alert raised above is not the one sent from here, wherever it shows.
+        const own = alerts.filter((a) => !a.raisedAbove);
+        if (own.some((a) => isSameAlert(a, sent))) return;
+        // It is no longer on. Another alert may have taken its place there:
+        // show that one as what it is (2026-12-26).
+        const replacedBy = own.find((a) => a.scopeType === sent.target.scopeType && a.scopeId === sent.target.scopeId);
+        if (replacedBy) {
+          const isDrillNow = replacedBy.isDrill === true;
+          const next: SentAlert = { overrideId: replacedBy.alertId ?? undefined, target: sent.target, isDrill: isDrillNow, replacedBy };
+          firedRef.current = next;
+          setSentAlert(next);
+          setFiredType(typeIdOf(replacedBy.type));
+          announce(
+            `${alertLabelRef.current(replacedBy)}. ${t(isDrillNow ? 'emergency.panic.drillOnNow' : 'emergency.panic.liveOnNow')}. ${t('emergency.panic.sentReplaced')}`,
+          );
+          return;
+        }
+        // Others are still on, here or raised above (2026-12-25): back to the
+        // panel, where they are listed. "All Clear" is only for an empty list.
+        if (alerts.length > 0) {
+          const others = alerts.map((a) => alertLabelRef.current(a)).join('; ');
+          setPhase('idle');
+          setFiredType(null);
+          setSentAlert(null);
+          firedRef.current = null;
+          setOthersOn(others);
+          announce(t('emergency.panic.sentEndedOthersOn', { others }));
+        } else if (!allClearTimer.current) {
           // Admin cleared it. Flash All Clear, then return to idle so
           // staff can re-fire if they need to.
           setJustCleared(true);
           announce(t('emergency.panic.annAllClear'));
-          setTimeout(() => {
+          allClearTimer.current = setTimeout(() => {
+            allClearTimer.current = null;
             if (cancelled) return;
             setPhase('idle');
             setFiredType(null);
@@ -385,40 +539,72 @@ export default function MobilePanicPage() {
     const poll = setInterval(check, 5000);
     const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => { cancelled = true; clearInterval(poll); document.removeEventListener('visibilitychange', onVisible); };
+    return () => {
+      cancelled = true;
+      clearInterval(poll);
+      dropAllClear();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
     // `t` is deliberately NOT a dependency (i18n X7, 2026-08-25). It is only
     // read inside `check()` at announce time, so it always sees the current
     // translator; adding it would tear down and restart the 5s all-clear poll
     // every time the operator switches language. Dep array unchanged.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, credential, verifiedUser?.tenantId]);
+  }, [phase, credential, verifiedUser?.tenantId, setupNeeded]);
 
   // The groups and screens behind "Choose screens" — read ONCE per signed-in
   // session (and on Retry), never polled.
+  // Only the latest read counts: one for the organisation the person has just
+  // switched away from must not come in after the new one.
+  const targetsReadRef = useRef(0);
   const loadTargets = async (c: PanicCredential) => {
+    const read = ++targetsReadRef.current;
     setTargetsStatus('loading');
     try {
-      setTargets(await readTargets(c));
+      const answer = await readTargets(c);
+      if (read !== targetsReadRef.current) return;
+      setTargets(answer);
       setTargetsStatus('ready');
     } catch (err) {
+      if (read !== targetsReadRef.current) return;
       setTargetsStatus('error');
       // A lapsed token: one restore; the new credential re-runs this read.
       if (failedStatusOf(err instanceof Error ? err.message : '') === 401) void auth.recover();
     }
   };
   const authorized = hasPanicAuthority(verifiedUser);
+  // 2026-12-25 — the person switched organisation from the active-alerts sheet:
+  // a group or screen chosen in the earlier one, and its screen count, do not
+  // carry over. "Send to" is All screens again; the reads below fill it in.
+  const targetsForRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!credential || !verifiedUser?.tenantId || !authorized) return;
+    const now = verifiedUser?.tenantId ?? null;
+    if (!now) return;
+    if (targetsForRef.current && targetsForRef.current !== now) {
+      setChosenTarget(null);
+      setTargets(null);
+      tenantOverrideIdRef.current = undefined;
+      supersededRef.current = null;
+    }
+    targetsForRef.current = now;
+  }, [verifiedUser?.tenantId]);
+  useEffect(() => {
+    if (!credential || !verifiedUser?.tenantId || !authorized || setupNeeded) return;
     void loadTargets(credential);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [credential, verifiedUser?.tenantId, authorized]);
+  }, [credential, verifiedUser?.tenantId, authorized, setupNeeded]);
+
+  /** Why the server refused, in the person's language or in the server's own words. */
+  const refusalReason = (refusal: EmergencyRefusal) =>
+    t(`emergency.panic.refused.${refusal.kind}`, refusal.kind === 'server' ? { reason: refusal.message } : {});
 
   /** End exactly one live alert. Resolves with the server's verdict. */
-  const endAlert = async (alert: ActiveAlert): Promise<{ ok: boolean; error?: string }> => {
+  const endAlert = async (alert: ActiveAlert): Promise<{ ok: boolean; error?: string; raisedAbove?: ActiveAlert['raisedAbove'] }> => {
     // A panic phone can raise, never release: ending an alert needs a full sign-in.
     if (credential?.kind === 'device') return { ok: false, error: t('emergency.panic.endNeedsSignIn') };
     if (!verifiedToken || !verifiedUser?.tenantId) return { ok: false, error: t('emergency.panic.errNoToken') };
     const sup = supersededRef.current;
+    const scope = `${alert.scopeType}:${alert.scopeId}`;
     // The id this entry names for a session of tenant `tenantId`, before any
     // aim. Review round 3 — computed from the SAME tenant the request is sent
     // under: after a 401 the resend may run under a restored session of
@@ -431,8 +617,7 @@ export default function MobilePanicPage() {
     let named: string | undefined;
     const clearWith = (token: string, tenantId: string) => {
       named = namedFor(tenantId);
-      const aimed =
-        sup && alert.scopeType === 'tenant' && alert.scopeId === sup.tenantId && named === sup.replacedId ? sup : null;
+      const aimed = sup && scope === sup.scope && named === sup.replacedId ? sup : null;
       return allClearEmergency({
         // The tenant-wide entry's scopeId IS the tenant to clear.
         schoolId: alert.scopeType === 'tenant' ? alert.scopeId : tenantId,
@@ -454,6 +639,8 @@ export default function MobilePanicPage() {
       // Only a dashboard session may end an alert — never a panic phone.
       if (next?.kind === 'session') result = await clearWith(next.token, next.user.tenantId);
     }
+    // What the server says here is newer than any list asked for before it.
+    if (result?.success || result?.code) activeReads.current.applied = activeReads.current.asked + 1;
     if (!result?.success && result?.code === 'ALERT_CHANGED') {
       // EMG-01 (2026-11-21) — a newer alert replaced the one this all-clear
       // named, and the server cleared NOTHING. Re-read the list so the sheet
@@ -464,11 +651,11 @@ export default function MobilePanicPage() {
       // replacing the one aimed at moves the aim on, never back.
       const replacedId = named;
       supersededRef.current =
-        current && replacedId && replacedId !== current.alertId && alert.scopeType === 'tenant'
-          ? { tenantId: alert.scopeId, replacedId, alertId: current.alertId, isDrill: current.isDrill === true }
+        current && replacedId && replacedId !== current.alertId
+          ? { scope, replacedId, alertId: current.alertId, isDrill: current.isDrill === true }
           : null;
       let fresh: ActiveAlert[] | null = null;
-      try { if (credential) { fresh = await readActive(credential); setActiveAlerts(fresh); } } catch { /* next poll */ }
+      try { if (credential) fresh = await readAndApplyActive(credential); } catch { /* next poll */ }
       // The re-read failed: show the alert the 409 named in place of the one
       // it replaced, so the sheet matches the message (the next poll that
       // succeeds replaces it).
@@ -477,7 +664,7 @@ export default function MobilePanicPage() {
         setActiveAlerts((prev) =>
           prev
             ? prev.map((a) =>
-                a.scopeType === 'tenant' && a.scopeId === supNow.tenantId && a.alertId === supNow.replacedId
+                `${a.scopeType}:${a.scopeId}` === supNow.scope && a.alertId === supNow.replacedId
                   ? { ...a, alertId: current.alertId, type: current.type ?? a.type, isDrill: current.isDrill === true }
                   : a,
               )
@@ -492,16 +679,34 @@ export default function MobilePanicPage() {
         null;
       return { ok: false, error: t('emergency.panic.alertChanged', { type: alertTypeName(newerType) }) };
     }
+    if (!result?.success && result?.code === 'ALERT_RAISED_ABOVE') {
+      // 2026-12-25 — an organisation above raised it. Nothing was cleared, and
+      // nobody here can end it: show it that way, from the list or, when the
+      // list cannot be read, from the refusal itself.
+      const raisedAbove = { tenantId: result.raisedById ?? null, tenantName: result.raisedByName ?? null };
+      let fresh: ActiveAlert[] | null = null;
+      try { if (credential) fresh = await readAndApplyActive(credential); } catch { /* next poll */ }
+      if (!fresh) setActiveAlerts((prev) => prev?.map((a) => (alertKey(a) === alertKey(alert) ? { ...a, raisedAbove } : a)) ?? prev);
+      return { ok: false, error: raisedAboveLine(t, raisedAbove.tenantName), raisedAbove };
+    }
+    if (!result?.success && result?.code === 'ALERT_RAISER_UNKNOWN') {
+      // 2026-12-26 — the server could not tell whose alert it is, and cleared
+      // nothing. The next hold is judged afresh.
+      return { ok: false, error: t('emergency.target.raiserUnknown') };
+    }
     if (!result?.success) {
       const raw = result?.error || '';
-      if (raw.includes('401') || raw.includes('403')) return { ok: false, error: t('emergency.panic.errNoAuthority') };
+      // The sheet itself says the all-clear was NOT sent; this is only why.
+      const refusal = emergencyRefusalOf(result);
+      if (refusal) return { ok: false, error: refusalReason(refusal) };
+      if (failedStatusOf(raw) === 401) return { ok: false, error: t('emergency.panic.errNoToken') };
       if (raw.toLowerCase().includes('network') || raw.toLowerCase().includes('fetch')) return { ok: false, error: t('emergency.panic.errNetwork') };
       return { ok: false, error: raw || t('emergency.panic.errGeneric') };
     }
     if (alert.scopeType === 'tenant') tenantOverrideIdRef.current = undefined;
     supersededRef.current = null;
     // Re-read now so the list (and the lock it describes) updates at once.
-    try { if (credential) setActiveAlerts(await readActive(credential)); } catch { /* next poll */ }
+    try { if (credential) await readAndApplyActive(credential); } catch { /* next poll */ }
     return { ok: true };
   };
 
@@ -577,15 +782,60 @@ export default function MobilePanicPage() {
     onExpire: () => announce(t('emergency.holdAlt.expired')),
   });
   const announcedReadyRef = useRef(false);
+  const readyLineRef = useRef<string | null>(null);
   useEffect(() => {
     if (authState.status !== 'ready' || announcedReadyRef.current) return;
-    if (!hasPanicAuthority(authState.credential.user)) return;
+    if (!hasPanicAuthority(authState.credential.user) || needsAccountSetup(authState)) return;
     announcedReadyRef.current = true;
-    announce(t('emergency.panic.annReady'));
+    readyLineRef.current = t('emergency.panic.annReady');
+    announce(readyLineRef.current);
     // `t` is deliberately NOT a dependency (i18n X7, 2026-08-25): it is only
     // read to build the "panel ready" announcement, once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authState]);
+  // The first paint is always English (I18nProvider). When the person's
+  // language loads after the line was said, it is said again in that language,
+  // unless something else has been announced since.
+  useEffect(() => {
+    const line = t('emergency.panic.annReady');
+    if (readyLineRef.current === null || readyLineRef.current === line) return;
+    const stillReady = announcement === readyLineRef.current;
+    readyLineRef.current = line;
+    if (stillReady) announce(line);
+    // Only a change of language matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t]);
+
+  // The set-up step takes the place of the buttons only while nobody is using
+  // them: a button being pressed, or a confirmation a screen reader opened, is
+  // never pulled away. The server refuses that alert, and the page says why.
+  const showSetup = phase === 'idle' && setupNeeded && !lacksAuthority && !holdingId && !holdAlt.armed;
+  const [setupSettled, setSetupSettled] = useState(false);
+  const setupRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showSetup) return;
+    setPickerOpen(false);
+    // From its top, however far the screen before it was scrolled.
+    setupRef.current?.scrollIntoView?.({ block: 'start' });
+    // A finger that went down on the buttons, or was on its way to one, meets
+    // this step instead, and lifting it clicks whatever is there by then
+    // (Chromium on a phone). That must not be "Sign out".
+    const settle = setTimeout(() => setSetupSettled(true), SETUP_SETTLE_MS);
+    // Setup may be finished on another device meanwhile. Coming back to the
+    // page asks once, so an out-of-date step never keeps the buttons away.
+    const onVisible = () => { if (document.visibilityState === 'visible') void auth.recheck(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(settle);
+      setSetupSettled(false);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [showSetup, auth]);
+  // Said when the step appears, and again in the person's language when that
+  // loads after it: the first paint is always English (I18nProvider).
+  useEffect(() => {
+    if (showSetup) announce(t('emergency.panic.setupNotice'));
+  }, [showSetup, t]);
 
   const clearHold = () => {
     if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
@@ -600,6 +850,7 @@ export default function MobilePanicPage() {
   // an emergency just like a touch user. WCAG 2.1.1.
   const startHold = (typeId: string) => {
     if (phase !== 'idle') return;
+    setEndedLabel(null);
     setHoldingId(typeId);
     setProgress(0);
     const startTime = Date.now();
@@ -723,10 +974,13 @@ export default function MobilePanicPage() {
           }
           if (r.status === 0) return { success: false, error: 'Network error reaching the server (fetch)' };
           const status = r.outcome === 'refused' ? 401 : r.status;
+          // Panic phones are switched off: /api/panic/trigger answers that with
+          // a reason, not a code (a 503 "unavailable" is an unreachable API).
+          const code = status === 403 && r.body?.reason === 'unavailable' ? PANIC_PHONE_UNAVAILABLE : r.body?.code;
           return {
             success: false,
             error: `Emergency broadcast failed: ${status}${r.body?.message ? ` — ${r.body.message}` : ''}`,
-            ...(typeof r.body?.code === 'string' ? { code: r.body.code } : {}),
+            ...(typeof code === 'string' ? { code } : {}),
           };
         }
         return broadcastEmergency({
@@ -768,12 +1022,17 @@ export default function MobilePanicPage() {
         // LIFE-SAFETY (audit P1 #7): differentiate auth vs network vs
         // server errors. Previously every 4xx/5xx collapsed to "Session
         // expired" which misroutes the operator during a real incident.
-        // A 401 that survived the restore = signed out; a 403 = no authority.
+        // A 401 that survived the restore = signed out; a 403 = refused, for
+        // the reason the server gave (2026-12-25: it used to read "no
+        // authority" whatever the reason was).
         if (failedStatusOf(result.error) === 401) {
           throw new Error(t('emergency.panic.errSignInNeeded'));
         }
-        if (result.error.includes('401') || result.error.includes('403')) {
-          throw new Error(t('emergency.panic.errNoAuthority'));
+        const refusal = emergencyRefusalOf(result);
+        if (refusal) {
+          // From here the failure screen and the page lead to the set-up step.
+          if (refusal.kind === 'setup') auth.noteSetupRequired();
+          throw new Error(t('emergency.panic.errRefused', { reason: refusalReason(refusal) }));
         }
         if (result.error.toLowerCase().includes('network') || result.error.toLowerCase().includes('fetch')) {
           throw new Error(t('emergency.panic.errNetwork'));
@@ -888,7 +1147,7 @@ export default function MobilePanicPage() {
         </p>
         <button
           type="button"
-          onClick={() => router.push(PANIC_SIGN_IN_URL)}
+          onClick={goToSignInForm}
           data-testid="panic-sign-in-button"
           className="w-full max-w-xs px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 min-h-[52px] text-white transition-transform active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
           style={{ background: 'linear-gradient(160deg, #ef4444, #b91c1c)', boxShadow: '0 0 32px rgba(239,68,68,0.35)' }}
@@ -921,11 +1180,32 @@ export default function MobilePanicPage() {
           {t('emergency.panic.noAuthorityBody')}
         </p>
         <button
-          onClick={() => router.push(PANIC_SIGN_IN_URL)}
+          onClick={goToSignInForm}
           className="px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 min-h-[48px] bg-white/[0.04] border border-white/10 text-white/85 active:bg-white/[0.08] transition-colors"
         >
           <LogIn className="w-4 h-4" /> {t('emergency.panic.switchAccount')}
         </button>
+      </div>
+    );
+  }
+
+  // 2026-12-25 — THE SET-UP STEP: the dashboard's own first-login screen, in
+  // place of buttons that cannot send. It says what to do in an emergency
+  // right now, and leads back here: in place, or through sign-in.
+  if (showSetup) {
+    return (
+      <div ref={setupRef} data-testid="panic-setup" className={setupSettled ? undefined : 'pointer-events-none'}>
+        {LiveRegion}
+        <CredentialSetupGate
+          returnTo="/panic"
+          onSettled={() => void auth.resolve()}
+          notice={
+            <div className="mb-5 flex items-start gap-2 px-3 py-2.5 bg-red-50 border border-red-200 rounded-lg" data-testid="setup-notice">
+              <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" aria-hidden />
+              <p className="text-xs text-red-800 font-medium">{t('emergency.panic.setupNotice')}</p>
+            </div>
+          }
+        />
       </div>
     );
   }
@@ -951,21 +1231,25 @@ export default function MobilePanicPage() {
         <p className="text-white/65 mb-6 max-w-[300px] text-center text-xs leading-relaxed">
           {t('emergency.panic.failedBody')}
         </p>
-        <p className="text-white/55 mb-8 max-w-[280px] text-center text-xs italic">{errorMsg}</p>
+        <p className="text-white/55 mb-8 max-w-[280px] text-center text-xs italic" data-testid="panic-error-reason">{errorMsg}</p>
         <div className="flex flex-col gap-3 w-full max-w-xs">
           <button
             onClick={() => { setPhase('idle'); setErrorMsg(''); setFiredType(null); }}
             className="px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm min-h-[48px] text-white transition-transform active:scale-[0.98]"
             style={{ background: 'linear-gradient(160deg, #ef4444, #b91c1c)', boxShadow: '0 0 32px rgba(239,68,68,0.35)' }}
           >
-            {t('emergency.panic.tryAgain')}
+            {/* Setup not finished: the panel now shows the set-up step. Signing
+                in again would only lead back here. */}
+            {setupNeeded ? t('emergency.panic.finishSetup') : t('emergency.panic.tryAgain')}
           </button>
-          <button
-            onClick={() => router.push(PANIC_SIGN_IN_URL)}
-            className="px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 min-h-[48px] bg-white/[0.04] border border-white/10 text-white/85 active:bg-white/[0.08] transition-colors"
-          >
-            <LogIn className="w-4 h-4" /> {t('emergency.panic.reLogin')}
-          </button>
+          {!setupNeeded && (
+            <button
+              onClick={goToSignInForm}
+              className="px-8 py-3 rounded-2xl font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 min-h-[48px] bg-white/[0.04] border border-white/10 text-white/85 active:bg-white/[0.08] transition-colors"
+            >
+              <LogIn className="w-4 h-4" /> {t('emergency.panic.reLogin')}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -975,6 +1259,8 @@ export default function MobilePanicPage() {
     const fired = TYPES.find((ty) => ty.id === firedType) || TYPES[2];
     const sent = sentAlert;
     const sentListed = sent ? activeAlerts?.find((a) => isSameAlert(a, sent)) ?? null : null;
+    const replacedBy = sent?.replacedBy;
+    const shownName = replacedBy ? alertTypeName(replacedBy.type) : typeName(fired.id);
 
     // Admin just fired all-clear from the dashboard. Flash a green
     // "All Clear" confirmation before the polling effect transitions
@@ -993,7 +1279,7 @@ export default function MobilePanicPage() {
           </div>
           <h1 className="text-3xl font-black mb-2 uppercase tracking-tight text-center" style={{ color: '#34d399' }}>{t('emergency.panic.allClearTitle')}</h1>
           <p className="text-white/65 max-w-[260px] mx-auto text-center text-sm leading-relaxed">
-            {t('emergency.panic.allClearBody', { type: typeName(fired.id).toLowerCase() })}
+            {t('emergency.panic.allClearBody', { type: shownName.toLowerCase() })}
           </p>
         </div>
       );
@@ -1023,12 +1309,20 @@ export default function MobilePanicPage() {
           </span>
         )}
         <h1 className="text-3xl font-black mb-2 uppercase tracking-tight text-center" style={{ color: fired.accent }}>
-          {typeName(fired.id)}<br/>{sent?.isDrill ? t('emergency.drill.broadcasted') : t('emergency.panic.broadcasted')}
+          {shownName}<br/>
+          {replacedBy
+            ? t(sent.isDrill ? 'emergency.panic.drillOnNow' : 'emergency.panic.liveOnNow')
+            : sent?.isDrill ? t('emergency.drill.broadcasted') : t('emergency.panic.broadcasted')}
         </h1>
+        {replacedBy && (
+          <p className="text-white/80 mb-3 max-w-[300px] mx-auto text-center text-sm font-semibold leading-snug" data-testid="panic-sent-replaced">
+            {t('emergency.panic.sentReplaced')}
+          </p>
+        )}
         {/* WHERE it went, in plain words — "Lockdown on all 24 screens" /
             "Lockdown on 1 screen — Lobby" (alert targeting, 2026-10-05). */}
         <p className="text-white/80 mb-3 max-w-[300px] mx-auto text-center text-base font-semibold leading-snug" data-testid="panic-sent-summary">
-          {targetSummary(t, typeName(fired.id), sent?.target ?? allScreens)}
+          {targetSummary(t, shownName, sent?.target ?? allScreens)}
         </p>
         {/* 2026-12-02 — how far it got, from the all-clear read this page
             already makes: "Sent to 24 screens · 21 confirmed showing". */}
@@ -1206,7 +1500,32 @@ export default function MobilePanicPage() {
             restoring the apps/api/src/emergency/CLAUDE.md "Key Safeguards #5" 3-second hold).
             Updated to match actual timer so operators see truthful UX. */}
         <p className={`${dense ? HOLD_HINT_DENSE_CLS : HOLD_HINT_CLS} ${isDrill ? 'text-indigo-200 font-semibold' : 'text-white/60'}`} data-testid="panic-hold-hint">
-          {isDrill ? t('emergency.drill.panicHint') : t('emergency.panic.holdHint')}
+          {holdingId && reachWords(target) ? (
+            // While a button is held, the hint's place says where the alert
+            // goes. The hint keeps its space, so nothing moves under the finger.
+            <span className="relative block">
+              <span className="invisible" aria-hidden>
+                {isDrill ? t('emergency.drill.panicHint') : t('emergency.panic.holdHint')}
+              </span>
+              <span className="absolute top-0 left-0 right-0 font-semibold text-white break-words" data-testid="panic-hold-reach">
+                {reachWords(target)}
+              </span>
+            </span>
+          ) : practiceRefused && !isDrill ? (
+            <span className="font-semibold text-amber-200 break-words" role="status" data-testid="panic-practice-refused">
+              {t('emergency.panic.practiceRefused')}
+            </span>
+          ) : othersOn ? (
+            // Said aloud by the live region already.
+            <span className="font-semibold text-amber-200 break-words" data-testid="panic-own-ended">
+              {t('emergency.panic.sentEndedOthersOn', { others: othersOn })}
+            </span>
+          ) : endedLabel && !activeAlerts?.length ? (
+            // Said aloud by the live region already.
+            <span className="font-semibold text-emerald-300 break-words" data-testid="panic-ended">
+              {t('emergency.target.ended', { label: endedLabel })}
+            </span>
+          ) : isDrill ? t('emergency.drill.panicHint') : t('emergency.panic.holdHint')}
         </p>
       </div>
 
@@ -1219,6 +1538,9 @@ export default function MobilePanicPage() {
           disabled={phase === 'triggering'}
           onChange={(next) => {
             setMode(next);
+            setEndedLabel(null);
+            setOthersOn(null);
+            setPracticeRefused(false);
             announce(next === 'drill' ? t('emergency.drill.announceModeDrill') : t('emergency.drill.announceModeLive'));
           }}
         />
@@ -1231,17 +1553,24 @@ export default function MobilePanicPage() {
             onClick={() => setAlertsSheetOpen(true)}
             disabled={phase === 'triggering'}
             data-testid="panic-active-alerts"
+            data-drill={onlyDrillsOn ? 'true' : 'false'}
             className="w-full min-h-[48px] px-3 rounded-2xl flex items-center gap-2 text-left border disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-            style={{ background: 'rgba(239,68,68,0.14)', borderColor: 'rgba(248,113,113,0.55)' }}
+            style={
+              onlyDrillsOn
+                ? { background: 'rgba(99,102,241,0.18)', borderColor: 'rgba(129,140,248,0.60)' }
+                : { background: 'rgba(239,68,68,0.14)', borderColor: 'rgba(248,113,113,0.55)' }
+            }
           >
-            <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-red-400 motion-safe:animate-pulse" aria-hidden />
+            <span className={`w-2.5 h-2.5 shrink-0 rounded-full ${onlyDrillsOn ? 'bg-[#818cf8]' : 'bg-red-400'} motion-safe:animate-pulse`} aria-hidden />
             <span className="flex-1 min-w-0 text-[13px] font-semibold text-white truncate">
               {activeAlerts.length === 1
                 ? alertLabel(activeAlerts[0])
                 : t('emergency.target.activeCount', { count: activeAlerts.length })}
             </span>
-            <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-red-100">
-              {activeAlerts.length === 1 ? t('emergency.target.endAlert') : t('emergency.target.viewAlerts')}
+            <span className={`shrink-0 text-[11px] font-bold uppercase tracking-wider ${onlyDrillsOn ? 'text-[#e0e7ff]' : 'text-red-100'}`}>
+              {activeAlerts.length === 1 && endableAlerts(activeAlerts).length === 1
+                ? t('emergency.target.endAlert')
+                : t('emergency.target.viewAlerts')}
             </span>
           </button>
         )}
@@ -1250,6 +1579,7 @@ export default function MobilePanicPage() {
         <EmergencyTargetBar
           target={target}
           disabled={phase === 'triggering'}
+          reach={reachWords(target) ?? (targetsStatus === 'loading' ? '' : null)}
           onChoose={() => setPickerOpen(true)}
           onReset={() => {
             setChosenTarget(null);
@@ -1413,6 +1743,7 @@ export default function MobilePanicPage() {
           readyText={t('emergency.holdAlt.ready')}
           confirmLabel={holdAlt.armed.mode === 'drill' ? t('emergency.holdAlt.startDrill') : t('emergency.holdAlt.sendLive')}
           cancelLabel={t('emergency.holdAlt.cancel')}
+          reach={reachWords(holdAlt.armed.target)}
           ready={holdAlt.ready}
           onConfirm={() => {
             const armed = holdAlt.take();
@@ -1430,8 +1761,14 @@ export default function MobilePanicPage() {
           labelOf={alertLabel}
           keyOf={alertKey}
           onEnd={endAlert}
-          endBlocked={credential?.kind === 'device' ? { message: t('emergency.panic.endNeedsSignIn'), signInLabel: t('emergency.panic.signInButton'), onSignIn: () => router.push(PANIC_SIGN_IN_URL) } : undefined}
+          // A panic phone sends with its own credential, which a switch would not change.
+          maySwitch={credential?.kind === 'session'}
+          endBlocked={credential?.kind === 'device' ? { message: t('emergency.panic.endNeedsSignIn'), signInLabel: t('emergency.panic.signInButton'), onSignIn: goToSignInForm } : undefined}
           onClose={() => setAlertsSheetOpen(false)}
+          onAllEnded={(label) => {
+            setAlertsSheetOpen(false);
+            setEndedLabel(label);
+          }}
           announce={announce}
         />
       )}

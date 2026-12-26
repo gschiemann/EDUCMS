@@ -2,7 +2,7 @@
 
 import { useAppStore } from '@/lib/store';
 import { hasPanicAuthority } from '@/lib/emergency-capability';
-import { showsAlertTrigger } from '@/lib/emergency-content';
+import { showsAlertSetup, showsAlertTrigger } from '@/lib/emergency-content';
 import { canSeeSettings } from '@/components/settings/shell/registry';
 import { ShieldAlert, Menu } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -27,11 +27,9 @@ export function TopToolbar() {
   const user = useAppStore((state) => state.user);
   const params = useParams<{ schoolId?: string }>();
   const schoolId = params?.schoolId || '';
-  // Mirror the Sidebar's gate: only ARM the trigger once the tenant has
-  // wired at least one emergency playlist. No content → a "set up alerts"
-  // nudge. (2026-09-21: NOT because a trigger "would push empty content" —
-  // the manifest's bulletproof fallback locks every screen to a plain red
-  // board with a generic message, and /panic is never gated. See Sidebar.)
+  // Mirror the Sidebar's gate: the trigger shows wherever alerts are on
+  // (every type has standard wording, so an alert is delivered with no content
+  // set up); the "set up alerts" nudge takes its place where they are not.
   const { data: tenantInfo } = useTenantStatus();
   // A practice drill is worded as one (launch QA U16). Reads what the page
   // already has — no query of its own.
@@ -39,7 +37,7 @@ export function TopToolbar() {
   // 2026-12-02 — all six types and their portrait twins count, and delegated
   // staff (who cannot open Emergency settings) always get the trigger. The
   // one rule, shared with the Sidebar: @/lib/emergency-content.
-  const hasEmergencyContent = showsAlertTrigger(tenantInfo, canSeeSettings(user?.role));
+  const showTrigger = showsAlertTrigger(tenantInfo, canSeeSettings(user?.role));
   const toggleMobileSidebar = useAppStore((state) => state.toggleMobileSidebar);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -47,6 +45,9 @@ export function TopToolbar() {
   // Which mobile shell this browser gets. `shellLoaded` gates every v1/classic
   // branch below so the header never paints one and swaps to the other.
   const { shell, loaded: shellLoaded } = useMobileShell();
+  // One control in this slot: the set-up link shows only when the trigger does
+  // not. The menu (the Sidebar) carries the link under the trigger.
+  const showSetup = showsAlertSetup(tenantInfo, canSeeSettings(user?.role)) && !showTrigger;
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -140,8 +141,8 @@ export function TopToolbar() {
                 • active   → pulsing "Emergency Active" status
                 • armed    → red trigger button → opens EmergencyTriggerModal
                             (the same typed-confirm modal the Sidebar uses)
-                • no setup → "set up alerts" nudge so we never arm a trigger
-                            that would broadcast empty content. */}
+                • alerts off, nothing set up → a "set up alerts" link in
+                            the trigger's place. */}
           {/* CAPABILITY, NOT ROLE (2026-09-01 — mobile design package §10:
               "Emergency discovery follows `canTriggerPanic`, not administrator
               role"). This was `<RoleGate allowedRoles={['admin']}>`, which hid
@@ -160,13 +161,13 @@ export function TopToolbar() {
                   data-drill={drillOnly ? 'true' : 'false'}
                   className={cn(
                     'inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-xl text-white text-xs font-bold animate-pulse',
-                    drillOnly ? 'bg-indigo-600' : 'bg-red-600',
+                    drillOnly ? 'drill-palette bg-indigo-600' : 'bg-red-600',
                   )}
                 >
                   <ShieldAlert className="w-4 h-4" aria-hidden />
                   <span className="hidden sm:inline">{drillOnly ? t('emergency.drill.inProgress') : t('emergency.active')}</span>
                 </span>
-              ) : hasEmergencyContent ? (
+              ) : showTrigger ? (
                 // §6.3: "It opens the safe trigger surface; it never triggers
                 // directly." v1 routes to /panic — the immersive M17 surface
                 // with the 3-second hold, hidden app navigation and (since
@@ -193,7 +194,7 @@ export function TopToolbar() {
                     <span className="hidden sm:inline">{t('emergency.trigger')}</span>
                   </button>
                 )
-              ) : (
+              ) : showSetup ? (
                 <Link
                   href={`/${schoolId}/settings/emergency`}
                   aria-label={t('emergency.setUpAria')}
@@ -202,7 +203,7 @@ export function TopToolbar() {
                 >
                   <ShieldAlert className="w-5 h-5" aria-hidden />
                 </Link>
-              )}
+              ) : null}
             </div>
           )}
 
@@ -252,7 +253,7 @@ export function TopToolbar() {
           data-drill={drillOnly ? 'true' : 'false'}
           className={cn(
             'sticky top-[73px] z-20 md:hidden text-white px-4 py-2 flex items-center gap-2',
-            drillOnly ? 'bg-indigo-700' : 'bg-red-700',
+            drillOnly ? 'drill-palette bg-indigo-700' : 'bg-red-700',
           )}
         >
           <ShieldAlert className="w-4 h-4 shrink-0 motion-safe:animate-pulse" aria-hidden />

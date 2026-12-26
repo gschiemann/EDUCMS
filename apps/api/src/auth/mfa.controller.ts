@@ -2,7 +2,8 @@
  * MFA (TOTP) controller — RFC 6238 second factor for user login.
  *
  * Five endpoints, all under /api/v1/auth/mfa:
- *   POST /enroll             — enrolled-user: generate fresh secret,
+ *   POST /enroll             — enrolled-user: confirm who is asking
+ *                              (`confirmWhoAsks`), generate fresh secret,
  *                              return otpauth URL + QR for the user's
  *                              Authenticator app. Secret is stored
  *                              encrypted but PROVISIONAL — login still
@@ -30,6 +31,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   ForbiddenException,
   Get,
@@ -55,11 +57,11 @@ import { loginEligibility } from './login-eligibility';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { cryptoPlatformConfig } from './crypto.config';
 import { requireSecret } from '../security/required-secret';
-import { generateTotpSecret, buildOtpauthUrl, verifyTotpCode } from './totp';
-import { issueBackupCodes, type StoredBackupCode } from './mfa-backup-codes';
+import { generateTotpSecret, buildOtpauthUrl, matchTotpStep } from './totp';
+import { BACKUP_CODE_COUNT, issueBackupCodes, type StoredBackupCode } from './mfa-backup-codes';
 import { sealMfaSecret, openMfaSecret } from './mfa-secret-cipher';
-import { MfaRateLimiter } from './mfa-rate-limiter';
-import { MFA_CHALLENGE_PURPOSE } from './mfa-challenge-token';
+import { MFA_WRONG_CODES_PER_DAY, MfaRateLimiter } from './mfa-rate-limiter';
+import { endedByFactorReset, MFA_CHALLENGE_PURPOSE, mfaChallengeId, mfaChallengeIssuedAt } from './mfa-challenge-token';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
 import { evaluateMfaPolicy } from './mfa-policy';
 import { tenantMfaEnforced } from './tenant-mfa-enforcement';
@@ -71,13 +73,34 @@ import { assertEnrollmentRequired } from './mfa-required-enrollment-gate';
 import { RedisService } from '../realtime/redis.service';
 import {
   grantRedisFrom,
+  PASSKEY_ENROLLMENT_GRANT_TTL_MS,
+  redeemPasskeyEnrollmentGrant,
   withPasskeyEnrollmentOffer,
 } from './passkey-enrollment-grant';
+import { accountHasNoOwnPassword, verifyReauthPassword } from './password-reauth';
 
 const PasswordReauthSchema = z
   .object({ password: z.string().min(1).max(256) })
   .strict();
 type PasswordReauth = z.infer<typeof PasswordReauthSchema>;
+
+/**
+ * Who is adding an app: the password, or the grant a finished sign-in leaves
+ * behind — the two the passkey page takes, never both. Neither (an empty or a
+ * missing body) is for an account without a password of its own; see
+ * `confirmWhoAsks`.
+ */
+const EnrollSchema = z
+  .object({
+    password: z.string().min(1).max(256).optional(),
+    enrollmentGrant: z.string().min(1).max(256).optional(),
+  })
+  .strict()
+  .refine((v) => !(v.password && v.enrollmentGrant), {
+    message: 'Provide either password or enrollmentGrant, not both.',
+  })
+  .default({});
+type Enroll = z.infer<typeof EnrollSchema>;
 
 const VerifyEnrollSchema = z
   .object({
@@ -121,6 +144,14 @@ const RequiredVerifySchema = z
 type RequiredVerify = z.infer<typeof RequiredVerifySchema>;
 
 const ISSUER_NAME = process.env.MFA_ISSUER || 'VenueOS';
+
+/** The partial `mfaToken` is expired, not ours, or its sign-in is finished. */
+function challengeOver(): UnauthorizedException {
+  return new UnauthorizedException({
+    message: 'MFA token is invalid or expired. Sign in again.',
+    code: 'MFA_TOKEN_INVALID',
+  });
+}
 
 // The hashed-backup-codes JSON blob shape, and the code that mints it, both
 // live in ./mfa-backup-codes — one issuer, because the passkey path is now a
@@ -166,7 +197,7 @@ export class MfaController {
     // ten-ok: identity SELF-lookup — id IS the authenticated JWT principal; no narrower scope exists
     const dbUser = await this.prisma.client.user.findUnique({
       where: { id: reqUser.id },
-      select: { mfaTotpVerifiedAt: true, _count: { select: { passkeys: true } } },
+      select: { mfaTotpVerifiedAt: true, passwordHash: true, _count: { select: { passkeys: true } } },
     });
     return {
       // Unchanged meaning: TOTP specifically. The settings UI's "Authenticator
@@ -176,6 +207,9 @@ export class MfaController {
       // Additive (2026-09-21) — lets the same screen render the passkey list
       // header and decide whether turning TOTP off would leave no factor.
       passkeyCount: dbUser?._count?.passkeys ?? 0,
+      // Additive — whether `enroll` will want the password, so the card asks
+      // only a person who has one.
+      hasPassword: !accountHasNoOwnPassword(dbUser?.passwordHash),
     };
   }
 
@@ -183,10 +217,12 @@ export class MfaController {
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   // 10/min/user is generous (typical enrollment is one call). The
-  // tighter envelope is the JWT requirement — /enroll requires the
-  // user already be authenticated.
+  // tighter envelope is the JWT requirement plus `confirmWhoAsks`.
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
-  async enroll(@Req() req: Request) {
+  async enroll(
+    @Body(new ZodValidationPipe(EnrollSchema)) body: Enroll,
+    @Req() req: Request,
+  ) {
     const reqUser = (req as any).user;
     if (!reqUser?.id) {
       throw new UnauthorizedException({ code: 'MFA_AUTH_REQUIRED', message: 'Authentication required' });
@@ -203,6 +239,7 @@ export class MfaController {
         email: true,
         tenantId: true,
         mfaTotpVerifiedAt: true,
+        passwordHash: true,
       },
     });
     if (!dbUser) {
@@ -219,20 +256,25 @@ export class MfaController {
       });
     }
 
+    const confirmedBy = await this.confirmWhoAsks(dbUser, body, req);
+
     const { secretBase32 } = generateTotpSecret();
     const otpauthUrl = buildOtpauthUrl(secretBase32, ISSUER_NAME, dbUser.email);
 
+    // Only while no app is on: one that was confirmed a moment ago stays as it is.
     // ten-ok: identity SELF-update — dbUser was loaded by the authenticated JWT principal's own id
-    await this.prisma.client.user.update({
-      where: { id: dbUser.id },
-      data: {
-        mfaTotpSecret: sealMfaSecret(secretBase32),
-        // Explicitly null — we're (re)issuing a provisional secret.
-        mfaTotpVerifiedAt: null,
-      },
+    const started = await this.prisma.client.user.updateMany({
+      where: { id: dbUser.id, mfaTotpVerifiedAt: null },
+      data: { mfaTotpSecret: sealMfaSecret(secretBase32) },
     });
+    if (started.count !== 1) {
+      throw new BadRequestException({
+        message: 'MFA is already enabled. Disable it first to re-enroll.',
+        code: 'MFA_ALREADY_ENABLED',
+      });
+    }
 
-    await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enroll_started', { provisional: true });
+    await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enroll_started', { provisional: true, confirmedBy });
 
     return {
       // Per spec: the secret is shown ONCE so the user can manually
@@ -307,7 +349,7 @@ export class MfaController {
       });
     }
 
-    const ok = verifyTotpCode(secretBase32, body.code);
+    const ok = await this.acceptTotpCode(dbUser, secretBase32, body.code, 'mfa.verify_failed');
     if (!ok) {
       await this.audit(dbUser.tenantId, dbUser.id, 'mfa.verify_failed', {
         reason: 'invalid_code',
@@ -323,14 +365,24 @@ export class MfaController {
     // One issuer for the whole platform — see mfa-backup-codes.ts.
     const { plain: plainCodes, stored } = await issueBackupCodes();
 
+    // The very secret the code was checked against, and only while it still waits: a newer one
+    // nobody has confirmed is never switched on, and backup codes are never replaced twice.
     // ten-ok: identity SELF-update — dbUser was loaded by the authenticated JWT principal's own id
-    await this.prisma.client.user.update({
-      where: { id: dbUser.id },
+    const confirmed = await this.prisma.client.user.updateMany({
+      where: { id: dbUser.id, mfaTotpSecret: dbUser.mfaTotpSecret, mfaTotpVerifiedAt: null },
       data: {
         mfaTotpVerifiedAt: new Date(),
         mfaBackupCodes: stored as any, // Json column
       },
     });
+    if (confirmed.count !== 1) {
+      await this.audit(dbUser.tenantId, dbUser.id, 'mfa.verify_failed', { reason: 'setup_changed' });
+      // 409, never 401: the dashboard ends the session on a 401.
+      throw new ConflictException({
+        message: 'This set-up was changed in another window. Start again with the newest code to scan.',
+        code: 'MFA_SETUP_CHANGED',
+      });
+    }
 
     await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enabled', {
       backupCodesIssued: stored.length,
@@ -539,7 +591,7 @@ export class MfaController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async challenge(@Body(new ZodValidationPipe(ChallengeSchema)) body: Challenge) {
     // 1. Decode and verify the mfaToken's signature + claims.
-    let payload: { sub?: string; purpose?: string; rememberMe?: boolean };
+    let payload: { sub?: string; purpose?: string; rememberMe?: boolean; jti?: string; iat?: number };
     try {
       payload = await this.jwt.verifyAsync(body.mfaToken, {
         secret: requireSecret('JWT_SECRET', {
@@ -549,10 +601,7 @@ export class MfaController {
         algorithms: USER_JWT_ALGORITHMS,
       });
     } catch {
-      throw new UnauthorizedException({
-        message: 'MFA token is invalid or expired. Sign in again.',
-        code: 'MFA_TOKEN_INVALID',
-      });
+      throw challengeOver();
     }
     if (payload?.purpose !== MFA_CHALLENGE_PURPOSE || !payload?.sub) {
       throw new UnauthorizedException({
@@ -560,6 +609,8 @@ export class MfaController {
         code: 'MFA_TOKEN_INVALID',
       });
     }
+    const challengeId = mfaChallengeId(payload, body.mfaToken);
+    if (await this.rateLimiter.challengeFinished(challengeId)) throw challengeOver();
 
     const userId = payload.sub;
     // 2. Per-user rate limit check (BEFORE expensive cipher / argon
@@ -605,6 +656,7 @@ export class MfaController {
         code: 'MFA_TOKEN_INVALID',
       });
     }
+    if (dbUser && (await endedByFactorReset(this.prisma.client, dbUser, mfaChallengeIssuedAt(payload)))) throw challengeOver();
     // "MFA enabled" = an authenticator app OR a passkey (2026-09-21).
     //
     // This guard used to read `mfaTotpVerifiedAt` alone, for BOTH proofs this
@@ -642,12 +694,14 @@ export class MfaController {
       });
     }
 
-    // 3. Verify the code OR consume a backup code.
-    let success = false;
-    let usedBackup = false;
-    let updatedBackupCodes: StoredBackupCode[] | null = null;
-
-    if (body.code) {
+    // 3. Verify the code OR spend a backup code, unless this person's wrong
+    //    codes for the day are used up.
+    let backupCodesLeft = null as number | null;
+    const { ok: success, usedUp } = await this.rateLimiter.withinDay(userId, async () => {
+      if (body.backupCode) {
+        backupCodesLeft = await this.spendBackupCode(dbUser, body.backupCode);
+        return backupCodesLeft !== null;
+      }
       let secretBase32: string;
       try {
         // `hasTotp` above guarantees the secret is present on this branch.
@@ -662,32 +716,8 @@ export class MfaController {
           code: 'MFA_CIPHER_INVALID',
         });
       }
-      success = verifyTotpCode(secretBase32, body.code);
-    } else if (body.backupCode) {
-      const cleaned = body.backupCode.replace(/\s+/g, '').toUpperCase();
-      const stored = (dbUser.mfaBackupCodes as unknown as StoredBackupCode[] | null) || [];
-      // Try each hash. Argon2 verify is intentionally slow (~45ms), so
-      // 10 codes = ~450ms upper bound. Acceptable for a login flow.
-      const remaining: StoredBackupCode[] = [];
-      let matched = false;
-      for (const entry of stored) {
-        if (!matched) {
-          try {
-            const ok = await argon2.verify(entry.hash, cleaned, cryptoPlatformConfig);
-            if (ok) {
-              matched = true;
-              continue; // consume this entry — do NOT push it back
-            }
-          } catch {
-            // Skip malformed entries gracefully but keep the row.
-          }
-        }
-        remaining.push(entry);
-      }
-      success = matched;
-      usedBackup = matched;
-      if (matched) updatedBackupCodes = remaining;
-    }
+      return this.acceptTotpCode(dbUser, secretBase32, body.code as string, 'mfa.challenge_failed');
+    });
 
     this.rateLimiter.record(userId, success);
 
@@ -696,6 +726,9 @@ export class MfaController {
         reason: 'invalid_code',
         usedBackupCodePath: !!body.backupCode,
       });
+      if (usedUp) {
+        await this.audit(dbUser.tenantId, dbUser.id, 'mfa.codes_paused', { wrongCodes: MFA_WRONG_CODES_PER_DAY });
+      }
       throw new UnauthorizedException({
         message: body.backupCode
           ? 'Backup code does not match. Each code is single-use.'
@@ -703,24 +736,14 @@ export class MfaController {
         code: 'MFA_INVALID_CODE',
       });
     }
-
-    // 4. Persist backup-code consumption (atomic; we deliberately do
-    //    this AFTER rate-limiter record so a DB error here doesn't
-    //    burn a code without the user knowing).
-    if (usedBackup && updatedBackupCodes) {
-      // ten-ok: identity SELF-update — dbUser was loaded by the verified mfaToken principal's own id
-      await this.prisma.client.user.update({
-        where: { id: dbUser.id },
-        data: { mfaBackupCodes: updatedBackupCodes as any },
-      });
-    }
+    if (!(await this.rateLimiter.finishChallenge(challengeId))) throw challengeOver();
 
     await this.audit(dbUser.tenantId, dbUser.id, 'mfa.challenge_succeeded', {
-      usedBackupCode: usedBackup,
-      backupCodesRemaining: updatedBackupCodes?.length ?? null,
+      usedBackupCode: backupCodesLeft !== null,
+      backupCodesRemaining: backupCodesLeft,
     });
 
-    // 5. Finalize the login envelope using the same code path as a
+    // 4. Finalize the login envelope using the same code path as a
     //    normal password login.
     //
     //    `mfaAlreadySatisfied` (SEC-008): the second factor was just proven,
@@ -750,7 +773,7 @@ export class MfaController {
       { mfaAlreadySatisfied: true },
     );
 
-    // 6. THE POST-SIGN-IN PASSKEY OFFER (2026-09-22) — mint site 2 of exactly
+    // 5. THE POST-SIGN-IN PASSKEY OFFER (2026-09-22) — mint site 2 of exactly
     //    3 (the others are AuthController.login and MfaEmailCodeController
     //    .verify; `passkey-enrollment-grant.spec` pins the count). The password
     //    AND a second factor just proved out, so this is a real, complete
@@ -801,10 +824,12 @@ export class MfaController {
     const otpauthUrl = buildOtpauthUrl(secretBase32, ISSUER_NAME, dbUser.email);
 
     // ten-ok: identity SELF-update — dbUser was loaded by the verified mfaToken principal's own id
-    await this.prisma.client.user.update({
-      where: { id: dbUser.id },
-      data: { mfaTotpSecret: sealMfaSecret(secretBase32), mfaTotpVerifiedAt: null },
+    const started = await this.prisma.client.user.updateMany({
+      where: { id: dbUser.id, mfaTotpVerifiedAt: null },
+      data: { mfaTotpSecret: sealMfaSecret(secretBase32) },
     });
+    // Set up a moment ago by another request: this sign-in starts again, with the app that is on.
+    if (started.count !== 1) throw challengeOver();
 
     await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enroll_started', {
       provisional: true,
@@ -826,7 +851,7 @@ export class MfaController {
   async requiredVerify(
     @Body(new ZodValidationPipe(RequiredVerifySchema)) body: RequiredVerify,
   ) {
-    const { dbUser, rememberMe } = await this.userFromChallengeTokenWithOpts(body.mfaToken);
+    const { dbUser, rememberMe, challengeId } = await this.userFromChallengeTokenWithOpts(body.mfaToken);
     assertEnrollmentRequired(dbUser);
     if (!dbUser.mfaTotpSecret) {
       throw new BadRequestException({
@@ -852,7 +877,7 @@ export class MfaController {
       });
     }
 
-    const ok = verifyTotpCode(secretBase32, body.code);
+    const ok = await this.acceptTotpCode(dbUser, secretBase32, body.code, 'mfa.verify_failed');
     this.rateLimiter.record(dbUser.id, ok);
     if (!ok) {
       await this.audit(dbUser.tenantId, dbUser.id, 'mfa.verify_failed', {
@@ -864,14 +889,23 @@ export class MfaController {
         code: 'MFA_INVALID_CODE',
       });
     }
+    if (await this.rateLimiter.challengeFinished(challengeId)) throw challengeOver();
 
     // One issuer for the whole platform — see mfa-backup-codes.ts.
     const { plain: plainCodes, stored } = await issueBackupCodes();
 
-    // ten-ok: identity SELF-update — dbUser was loaded by the verified mfaToken principal's own id
-    await this.prisma.client.user.update({
-      where: { id: dbUser.id },
-      data: { mfaTotpVerifiedAt: new Date(), mfaBackupCodes: stored as any },
+    // All of it or nothing: the very secret the code was checked against, still waiting, on an
+    // account that got no factor meanwhile, for a sign-in nobody else finished. The write comes
+    // first so that two requests for one account go one after the other.
+    await this.prisma.client.$transaction(async (tx) => {
+      // ten-ok: identity SELF-update — dbUser was loaded by the verified mfaToken principal's own id
+      const confirmed = await tx.user.updateMany({
+        where: { id: dbUser.id, mfaTotpSecret: dbUser.mfaTotpSecret, mfaTotpVerifiedAt: null },
+        data: { mfaTotpVerifiedAt: new Date(), mfaBackupCodes: stored as any },
+      });
+      if (confirmed.count !== 1) throw challengeOver();
+      if ((await tx.passkey.count({ where: { userId: dbUser.id } })) > 0) throw challengeOver();
+      if (!(await this.rateLimiter.finishChallenge(challengeId))) throw challengeOver();
     });
 
     await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enabled', {
@@ -914,7 +948,7 @@ export class MfaController {
 
   /** Verify a partial mfaToken and load its user. Throws 401 on any doubt. */
   private async userFromChallengeTokenWithOpts(mfaToken: string) {
-    let payload: { sub?: string; purpose?: string; rememberMe?: boolean };
+    let payload: { sub?: string; purpose?: string; rememberMe?: boolean; jti?: string; iat?: number };
     try {
       payload = await this.jwt.verifyAsync(mfaToken, {
         secret: requireSecret('JWT_SECRET', { devFallback: 'dev_only_jwt_secret_CHANGE_ME' }),
@@ -922,14 +956,13 @@ export class MfaController {
         algorithms: USER_JWT_ALGORITHMS,
       });
     } catch {
-      throw new UnauthorizedException({
-        message: 'MFA token is invalid or expired. Sign in again.',
-        code: 'MFA_TOKEN_INVALID',
-      });
+      throw challengeOver();
     }
     if (payload?.purpose !== MFA_CHALLENGE_PURPOSE || !payload?.sub) {
       throw new UnauthorizedException({ message: 'MFA token is invalid.', code: 'MFA_TOKEN_INVALID' });
     }
+    const challengeId = mfaChallengeId(payload, mfaToken);
+    if (await this.rateLimiter.challengeFinished(challengeId)) throw challengeOver();
     // ten-ok: identity SELF-lookup — sub is the principal of the VERIFIED partial mfaToken minted at password-check
     const dbUser = await this.prisma.client.user.findUnique({
       where: { id: payload.sub },
@@ -990,7 +1023,8 @@ export class MfaController {
         code: 'MFA_TOKEN_INVALID',
       });
     }
-    return { dbUser, rememberMe: payload.rememberMe };
+    if (await endedByFactorReset(this.prisma.client, dbUser, mfaChallengeIssuedAt(payload))) throw challengeOver();
+    return { dbUser, rememberMe: payload.rememberMe, challengeId };
   }
 
   private async userFromChallengeToken(mfaToken: string) {
@@ -1002,6 +1036,140 @@ export class MfaController {
   // `/auth/mfa/required/passkey/*` became its second caller. Its block comment
   // (including the SEC-008 lockstep warning and why two of its keys are typed
   // REQUIRED) went with it; read it there before touching either door.
+
+  /**
+   * Check a code from the authenticator app; `true` also uses it up for this
+   * person. A right code that was already accepted is not a wrong code: it
+   * gets its own answer, and no limiter counts it. 409 and never 401, because
+   * Settings calls this too and the dashboard signs out on any 401.
+   */
+  private async acceptTotpCode(
+    user: { id: string; tenantId: string },
+    secretBase32: string,
+    code: string,
+    failedAction: string,
+  ): Promise<boolean> {
+    const step = matchTotpStep(secretBase32, code);
+    if (step === null) return false;
+    if (await this.rateLimiter.claimTotpStep(user.id, step)) return true;
+    await this.audit(user.tenantId, user.id, failedAction, { reason: 'code_already_used' });
+    throw new ConflictException({
+      message: 'That code was already used. Wait for the next one.',
+      code: 'MFA_CODE_ALREADY_USED',
+    });
+  }
+
+  /**
+   * Spend one backup code. Returns how many are left, or `null` when it
+   * matches none of them.
+   *
+   * The list is replaced only while it is still the list that was read, so a
+   * code is spent by ONE request, also when two bring it at the same moment.
+   * When the list changed in between, the code is looked for in the new one:
+   * two different codes used at once are both spent.
+   */
+  private async spendBackupCode(
+    user: { id: string; mfaBackupCodes: unknown },
+    candidate: string,
+  ): Promise<number | null> {
+    const cleaned = candidate.replace(/\s+/g, '').toUpperCase();
+    let codes = (user.mfaBackupCodes as StoredBackupCode[] | null) || [];
+    // Try each hash. Argon2 verify is intentionally slow (~45ms), so
+    // 10 codes = ~450ms upper bound. Acceptable for a login flow.
+    let hash: string | null = null;
+    for (const entry of codes) {
+      try {
+        if (await argon2.verify(entry.hash, cleaned, cryptoPlatformConfig)) {
+          hash = entry.hash;
+          break;
+        }
+      } catch {
+        // Skip malformed entries gracefully but keep the row.
+      }
+    }
+    // One extra pass per code that can be spent in between, and no more.
+    for (let pass = 0; hash && pass <= BACKUP_CODE_COUNT; pass++) {
+      const rest = codes.filter((entry) => entry?.hash !== hash);
+      if (rest.length === codes.length) return null; // spent in between
+      // ten-ok: identity SELF-update — user was loaded by the verified mfaToken principal's own id
+      const { count } = await this.prisma.client.user.updateMany({
+        where: { id: user.id, mfaBackupCodes: { equals: codes as any } },
+        data: { mfaBackupCodes: rest as any },
+      });
+      if (count === 1) return rest.length;
+      // ten-ok: identity SELF-lookup — the same principal
+      const now = await this.prisma.client.user.findUnique({
+        where: { id: user.id },
+        select: { mfaBackupCodes: true },
+      });
+      codes = (now?.mfaBackupCodes as unknown as StoredBackupCode[] | null) || [];
+    }
+    return null;
+  }
+
+  /**
+   * Adding an authenticator app changes how the account signs in, so `enroll`
+   * asks who is asking, the way adding a passkey does: the account password,
+   * or the single-use grant a sign-in that just finished left behind.
+   *
+   * An account without a password of its own signs in with its organization's
+   * identity provider. It confirms with that sign-in: one no older than the
+   * grant would be.
+   *
+   * Every refusal is a 403. Never a 401: the dashboard ends the session on one.
+   */
+  private async confirmWhoAsks(
+    user: { id: string; tenantId: string; passwordHash: string },
+    body: Enroll,
+    req: Request,
+  ): Promise<'password' | 'enrollment-grant' | 'recent-sign-in'> {
+    const refuse = async (reason: string, code: string, message: string): Promise<never> => {
+      await this.audit(user.tenantId, user.id, 'mfa.enroll_failed', { reason });
+      throw new ForbiddenException({ code, message });
+    };
+
+    if (accountHasNoOwnPassword(user.passwordHash)) {
+      if (Date.now() - this.signedInAt(req) <= PASSKEY_ENROLLMENT_GRANT_TTL_MS) return 'recent-sign-in';
+      return refuse(
+        'sign_in_not_recent',
+        'MFA_SIGN_IN_AGAIN',
+        'Sign in again, then add the authenticator app within 10 minutes.',
+      );
+    }
+    if (body.enrollmentGrant) {
+      const redis = grantRedisFrom(this.redis);
+      if (await redeemPasskeyEnrollmentGrant(redis, user.id, body.enrollmentGrant)) return 'enrollment-grant';
+      return refuse(
+        'invalid_enrollment_grant',
+        'MFA_GRANT_INVALID',
+        'That took too long. Enter your password to add an authenticator app.',
+      );
+    }
+    if (!body.password) {
+      // Nothing was tried, so there is nothing to audit. A page opened before
+      // this rule sends no password; the message tells it how to get the box.
+      throw new ForbiddenException({
+        code: 'MFA_PASSWORD_REQUIRED',
+        message:
+          'Enter your password to add an authenticator app. If you see no box for it, reload the page.',
+      });
+    }
+    if (await verifyReauthPassword(user.passwordHash, body.password)) return 'password';
+    return refuse('bad_password', 'MFA_BAD_PASSWORD', 'Password is incorrect.');
+  }
+
+  /**
+   * When the person behind this session signed in, in ms. A refreshed or
+   * switched session carries that moment on as `origIat`; a token straight from
+   * a sign-in may only have `iat`. JwtAuthGuard has verified the token. Unknown
+   * reads as long ago.
+   */
+  private signedInAt(req: Request): number {
+    const [, token] = req.headers.authorization?.split(' ') ?? [];
+    const claims = token ? this.jwt.decode<{ origIat?: number; iat?: number } | null>(token) : null;
+    const at = claims?.origIat ?? claims?.iat;
+    return typeof at === 'number' ? at * 1000 : 0;
+  }
 
   private async checkPassword(hash: string, candidate: string): Promise<boolean> {
     try {

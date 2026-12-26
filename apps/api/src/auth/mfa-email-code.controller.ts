@@ -20,7 +20,8 @@
  *
  * The rules — 10 minutes, single use, 5 attempts, 3 sends per account per 15
  * minutes, 10 sends per IP per hour, never right after a password reset, never
- * for an account without a second factor, never when mail is not configured —
+ * for an account without a second factor, never when mail is not configured,
+ * never while this person's codes are paused (mfa-rate-limiter.ts) —
  * and why each exists are in `mfa-email-code.ts`. Every send, refusal, success
  * and failure writes an AuditLog row; a success also mails "New sign-in to
  * your VenueOS account on <device>" and (mint site 3) leaves the single-use
@@ -51,8 +52,8 @@ import { EmailService } from '../email/email.service';
 import { clientIpFromRequest } from '../security/client-ip';
 import { requireSecret } from '../security/required-secret';
 import { AuthService } from './auth.service';
-import { MfaRateLimiter } from './mfa-rate-limiter';
-import { verifyMfaChallengeToken } from './mfa-challenge-token';
+import { MFA_WRONG_CODES_PER_DAY, MfaRateLimiter } from './mfa-rate-limiter';
+import { endedByFactorReset, verifyMfaChallengeToken } from './mfa-challenge-token';
 import { loginEligibility } from './login-eligibility';
 import {
   grantRedisFrom,
@@ -77,6 +78,7 @@ import {
   isEmailCodeChallengeShape,
   lastPasswordResetAt,
   normalizeEmailCode,
+  signInChallengeIdOf,
 } from './mfa-email-code';
 
 const SendSchema = z
@@ -148,7 +150,8 @@ export class MfaEmailCodeController {
     @Req() req: Request,
   ) {
     const token = await verifyMfaChallengeToken(this.jwt, body.mfaToken);
-    if (!token) throw tokenInvalid();
+    if (!token || (await this.rateLimiter.challengeFinished(token.challengeId)))
+      throw tokenInvalid();
 
     // ten-ok: identity SELF-lookup — userId is the sub of the VERIFIED partial mfaToken minted at password-check
     const user = await this.prisma.client.user.findUnique({
@@ -180,6 +183,8 @@ export class MfaEmailCodeController {
       }
       throw tokenInvalid();
     }
+    if (await endedByFactorReset(this.prisma.client, user, token.issuedAt))
+      throw tokenInvalid();
 
     const eligibility = emailCodeEligibility({
       deliveryConfigured: emailCodeDeliveryConfigured(),
@@ -208,6 +213,19 @@ export class MfaEmailCodeController {
             },
         HttpStatus.CONFLICT,
       );
+    }
+
+    // No code goes out that could not be used.
+    const paused = await this.rateLimiter.dayUsedUp(user.id);
+    if (paused) {
+      await this.audit(
+        req,
+        user.tenantId,
+        user.id,
+        'MFA_EMAIL_CODE_RATE_LIMITED',
+        { scope: 'wrong_codes' },
+      );
+      throw paused;
     }
 
     const now = Date.now();
@@ -278,7 +296,7 @@ export class MfaEmailCodeController {
     }
 
     // ── MINT ──────────────────────────────────────────────────────────────
-    const challenge = generateEmailCodeChallenge();
+    const challenge = generateEmailCodeChallenge(token.challengeId);
     const challengeHash = hashEmailCodeChallenge(challenge);
     const code = generateEmailCode();
     const expiresAt = new Date(now + MFA_EMAIL_CODE_TTL_MS);
@@ -432,14 +450,19 @@ export class MfaEmailCodeController {
         // first-login credential setup is complete when it is not.
         mustSetupCredentials: true,
         tenant: { select: { archivedAt: true } },
+        mfaTotpVerifiedAt: true,
         // The post-sign-in offer's cap check.
         _count: { select: { passkeys: true } },
       },
     });
 
-    const matches = emailCodeHashesMatch(
-      hashEmailCode(this.codeSecret(), challengeHash, code),
-      row.codeHash,
+    const { ok: matches, usedUp } = await this.rateLimiter.withinDay(
+      row.userId,
+      () =>
+        emailCodeHashesMatch(
+          hashEmailCode(this.codeSecret(), challengeHash, code),
+          row.codeHash,
+        ),
     );
     if (!matches) {
       this.rateLimiter.record(row.userId, false);
@@ -453,6 +476,11 @@ export class MfaEmailCodeController {
           attempt: attemptNumber,
           attemptsLeft,
         });
+        if (usedUp) {
+          await this.audit(req, user.tenantId, user.id, 'mfa.codes_paused', {
+            wrongCodes: MFA_WRONG_CODES_PER_DAY,
+          });
+        }
       }
       if (attemptsLeft === 0) throw codeLocked();
       throw new UnauthorizedException({
@@ -465,7 +493,8 @@ export class MfaEmailCodeController {
     // SINGLE USE — the claim that wins is the only one that signs in.
     // ten-ok: the row was resolved by its single-use handle above
     const spent = await this.prisma.client.mfaEmailCode.updateMany({
-      where: { id: row.id, usedAt: null },
+      // The clock as it is NOW: a reset since this request began ended the code.
+      where: { id: row.id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
     });
     if (spent.count !== 1) throw codeExpired();
@@ -480,6 +509,30 @@ export class MfaEmailCodeController {
           reason: loginEligibility(user),
         });
       }
+      throw codeExpired();
+    }
+
+    // The code stands in for a factor the account holds. After an administrator
+    // reset them there is none, and a sign-in that began before is over.
+    if (!user.mfaTotpVerifiedAt && !((user._count?.passkeys ?? 0) > 0)) {
+      await this.audit(req, user.tenantId, user.id, 'MFA_EMAIL_CODE_FAILED', {
+        codeId: row.id,
+        reason: 'no-factor',
+      });
+      throw codeExpired();
+    }
+
+    // This sign-in may have been finished another way since the code was sent.
+    // Same answer as a used code; "send a new one" then goes back to the start.
+    if (
+      !(await this.rateLimiter.finishChallenge(
+        signInChallengeIdOf(body.challenge),
+      ))
+    ) {
+      await this.audit(req, user.tenantId, user.id, 'MFA_EMAIL_CODE_FAILED', {
+        codeId: row.id,
+        reason: 'challenge_finished',
+      });
       throw codeExpired();
     }
 

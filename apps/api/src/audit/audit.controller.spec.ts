@@ -316,7 +316,7 @@ describe('AuditController — sign-in rows in customer activity', () => {
   it('names the account a sign-in row is about, looked up inside the row\'s organisation', async () => {
     auditLog.findMany.mockResolvedValue([
       signInRow('s1', 'AUTH_LOGIN_SUCCESS', { ip: '203.0.113.9', emailHash: hash('Maria@School.test'), unknownAccount: false }),
-      signInRow('s2', 'AUTH_LOGIN_LOCKED', { emailHash: hash('nobody-here@school.test'), unknownAccount: false, failures: 20 }),
+      signInRow('s2', 'AUTH_LOGIN_LOCKED', { emailHash: hash('nobody-here@school.test'), unknownAccount: false, failures: 20, scope: 'network' }),
     ]);
     user.findMany.mockResolvedValue([
       { tenantId: 't1', email: 'maria@school.test' },
@@ -328,7 +328,7 @@ describe('AuditController — sign-in rows in customer activity', () => {
     expect(user.findMany.mock.calls[0][0].where.tenantId).toEqual({ in: ['t1'] });
     expect(res.items[0]).toMatchObject({ action: 'AUTH_LOGIN_SUCCESS', category: 'security', subject: 'maria@school.test', facts: {} });
     // No match in this organisation: no name, never a guess.
-    expect(res.items[1]).toMatchObject({ action: 'AUTH_LOGIN_LOCKED', subject: null });
+    expect(res.items[1]).toMatchObject({ action: 'AUTH_LOGIN_LOCKED', subject: null, facts: { scope: 'network' } });
     // The sentence facts never carry the IP or the hash.
     expect(JSON.stringify(res.items[0].facts)).not.toContain('203.0.113.9');
   });

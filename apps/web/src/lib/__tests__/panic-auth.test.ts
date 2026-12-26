@@ -6,7 +6,15 @@
  * below is one rule from `panic-auth.ts`; the page-level proof that the page
  * obeys them is `app/panic/__tests__/panic-page.test.tsx`.
  */
-import { createPanicAuth, failedStatusOf, type PanicAuthDeps, type PanicAuthState } from '../panic-auth';
+import {
+  createPanicAuth,
+  failedStatusOf,
+  isSignInFormAsked,
+  markSignInFormAsked,
+  needsAccountSetup,
+  type PanicAuthDeps,
+  type PanicAuthState,
+} from '../panic-auth';
 import type { RefreshAttempt } from '../session-client';
 
 const ME = { id: 'u1', email: 'teacher@school.test', role: 'CONTRIBUTOR', tenantId: 't1', canTriggerPanic: true };
@@ -250,6 +258,137 @@ describe('2026-11-14 — cold-start order: panic phone → remembered session �
     const { auth } = harness({ token: 'tab.jwt', user: ME, hasDeviceMarker: () => true, deviceStatus } as any);
     expect(await auth.resolve()).toMatchObject({ credential: { kind: 'session', token: 'tab.jwt' } });
     expect(deviceStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('2026-12-25 — an account whose first-login setup is not finished', () => {
+  const OPEN = { ...ME, mustSetupCredentials: true };
+  const says = (body: any, status = 200) => ({ ok: status === 200, status, json: async () => body });
+  const DEVICE = { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: OPEN };
+
+  it('needs setup only on the server’s word, never on a cached copy', async () => {
+    // The cached copy says "not finished", and the check could not be made.
+    const unasked = harness({ token: 'tab.jwt', user: OPEN, verify: async () => says({}, 502) });
+    expect(needsAccountSetup(await unasked.auth.resolve())).toBe(false);
+    // It says so, and the server says it is done.
+    const done = harness({ token: 'tab.jwt', user: OPEN, verify: async () => says({ ...ME, mustSetupCredentials: false }) });
+    expect(needsAccountSetup(await done.auth.resolve())).toBe(false);
+    // The server says it is not, whatever the cached copy held.
+    const open = harness({ token: 'tab.jwt', user: ME, verify: async () => says(OPEN) });
+    expect(needsAccountSetup(await open.auth.resolve())).toBe(true);
+  });
+
+  it('nobody else needs it: a finished account, a panic phone, a page with no session', async () => {
+    expect(needsAccountSetup(await harness({ token: 'tab.jwt', user: ME }).auth.resolve())).toBe(false);
+    const phone = harness({ hasDeviceMarker: () => true, deviceStatus: async () => ({ ok: true, body: DEVICE }) } as any);
+    const end = await phone.auth.resolve();
+    expect(end).toMatchObject({ status: 'ready', checked: true, credential: { kind: 'device' } });
+    expect(needsAccountSetup(end)).toBe(false);
+    expect(needsAccountSetup({ status: 'signin' })).toBe(false);
+    expect(needsAccountSetup({ status: 'resolving' })).toBe(false);
+  });
+
+  it('a refused alert is the server’s word too: noteSetupRequired() keeps the session and asks for setup', async () => {
+    const { auth } = harness({ token: 'tab.jwt', user: ME, verify: async () => says({}, 503) });
+    await auth.resolve();
+    auth.noteSetupRequired();
+    expect(auth.state).toMatchObject({ status: 'ready', credential: { kind: 'session', token: 'tab.jwt', user: { id: 'u1' } } });
+    expect(needsAccountSetup(auth.state)).toBe(true);
+  });
+
+  it('noteSetupRequired() changes nothing for a panic phone, or without a session', async () => {
+    const phone = harness({ hasDeviceMarker: () => true, deviceStatus: async () => ({ ok: true, body: DEVICE }) } as any);
+    const before = await phone.auth.resolve();
+    phone.auth.noteSetupRequired();
+    expect(phone.auth.state).toBe(before);
+    const none = harness();
+    await none.auth.resolve();
+    none.auth.noteSetupRequired();
+    expect(none.auth.state).toEqual({ status: 'signin' });
+  });
+
+  describe('recheck() — setup may have been finished on another device', () => {
+    it('leaves the page as it is while it asks, then takes the answer', async () => {
+      const gate = deferred<any>();
+      const verify = jest.fn().mockResolvedValueOnce(says(OPEN)).mockReturnValueOnce(gate.promise);
+      const { auth, states } = harness({ token: 'tab.jwt', user: OPEN, verify });
+      await auth.resolve();
+      const asking = auth.recheck();
+      void auth.recheck(); // joins the question already being asked
+      expect(needsAccountSetup(auth.state)).toBe(true);
+      gate.resolve(says({ ...ME, mustSetupCredentials: false }));
+      await asking;
+      expect(verify).toHaveBeenCalledTimes(2);
+      expect(needsAccountSetup(auth.state)).toBe(false);
+      expect(states.map((s) => s.status)).toEqual(['resolving', 'ready', 'ready']);
+    });
+
+    it('could not ask: nothing changes', async () => {
+      const verify = jest.fn().mockResolvedValueOnce(says(OPEN)).mockResolvedValueOnce(says({}, 503)).mockRejectedValueOnce(new TypeError('offline'));
+      const { auth, states } = harness({ token: 'tab.jwt', user: OPEN, verify });
+      const before = await auth.resolve();
+      await auth.recheck();
+      await auth.recheck();
+      expect(verify).toHaveBeenCalledTimes(3);
+      expect(auth.state).toBe(before);
+      expect(states).toHaveLength(2);
+    });
+
+    it('the session has ended: the remembered one is restored, or it is sign-in', async () => {
+      const verify = () => jest.fn().mockResolvedValueOnce(says(OPEN)).mockResolvedValueOnce(says({}, 401));
+      const remembered = harness({ token: 'tab.jwt', user: OPEN, verify: verify(), refresh: async () => restored() });
+      await remembered.auth.resolve();
+      await remembered.auth.recheck();
+      expect(remembered.auth.state).toMatchObject({ status: 'ready', credential: { token: 'restored.jwt' } });
+      const none = harness({ token: 'tab.jwt', user: OPEN, verify: verify() });
+      await none.auth.resolve();
+      await none.auth.recheck();
+      expect(none.auth.state).toEqual({ status: 'signin' });
+    });
+
+    it('a late answer never undoes something newer', async () => {
+      const gate = deferred<any>();
+      const verify = jest.fn().mockResolvedValueOnce(says(OPEN)).mockReturnValueOnce(gate.promise);
+      const { auth } = harness({ token: 'tab.jwt', user: OPEN, verify });
+      await auth.resolve();
+      const asking = auth.recheck();
+      // Setup finished here: the store holds the new session.
+      auth.noteSession('own.jwt', ME as any);
+      gate.resolve(says(OPEN));
+      await asking;
+      expect(auth.state).toMatchObject({ status: 'ready', credential: { token: 'own.jwt' } });
+      expect(needsAccountSetup(auth.state)).toBe(false);
+    });
+  });
+});
+
+describe('2026-12-25 — the mark a sign-in tap leaves for /login', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    markSignInFormAsked(false);
+  });
+
+  it('outlives a reload of the form, and is gone once taken away', () => {
+    markSignInFormAsked(true);
+    jest.isolateModules(() => {
+      const reloaded = jest.requireActual<typeof import('../panic-auth')>('../panic-auth');
+      expect(reloaded.isSignInFormAsked()).toBe(true);
+      reloaded.markSignInFormAsked(false);
+      expect(reloaded.isSignInFormAsked()).toBe(false);
+    });
+  });
+
+  it('still works in a browser that blocks storage', () => {
+    for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+      jest.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new Error('blocked');
+      });
+    }
+    expect(isSignInFormAsked()).toBe(false);
+    markSignInFormAsked(true);
+    expect(isSignInFormAsked()).toBe(true);
+    markSignInFormAsked(false);
+    expect(isSignInFormAsked()).toBe(false);
   });
 });
 

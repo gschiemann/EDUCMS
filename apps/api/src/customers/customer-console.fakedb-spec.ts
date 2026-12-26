@@ -23,14 +23,18 @@ interface State {
   invites: Row[];
   audit: Row[];
   branding: Row[];
+  setupLinks: Row[];
 }
 
 const p2002 = (field: string) => Object.assign(new Error(`Unique constraint failed on ${field}`), { code: 'P2002' });
 const p2025 = () => Object.assign(new Error('Record to update not found.'), { code: 'P2025' });
 
+/** By what it is, not `instanceof`: a rollback's `structuredClone` hands back another realm's dates. */
+const isDate = (v: unknown): v is Date => Object.prototype.toString.call(v) === '[object Date]';
+
 function cmp(value: any, cond: any): boolean {
   if (cond === null) return value === null || value === undefined;
-  if (cond instanceof Date) return value instanceof Date && value.getTime() === cond.getTime();
+  if (isDate(cond)) return isDate(value) && value.getTime() === cond.getTime();
   if (typeof cond !== 'object') return value === cond;
   for (const [op, arg] of Object.entries(cond)) {
     switch (op) {
@@ -47,7 +51,7 @@ function cmp(value: any, cond: any): boolean {
         if (typeof value !== 'string' || !value.startsWith(arg as string)) return false;
         break;
       case 'gt':
-        if (!(value instanceof Date) || value.getTime() <= (arg as Date).getTime()) return false;
+        if (!isDate(value) || value.getTime() <= (arg as Date).getTime()) return false;
         break;
       case 'lt':
         if (!(value instanceof Date) || value.getTime() >= (arg as Date).getTime()) return false;
@@ -74,8 +78,10 @@ export function matches(row: Row, where: Row | undefined): boolean {
 }
 
 export class FakeDb {
-  s: State = { tenants: [], licenses: [], screens: [], invoices: [], users: [], invites: [], audit: [], branding: [] };
+  s: State = { tenants: [], licenses: [], screens: [], invoices: [], users: [], invites: [], audit: [], branding: [], setupLinks: [] };
   transactions = 0;
+  /** What somebody else commits after a request made its checks and before its transaction starts. */
+  beforeTransaction: (() => void) | null = null;
 
   addTenant(t: Partial<Row> & { id: string; name: string }): Row {
     const row = { parentId: null, slug: t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), vertical: 'K12', createdAt: new Date('2026-01-01'), archivedAt: null, ...t };
@@ -91,6 +97,14 @@ export class FakeDb {
     this.s.licenses.push(row);
     return row;
   }
+  addAdmin(tenantId: string, over: Partial<Row> = {}): Row {
+    const row = {
+      id: randomUUID(), tenantId, email: `${randomUUID()}@customer.test`, role: 'DISTRICT_ADMIN', status: 'ACTIVE',
+      mustSetupCredentials: false, deletedAt: null, createdAt: new Date(), ...over,
+    };
+    this.s.users.push(row);
+    return row;
+  }
   addScreens(tenantId: string, n: number, paired = true) {
     for (let i = 0; i < n; i++) this.s.screens.push({ id: randomUUID(), tenantId, pairedAt: paired ? new Date() : null });
   }
@@ -99,8 +113,8 @@ export class FakeDb {
     this.s.invoices.push(row);
     return row;
   }
-  addAudit(tenantId: string, createdAt: Date, action = 'SOMETHING') {
-    this.s.audit.push({ id: randomUUID(), tenantId, userId: null, action, targetType: 'X', targetId: null, details: null, createdAt });
+  addAudit(tenantId: string, createdAt: Date, action = 'SOMETHING', over: Partial<Row> = {}) {
+    this.s.audit.push({ id: randomUUID(), tenantId, userId: null, action, targetType: 'X', targetId: null, details: null, createdAt, ...over });
   }
 
   private withLicense = (t: Row | undefined, depth = 3): Row | null => {
@@ -183,9 +197,18 @@ export class FakeDb {
           s().users.push(row);
           return { ...row };
         },
+        findUnique: async ({ where }: any) => {
+          const r = s().users.find((u) => matches(u, where));
+          return r ? { ...r } : null;
+        },
         findFirst: async ({ where }: any) => s().users.filter((r) => matches(r, where)).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null,
         findMany: async ({ where }: any) => s().users.filter((r) => matches(r, where)).map((r) => ({ ...r })),
         update: async ({ where, data }: any) => updateRow(s().users, where, data, ['email']),
+        updateMany: async ({ where, data }: any) => {
+          const rows = s().users.filter((r) => matches(r, where));
+          rows.forEach((r) => Object.assign(r, data));
+          return { count: rows.length };
+        },
       },
       userInvite: {
         create: async ({ data }: any) => {
@@ -199,6 +222,7 @@ export class FakeDb {
             .filter((r) => matches(r, where))
             .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
             .map((r) => ({ ...r, user: s().users.find((u) => u.id === r.userId) ?? null })),
+        findFirst: async ({ where }: any) => s().invites.find((r) => matches(r, where)) ?? null,
         findUnique: async ({ where }: any) => {
           const r = s().invites.find((i) => i.tokenHash === where.tokenHash);
           if (!r) return null;
@@ -210,6 +234,14 @@ export class FakeDb {
           return { count: rows.length };
         },
       },
+      accountSetupLink: {
+        updateMany: async ({ where, data }: any) => {
+          const rows = s().setupLinks.filter((r) => matches(r, where));
+          rows.forEach((r) => Object.assign(r, data));
+          return { count: rows.length };
+        },
+      },
+      passwordResetToken: { updateMany: async () => ({ count: 0 }) },
       auditLog: {
         create: async ({ data }: any) => {
           const row = { id: randomUUID(), createdAt: now(), ...data };
@@ -226,6 +258,12 @@ export class FakeDb {
           return row;
         },
         findUnique: async ({ where }: any) => s().branding.find((b) => b.tenantId === where.tenantId) ?? null,
+        upsert: async ({ where, create, update }: any) => {
+          const row = s().branding.find((b) => b.tenantId === where.tenantId);
+          if (row) return Object.assign(row, update);
+          s().branding.push({ id: randomUUID(), ...create });
+          return s().branding.at(-1);
+        },
       },
       $queryRaw: async () => {
         // The list's "newest audit row per tenant" probe.
@@ -237,6 +275,9 @@ export class FakeDb {
       },
       $transaction: async (fn: (tx: any) => Promise<any>) => {
         db.transactions += 1;
+        const meanwhile = db.beforeTransaction;
+        db.beforeTransaction = null;
+        meanwhile?.();
         const snapshot = structuredClone(db.s);
         try {
           return await fn(db.client);

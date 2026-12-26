@@ -566,9 +566,10 @@ function Chapter5Emergency() {
           or one screen) and an alert type, then type the confirm word in the
           dashboard, or hold the button for 3 seconds on <code>/panic</code>.
           Targeted screens show your drill
-          content with a <strong>&ldquo;THIS IS A DRILL&rdquo;</strong>{' '}
-          banner. End it with the all-clear. A live alert always wins over a
-          drill.
+          content (the standard message is marked
+          <strong> &ldquo;THIS IS A DRILL&rdquo;</strong>; your own pictures and
+          videos play as they are). End it with the all-clear. A live alert
+          always wins over a drill.
         </Step>
         <Step n={4} title="Check that everything is working">
           On Settings &rarr; Emergency, <strong>Is everything working?</strong>{' '}

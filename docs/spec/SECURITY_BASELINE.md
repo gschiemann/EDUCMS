@@ -90,6 +90,13 @@ overstates controls is false assurance to a district IT reviewer and the exact
   (`userVerification: 'required'`, origin + RP-ID verified, single-use challenge).
   `auth/mfa.controller.ts`; `auth/mfa-email-code.controller.ts`;
   `PasskeyController` (`auth/passkey.controller.ts`); `auth/webauthn-challenge-store.ts`.
+- **Changing how an account signs in asks who is asking** — adding a passkey or
+  an authenticator app *(the app: 2026-12-25)*, removing either, and new backup
+  codes check the password again. Adding also takes the single-use grant of a
+  sign-in that just finished; an account that has no password of its own adds
+  the app within 10 minutes of its single sign-on. `MfaController.confirmWhoAsks`;
+  `verifyReauthPassword` (`auth/password-reauth.ts`);
+  `auth/passkey-enrollment-grant.ts`.
 - **MFA required** for SUPER/DISTRICT/SCHOOL_ADMIN and every panic-capable user
   from 2026-10-04 (`MFA_REQUIRED_ENFORCE_AFTER`; `off` is the logged
   break-glass), plus per-tenant enforcement. `evaluateMfaPolicy`,
@@ -117,10 +124,17 @@ overstates controls is false assurance to a district IT reviewer and the exact
   hold across replicas (`RedisThrottlerStorage`, `realtime/redis-throttler-storage.ts`,
   wired in `app.module.ts`); login 10/min/IP (`AuthController.login`); client IP
   derived behind Railway's proxy (`trust proxy` in `main.ts`; `security/client-ip.ts`).
-- **Per-account login backoff** — 15-minute soft lock at 20 failures, audited
-  (`LoginAttemptLimiter`, `auth/login-attempt-limiter.ts`).
-- **MFA brute-force throttle** — per-user TOTP attempt limiter
-  (`MfaRateLimiter`, `auth/mfa-rate-limiter.ts`) — **in-process, per replica** (gap G5).
+- **Login backoff per address and network** — wrong passwords for one email address
+  from one network (an IPv4 address, an IPv6 /64): backoff from the 5th, a 15-minute
+  soft lock on that network at 20 in 15 minutes; 100 in 15 minutes over all networks
+  lock the address everywhere for 15 minutes. Redis, both locks audited with their
+  scope, cleared by a completed password reset (`LoginAttemptLimiter`,
+  `auth/login-attempt-limiter.ts`) *(per network since 2026-12-25)*.
+- **MFA brute-force throttle** — per user (`MfaRateLimiter`, `auth/mfa-rate-limiter.ts`):
+  5 wrong codes in a minute lock for 5 minutes — **in-process, per replica** (gap G5);
+  20 wrong sign-in codes in 24 hours pause codes for that person until the 24 hours
+  are over — Redis, audited (`mfa.codes_paused`), falls back to the minute rule
+  without Redis; a passkey still signs in and an admin's reset clears it *(2026-12-25)*.
 - **AI per-tenant hourly caps** in Redis (`ai/ai.service.ts`, P1-14); branding
   scrape limiter is still in-process (`BrandingRateLimiter`,
   `branding/branding-rate-limiter.ts`) (gap G5).
@@ -257,7 +271,7 @@ overstates controls is false assurance to a district IT reviewer and the exact
 |---|---|
 | Argon2id params | `cryptoPlatformConfig` (`auth/crypto.config.ts`) |
 | Login timing equalizer | `AuthService.validateUser` (`auth/auth.service.ts`) |
-| Per-account login lock | `LoginAttemptLimiter` (`auth/login-attempt-limiter.ts`) |
+| Login lock per address and network, and per address | `LoginAttemptLimiter` (`auth/login-attempt-limiter.ts`) |
 | JWT verifier selection + alg pin | `JwtAuthGuard.canActivate` (`auth/jwt-auth.guard.ts`) |
 | Token revocation (fail-closed, all envs) | `JwtAuthGuard.canActivate`; `security/revocation-posture.ts` |
 | Rotating refresh token | `SessionRefreshService.rotate` (`auth/session-refresh.service.ts`) |

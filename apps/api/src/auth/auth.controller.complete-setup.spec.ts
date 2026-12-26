@@ -38,6 +38,11 @@ const DB_USER = {
   mustSetupCredentials: true,
 };
 
+/** The write asks again for what was read: only an account that still waits is finished. */
+const STILL_WAITING = {
+  id: 'u1', tenantId: DB_USER.tenantId, email: PLACEHOLDER_EMAIL, status: 'ACTIVE', deletedAt: null, mustSetupCredentials: true,
+};
+
 const BODY = { email: 'dana@riotcolor.com', password: 'a-real-password-1' };
 
 function makeReq(user: any = { userId: 'u1', id: 'u1' }): any {
@@ -60,6 +65,8 @@ function setup(
     /** The update fails for a reason that is NOT a unique-constraint clash. */
     updateThrows?: Error;
     revokeThrows?: boolean;
+    /** Somebody else finished the account after it was read. */
+    finishedMeanwhile?: boolean;
   } = {},
 ) {
   const row = opts.dbUser === null ? null : { ...DB_USER, ...(opts.dbUser ?? {}) };
@@ -72,7 +79,7 @@ function setup(
       e.code = 'P2002';
       throw e;
     }
-    return {};
+    return { count: opts.finishedMeanwhile ? 0 : 1 };
   });
   const userFindUnique = jest.fn(async ({ where }: any) => {
     if (where?.id) return row;
@@ -99,13 +106,13 @@ function setup(
     client: {
       auditLog: { create: auditCreate },
       tenant: { findUnique: jest.fn().mockResolvedValue({ slug: 'riot-jax', vertical: 'RETAIL', name: 'Riot Jacksonville' }), upsert: jest.fn() },
-      user: { findUnique: userFindUnique, update: userUpdate },
+      user: { findUnique: userFindUnique, updateMany: userUpdate },
       passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       $transaction: jest.fn(async (fn: any) => fn(prisma.client)),
     },
   };
   const controller = new AuthController(authService as any, redisService as any, prisma as any);
-  return { controller, authService, auditCreate, userUpdate, markUserTokensInvalid, signSessionToken };
+  return { controller, authService, auditCreate, userUpdate, markUserTokensInvalid, signSessionToken, transaction: prisma.client.$transaction };
 }
 
 describe('AuthController.completeSetup', () => {
@@ -118,7 +125,7 @@ describe('AuthController.completeSetup', () => {
       expect(authService.hashPassword).toHaveBeenCalledWith(BODY.password);
       expect(userUpdate).toHaveBeenCalledTimes(1);
       expect(userUpdate).toHaveBeenCalledWith({
-        where: { id: 'u1' },
+        where: STILL_WAITING,
         data: {
           email: 'dana@riotcolor.com',
           passwordHash: '$argon2id$new-hash',
@@ -127,6 +134,16 @@ describe('AuthController.completeSetup', () => {
         },
       });
       expect(res.success).toBe(true);
+    });
+
+    it('an account somebody finished a moment ago is refused, and nothing about it changes', async () => {
+      const { controller, markUserTokensInvalid, signSessionToken, auditCreate } = setup({ finishedMeanwhile: true });
+      await expect(controller.completeSetup(BODY as any, makeReq())).rejects.toMatchObject({
+        status: 403, response: expect.objectContaining({ code: 'SETUP_NOT_REQUIRED' }),
+      });
+      expect(markUserTokensInvalid).not.toHaveBeenCalled();
+      expect(signSessionToken).not.toHaveBeenCalled();
+      expect(auditCreate).not.toHaveBeenCalled();
     });
 
     it('normalizes the email to lowercase, trimmed', async () => {
@@ -172,9 +189,18 @@ describe('AuthController.completeSetup', () => {
       expect(details).toMatchObject({
         previousEmail: PLACEHOLDER_EMAIL,
         newEmail: 'dana@riotcolor.com',
-        sessionsRevoked: true,
       });
       expect(details.ip).toBeTruthy();
+    });
+
+    it('the row is part of the write: an account cannot be finished without it', async () => {
+      const { controller, auditCreate, transaction, markUserTokensInvalid, signSessionToken } = setup();
+      auditCreate.mockRejectedValueOnce(new Error('audit unavailable'));
+      await expect(controller.completeSetup(BODY as any, makeReq())).rejects.toThrow('audit unavailable');
+      // The transaction that holds the account's write is the one that failed: the database undoes both.
+      await expect(transaction.mock.results[0].value).rejects.toThrow('audit unavailable');
+      expect(markUserTokensInvalid).not.toHaveBeenCalled();
+      expect(signSessionToken).not.toHaveBeenCalled();
     });
 
     it('returns the login-shaped user with the flag cleared, so the client can swap its session', async () => {
@@ -310,7 +336,7 @@ describe('AuthController.completeSetup', () => {
       const res: any = await controller.completeSetup({ password: BODY.password } as any, makeReq());
       expect(userUpdate).toHaveBeenCalledTimes(1);
       expect(userUpdate).toHaveBeenCalledWith({
-        where: { id: 'u1' },
+        where: { ...STILL_WAITING, email: OWN_EMAIL },
         data: {
           email: OWN_EMAIL,
           passwordHash: '$argon2id$new-hash',

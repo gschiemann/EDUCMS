@@ -62,6 +62,8 @@
  */
 
 import { createHash, timingSafeEqual } from 'crypto';
+import { isIPv6 } from 'net';
+import { expandV6 } from '../branding/safe-fetch';
 
 /** Default matches the measured Railway chain: edge + one internal hop. */
 const DEFAULT_TRUSTED_PROXY_HOPS = 2;
@@ -227,4 +229,16 @@ export function clientIpFromRequest(req: unknown): string | null {
   const sock = r?.socket?.remoteAddress;
   if (typeof sock === 'string' && sock.length) return normalizeIp(sock);
   return null;
+}
+
+/**
+ * The network an address belongs to, for a count kept per network: an IPv4
+ * address as it is, an IPv6 address by its /64 (the block one line is given).
+ * Takes what `clientIpFromRequest` returns; no address counts as 'unknown',
+ * like the throttle key. Never throws.
+ */
+export function clientNetwork(ip: string | null): string {
+  const groups = ip && isIPv6(ip) ? expandV6(ip) : null;
+  if (!groups) return ip ?? 'unknown';
+  return `${groups.slice(0, 4).map((g) => g.toString(16)).join(':')}::/64`;
 }

@@ -65,7 +65,8 @@ export function useEmergencyAnnouncer() {
 
   const announce = useCallback((text: string) => {
     setMessage(text);
-    speak(text);
+    // '' empties the region (what it said is over); nothing to speak.
+    if (text) speak(text);
   }, []);
 
   return {

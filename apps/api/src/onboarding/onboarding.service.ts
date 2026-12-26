@@ -7,6 +7,8 @@ import { RedisService } from '../realtime/redis.service';
 import { assertCallerCanAssignRole } from '../auth/role-assignment';
 import { isSsoProvisionedNoPassword } from '../auth/sso-provisioned-account';
 import { LoginAttemptLimiter } from '../auth/login-attempt-limiter';
+import { assertStillUnclaimed } from '../customers/claimed-organisation.policy';
+import { STARTER_EMAIL_DOMAIN } from '../customers/customer-console.policy';
 import { EmailService } from '../email/email.service';
 import { SampleDataService } from '../sample-data/sample-data.service';
 import { StarterBoardService } from './starter-board.service';
@@ -104,6 +106,11 @@ export function assertExistingUserIsReusable(
   // "re-creating" it with a password they chose).
   if (existing.role) assertCallerCanAssignRole(callerRole, existing.role);
 }
+
+const invitationInvalid = () => new BadRequestException('This invitation is no longer valid.');
+
+/** A new customer's owner link is a `UserInvite` too, but only its own page (`/claim-account`) takes it. */
+const isOwnerLink = (invite: { email: string }) => invite.email.toLowerCase().endsWith(`@${STARTER_EMAIL_DOMAIN}`);
 
 @Injectable()
 export class OnboardingService {
@@ -510,7 +517,15 @@ export class OnboardingService {
     // login, instead of guessing from the email prefix.
     firstName?: string;
     lastName?: string;
-  }) {
+  }, opts: {
+    /**
+     * The owner console only (CustomerBusinessService.invite), after it established that the
+     * customer has nobody yet who could approve support access; asked again inside the write. A
+     * second argument on purpose: nothing in a request body can reach it. It lifts the
+     * support-access check and nothing else, and it is written on the audit row.
+     */
+    provisioning?: { organisationId: string };
+  } = {}) {
     const email = (input.email || '').trim().toLowerCase();
     const role = input.role;
     if (!isValidEmail(email)) throw new BadRequestException('A valid email is required.');
@@ -550,7 +565,7 @@ export class OnboardingService {
     // design; DISTRICT_ADMIN may invite into their own district OR a child
     // school of their district; everyone else is locked to their own
     // tenant.
-    await assertSupportReach(inviter, input.tenantId); // SUPPORT ACCESS (2026-10-11)
+    if (!opts.provisioning) await assertSupportReach(inviter, input.tenantId); // SUPPORT ACCESS (2026-10-11)
     if (inviter.role !== 'SUPER_ADMIN' && inviter.tenantId !== input.tenantId) {
       // Allow DISTRICT_ADMIN to invite into a child school of their district.
       if (inviter.role === 'DISTRICT_ADMIN') {
@@ -593,6 +608,7 @@ export class OnboardingService {
     const placeholderHash = await this.authService.hashPassword(generateToken());
 
     const invite = await this.prisma.client.$transaction(async (tx) => {
+      if (opts.provisioning) await assertStillUnclaimed(tx, opts.provisioning.organisationId);
       if (lapsed) await retireLapsedInvitation(tx, lapsed);
       let placeholderUser = existing;
       if (!placeholderUser) {
@@ -675,6 +691,7 @@ export class OnboardingService {
             ...(earlier ? { reissued: true } : {}),
             ...(existing?.status === 'INVITED' && existing.role !== role ? { fromRole: existing.role } : {}),
             ...(lapsed ? { replacedExpiredInvitation: true } : {}),
+            ...(opts.provisioning ? { provisioning: true } : {}),
           }),
         },
       });
@@ -916,6 +933,7 @@ export class OnboardingService {
           targetId: u.id,
           details: JSON.stringify({
             email, role, method: 'admin-set-password', temporaryPassword: true,
+            ...(existing && existing.role !== role ? { fromRole: existing.role } : {}),
             ...(lapsed ? { replacedExpiredInvitation: true } : {}),
           }),
         },
@@ -940,6 +958,7 @@ export class OnboardingService {
       include: { tenant: { select: { name: true, slug: true } } },
     });
     if (!invite) throw new NotFoundException('Invalid invite link.');
+    if (isOwnerLink(invite)) throw invitationInvalid();
     if (invite.acceptedAt) throw new BadRequestException('This invitation has already been accepted.');
     if (invite.expiresAt.getTime() < Date.now()) {
       throw new BadRequestException('This invitation has expired.');
@@ -962,6 +981,7 @@ export class OnboardingService {
       include: { user: true },
     });
     if (!invite) throw new BadRequestException('Invalid invite link.');
+    if (isOwnerLink(invite)) throw invitationInvalid();
     if (invite.acceptedAt) throw new BadRequestException('This invitation has already been accepted.');
     if (invite.expiresAt.getTime() < Date.now()) {
       throw new BadRequestException('This invitation has expired.');
@@ -988,7 +1008,7 @@ export class OnboardingService {
     // FAIL CLOSED — every mismatch is one error ("no longer valid"), never a
     // description of what differed.
     const target: any = (invite as any).user;
-    const invalid = new BadRequestException('This invitation is no longer valid.');
+    const invalid = invitationInvalid();
     if (!target) throw invalid;
     if (target.deletedAt) throw invalid;
     // THE GUARD: invite tenant must equal the target user's tenant.
@@ -1018,20 +1038,28 @@ export class OnboardingService {
     const acceptedAt = new Date();
 
     const user = await this.prisma.client.$transaction(async (tx) => {
-      await expireResetLinks(tx, invite.userId!);
-      const user = await tx.user.update({
-        // `deletedAt` once more: the account may have been removed since it was read above.
-        where: { id: invite.userId!, tenantId: invite.tenantId, deletedAt: null },
+      // Both writes ask again for what was read above: the account may have been removed, switched off
+      // or set up since, and the invitation sent again, used or run out. Then nothing is written.
+      const taken = await tx.user.updateMany({
+        where: { id: invite.userId!, tenantId: invite.tenantId, email: target.email, status: 'INVITED', deletedAt: null },
         data: {
           passwordHash,
           status: 'ACTIVE',
           ...(termsAccepted ? { termsAcceptedVersion: EULA_VERSION, termsAcceptedAt: acceptedAt } : {}),
         } as any,
-      }).catch((e: any) => { throw e?.code === 'P2025' ? invalid : e; });
-      await tx.userInvite.update({
-        where: { id: invite.id, tenantId: invite.tenantId },
+      });
+      if (taken.count !== 1) throw invalid;
+      const used = await tx.userInvite.updateMany({
+        where: {
+          id: invite.id, tenantId: invite.tenantId, userId: invite.userId, tokenHash,
+          acceptedAt: null, expiresAt: { gt: new Date() },
+        },
         data: { acceptedAt },
       });
+      if (used.count !== 1) throw invalid;
+      await expireResetLinks(tx, invite.userId!);
+      const user = await tx.user.findUnique({ where: { id: invite.userId!, tenantId: invite.tenantId } });
+      if (!user) throw invalid;
       await tx.auditLog.create({
         data: {
           tenantId: invite.tenantId,

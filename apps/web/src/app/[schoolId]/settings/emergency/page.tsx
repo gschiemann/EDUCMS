@@ -104,6 +104,7 @@ import {
 } from '@/components/settings/shell';
 import { appAlert, appConfirm } from '@/components/ui/app-dialog';
 import { Button, Field, SelectInput } from '@/components/settings/shell/kit';
+import { askForPracticeOpen, newPracticeKey, practiceHref } from '@/lib/emergency-target';
 
 const CONFIG_ROLES = new Set(['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN']);
 /** Roles allowed to see the raw delivery-path health report (§7.5 rail). */
@@ -197,6 +198,9 @@ function EmergencyEditor({ schoolId }: { schoolId: string }) {
   const { setSectionStatus } = useSettingsShellActions();
   const enablement = useEmergencyEnablement();
   const capabilityOn = enablement.enabled;
+  // One practice request, made in the browser: the server's page has none.
+  const [practiceKey, setPracticeKey] = useState('');
+  useEffect(() => setPracticeKey(newPracticeKey()), []);
 
   // Readiness is only meaningful once the capability is on — grading a
   // capability the organization has turned off would manufacture an alarm.
@@ -266,13 +270,17 @@ function EmergencyEditor({ schoolId }: { schoolId: string }) {
           title={t('settings.cc.emergency.practice.title')}
           description={t('settings.cc.emergency.practice.desc')}
         >
-          <Button
-            href={`/panic?schoolId=${encodeURIComponent(schoolId)}`}
-            data-testid="emergency-practice-link"
-            icon={FlaskConical}
-          >
-            {t('settings.cc.emergency.practice.action')}
-          </Button>
+          {/* The press and the address carry the same one-time value, and the
+              trigger page wants both: the address alone never opens in DRILL. */}
+          <span className="contents" data-testid="emergency-practice-ask" onClickCapture={() => askForPracticeOpen(practiceKey)}>
+            <Button
+              href={practiceHref(schoolId, practiceKey)}
+              data-testid="emergency-practice-link"
+              icon={FlaskConical}
+            >
+              {t('settings.cc.emergency.practice.action')}
+            </Button>
+          </span>
         </EditorSection>
       )}
 
@@ -918,6 +926,11 @@ function DrillLog() {
                     {e.endedBy === 'live-alert' && (
                       <span className="ml-1.5 text-[10px] font-semibold text-red-700" data-testid="emergency-drill-log-ended-by-live">
                         {t('settings.cc.emergency.drill.log.endedByLive')}
+                      </span>
+                    )}
+                    {e.endedBy === 'replaced' && (
+                      <span className="ml-1.5 text-[10px] font-semibold text-indigo-700" data-testid="emergency-drill-log-replaced">
+                        {t('settings.cc.emergency.drill.log.replaced')}
                       </span>
                     )}
                   </td>

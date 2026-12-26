@@ -25,6 +25,7 @@ import { claimEmailCodeAttempt, spendEmailCode } from './email-code-claim';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RedisService } from '../realtime/redis.service';
+import { STARTER_EMAIL_DOMAIN } from '../customers/customer-console.policy';
 import { LoginAttemptLimiter } from './login-attempt-limiter';
 import { expireResetLinks } from './password-reset-links';
 import { PrismaService } from '../prisma/prisma.service';
@@ -89,6 +90,20 @@ const setupCodeInvalid = () =>
     message: "That code isn't right. Check the email and try again.",
   });
 
+const setupNotRequired = () =>
+  new ForbiddenException({
+    code: 'SETUP_NOT_REQUIRED',
+    message:
+      'This account has already been set up. Change your email or password from ' +
+      'Settings instead.',
+  });
+
+const setupLinkReplaced = () =>
+  new UnauthorizedException({
+    code: 'SETUP_LINK_REPLACED',
+    message: 'Your set-up link was replaced by a newer one. Open the newest link to finish.',
+  });
+
 @Controller('api/v1/auth')
 export class AuthController {
   private readonly authLogger = new Logger('AuthController');
@@ -104,7 +119,7 @@ export class AuthController {
     @Optional() private emailService?: EmailService,
   ) {}
 
-  /** V-5 — per-account sign-in throttle (Redis; fails open to the per-IP limit). */
+  /** V-5 — sign-in throttle per address and network (Redis; fails open to the per-IP limit). */
   private readonly loginLimiter = new LoginAttemptLimiter(() => (this.redisService as any)?.publisher ?? null);
 
   @HttpCode(HttpStatus.OK)
@@ -125,17 +140,27 @@ export class AuthController {
     @Body(new ZodValidationPipe(LoginInputSchema)) body: LoginInput,
     @Req() req: Request,
   ) {
-    // V-5 (2026-10-11): per-ACCOUNT backoff / soft lock, checked BEFORE the
-    // password is verified so a correct guess during a lock is refused too.
-    // Keyed on the typed address whether or not an account exists.
-    await this.loginLimiter.check(body.email);
-    const user = await this.authService.validateUser(body.email, body.password);
+    // V-5 (2026-10-11): backoff / soft lock, checked AND counted BEFORE the password
+    // is verified, so a correct guess during a lock is refused too and attempts sent
+    // at the same moment cannot share one count. Keyed on the
+    // typed address, whether or not an account exists, and the network the
+    // request came from (the client address the per-IP limits use).
+    const ip = clientIpFromRequest(req);
+    const attempt = await this.loginLimiter.reserve(body.email, ip);
+    let user: Awaited<ReturnType<AuthService['validateUser']>>;
+    try {
+      user = await this.authService.validateUser(body.email, body.password);
+    } catch (e) {
+      await this.loginLimiter.release(attempt);
+      throw e;
+    }
     if (!user) {
-      const outcome = await this.loginLimiter.recordFailure(body.email);
+      const outcome = await this.loginLimiter.recordFailure(body.email, ip, attempt);
       if (outcome?.locked) {
         await this.auditLoginAttempt(req, body.email, null, 'AUTH_LOGIN_LOCKED', {
           failures: outcome.failures,
           lockMinutes: 15,
+          scope: outcome.locked,
         });
       }
       // P0-4 (2026-05-28) — credential check failed. Audit it for
@@ -147,7 +172,7 @@ export class AuthController {
       });
       throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS', message: 'Invalid credentials' });
     }
-    await this.loginLimiter.recordSuccess(body.email);
+    await this.loginLimiter.recordSuccess(body.email, ip, attempt);
     const session = await this.authService.login(user, body.rememberMe);
     // THE POST-SIGN-IN PASSKEY OFFER (2026-09-22) — mint site 1 of exactly 3
     // (the others are MfaController.challenge and MfaEmailCodeController
@@ -616,14 +641,7 @@ export class AuthController {
     }
 
     // 1. The LIVE row is the only thing that authorises this endpoint.
-    if (!dbUser.mustSetupCredentials) {
-      throw new ForbiddenException({
-        code: 'SETUP_NOT_REQUIRED',
-        message:
-          'This account has already been set up. Change your email or password from ' +
-          'Settings instead.',
-      });
-    }
+    if (!dbUser.mustSetupCredentials) throw setupNotRequired();
 
     // Launch QA S1 (2026-10-24) — PASSWORD-ONLY SETUP. An admin who set this
     // person's password ("Set password now") typed the person's OWN email, so
@@ -688,12 +706,50 @@ export class AuthController {
     //    request spent it first, the update rolls back with it.
     try {
       await this.prisma.client.$transaction(async (tx: any) => {
+        // First, and only while the account still waits exactly as it was read: of two requests at
+        // the same moment one finishes it, and the other changes nothing.
+        const finished = await tx.user.updateMany({
+          where: {
+            id: dbUser.id, tenantId: dbUser.tenantId, email: dbUser.email,
+            status: 'ACTIVE', deletedAt: null, mustSetupCredentials: true,
+          },
+          data: { email, passwordHash, mustSetupCredentials: false, setupPasswordOnly: false } as any,
+        });
+        if (finished.count !== 1) throw setupNotRequired();
+        // An owner link that was replaced: a session it opened is over, even one already in here.
+        // Session times are whole seconds: one from the very second of the replacement is the old link's.
+        if (dbUser.email.toLowerCase().endsWith(`@${STARTER_EMAIL_DOMAIN}`)) {
+          const link = await tx.userInvite.findFirst({
+            where: { userId: dbUser.id, tenantId: dbUser.tenantId },
+            select: { createdAt: true },
+          });
+          const signedInAt = typeof actor.tokenIat === 'number' ? actor.tokenIat : 0;
+          if (!link || signedInAt <= Math.floor(link.createdAt.getTime() / 1000)) throw setupLinkReplaced();
+        }
         if (codeRowId && !(await spendEmailCode(tx, codeRowId))) throw setupCodeInvalid();
         await expireResetLinks(tx, dbUser.id);
-        // ten-ok: identity SELF-update — only touches the authenticated principal's own row
-        await tx.user.update({
-          where: { id: dbUser.id },
-          data: { email, passwordHash, mustSetupCredentials: false, setupPasswordOnly: false } as any,
+        // Audit, in the same transaction: an account cannot be finished without this row, which is
+        // also what proves later that an organisation was claimed (`hasBeenClaimed`). The emails are
+        // stored in the clear ON PURPOSE, unlike the failed-login rows, which hash them: this row is
+        // the ONLY record of which real person took ownership of which provisioned account, and a
+        // hash cannot answer that. Both are in `users.email` anyway (before and after), so this
+        // discloses nothing more; it adds the WHEN and the FROM-WHERE.
+        await tx.auditLog.create({
+          data: {
+            tenantId: dbUser.tenantId,
+            userId: dbUser.id,
+            action: 'USER_CREDENTIAL_SETUP_COMPLETED',
+            targetType: 'User',
+            targetId: dbUser.id,
+            details: JSON.stringify({
+              ip: clientIpFromRequest(req),
+              ua: ((req.headers['user-agent'] as string | undefined) || '').slice(0, 256),
+              previousEmail: dbUser.email,
+              newEmail: email,
+              // S1 — the admin-set temporary password was retired; email kept.
+              ...(passwordOnly ? { passwordOnly: true } : {}),
+            }),
+          },
         });
       });
     } catch (e: any) {
@@ -755,37 +811,10 @@ export class AuthController {
             { iatSeconds: revocationEpoch },
           );
 
-    // 5. Audit. The emails are stored in the clear here ON PURPOSE and unlike
-    //    the failed-login rows, which hash them: this row is the ONLY record of
-    //    which real person took ownership of which provisioned location
-    //    account, and a hash cannot answer that question. Both addresses are
-    //    already stored in the clear in `users.email` anyway (before and after),
-    //    so this adds no disclosure — it adds the WHEN and the FROM-WHERE.
-    try {
-      await this.prisma.client.auditLog.create({
-        data: {
-          tenantId: dbUser.tenantId,
-          userId: dbUser.id,
-          action: 'USER_CREDENTIAL_SETUP_COMPLETED',
-          targetType: 'User',
-          targetId: dbUser.id,
-          details: JSON.stringify({
-            ip: clientIpFromRequest(req),
-            ua: ((req.headers['user-agent'] as string | undefined) || '').slice(0, 256),
-            previousEmail: dbUser.email,
-            newEmail: email,
-            // S1 — the admin-set temporary password was retired; email kept.
-            ...(passwordOnly ? { passwordOnly: true } : {}),
-            sessionsRevoked,
-            // The required two-step setup comes next (no session until it is done).
-            twoStepSetupNext: !!enrollment,
-          }),
-        },
-      });
-    } catch (e: any) {
-      // Best-effort, never silent (2026-05-21 lesson).
-      this.authLogger.warn(`audit(USER_CREDENTIAL_SETUP_COMPLETED) failed: ${e?.message ?? e}`);
-    }
+    // 5. What the audit row, written with the account itself, could not know yet.
+    this.authLogger.log(
+      `completeSetup(${dbUser.id}): finished, sessionsRevoked=${sessionsRevoked} twoStepSetupNext=${!!enrollment}`,
+    );
 
     // Mirror the login response's user shape so the client can replace its
     // stored session wholesale — the email it cached is now WRONG, and the

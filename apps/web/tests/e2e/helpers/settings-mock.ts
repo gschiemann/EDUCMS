@@ -197,7 +197,7 @@ function body(p: Persona, method: string, path: string, url: URL): { status?: nu
       { key: 'exercise', status: 'warn', label: 'Last exercised', detail: 'No drill in the last 90 days.', fixHint: 'Run a practice drill on one screen.', code: 'exercise.stale', params: { days: 97 } },
     ] : [], computedAt: iso() } };
   if (path === '/emergency/readiness/district') return { json: { schools: (isOrg ? p.children : [p.tenant]).map((ch, i) => ({ tenantId: ch.id, name: ch.name, slug: ch.slug, isSelf: false, verdict: c.emergencyEnabled ? (i ? 'READY' : 'NEEDS_ATTENTION') : 'DISABLED', verticalStated: true, enabled: c.emergencyEnabled, locked: false, contentWired: 6, contentTotal: 6, lockdownWired: true, missingTypes: [], screensTotal: 3, screensOnline: 2 })) } };
-  if (path === '/emergency/active') return { json: [] };
+  if (path === '/emergency/active') return { json: { alerts: [] } };
   if (path === '/emergency/targets') return { json: { screens: screens(p).map((s) => ({ id: s.id, name: s.name })), groups: [] } };
   if (path.startsWith('/panic-content/')) {
     const kind = path.split('/')[2];

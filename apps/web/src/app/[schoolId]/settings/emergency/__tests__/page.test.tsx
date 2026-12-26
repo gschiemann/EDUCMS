@@ -13,6 +13,8 @@ import * as React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const push = jest.fn();
+/** Audit rows by action, for the drill log. */
+let mockAudit: Record<string, unknown[]> = {};
 jest.mock('next/navigation', () => ({
   useParams: () => ({ schoolId: 'springfield' }),
   usePathname: () => '/springfield/settings/emergency',
@@ -52,7 +54,7 @@ let enablement: {
 
 jest.mock('@/hooks/use-api', () => ({
   useTenant: () => ({ data: { id: 't1', name: 'Springfield' } }),
-  useAuditLog: () => ({ data: undefined }),
+  useAuditLog: (q: { action: string }) => ({ data: mockAudit[q.action] ? { items: mockAudit[q.action] } : undefined }),
   useFloorPlans: () => ({ data: [], isLoading: false }),
   useUploadFloorPlan: () => ({ mutateAsync: jest.fn(), isPending: false }),
   usePanicContent: () => ({ data: { items: [] }, isLoading: false }),
@@ -64,6 +66,7 @@ jest.mock('@/hooks/use-api', () => ({
 
 import { SettingsShellProvider } from '@/components/settings/shell/SettingsShellContext';
 import EmergencySettingsPage from '../page';
+import { takePracticeOpen } from '@/lib/emergency-target';
 
 function renderPage() {
   return render(
@@ -162,7 +165,22 @@ describe('Ready in two steps', () => {
 
   it('a drill is practised from the Emergency page — this page only links there', () => {
     renderPage();
-    expect(screen.getByTestId('emergency-practice-link')).toHaveAttribute('href', '/panic?schoolId=springfield');
+    expect(screen.getByTestId('emergency-practice-link')).toHaveAttribute('href', expect.stringMatching(/^\/panic\?schoolId=springfield(&|$)/));
+  });
+
+  it('the practice link asks the Emergency page for DRILL once: the address alone does not', () => {
+    window.sessionStorage.clear();
+    renderPage();
+    const follow = () => window.history.replaceState(null, '', screen.getByTestId('emergency-practice-link').getAttribute('href')!);
+    follow();
+    expect(takePracticeOpen()).toBe('refused');
+    // Nothing navigates in this test: the click is stopped after the page has heard it.
+    const link = screen.getByTestId('emergency-practice-link');
+    link.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(link);
+    follow();
+    expect(takePracticeOpen()).toBe('open');
+    expect(takePracticeOpen()).toBe('none');
   });
 
   it('never claims an alert type with no content "sends nothing"', () => {
@@ -267,6 +285,26 @@ describe('Emergency settings page', () => {
   // 2026-10-10 — drills exist now. The content section has LIVE | DRILL tabs
   // (authoring, never a trigger): the Drill tab edits the drill buckets and
   // shows the drill log; nothing here can start a drill.
+  it('the drill log says a replaced drill was replaced, and when; only the newest is in progress', () => {
+    const drill = (id: string, createdAt: string) => ({
+      id, action: 'TRIGGER_EMERGENCY_DRILL', targetType: 'tenant', targetId: 't1', createdAt,
+      details: JSON.stringify({ overrideId: id, type: 'HOLD' }),
+    });
+    mockAudit = { TRIGGER_EMERGENCY_DRILL: [drill('ovr_b', '2026-12-25T10:10:00.000Z'), drill('ovr_a', '2026-12-25T10:00:00.000Z')] };
+    try {
+      renderPage();
+      fireEvent.click(screen.getByTestId('emergency-content-tab-drill'));
+      const [newest, older] = screen.getAllByTestId('emergency-drill-log-row');
+      expect(newest).toHaveTextContent('In progress');
+      expect(older).not.toHaveTextContent('In progress');
+      expect(older).toHaveTextContent('Replaced by a newer drill');
+      expect(older).toHaveTextContent(new Date('2026-12-25T10:10:00.000Z').toLocaleString());
+      expect(older).toHaveTextContent('10m 00s');
+    } finally {
+      mockAudit = {};
+    }
+  });
+
   it('has Live | Drill content tabs — the Drill tab edits drill buckets and shows the drill log, and nothing triggers', () => {
     renderPage();
     expect(screen.getByTestId('emergency-content-tab-live')).toHaveAttribute('aria-selected', 'true');
@@ -279,9 +317,9 @@ describe('Emergency settings page', () => {
     // One sentence up front; the detail is one tap away (2026-10-12 settings copy pass).
     const note = screen.getByTestId('emergency-content-mode-note');
     expect(note).toHaveTextContent('What screens show during a practice drill.');
-    expect(note).not.toHaveTextContent('still shows a DRILL banner');
+    expect(note).not.toHaveTextContent('The standard message is marked DRILL');
     fireEvent.click(within(note).getByRole('button', { name: 'Learn more' }));
-    expect(note).toHaveTextContent('still shows a DRILL banner');
+    expect(note).toHaveTextContent('The standard message is marked DRILL; your own pictures and videos play as they are.');
     expect(screen.getByTestId('emergency-drill-log')).toBeInTheDocument();
     expect(screen.getByTestId('emergency-drill-log-empty')).toBeInTheDocument();
 

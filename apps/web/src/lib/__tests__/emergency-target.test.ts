@@ -18,6 +18,7 @@ import {
   groupTarget,
   isAllScreens,
   isSameAlert,
+  tenantAlertOn,
   listsSeveralTenantAlerts,
   screenTarget,
   targetChipLabel,
@@ -201,6 +202,16 @@ describe('small rules the surfaces lean on', () => {
     expect(allClearScopeOf(normal)).toEqual({ scopeType: 'group', scopeId: 'g-gym' });
   });
 
+  it.each([
+    [{ emergencyStatus: 'CRITICAL' }, true],
+    [{ emergencyStatus: 'INACTIVE', emergencyScopedAlertActive: true }, true],
+    [{ emergencyStatus: 'INACTIVE' }, false],
+    [{ emergencyStatus: 'INACTIVE', emergencyStateUnknown: true }, null],
+    [{ emergencyStatus: 'CRITICAL', emergencyStateUnknown: true }, true],
+  ])('GET /tenants %j: is an alert on? %s (null = the server could not say)', (tenant, on) => {
+    expect(tenantAlertOn(tenant)).toBe(on);
+  });
+
   it('recognises the alert a trigger just sent', () => {
     const scoped: ActiveAlert = { alertId: 'ovr_1', scopeType: 'device', scopeId: 's-lobby', targetName: 'Lobby', tenantId: 't1', tenantName: null, type: 'LOCKDOWN', severity: 'CRITICAL', screenCount: 1, showingCount: 1, triggeredAt: null };
     const tenantWide: ActiveAlert = { ...scoped, alertId: null, scopeType: 'tenant', scopeId: 't1' };
@@ -208,5 +219,11 @@ describe('small rules the surfaces lean on', () => {
     expect(isSameAlert(scoped, { overrideId: 'ovr_2', target: screenTarget(TARGETS.screens[0]) })).toBe(false);
     expect(isSameAlert(tenantWide, { overrideId: 'ovr_9', target: allScreensTarget('t1') })).toBe(true);
     expect(isSameAlert(tenantWide, { target: allScreensTarget('t2') })).toBe(false);
+    // The tenant-wide entry carries an id: that decides, not the place.
+    const identified: ActiveAlert = { ...tenantWide, alertId: 'ovr_9' };
+    expect(isSameAlert(identified, { overrideId: 'ovr_9', target: allScreensTarget('t1') })).toBe(true);
+    expect(isSameAlert(identified, { overrideId: 'ovr_1', target: allScreensTarget('t1') })).toBe(false);
+    // The send came back without an id: only the place is known.
+    expect(isSameAlert(identified, { target: allScreensTarget('t1') })).toBe(true);
   });
 });

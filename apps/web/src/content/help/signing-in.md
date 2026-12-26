@@ -31,7 +31,7 @@ The first person in a new organization gets a set-up link by email from VenueOS.
 2. Press **Save and continue**. If VenueOS asks for a code, type the one it just sent to that address.
 3. Set up two-step sign-in with an authenticator app or a passkey (see **Two-step sign-in** below), and save your backup codes.
 
-The link works once and expires after 7 days. Do all the steps in one sitting, because pressing **Get started** uses the link. If it no longer works before you have finished, email support@venue-os.app for a new one.
+The link works until you have finished setting up, and expires after 7 days. If you close the page before you finish, open the link again and carry on. Once your email and password are saved the link stops working. If it has expired, email support@venue-os.app for a new one.
 
 ### From an email invitation
 
@@ -85,7 +85,7 @@ Passkeys saved in iCloud Keychain (Apple devices) or Google Password Manager als
 
 ## Authenticator app and backup codes
 
-To use an authenticator app, open **My account → Sign-in and security**, go to **Two-step sign-in** and press **Enable 2FA**. Scan the QR code (or type the setup key), enter the 6-digit code and press **Verify & turn on**.
+To use an authenticator app, open **My account → Sign-in and security**, go to **Two-step sign-in**, press **Enable 2FA** and confirm your password. Then scan the QR code (or type the setup key), enter the 6-digit code and press **Verify & turn on**. If your organization uses single sign-on and you have no VenueOS password, do this within 10 minutes of signing in.
 
 **Backup codes.** When you first set up two-step sign-in, VenueOS shows 10 backup codes — once, and never again. Each code signs you in a single time if you lose your phone or can't use your passkey. Copy or download them and keep them somewhere safe: a password manager, or printed and locked away. **Regenerate backup codes** (it asks for your password) makes a new set, and the old unused codes stop working.
 
@@ -105,8 +105,8 @@ A sign-in with an emailed code also sends you a "new sign-in" email, so you will
 | What happened | What to do |
 |---|---|
 | You forgot your password | On the password step, press **Forgot password?** and enter your email. The reset link works for one hour. A new password signs you out on every device, and two-step sign-in still applies. |
-| "Too many sign-in attempts for this email" | VenueOS slows down sign-in after repeated wrong passwords and, after 20 in 15 minutes, pauses that email for 15 minutes — even with the right password. Wait, or reset your password. |
-| Too many wrong codes | After 5 wrong codes in a minute, wait 5 minutes before trying again. |
+| "Too many sign-in attempts for this email" | VenueOS slows down sign-in after repeated wrong passwords from one network and, after 20 in 15 minutes, pauses that email for 15 minutes on that network — even with the right password. After 100 from all networks together, it is paused everywhere. Wait, or reset your password. |
+| Too many wrong codes | After 5 wrong codes in a minute, wait 5 minutes before trying again. After 20 in 24 hours, codes stop working for you until those 24 hours are over: sign in with a passkey, or ask an administrator to press **Reset 2FA** on your row. |
 | You lost your phone, your passkeys and your backup codes | Ask an administrator with a higher role than yours to open **Settings → Team → People** and press **Reset 2FA** on your row. It removes your authenticator app and passkeys and signs you out. Your password stays the same, and you set up two-step sign-in again at your next sign-in. |
 | The email on your account is wrong | An administrator can fix it with **Change email** on your row in **Settings → Team → People**. |
 | An invitation or set-up link has expired or was already used | Ask your administrator for a new one. |

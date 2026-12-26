@@ -34,6 +34,7 @@ import {
   resetManifestCacheForTests,
 } from '../screens/manifest-hot-cache';
 import { resetEmergencyRevForTests } from '../screens/emergency-rev';
+import { AlertRaisedAboveFilter } from './alert-raised-above';
 import { EmergencyController } from './emergency.controller';
 import {
   TenantAlertChangedConflict,
@@ -127,7 +128,7 @@ beforeEach(() => {
     invalidateTenantState(id);
 });
 
-describe('the all-clear handler carries the ALERT_CHANGED filter, and only it', () => {
+describe('the all-clear handler carries the ALERT_CHANGED and ALERT_RAISED_ABOVE filters, and only them', () => {
   it('EmergencyController.clearEmergency', () => {
     expect(
       Reflect.getMetadata(
@@ -136,7 +137,7 @@ describe('the all-clear handler carries the ALERT_CHANGED filter, and only it', 
         // eslint-disable-next-line @typescript-eslint/unbound-method
         EmergencyController.prototype.clearEmergency,
       ),
-    ).toEqual([TenantAlertChangedConflictFilter]);
+    ).toEqual([TenantAlertChangedConflictFilter, AlertRaisedAboveFilter]);
   });
 
   it('the wire body is named primitives only, nested and flat', () => {

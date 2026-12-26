@@ -139,6 +139,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ action: st
     logPanicOutcome(action, 'upstream-error', upstream.status);
     return NextResponse.json({ ok: false, ...(body && typeof body === 'object' ? { code: body.code, message: body.message } : {}) }, { status: upstream.status });
   }
+  // An answer without a list is not "nothing is on": the page must not read it
+  // as one (it says "All Clear" from an empty list).
+  if (action === 'active' && !Array.isArray(body?.alerts)) {
+    logPanicOutcome(action, 'no-list', upstream.status);
+    return NextResponse.json({ ok: false, reason: 'retry' }, { status: 502 });
+  }
   const res = NextResponse.json(body ?? {});
   // A good status check renews the cookie's own lifetime (see panic-bff.ts).
   if (action === 'status') setPanicCookies(res.cookies, secure, credential);

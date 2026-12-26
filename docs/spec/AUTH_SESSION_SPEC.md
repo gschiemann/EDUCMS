@@ -24,8 +24,8 @@
 
 ### 1.3 Rate Limiting & Blocking
 *   **Global Login Limits**: 100 requests per IP per minute.
-*   **Targeted Login Limits**: 5 failed requests per username per 15 minutes.
-*   **Lockout**: Temporary lockout (exponential backoff) applied automatically upon repeated failures.
+*   **Targeted Login Limits**: counted per email address and network (IPv4 address, IPv6 /64) over 15 minutes: exponential backoff from the 5th wrong password, a 15-minute lock on that network at the 20th. Over all networks together: a 15-minute lock on the address everywhere at the 100th.
+*   **Lockout**: temporary, applied automatically; a completed password reset ends it on every network.
 
 ## 2. Android Player Authentication
 

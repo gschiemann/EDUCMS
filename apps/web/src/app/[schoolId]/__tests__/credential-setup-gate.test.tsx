@@ -22,6 +22,10 @@ jest.mock('next/navigation', () => ({
 // URL navigation is covered by organization-url.spec.ts; this fixture has
 // no QueryClient/router and isolates the first-login credential boundary.
 jest.mock('@/components/layout/TenantUrlCanonicalizer', () => ({ TenantUrlCanonicalizer: () => null }));
+// Covered by session-follows-address.test.tsx; it needs a router and a QueryClient.
+jest.mock('@/components/layout/SessionFollowsAddress', () => ({
+  SessionFollowsAddress: ({ children }: { children: React.ReactNode }) => children,
+}));
 
 // The chrome must never mount behind the gate — a marker makes that assertable.
 // 2026-09-24 — the school layout now mounts EncodeTargetProvider (React Query) around its

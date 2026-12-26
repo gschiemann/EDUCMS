@@ -45,7 +45,7 @@ export function SidebarNavLink({ href, label, icon: Icon, active, badge, onClick
         // below), so the active state stays on-brand AND readable on
         // any palette. Applies to desktop static sidebar + mobile
         // drawer (shared render block).
-        "flex items-center gap-3.5 px-4 py-3.5 rounded-2xl text-[14px] font-bold transition-all duration-300 group relative overflow-hidden",
+        "flex items-center gap-3.5 px-4 py-3.5 md:[@media(max-height:800px)]:py-[9px] rounded-2xl text-[14px] font-bold transition-all duration-300 group relative overflow-hidden",
         active
           ? "bg-indigo-50 text-slate-900 shadow-[0_2px_10px_rgba(99,102,241,0.05)]"
           : "sidebar-nav-item text-slate-500 hover:bg-slate-50"

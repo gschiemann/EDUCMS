@@ -9,7 +9,8 @@
  *      its own, shows that type's standard words — headline, blank line,
  *      action lines — on the same red DEFAULT_EMERGENCY board;
  *   2. a message the operator typed for a screen still wins (never overwritten);
- *   3. a DRILL keeps its own DRILL board — no live words, no red;
+ *   3. a DRILL shows the same words between the DRILL mark and a closing
+ *      line, on its own colour — never the red of a live alert;
  *   4. nothing transmitted changes: `emergencyType` stays the raw enum.
  */
 import { EMERGENCY_WORDING_KINDS, standardEmergencyText } from '@cms/api-types';
@@ -66,12 +67,12 @@ describe('standard wording on the fallback board', () => {
     expect(boardText(await w.manifest('gym-1'))).toBe('Gym wing — stay in the locker rooms');
   });
 
-  it('a drill keeps its own DRILL board, never the live words', async () => {
+  it.each(EMERGENCY_WORDING_KINDS)('a %s drill shows the live words, marked DRILL, on the drill colour', async (kind) => {
     const w = makeWorld();
-    await w.emergency.triggerEmergency(live('lockdown', { isDrill: true }), schoolAdmin);
+    await w.emergency.triggerEmergency(live(kind, { isDrill: true }), schoolAdmin);
     const m = await w.manifest('gym-1');
-    expect(boardText(m)).toMatch(/^DRILL — THIS IS A DRILL/);
-    expect(boardText(m)).not.toContain('Locks, lights, out of sight.');
-    expect(m.playlists[0].template.bgColor).not.toBe('#dc2626');
+    expect(m.isDrill).toBe(true);
+    expect(boardText(m)).toBe(`DRILL — THIS IS A DRILL\n\n${standardEmergencyText(kind)}\n\nThis is a drill.`);
+    expect(m.playlists[0].template.bgColor).toBe('#3730a3');
   });
 });

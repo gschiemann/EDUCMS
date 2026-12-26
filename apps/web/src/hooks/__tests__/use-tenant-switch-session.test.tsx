@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 const mockPush = jest.fn();
-const mockRouter = { push: mockPush };
+const mockReplace = jest.fn();
+const mockRouter = { push: mockPush, replace: mockReplace };
 const mockClear = jest.fn();
 const mockQueryClient = { clear: mockClear };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
@@ -27,3 +28,28 @@ for (const remembered of [true, false]) {
     expect(mockPush).toHaveBeenCalledWith('/child/dashboard');
   });
 }
+
+it('takes the history entry’s place when asked, at an address read after the answer', async () => {
+  const { result } = renderHook(() => useTenantSwitch());
+  await act(async () => { await result.current.switchToTenant({ id: 'child', slug: 'child' }, () => '/child/screens?x=1', { replace: true }); });
+  expect(mockReplace).toHaveBeenCalledWith('/child/screens?x=1', { scroll: false });
+  expect(mockPush).not.toHaveBeenCalled();
+});
+it('changes nothing when the switch is no longer wanted by the time it is answered', async () => {
+  const { result } = renderHook(() => useTenantSwitch());
+  await act(async () => {
+    expect(await result.current.switchToTenant({ id: 'child', slug: 'child' }, undefined, { isCurrent: () => false }))
+      .toEqual({ ok: false, superseded: true });
+  });
+  expect(useUIStore.getState().token).toBe('old');
+  expect(mockClear).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+});
+it('hands on the API’s code for a refusal', async () => {
+  (apiFetch as jest.Mock).mockRejectedValue(Object.assign(new Error('No'), { code: 'TENANT_SWITCH_NOT_AUTHORIZED' }));
+  const { result } = renderHook(() => useTenantSwitch());
+  await act(async () => {
+    expect(await result.current.switchToTenant({ id: 'child', slug: 'child' }))
+      .toEqual({ ok: false, error: 'No', code: 'TENANT_SWITCH_NOT_AUTHORIZED' });
+  });
+});

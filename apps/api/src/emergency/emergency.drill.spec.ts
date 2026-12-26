@@ -386,9 +386,20 @@ describe('4. a drill is refused while a live alert is active ANYWHERE in the org
       expect(e.getResponse()).toMatchObject({ code: DRILL_BLOCKED_CODE });
       expect(String(e.getResponse().message)).toMatch(/live emergency alert is active/i);
     }
-    // a refused drill reaches no screen and writes nothing
+    // a refused drill reaches no screen; each try leaves one audit row and nothing else
     expect(w.published.length).toBe(publishedBefore);
-    expect(w.auditLogs.length).toBe(auditBefore);
+    const added = w.auditLogs.slice(auditBefore);
+    expect(added).toHaveLength(2);
+    for (const row of added) {
+      expect(row).toMatchObject({
+        action: 'TRIGGER_EMERGENCY_DRILL_REFUSED',
+        userId: who.user.id,
+        targetType: body.scopeType,
+        targetId: body.scopeId,
+      });
+      expect(row.tenantId).toBeTruthy();
+      expect(JSON.parse(row.details)).toMatchObject({ reason: DRILL_BLOCKED_CODE, isDrill: true, type: body.overridePayload.type });
+    }
   };
 
   it('tenant live → tenant drill refused', async () => {
@@ -477,10 +488,14 @@ describe('5. a drill all-clear ends only a drill — never a live alert', () => 
     const w = makeWorld();
     const d: any = await w.emergency.triggerEmergency(drill('group', GYM, 'hold'), schoolAdmin);
     await w.emergency.triggerEmergency(live('group', GYM, 'lockdown'), schoolAdmin); // replaces the drill
-    await w.emergency.clearEmergency(d.overrideId, { ...clear('group', GYM), isDrill: true }, schoolAdmin);
+    // 2026-12-26 — refused, and says which alert is on, as at tenant scope.
+    await expect(
+      w.emergency.clearEmergency(d.overrideId, { ...clear('group', GYM), isDrill: true }, schoolAdmin),
+    ).rejects.toMatchObject({ status: 409, body: { code: 'ALERT_CHANGED', currentAlert: { type: 'LOCKDOWN', isDrill: false } } });
     expect(await emergencyMap(w)).toEqual(only(['gym-1', 'gym-2']));
     expect(w.overrides.get('gym-1')).toMatchObject({ type: 'LOCKDOWN', isDrill: false });
-    expect(w.auditLogs.filter((a) => a.action === DRILL_CLEAR_ACTION)).toHaveLength(1);
+    expect(w.auditLogs.filter((a) => a.action === DRILL_CLEAR_ACTION)).toHaveLength(0);
+    expect(w.auditLogs.filter((a) => a.action === 'CLEAR_EMERGENCY_REFUSED')).toHaveLength(1);
   });
 
   it('a plain group drill all-clear ends exactly the drill it names', async () => {

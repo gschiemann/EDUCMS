@@ -94,9 +94,11 @@ describe('MfaController', () => {
       user: {
         findUnique: jest.Mock;
         update: jest.Mock;
+        updateMany: jest.Mock;
       };
       auditLog: {
         create: jest.Mock;
+        findFirst: jest.Mock;
       };
     };
   };
@@ -113,9 +115,11 @@ describe('MfaController', () => {
         user: {
           findUnique: jest.fn(),
           update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         auditLog: {
           create: jest.fn().mockResolvedValue({}),
+          findFirst: jest.fn().mockResolvedValue(null),
         },
       },
     };
@@ -154,10 +158,15 @@ describe('MfaController', () => {
   // ---- enroll ------------------------------------------------------
 
   describe('enroll', () => {
+    // Who may start is `mfa-enroll-confirm.spec.ts`.
+    const password = 'horse-battery-staple';
+
     it('returns a base32 secret + valid otpauth URL', async () => {
-      prisma.client.user.findUnique.mockResolvedValue(makeUser());
+      prisma.client.user.findUnique.mockResolvedValue(
+        makeUser({ passwordHash: await argon2.hash(password, cryptoPlatformConfig) }),
+      );
       const req = { user: { id: 'user-1' } } as any;
-      const out = await controller.enroll(req);
+      const out = await controller.enroll({ password }, req);
 
       expect(out.secret).toMatch(/^[A-Z2-7]+$/);
       expect(out.secret.length).toBeGreaterThanOrEqual(16);
@@ -169,9 +178,8 @@ describe('MfaController', () => {
       expect(out.otpauthUrl).toContain('period=30');
 
       // Persisted as a SEALED blob (base64), not the raw secret.
-      const update = prisma.client.user.update.mock.calls[0][0];
-      expect(update.where).toEqual({ id: 'user-1' });
-      expect(update.data.mfaTotpVerifiedAt).toBeNull();
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
+      expect(update.where).toEqual({ id: 'user-1', mfaTotpVerifiedAt: null });
       expect(update.data.mfaTotpSecret).toBeTruthy();
       expect(update.data.mfaTotpSecret).not.toBe(out.secret); // encrypted
       // Audit log entry written.
@@ -185,12 +193,12 @@ describe('MfaController', () => {
         makeUser({ mfaTotpVerifiedAt: new Date() }),
       );
       const req = { user: { id: 'user-1' } } as any;
-      await expect(controller.enroll(req)).rejects.toThrow(BadRequestException);
+      await expect(controller.enroll({ password }, req)).rejects.toThrow(BadRequestException);
     });
 
     it('requires an authenticated request', async () => {
       const req = { user: null } as any;
-      await expect(controller.enroll(req)).rejects.toThrow(UnauthorizedException);
+      await expect(controller.enroll({ password }, req)).rejects.toThrow(UnauthorizedException);
     });
   });
 
@@ -220,7 +228,7 @@ describe('MfaController', () => {
       }
       // Persistence: mfaTotpVerifiedAt set + backup codes stored as
       // an array of { hash, createdAt } objects.
-      const update = prisma.client.user.update.mock.calls[0][0];
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
       expect(update.data.mfaTotpVerifiedAt).toBeInstanceOf(Date);
       expect(update.data.mfaBackupCodes).toHaveLength(10);
       for (const entry of update.data.mfaBackupCodes) {
@@ -247,6 +255,7 @@ describe('MfaController', () => {
         ForbiddenException,
       );
       expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
     });
 
     it('refuses if no enrollment exists', async () => {
@@ -285,6 +294,7 @@ describe('MfaController', () => {
         ForbiddenException,
       );
       expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
     });
 
     it('clears all MFA columns with correct password when the policy does not require it', async () => {
@@ -448,7 +458,7 @@ describe('MfaController', () => {
       });
       expect(out).toEqual({ access_token: 'final-jwt', user: { id: 'user-1' } });
       // The consumed code should be REMOVED from the stored array.
-      const update = prisma.client.user.update.mock.calls[0][0];
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
       const remaining = update.data.mfaBackupCodes as Array<{ hash: string }>;
       expect(remaining).toHaveLength(1);
       expect(remaining[0].hash).toBe(otherHash);
@@ -478,7 +488,7 @@ describe('MfaController', () => {
 
       const out = await controller.challenge({ mfaToken: 't', backupCode: plainCode });
       expect(out).toEqual({ access_token: 'final-jwt', user: { id: 'user-1' } });
-      const update = prisma.client.user.update.mock.calls[0][0];
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
       const remaining = update.data.mfaBackupCodes as Array<{ hash: string }>;
       expect(remaining).toHaveLength(1);
       expect(remaining[0].hash).toBe(otherHash);

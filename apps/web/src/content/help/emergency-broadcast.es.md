@@ -97,7 +97,7 @@ Una alerta completa (Confinamiento, Evacuación y las demás) termina de otra fo
 
 ## Siempre real: practique con un simulacro
 
-La página de transmisión no tiene el interruptor **REAL | SIMULACRO**: cada transmisión es real y las pantallas nunca la marcan como simulacro, así que no la use para practicar. Para ensayar, inicie un simulacro desde el botón **Emergencia**, en la parte inferior del menú izquierdo, o desde `/panic`: cambie el interruptor a **SIMULACRO** (empieza en **REAL** cada vez que se abre) y las pantallas mostrarán su contenido de simulacro con un aviso de SIMULACRO.
+La página de transmisión no tiene el interruptor **REAL | SIMULACRO**: cada transmisión es real y las pantallas nunca la marcan como simulacro, así que no la use para practicar. Para ensayar, inicie un simulacro desde el botón **Emergencia**, en la parte inferior del menú izquierdo, o desde `/panic`: cambie el interruptor a **SIMULACRO** (empieza en **REAL** cada vez que se abre) y las pantallas mostrarán su contenido de simulacro. El mensaje estándar va marcado como SIMULACRO; sus propias imágenes y videos se muestran tal como son.
 
 ## Quién puede enviar
 

@@ -47,6 +47,8 @@ import { VerifyEmailController } from './verify-email.controller';
     // Self-signup email verification (2026-10-11).
     VerifyEmailController,
   ],
-  exports: [AuthService, JwtModule, SessionRefreshService],
+  // MfaRateLimiter: an admin's reset of two-step sign-in clears its counts
+  // (UsersController.resetUserMfa).
+  exports: [AuthService, JwtModule, SessionRefreshService, MfaRateLimiter],
 })
 export class AuthModule {}

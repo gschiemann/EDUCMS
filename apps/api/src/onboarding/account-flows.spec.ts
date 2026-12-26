@@ -12,8 +12,11 @@ import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { emailCodeEligibility, lastPasswordResetAt } from '../auth/mfa-email-code';
 import { EmailService } from '../email/email.service';
+import { CustomerConsoleService } from '../customers/customer-console.service';
 import { SsoService } from '../sso/sso.service';
 import { makeTwoTenantPrisma, type Row } from '../tenant-isolation/two-tenant-prisma';
+import { runWithSupportAccess } from '../support-access/support-access.context';
+import { SupportAccessService } from '../support-access/support-access.service';
 import { OnboardingService } from './onboarding.service';
 
 const PW = 'the-admins-password-1';
@@ -123,6 +126,59 @@ describe('inviting', () => {
     const principal = await w.db.user.findUnique({ where: { email: 'principal@people.test' } });
     await expect(w.invite(principal, 'north', 'teacher@people.test', CONTRIBUTOR)).resolves.toMatchObject({ role: CONTRIBUTOR });
     await expect(w.invite(principal, 'south', 'other@people.test', CONTRIBUTOR)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('the owner console: an invitation needs support access, except while it sets a new customer up', async () => {
+    const w = await world();
+    const owner = await w.person('venueos', AppRole.SUPER_ADMIN);
+    const invitation = (email: string) => ({ inviterId: owner.id, tenantId: 'shop', email, role: DISTRICT_ADMIN });
+    const service: any = { assertReach: async () => { throw SupportAccessService.refusal(); } };
+    const inRequest = <T>(fn: () => Promise<T>) => runWithSupportAccess({ service, workspace: null }, fn);
+
+    await expect(inRequest(() => w.onboarding.createInvite(invitation('one@people.test')))).rejects.toMatchObject(refused('SUPPORT_ACCESS_REQUIRED'));
+    // Nothing a caller puts among the invitation's own fields lifts it.
+    await expect(inRequest(() => w.onboarding.createInvite({ ...invitation('one@people.test'), provisioning: true } as any)))
+      .rejects.toMatchObject(refused('SUPPORT_ACCESS_REQUIRED'));
+    expect(w.mailed).toHaveLength(0);
+
+    await inRequest(() => w.onboarding.createInvite(invitation('two@people.test'), { provisioning: { organisationId: 'shop' } }));
+    expect(w.link('invite', 'two@people.test')).toHaveLength(1);
+    const row = await w.db.auditLog.findFirst({ where: { tenantId: 'shop', action: 'USER_INVITED' } });
+    expect(row.userId).toBe(owner.id);
+    expect(JSON.parse(row.details)).toMatchObject({ email: 'two@people.test', provisioning: true });
+
+    // The first one accepts before the next is written: from then on it needs support access.
+    await w.onboarding.acceptInvite({ token: w.link('invite', 'two@people.test')[0], password: OWN });
+    await expect(inRequest(() => w.onboarding.createInvite(invitation('three@people.test'), { provisioning: { organisationId: 'shop' } })))
+      .rejects.toMatchObject(refused('SUPPORT_ACCESS_REQUIRED'));
+    expect(await w.db.user.findUnique({ where: { email: 'three@people.test' } })).toBeNull();
+    expect(w.link('invite', 'three@people.test')).toHaveLength(0);
+  });
+
+  it('a new customer opens the set-up link, closes the tab, opens it again and finishes; then the link is used up', async () => {
+    const w = await world();
+    const owner = await w.person('venueos', AppRole.SUPER_ADMIN);
+    const console_ = new CustomerConsoleService({ client: w.db } as any, w.auth, {} as any, {} as any);
+    const token = (await console_.issueStarterLink('shop', owner.id)).url.split('/claim-account/')[1];
+    // It was made a minute ago: nobody opens a link in the second it was made.
+    await w.db.userInvite.updateMany({ where: { tenantId: 'shop' }, data: { createdAt: new Date(Date.now() - 60_000) } });
+
+    const first: any = await console_.claim(token);
+    await expect(console_.claimPreview(token)).resolves.toMatchObject({ organizationName: 'shop' });
+    const second: any = await console_.claim(token);
+    expect(second.user).toMatchObject({ id: first.user.id, tenantId: 'shop', mustSetupCredentials: true });
+    const session = new JwtService({ secret: 'flows' }).verify(second.access_token);
+    expect(session).toMatchObject({ sub: first.user.id, msc: true });
+    expect(session).not.toHaveProperty('rm');
+
+    const kim = w.as(second.user);
+    kim.user.tokenIat = session.iat; // as JwtAuthGuard puts it there
+    const saved: any = await w.signedIn.completeSetup({ email: 'kim@people.test', password: OWN } as any, kim);
+    expect(saved).toMatchObject({ success: true, email: 'kim@people.test' });
+
+    await expect(console_.claimPreview(token)).rejects.toMatchObject(refused('CLAIM_LINK_USED', 410));
+    await expect(console_.claim(token)).rejects.toMatchObject(refused('CLAIM_LINK_INVALID', 400));
+    expect(await w.auth.validateUser('kim@people.test', OWN)).toMatchObject({ id: first.user.id });
   });
 
   it('"Send again", once and twice: the newest link works, the older ones do not, the person stays one account', async () => {

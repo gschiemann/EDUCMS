@@ -45,8 +45,20 @@ export function otherWaysFor(
   return out;
 }
 
+/**
+ * The `auth.*` key when a code was refused for a reason of its own, on the
+ * sign-in page and in Settings; `null` = nothing special about this refusal.
+ */
+export function codeRefusalKey(code: unknown): string | null {
+  if (code === 'MFA_CODE_ALREADY_USED') return 'mfaCodeAlreadyUsed';
+  if (code === 'MFA_DAY_LIMIT') return 'mfaDayLimit';
+  if (code === 'MFA_SETUP_CHANGED') return 'mfaSetupChanged';
+  return null;
+}
+
 /** The `auth.*` key for a refused SEND of an emailed code. */
 export function emailCodeSendErrorKey(status: number, code: unknown): string {
+  if (code === 'MFA_DAY_LIMIT') return 'mfaDayLimit';
   if (code === 'MFA_EMAIL_CODE_AFTER_RESET') return 'emailCodeAfterReset';
   if (code === 'MFA_EMAIL_CODE_UNAVAILABLE') return 'emailCodeUnavailable';
   if (code === 'MFA_EMAIL_CODE_TOO_MANY' || status === 429) return 'emailCodeTooMany';
@@ -72,6 +84,8 @@ export function emailCodeVerifyError(
       return { key: 'emailCodeLocked' };
     case 'MFA_EMAIL_CODE_FORMAT':
       return { key: 'emailCodeEnter' };
+    case 'MFA_DAY_LIMIT':
+      return { key: 'mfaDayLimit' };
     default:
       break;
   }

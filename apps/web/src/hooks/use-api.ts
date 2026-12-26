@@ -7361,7 +7361,7 @@ export function useUndoGameEvent(gameId: string) {
 // the controller routes minus that prefix.
 //
 // Contract matched against the real controller, not assumed:
-//   POST /auth/mfa/enroll        (Bearer) → { secret, otpauthUrl, qrSvg, issuer, label }
+//   POST /auth/mfa/enroll        (Bearer) { password? } → { secret, otpauthUrl, qrSvg, issuer, label }
 //   POST /auth/mfa/verify        (Bearer) { code } → { success, backupCodes[] }
 //   POST /auth/mfa/disable       (Bearer) { password } → { success }
 //   POST /auth/mfa/backup-codes  (Bearer) { password } → { success, backupCodes[] }
@@ -7405,6 +7405,11 @@ export interface MfaStatusResponse {
    * "unknown", never as zero.
    */
   passkeyCount?: number;
+  /**
+   * False for an account that signs in through its organization and has no
+   * password of its own. Absent on an older API: ask for the password.
+   */
+  hasPassword?: boolean;
 }
 
 /**
@@ -7427,8 +7432,14 @@ export function useMfaStatus() {
  * abandoned enrollment can never lock the user out.
  */
 export function useMfaEnroll() {
-  return useMutation<MfaEnrollResponse, Error, void>({
-    mutationFn: () => apiFetch<MfaEnrollResponse>('/auth/mfa/enroll', { method: 'POST' }),
+  return useMutation<MfaEnrollResponse, Error, { password?: string }>({
+    // MfaCard says it above the form, in the person's language.
+    meta: { suppressGlobalError: true },
+    mutationFn: (body) =>
+      apiFetch<MfaEnrollResponse>('/auth/mfa/enroll', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
   });
 }
 
@@ -7439,6 +7450,8 @@ export function useMfaEnroll() {
  */
 export function useMfaVerify() {
   return useMutation<MfaCodesResponse, Error, { code: string }>({
+    // MfaCard says it next to the field, in the person's language.
+    meta: { suppressGlobalError: true },
     mutationFn: (body) =>
       apiFetch<MfaCodesResponse>('/auth/mfa/verify', {
         method: 'POST',
