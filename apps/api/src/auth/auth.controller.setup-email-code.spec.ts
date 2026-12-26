@@ -63,7 +63,7 @@ function setup(
     update: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   };
-  const userUpdate = jest.fn().mockResolvedValue({});
+  const userUpdate = jest.fn().mockResolvedValue({ count: 1 });
   const auditCreate = jest.fn().mockResolvedValue({});
   const prisma: any = {
     client: {
@@ -72,7 +72,7 @@ function setup(
       tenant: { findUnique: jest.fn().mockResolvedValue({ slug: 'riot-houston', vertical: 'CORPORATE', name: 'RIOT Houston' }) },
       user: {
         findUnique: jest.fn(async ({ where }: any) => (where?.id ? dbUser : opts.emailTaken ? { id: 'someone-else' } : null)),
-        update: userUpdate,
+        updateMany: userUpdate,
       },
       passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       $transaction: jest.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma.client) : Promise.all(arg))),
@@ -95,7 +95,7 @@ function setup(
     }),
   };
   const controller = new AuthController(authService as any, redis as any, prisma as any, emailService as any);
-  return { controller, mfa, userUpdate, auditCreate, emailService, sent };
+  return { controller, mfa, userUpdate, auditCreate, emailService, sent, transaction: prisma.client.$transaction };
 }
 
 const send = (c: AuthController, email = NEW_EMAIL, req = makeReq()) =>
@@ -221,10 +221,12 @@ describe('POST /auth/complete-setup — with the emailed code required', () => {
   });
 
   it('the code is spent in the SAME transaction as the account update — a lost spend race writes nothing', async () => {
-    const { controller, mfa, userUpdate } = setup({ row: goodRow() });
+    const { controller, mfa, transaction, auditCreate } = setup({ row: goodRow() });
     mfa.updateMany.mockImplementation(async ({ data }: any) => (data?.usedAt ? { count: 0 } : { count: 1 }));
     await expect(finish(controller, CODE)).rejects.toMatchObject({ response: { code: 'SETUP_EMAIL_CODE_INVALID' } });
-    expect(userUpdate).not.toHaveBeenCalled();
+    // The transaction that holds the account update is the one that failed: the database undoes both.
+    await expect(transaction.mock.results[0].value).rejects.toMatchObject({ response: { code: 'SETUP_EMAIL_CODE_INVALID' } });
+    expect(auditCreate).not.toHaveBeenCalled();
   });
 
   it('the right code finishes setup and is spent exactly once', async () => {

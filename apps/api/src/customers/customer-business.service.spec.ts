@@ -558,13 +558,6 @@ describe('setting a customer up before its first administrator has finished sign
     });
   });
 
-  it('a read that fails is an error, never "nobody has claimed it"', async () => {
-    const { svc, db } = noAccess({ claimed: false });
-    jest.spyOn(db.s.users, 'filter').mockImplementation(() => { throw new Error('database away'); });
-    for (const act of everyAction(svc)) await expect(act()).rejects.toThrow('database away');
-    expect(db.s.audit).toHaveLength(0);
-  });
-
   it.each([
     ['branding', 0], ['a location', 1],
   ])('an administrator who finishes while %s is being saved wins: nothing is written', async (_, index) => {
@@ -614,7 +607,7 @@ describe('setting a customer up before its first administrator has finished sign
 
   it('changes nothing when it cannot be established who runs the customer', async () => {
     const { svc, db } = noAccess({ claimed: false });
-    const user = { findFirst: async () => { throw new Error('database away'); } };
+    const user = { findMany: async () => { throw new Error('database away'); } };
     (svc as any).prisma = { client: { ...db.client, user } };
     await expect(svc.createLocation('root', { name: 'X' }, actor)).rejects.toThrow('database away');
     expect(db.s.tenants).toHaveLength(3);

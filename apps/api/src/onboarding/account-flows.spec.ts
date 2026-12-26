@@ -169,7 +169,9 @@ describe('inviting', () => {
     expect(session).toMatchObject({ sub: first.user.id, msc: true });
     expect(session).not.toHaveProperty('rm');
 
-    const saved: any = await w.signedIn.completeSetup({ email: 'kim@people.test', password: OWN } as any, w.as(second.user));
+    const kim = w.as(second.user);
+    kim.user.tokenIat = session.iat; // as JwtAuthGuard puts it there
+    const saved: any = await w.signedIn.completeSetup({ email: 'kim@people.test', password: OWN } as any, kim);
     expect(saved).toMatchObject({ success: true, email: 'kim@people.test' });
 
     await expect(console_.claimPreview(token)).rejects.toMatchObject(refused('CLAIM_LINK_USED', 410));

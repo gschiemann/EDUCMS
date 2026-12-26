@@ -23,14 +23,18 @@ interface State {
   invites: Row[];
   audit: Row[];
   branding: Row[];
+  setupLinks: Row[];
 }
 
 const p2002 = (field: string) => Object.assign(new Error(`Unique constraint failed on ${field}`), { code: 'P2002' });
 const p2025 = () => Object.assign(new Error('Record to update not found.'), { code: 'P2025' });
 
+/** By what it is, not `instanceof`: a rollback's `structuredClone` hands back another realm's dates. */
+const isDate = (v: unknown): v is Date => Object.prototype.toString.call(v) === '[object Date]';
+
 function cmp(value: any, cond: any): boolean {
   if (cond === null) return value === null || value === undefined;
-  if (cond instanceof Date) return value instanceof Date && value.getTime() === cond.getTime();
+  if (isDate(cond)) return isDate(value) && value.getTime() === cond.getTime();
   if (typeof cond !== 'object') return value === cond;
   for (const [op, arg] of Object.entries(cond)) {
     switch (op) {
@@ -47,7 +51,7 @@ function cmp(value: any, cond: any): boolean {
         if (typeof value !== 'string' || !value.startsWith(arg as string)) return false;
         break;
       case 'gt':
-        if (!(value instanceof Date) || value.getTime() <= (arg as Date).getTime()) return false;
+        if (!isDate(value) || value.getTime() <= (arg as Date).getTime()) return false;
         break;
       default:
         return false;
@@ -69,7 +73,7 @@ export function matches(row: Row, where: Row | undefined): boolean {
 }
 
 export class FakeDb {
-  s: State = { tenants: [], licenses: [], screens: [], invoices: [], users: [], invites: [], audit: [], branding: [] };
+  s: State = { tenants: [], licenses: [], screens: [], invoices: [], users: [], invites: [], audit: [], branding: [], setupLinks: [] };
   transactions = 0;
   /** What somebody else commits after a request made its checks and before its transaction starts. */
   beforeTransaction: (() => void) | null = null;
@@ -187,6 +191,10 @@ export class FakeDb {
           s().users.push(row);
           return { ...row };
         },
+        findUnique: async ({ where }: any) => {
+          const r = s().users.find((u) => matches(u, where));
+          return r ? { ...r } : null;
+        },
         findFirst: async ({ where }: any) => s().users.filter((r) => matches(r, where)).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null,
         findMany: async ({ where }: any) => s().users.filter((r) => matches(r, where)).map((r) => ({ ...r })),
         update: async ({ where, data }: any) => updateRow(s().users, where, data, ['email']),
@@ -208,6 +216,7 @@ export class FakeDb {
             .filter((r) => matches(r, where))
             .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
             .map((r) => ({ ...r, user: s().users.find((u) => u.id === r.userId) ?? null })),
+        findFirst: async ({ where }: any) => s().invites.find((r) => matches(r, where)) ?? null,
         findUnique: async ({ where }: any) => {
           const r = s().invites.find((i) => i.tokenHash === where.tokenHash);
           if (!r) return null;
@@ -219,6 +228,14 @@ export class FakeDb {
           return { count: rows.length };
         },
       },
+      accountSetupLink: {
+        updateMany: async ({ where, data }: any) => {
+          const rows = s().setupLinks.filter((r) => matches(r, where));
+          rows.forEach((r) => Object.assign(r, data));
+          return { count: rows.length };
+        },
+      },
+      passwordResetToken: { updateMany: async () => ({ count: 0 }) },
       auditLog: {
         create: async ({ data }: any) => {
           const row = { id: randomUUID(), createdAt: now(), ...data };
