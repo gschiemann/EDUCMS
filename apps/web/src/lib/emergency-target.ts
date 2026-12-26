@@ -25,6 +25,42 @@ export type EmergencyScopeType = 'tenant' | 'group' | 'device';
 export type EmergencyMode = 'live' | 'drill';
 export const DEFAULT_EMERGENCY_MODE: EmergencyMode = 'live';
 
+/**
+ * "Practice with a drill" (Settings → Emergency) opens the trigger page set to
+ * DRILL, ONCE. Before this the link opened the page in LIVE and trusted the
+ * person to flip the switch: a first practice could send a real alert.
+ *
+ * The request is not the mode and is not kept: it is a time stamp in THIS
+ * tab's session storage, taken (and removed) by the first trigger page that
+ * opens within PRACTICE_HANDOFF_MS. It is never in the address, so a bookmark
+ * or a shared link of the trigger page always opens in LIVE, and it cannot
+ * wait in a tab and turn a later, real press into a drill. Blocked storage, a
+ * new tab or a late arrival all end the same way: the page opens in LIVE.
+ */
+const PRACTICE_REQUEST_KEY = 'venueos.panic.practice';
+export const PRACTICE_HANDOFF_MS = 60_000;
+
+export function askForPracticeOpen(now: number = Date.now()): void {
+  try {
+    window.sessionStorage.setItem(PRACTICE_REQUEST_KEY, String(now));
+  } catch {
+    /* no storage: the page opens in LIVE, as it always did */
+  }
+}
+
+/** True once, for a request made in the last minute. Always removes the request. */
+export function takePracticeOpen(now: number = Date.now()): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(PRACTICE_REQUEST_KEY);
+    if (raw === null) return false;
+    window.sessionStorage.removeItem(PRACTICE_REQUEST_KEY);
+    const asked = Number(raw);
+    return raw.trim() !== '' && Number.isFinite(asked) && asked <= now && now - asked <= PRACTICE_HANDOFF_MS;
+  } catch {
+    return false;
+  }
+}
+
 /** Who an alert goes to. `tenant` = All screens, the default. */
 export interface EmergencyTarget {
   scopeType: EmergencyScopeType;

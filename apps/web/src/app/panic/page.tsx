@@ -48,6 +48,7 @@ import { allClearEmergency } from '@/lib/emergency-send';
 import { fetchActiveAlerts, fetchEmergencyTargets } from '@/lib/emergency-api';
 import {
   DEFAULT_EMERGENCY_MODE,
+  takePracticeOpen,
   activeAlertLabel,
   allClearScopeOf,
   allScreensTarget,
@@ -282,6 +283,12 @@ export default function MobilePanicPage() {
   // the operator flips it again. Drill = indigo chrome + "DRILL" on every
   // button; the 3-second hold is the same.
   const [mode, setMode] = useState<EmergencyMode>(DEFAULT_EMERGENCY_MODE);
+  // The one exception (2026-12-25): "Practice with a drill" in Settings asks
+  // for DRILL for the visit that link makes (`takePracticeOpen`: once, within a
+  // minute, never from the address). Everything else still opens in LIVE.
+  useEffect(() => {
+    if (takePracticeOpen()) setMode('drill');
+  }, []);
   const isDrill = mode === 'drill';
   // Live alerts (each with its target) — from the 5 s poll below, which used
   // to read only the tenant-wide status and so could not see, or wait on, a

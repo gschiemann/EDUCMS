@@ -1404,8 +1404,8 @@
         },
         "practice": {
           "title": "Practica con un simulacro",
-          "desc": "Abre la página de Emergencia, cámbiala a SIMULACRO y envía. Cada pantalla muestra SIMULACRO, para que nadie lo confunda con una emergencia real.",
-          "action": "Abrir la página de Emergencia"
+          "desc": "Esto abre la página de Emergencia en SIMULACRO. Comprueba que el interruptor diga SIMULACRO antes de enviar. Cada pantalla muestra SIMULACRO, para que nadie lo confunda con una emergencia real.",
+          "action": "Abrir la página de Emergencia en SIMULACRO"
         }
       },
       "brand": {

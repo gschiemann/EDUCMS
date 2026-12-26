@@ -1404,8 +1404,8 @@
         },
         "practice": {
           "title": "Practice with a drill",
-          "desc": "Open the Emergency page, switch it to DRILL, then send. Every screen shows DRILL, so nobody mistakes it for the real thing.",
-          "action": "Open the Emergency page"
+          "desc": "This opens the Emergency page set to DRILL. Check that the switch says DRILL before you send. Every screen shows DRILL, so nobody mistakes it for the real thing.",
+          "action": "Open the Emergency page in DRILL"
         }
       },
       "brand": {

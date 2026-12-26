@@ -61,6 +61,7 @@ import { SHORT_LANDSCAPE_QUERY } from '@/hooks/use-short-landscape';
 import { SHORT_PANIC_SCREEN_QUERY } from '@/hooks/use-short-panic-screen';
 import { useUIStore } from '@/store/ui-store';
 import type { ActiveAlert } from '@/lib/emergency-target';
+import { PRACTICE_HANDOFF_MS, askForPracticeOpen } from '@/lib/emergency-target';
 import { __resetSessionRefreshState } from '@/lib/session-client';
 import { isSignInFormAsked } from '@/lib/panic-auth';
 
@@ -1830,5 +1831,50 @@ describe('12 — a refused alert says why it was refused', () => {
       if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
       allClearEmergency.mockReset();
     }
+  });
+});
+
+describe('2026-12-25 — "Practice with a drill" opens this page in DRILL, once', () => {
+  const modeOnPage = () => screen.getByTestId('emergency-mode-switch').getAttribute('data-mode');
+
+  it('nobody asked for practice: the page opens in LIVE', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+  });
+
+  it('right after the practice link the page is in DRILL; the next time it opens it is in LIVE', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    askForPracticeOpen();
+    const first = render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('drill');
+    for (const b of screen.getAllByRole('button', { name: /^Start .* drill/ })) expect(b).toBeInTheDocument();
+    first.unmount();
+
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+  });
+
+  it('a practice request more than a minute old is ignored: the page opens in LIVE', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    askForPracticeOpen(Date.now() - PRACTICE_HANDOFF_MS - 1);
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+  });
+
+  it('a drill sent from a practice visit goes out as a drill, and the page is back in LIVE after it', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_practice' });
+    askForPracticeOpen();
+    render(<MobilePanicPage />);
+    await flush();
+    await hold(screen.getByRole('button', { name: /^Start Lockdown drill/i }));
+    await flush(10);
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    expect(broadcastEmergency.mock.calls[0][0]).toMatchObject({ type: 'lockdown', isDrill: true });
   });
 });

@@ -64,6 +64,7 @@ jest.mock('@/hooks/use-api', () => ({
 
 import { SettingsShellProvider } from '@/components/settings/shell/SettingsShellContext';
 import EmergencySettingsPage from '../page';
+import { takePracticeOpen } from '@/lib/emergency-target';
 
 function renderPage() {
   return render(
@@ -163,6 +164,19 @@ describe('Ready in two steps', () => {
   it('a drill is practised from the Emergency page — this page only links there', () => {
     renderPage();
     expect(screen.getByTestId('emergency-practice-link')).toHaveAttribute('href', '/panic?schoolId=springfield');
+  });
+
+  it('the practice link asks the Emergency page for DRILL once, and keeps the plain address', () => {
+    window.sessionStorage.clear();
+    renderPage();
+    expect(takePracticeOpen()).toBe(false);
+    // Nothing navigates in this test: the click is stopped after the page has heard it.
+    const link = screen.getByTestId('emergency-practice-link');
+    link.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(link).toHaveAttribute('href', '/panic?schoolId=springfield');
+    expect(takePracticeOpen()).toBe(true);
+    expect(takePracticeOpen()).toBe(false);
   });
 
   it('never claims an alert type with no content "sends nothing"', () => {
