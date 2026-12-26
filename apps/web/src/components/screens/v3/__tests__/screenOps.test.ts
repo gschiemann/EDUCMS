@@ -1828,7 +1828,7 @@ describe('alertWatchWatchdogFact', () => {
     expect(f.labelMsg).toEqual({ key: 'screens.drawer.alertWatchLabel' });
     // 12 s on the device + 30 s since the heartbeat = 42 s.
     expect(f.hint).toBe('Native watch stamped 42 seconds ago · 2 manifests');
-    expect(f.hintMsg).toEqual({ key: 'screens.drawer.alertWatchHintStamp', values: { age: '42 seconds', faces: 2 } });
+    expect(f.hintMsg).toEqual({ key: 'screens.drawer.alertWatchHintStamp', values: { unit: 'second', count: 42, faces: 2 } });
   });
 
   it('an intervention: warn tone, the ladder rung and the 24 h count', () => {
@@ -1836,7 +1836,7 @@ describe('alertWatchWatchdogFact', () => {
     expect(f.tone).toBe('warn');
     expect(f.value).toBe('Dark panel; native watch silent — re-arm sent to the Player');
     expect(f.hint).toBe('rearm 1 minute ago · 1 intervention in 24 h');
-    expect(f.hintMsg).toEqual({ key: 'screens.drawer.alertWatchHintLadder', values: { rung: 'rearm', age: '1 minute', n: 1 } });
+    expect(f.hintMsg).toEqual({ key: 'screens.drawer.alertWatchHintLadder', values: { rung: 'rearm', unit: 'minute', count: 1, n: 1 } });
     expect(fact({ v: 1, verdict: 'unrecovered', mode: 'on', ageMs: 1, faces: 1, n24h: 2 })!.value).toMatch(/NOT natively watched/);
     expect(fact({ v: 1, verdict: 'unrecovered', mode: 'on', ageMs: 1, faces: 1, n24h: 2 })!.tone).toBe('warn');
   });

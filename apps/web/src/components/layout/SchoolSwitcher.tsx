@@ -23,6 +23,7 @@ import { useTenantCopy } from '@/hooks/use-tenant-copy';
 export type SchoolSwitcherAlign = 'left' | 'right';
 
 export function SchoolSwitcher({ align = 'right' }: { align?: SchoolSwitcherAlign } = {}) {
+  const tw = useTranslations('workspaceSwitcher');
   const [open, setOpen] = useState(false);
   const pathname = usePathname() || '';
   const activeTenant = useAppStore((s) => s.activeTenant);
@@ -142,7 +143,7 @@ export function SchoolSwitcher({ align = 'right' }: { align?: SchoolSwitcherAlig
         className="flex items-center gap-2 px-3 h-9 max-w-full min-w-0 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold"
       >
         <Building2 className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-        <span className="truncate min-w-0 max-w-[100px] sm:max-w-[180px]">{current?.name ?? `Select ${copy.orgSingular.toLowerCase()}`}</span>
+        <span className="truncate min-w-0 max-w-[100px] sm:max-w-[180px]">{current?.name ?? tw('select', { toLowerCase: copy.orgSingular.toLowerCase() })}</span>
         <ChevronsUpDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
       </button>
       {open && (
@@ -173,7 +174,7 @@ export function SchoolSwitcher({ align = 'right' }: { align?: SchoolSwitcherAlig
                     <button
                       type="button"
                       onClick={() => toggleExpand(root.id)}
-                      aria-label={isExpanded ? `Collapse ${root.name} locations` : `Expand ${root.name} locations`}
+                      aria-label={isExpanded ? tw('collapseLocations', { name: root.name }) : tw('expandLocations', { name: root.name })}
                       aria-expanded={isExpanded}
                       className="shrink-0 pl-2.5 pr-1 flex items-center text-slate-400 hover:text-slate-700"
                     >

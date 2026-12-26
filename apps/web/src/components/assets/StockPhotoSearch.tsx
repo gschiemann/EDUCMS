@@ -28,6 +28,7 @@
  *     (https://www.pexels.com/api/documentation/#guidelines).
  */
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { Search, Loader2, ImageOff } from 'lucide-react';
 import { useStockSearch, useStockRehost, type StockSearchResult } from '@/hooks/use-api';
@@ -43,6 +44,7 @@ export function StockPhotoSearch({
   onPick: (url: string) => void;
   orientation?: 'landscape' | 'portrait';
 }) {
+  const tx = useTranslations('assetsLib.stock');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<StockSearchResult[]>([]);
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -121,29 +123,29 @@ export function StockPhotoSearch({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search free stock photos…"
+          placeholder={tx('searchFreeStockPhotos')}
           className="w-full pl-7 pr-2 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-400"
-          aria-label="Search stock photos"
+          aria-label={tx('searchStockPhotos')}
         />
       </div>
 
       {search.isPending && !results.length && query.trim() && (
         <div className="py-8 text-center text-xs text-slate-400 flex flex-col items-center gap-1.5">
           <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
-          Searching…
+          {tx('searching')}
         </div>
       )}
 
       {!search.isPending && query.trim() && results.length === 0 && (
         <div className="py-8 text-center text-xs text-slate-400 flex flex-col items-center gap-1.5">
           <ImageOff className="w-5 h-5 opacity-50" aria-hidden />
-          No photos found — try a different search.
+          {tx('noPhotosFoundTryADifferent')}
         </div>
       )}
 
       {!query.trim() && (
         <p className="text-[11px] text-slate-400 italic py-2">
-          Type to search millions of free stock photos.
+          {tx('typeToSearchMillionsOfFree')}
         </p>
       )}
 
@@ -158,7 +160,7 @@ export function StockPhotoSearch({
                   type="button"
                   onClick={() => handlePick(r)}
                   disabled={!!pickingUrl}
-                  title={r.photographer ? `Photo by ${r.photographer} on Pexels` : 'Use this photo'}
+                  title={r.photographer ? tx('photoByOnPexels', { photographer: r.photographer }) : tx('useThisPhoto')}
                   className="group relative aspect-square rounded-lg overflow-hidden bg-slate-100 border border-slate-200 hover:border-indigo-400 hover:ring-2 hover:ring-indigo-200 transition-all disabled:opacity-60"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -185,7 +187,7 @@ export function StockPhotoSearch({
           {/* Pexels attribution — required by their API guidelines
               (pexels.com/api/documentation/#guidelines). */}
           <p className="text-[9px] text-slate-400 mt-2 text-center">
-            Photos provided by{' '}
+            {tx('photosProvidedBy')}{' '}
             <a
               href="https://www.pexels.com"
               target="_blank"

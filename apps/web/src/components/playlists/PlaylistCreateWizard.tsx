@@ -69,7 +69,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { AddTemplateSlideButton, SortableTemplateSlideRow, TemplateSlidePicker, type SlideTemplate } from './TemplateSlideParts';
 import { clampItemSeconds, MAX_ITEM_SECONDS, MIN_ITEM_SECONDS } from '@/lib/duration-clamp';
 import {
@@ -167,6 +167,7 @@ import { appConfirm, appAlert } from '@/components/ui/app-dialog';
 // One screen, two playlists — the shared rule, so the wizard asks the same
 // question as the Add-screens dialog, the publish sheet and the on/off toggle
 // rather than growing a fourth hand-rolled copy of it.
+import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
 import { describeScreenConflicts, findScreenConflicts, isTimeLimited } from '@/components/playlists/v1/playlistOps';
 import { askScreenConflicts } from '@/components/playlists/v1/conflictPrompt';
 import {
@@ -429,13 +430,8 @@ function MiniImageThumb({ url, showOrientation }: { url: string; showOrientation
 
 // ─── Step indicator ────────────────────────────────────────────────────
 
-const STEP_LABELS = [
-  'Name & type',
-  'Pick content',
-  'Pick screens',
-  'Publishing',
-  'Review',
-] as const;
+/** `playlistsPage.create.steps.*`, in order. */
+const STEPS = ['name', 'content', 'screens', 'publishing', 'review'] as const;
 
 function StepIndicator({
   step,
@@ -446,16 +442,18 @@ function StepIndicator({
   highestVisited: number;
   onJump: (n: number) => void;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   return (
     <div className="px-6 pt-5 pb-4 border-b border-slate-100">
       <div className="flex items-center justify-between mb-2">
         <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-          Step {step} of 5
+          {tx('stepOf5', { step })}
         </p>
-        <p className="text-sm font-semibold text-slate-700">{STEP_LABELS[step - 1]}</p>
+        <p className="text-sm font-semibold text-slate-700">{tx(`steps.${STEPS[step - 1]}`)}</p>
       </div>
       <div className="flex items-center">
-        {STEP_LABELS.map((label, i) => {
+        {STEPS.map((key, i) => {
+          const label = tx(`steps.${key}`);
           const n = i + 1;
           const visited = n <= highestVisited;
           const current = n === step;
@@ -467,7 +465,7 @@ function StepIndicator({
               type="button"
               onClick={() => visited && onJump(n)}
               disabled={!visited}
-              aria-label={`Go to step ${n}: ${label}`}
+              aria-label={tx('goToStep', { n, label })}
               aria-current={current ? 'step' : undefined}
               className={`relative shrink-0 w-7 h-7 rounded-full flex items-center justify-center transition-all ${
                 current
@@ -483,7 +481,7 @@ function StepIndicator({
               {passed ? <Check className="w-3.5 h-3.5" /> : n}
             </button>
           );
-          if (i === STEP_LABELS.length - 1) {
+          if (i === STEPS.length - 1) {
             return dot;
           }
           // Dot + connector
@@ -508,6 +506,7 @@ function StepIndicator({
 // ─── Main component ────────────────────────────────────────────────────
 
 export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds, playlists, allSchedules }: Props) {
+  const tx = useTranslations('playlistsPage.create');
   // Hide the mobile tab bar while the wizard is open so its footer
   // (Back / Next / Create — bottom row) isn't occluded by the tab bar.
   // Gate on `open` since this component stays mounted across open/close.
@@ -611,6 +610,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   const tConflict = useTranslations('playlistConflict');
   const tDialogs = useTranslations('playlistDialogs');
   const tPl = useTranslations('playlistsPage');
+  const tReach = useTranslations('playlistsPage.reach');
   const fleetQuery = useFleetOperations({ enabled: open && canPublishCompany });
   const publishToFleet = usePublishToFleet();
   // Never reuse a previous tenant's cached company payload during a switch.
@@ -766,10 +766,10 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       return;
     }
     const ok = await appConfirm({
-      title: 'Discard new playlist?',
-      message: 'Your selections so far won’t be saved.',
-      confirmLabel: 'Discard',
-      cancelLabel: 'Keep editing',
+      title: tx('discardNewPlaylist'),
+      message: tx('yourSelectionsSoFarWontBe'),
+      confirmLabel: tx('discard'),
+      cancelLabel: tx('keepEditing'),
       tone: 'warn',
     });
     if (ok) onClose();
@@ -831,7 +831,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       ? (folders || []).find((x: any) => x.id === currentFolderId)
       : null;
     while (cursor) {
-      out.unshift({ id: cursor.id, name: cursor.name || 'Folder' });
+      out.unshift({ id: cursor.id, name: cursor.name || tx('folder') });
       cursor = cursor.parentId
         ? (folders || []).find((x: any) => x.id === cursor.parentId)
         : null;
@@ -912,12 +912,17 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   const reach = reachWarnings(blastRadius, {
     windowed: !effectiveActivate,
     days: schedDays,
-    alwaysLabel: '“Activate immediately”',
+    alwaysLabel: tx('activateImmediately'),
   });
   // P7 (live-test finding): a windowed schedule with no days picked runs
   // zero days. Review used to render "No days picked" beside a confident
   // "Create Playlist". Now it blocks.
   const reachBlocked = isReachBlocked(reach);
+  // The last button's words; the publishing step names that button.
+  const finishLabel = fleetPublish ? tx('createPublish')
+    : willSubmitForReview ? tx('createSendForReview')
+      : blastRadius.screenCount > 0 ? tx('createPlaylist')
+        : usbDestination && canUsb ? tUsb('createForUsb') : tx('createWontDisplayYet');
 
   // ─── Step navigation gates ─────────────────────────────────────────
 
@@ -1361,7 +1366,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
                 id: a.id,
                 fileUrl: a.fileUrl || '',
                 mimeType: a.mimeType || '',
-                originalName: a.originalName || a.title || 'Untitled',
+                originalName: a.originalName || a.title || tx('untitled'),
               },
             };
           })
@@ -1506,9 +1511,9 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         qc.invalidateQueries({ queryKey: ['playlists'] });
         setCreating(false);
         await appAlert({
-          title: 'Sent for review',
+          title: tx('sentForReview'),
           message:
-            'Your playlist was created and sent to an administrator to review and publish. You’ll be notified once it’s approved.',
+            tx('yourPlaylistWasCreatedAndSent'),
           tone: 'info',
         });
         onClose();
@@ -1570,8 +1575,8 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     } catch (err: any) {
       setCreating(false);
       await appAlert({
-        title: savedForRecovery ? 'Playlist saved, publishing failed' : 'Couldn’t create playlist',
-        message: err?.message || 'Something went wrong. Try again, or split the steps in the editor.',
+        title: savedForRecovery ? tx('playlistSavedPublishingFailed') : tx('couldntCreatePlaylist'),
+        message: err?.message || tx('somethingWentWrongTryAgainOr'),
         tone: 'danger',
       });
       // A failed distribution leaves the saved source available for retry;
@@ -1639,7 +1644,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Create new playlist"
+      aria-label={tx('createNewPlaylist')}
       style={scrimStyle}
       onClick={(e) => {
         if (e.target === e.currentTarget) void tryClose();
@@ -1649,16 +1654,16 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
         {/* Header */}
         <div className="px-6 pt-5 pb-4 flex items-start justify-between border-b border-slate-100">
           <div>
-            <h2 className="text-xl font-bold text-slate-900">New Playlist</h2>
+            <h2 className="text-xl font-bold text-slate-900">{tx('newPlaylist')}</h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Set up a playlist, the screens it should play on, and when it goes live.
+              {tx('setUpAPlaylistTheScreens')}
             </p>
           </div>
           <button
             type="button"
             onClick={() => void tryClose()}
             disabled={creating}
-            aria-label="Close wizard"
+            aria-label={tx('closeWizard')}
             className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg p-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <X className="w-5 h-5" />
@@ -1855,17 +1860,16 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
           {step === 3 && !fleetPublish && !isContributor && selectedScreenIds.size + selectedGroupIds.size > 0 && (
             <div className="mt-4 rounded-xl border border-slate-200 p-3.5 flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-800">Keep screens in sync</p>
+                <p className="text-sm font-bold text-slate-800">{tx('keepScreensInSync')}</p>
                 <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                  For a video wall or side-by-side boards — every screen playing this
-                  playlist changes slides at the same instant.
+                  {tx('forAVideoWallOrSide')}
                 </p>
               </div>
               <button
                 type="button"
                 role="switch"
                 aria-checked={syncPlayback}
-                aria-label="Keep screens in sync"
+                aria-label={tx('keepScreensInSync')}
                 onClick={() => setSyncPlayback((v) => !v)}
                 className={`shrink-0 relative h-7 w-12 rounded-full transition-colors ${
                   syncPlayback ? 'bg-emerald-600' : 'bg-slate-300'
@@ -1915,6 +1919,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
             <Step4Publish
               activate={effectiveActivate}
               companyPublish={fleetPublish}
+              finishLabel={finishLabel}
               setActivate={setActivateImmediately}
               startDate={schedStartDate}
               setStartDate={setSchedStartDate}
@@ -1933,6 +1938,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
                 (assets ?? []).filter((asset: any) => selectedAssetIds.has(asset.id)),
                 (screens ?? []).filter((screen: any) => selectedScreenIds.has(screen.id) ||
                   (screen.screenGroupId && selectedGroupIds.has(screen.screenGroupId))),
+                tReach,
               )}
             />
           )}
@@ -1996,7 +2002,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
                 className="inline-flex items-center px-3 py-2 text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <ChevronLeft className="w-4 h-4 mr-1" />
-                Back
+                {tx('back')}
               </button>
             )}
           </div>
@@ -2007,7 +2013,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
               disabled={creating}
               className="px-3 py-2 text-sm font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors mr-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Cancel
+              {tx('cancel')}
             </button>
             {!isLastStep && (
               <button
@@ -2026,7 +2032,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
                     {selectedAssetItems.length}
                   </span>
                 )}
-                Next
+                {tx('next')}
                 <ChevronRight className="w-4 h-4 ml-1" />
               </button>
             )}
@@ -2035,13 +2041,13 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
                 type="button"
                 onClick={handleCreate}
                 disabled={creating || reachBlocked || fleetTemplateBlocked}
-                title={reachBlocked ? 'Pick at least one day, or switch to Activate immediately.' : undefined}
+                title={reachBlocked ? tx('pickAtLeastOneDayOr') : undefined}
                 className="inline-flex items-center px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 disabled:cursor-not-allowed rounded-lg shadow-sm transition-colors"
               >
                 {creating && !askingConflict ? (
                   <>
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    {willSubmitForReview ? 'Sending…' : 'Creating…'}
+                    {willSubmitForReview ? tx('sending') : tx('creating')}
                   </>
                 ) : (
                   <>
@@ -2050,11 +2056,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
                         real, useful outcome — but the button must not imply
                         it went live. (willSubmitForReview already implies
                         ≥1 screen, so those two never collide.) */}
-                    {fleetPublish ? 'Create & Publish' : willSubmitForReview
-                      ? 'Create & Send for Review'
-                      : blastRadius.screenCount === 0
-                        ? (usbDestination && canUsb ? tUsb('createForUsb') : "Create (won't display yet)")
-                        : 'Create Playlist'}
+                    {finishLabel}
                   </>
                 )}
               </button>
@@ -2084,6 +2086,7 @@ function Step1NameAndType({
   nameInputRef: React.RefObject<HTMLInputElement | null>;
   onEnter: () => void;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   return (
     <div>
       <div className="mb-6">
@@ -2091,7 +2094,7 @@ function Step1NameAndType({
           htmlFor="wizard-playlist-name"
           className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2"
         >
-          Playlist name
+          {tx('playlistName')}
         </label>
         <input
           ref={nameInputRef}
@@ -2106,11 +2109,11 @@ function Step1NameAndType({
             }
           }}
           maxLength={64}
-          placeholder="e.g. Cafeteria lunch menu, Friday assembly slides, Bus loop welcome…"
+          placeholder={tx('eGCafeteriaLunchMenuFriday')}
           className="w-full px-4 py-3 text-base bg-white border-2 border-slate-200 rounded-xl outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 transition-shadow"
         />
         <div className="flex items-center justify-between mt-1.5">
-          <p className="text-xs text-slate-400">A friendly name your team will recognize.</p>
+          <p className="text-xs text-slate-400">{tx('aFriendlyNameYourTeamWill')}</p>
           <p className={`text-xs ${name.length >= 60 ? 'text-amber-600' : 'text-slate-400'}`}>
             {name.length}/64
           </p>
@@ -2119,7 +2122,7 @@ function Step1NameAndType({
 
       <div>
         <p className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
-          What kind of playlist?
+          {tx('whatKindOfPlaylist')}
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2">
           <button
@@ -2142,13 +2145,13 @@ function Step1NameAndType({
               </div>
               <div className="min-w-0">
                 <p className="text-base font-bold text-slate-800 mb-1 flex items-center">
-                  Media Playlist
+                  {tx('mediaPlaylist')}
                   {kind === 'media' && (
                     <CheckCircle2 className="w-4 h-4 ml-2 text-indigo-600" />
                   )}
                 </p>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  A rolling slideshow of your images, videos, and web pages.
+                  {tx('aRollingSlideshowOfYourImages')}
                 </p>
               </div>
             </div>
@@ -2174,13 +2177,13 @@ function Step1NameAndType({
               </div>
               <div className="min-w-0">
                 <p className="text-base font-bold text-slate-800 mb-1 flex items-center">
-                  From Template
+                  {tx('fromTemplate')}
                   {kind === 'template' && (
                     <CheckCircle2 className="w-4 h-4 ml-2 text-violet-600" />
                   )}
                 </p>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Use a layout with live widgets (clock, weather, menus, schedules…).
+                  {tx('useALayoutWithLiveWidgets')}
                 </p>
               </div>
             </div>
@@ -2224,28 +2227,29 @@ function Step2Media({
   onUploaded: (asset: CompletedAsset) => void;
   onUploadBusy: (busy: boolean) => void;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   const tp = useTranslations('pillWavePlaylists');
   const filterChips: { id: typeof filter; label: string }[] = [
-    { id: 'all', label: 'All' },
-    { id: 'images', label: 'Images' },
-    { id: 'videos', label: 'Videos' },
-    { id: 'urls', label: 'URLs' },
+    { id: 'all', label: tx('all') },
+    { id: 'images', label: tx('images') },
+    { id: 'videos', label: tx('videos') },
+    { id: 'urls', label: tx('urls') },
   ];
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div>
-          <p className="text-base font-bold text-slate-800">Pick the media to play</p>
+          <p className="text-base font-bold text-slate-800">{tx('pickTheMediaToPlay')}</p>
           <p className="text-xs text-slate-500 mt-0.5">
-            Tap any tile to add it. You can re-order, set per-slide timing, and add more later in the editor.
+            {tx('tapAnyTileToAddIt')}
           </p>
         </div>
         <StatusPill tone="brand" icon={<Check className="w-3 h-3" aria-hidden />}>
-          {selectedIds.size} selected
+          {tx('selected', { size: selectedIds.size })}
         </StatusPill>
       </div>
 
-      {canUpload && <WizardMediaUpload folderId={currentFolderId} folderName={breadcrumb[breadcrumb.length - 1]?.name ?? 'All files'} onUploaded={onUploaded} onBusy={onUploadBusy} />}
+      {canUpload && <WizardMediaUpload folderId={currentFolderId} folderName={breadcrumb[breadcrumb.length - 1]?.name ?? tx('allFiles')} onUploaded={onUploaded} onBusy={onUploadBusy} />}
 
       {/* 2026-05-26 — Folder breadcrumb. Always shows "All folders"
           (root) at the start. Click any segment to hop back. Search
@@ -2264,7 +2268,7 @@ function Step2Media({
             }`}
           >
             <Home className="w-3.5 h-3.5 mr-1" />
-            All folders
+            {tx('allFolders')}
           </button>
           {breadcrumb.map((b) => (
             <span key={b.id} className="inline-flex items-center">
@@ -2292,7 +2296,7 @@ function Step2Media({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={search ? 'Searching all folders…' : 'Search every folder…'}
+            placeholder={search ? tx('searchingAllFolders') : tx('searchEveryFolder')}
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-indigo-400"
           />
         </div>
@@ -2312,7 +2316,7 @@ function Step2Media({
       {!search && folders.length > 0 && (
         <div className="mb-4">
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-            Folders
+            {tx('folders')}
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
             {folders.map((f: any) => (
@@ -2328,10 +2332,10 @@ function Step2Media({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-slate-800 truncate">
-                      {f.name || 'Untitled folder'}
+                      {f.name || tx('untitledFolder')}
                     </p>
                     <p className="text-[10px] text-slate-400 mt-0.5">
-                      Open folder
+                      {tx('openFolder')}
                     </p>
                   </div>
                 </div>
@@ -2346,13 +2350,13 @@ function Step2Media({
           <ImageIcon className="w-12 h-12 text-slate-300 mx-auto mb-3" />
           <p className="text-sm font-semibold text-slate-600">
             {folders.length > 0 && !search
-              ? 'No files in this folder'
-              : 'No matching assets'}
+              ? tx('noFilesInThisFolder')
+              : tx('noMatchingAssets')}
           </p>
           <p className="text-xs text-slate-400 mt-1">
             {folders.length > 0 && !search
-              ? 'Open a folder above or upload files here.'
-              : 'Try clearing the filter or uploading files here.'}
+              ? tx('openAFolderAboveOrUpload')
+              : tx('tryClearingTheFilterOrUploading')}
           </p>
         </div>
       ) : (
@@ -2360,7 +2364,7 @@ function Step2Media({
           {assets.map((a: any) => {
             const selected = selectedIds.has(a.id);
             const Icon = mimeIcon(a.mimeType);
-            const name = a.originalName || a.title || 'Untitled';
+            const name = a.originalName || a.title || tx('untitled');
             return (
               // 2026-05-26 — operator: "add the check boxes to the
               // assets so i know i cant select multipl units, just
@@ -2385,7 +2389,7 @@ function Step2Media({
                   }
                 }}
                 aria-pressed={selected}
-                aria-label={selected ? `Deselect ${name}` : `Select ${name}`}
+                aria-label={selected ? tx('deselect', { name }) : tx('select', { name })}
                 className={`group relative text-left rounded-xl overflow-hidden border-2 transition-all mr-2 mb-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-400 ${
                   selected
                     ? 'border-indigo-500 shadow-md ring-2 ring-indigo-200'
@@ -2489,6 +2493,7 @@ export function SelectedMediaDrawer({
   onImageTransition?: (value: WizardTransition) => void;
   onItemTransition?: (assetId: string, value: WizardTransition) => void;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   // Bulk-set input state. Default 10 (image default); operator can
   // type any value 1-600 then hit Apply.
   const [bulkSeconds, setBulkSeconds] = useState<number>(10);
@@ -2541,14 +2546,14 @@ export function SelectedMediaDrawer({
       {/* Header row with count + bulk-set control */}
       <div className="flex items-center justify-between gap-3 mb-2 flex-wrap">
         <p className="text-sm font-bold text-slate-800 inline-flex items-center gap-2">
-          Selected media
+          {tx('selectedMedia')}
           <StatusPill tone="brand">{items.length}</StatusPill>
-          <span className="text-[11px] font-medium text-slate-500">— drag to reorder · plays top to bottom</span>
+          <span className="text-[11px] font-medium text-slate-500">{tx('dragToReorderPlaysTopTo')}</span>
         </p>
         {/* Bulk "Set all" control */}
         <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
           <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-            Set all
+            {tx('setAll')}
           </span>
           <input
             type="number"
@@ -2559,19 +2564,19 @@ export function SelectedMediaDrawer({
               const n = parseInt(e.target.value, 10);
               if (!isNaN(n)) setBulkSeconds(noteClamp(n));
             }}
-            aria-label="Set duration for every selected item"
+            aria-label={tx('setDurationForEverySelectedItem')}
             className="w-14 text-xs text-right px-1.5 py-0.5 border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300"
           />
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            sec
+            {tx('sec')}
           </span>
           <button
             type="button"
             onClick={() => onSetAll(bulkSeconds)}
             className="ml-1 inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors"
-            title="Apply this duration to every image/page below — videos & audio keep their full length"
+            title={tx('applyThisDurationToEveryImage')}
           >
-            Apply
+            {tx('apply')}
           </button>
         </div>
       </div>
@@ -2674,6 +2679,7 @@ function SortableMediaRow({
   /** Still slides only; never passed for a video or audio row. */
   slideTransition?: { value: WizardTransition; onChange: (value: WizardTransition) => void };
 }) {
+  const tx = useTranslations('playlistsPage.create');
   const tRow = useTranslations('playlistsPage');
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.assetId,
@@ -2709,7 +2715,7 @@ function SortableMediaRow({
         type="button"
         {...attributes}
         {...listeners}
-        aria-label="Drag to reorder"
+        aria-label={tx('dragToReorder')}
         className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-grab active:cursor-grabbing shrink-0 -ml-1 mr-0.5 touch-none"
       >
         <GripVertical className="w-5 h-5" />
@@ -2722,8 +2728,8 @@ function SortableMediaRow({
       <button
         type="button"
         onClick={onPreview}
-        aria-label={`Preview ${asset.originalName || asset.title || 'item'} (item ${index + 1})`}
-        title="Click to preview"
+        aria-label={tx('previewItem', { name: asset.originalName || asset.title || tx('item'), n: index + 1 })}
+        title={tx('clickToPreview')}
         className="w-12 h-8 rounded-md overflow-hidden bg-slate-100 shrink-0 mr-2 cursor-zoom-in ring-offset-1 hover:ring-2 hover:ring-indigo-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
       >
         <MiniAssetThumb asset={asset} />
@@ -2732,15 +2738,15 @@ function SortableMediaRow({
         <div className="flex items-center">
           <Icon className="w-3 h-3 text-slate-400 mr-1.5 shrink-0" />
           <p className="text-[11px] font-semibold text-slate-700 truncate">
-            {asset.originalName || asset.title || 'Untitled'}
+            {asset.originalName || asset.title || tx('untitled')}
           </p>
           <AssetEncodeBadge asset={asset} interactive className="ml-1.5 shrink-0" />
           {isAV && (
             <span
               className="ml-1.5 text-[9px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 rounded-sm px-1 leading-tight"
-              title="Plays its full length — duration auto-detected from the file"
+              title={tx('playsItsFullLengthDurationAuto')}
             >
-              auto
+              {tx('auto')}
             </span>
           )}
         </div>
@@ -2766,9 +2772,9 @@ function SortableMediaRow({
           // loops — there's no operator-set duration to edit.
           <span
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-slate-100 px-2 py-1.5 text-[11px] font-semibold text-slate-500"
-            title="Video & audio play their full length, then the playlist advances (or loops). The length is set by the file and can't be changed here."
+            title={tx('videoAudioPlayTheirFullLength')}
           >
-            Full length
+            {tx('fullLength')}
             <span className="text-[10px] tabular-nums text-slate-400">{mmss}</span>
           </span>
         ) : (
@@ -2782,11 +2788,11 @@ function SortableMediaRow({
                 const n = parseInt(e.target.value, 10);
                 if (!isNaN(n)) onDuration(item.assetId, n);
               }}
-              aria-label={`Duration in seconds for ${asset.originalName || 'item'}`}
+              aria-label={tx('durationFor', { name: asset.originalName || tx('item') })}
               className="w-12 text-xs text-right px-1.5 py-2 border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300"
             />
             <span className="text-[10px] font-bold text-slate-400 ml-1 uppercase tracking-wider">
-              sec
+              {tx('sec')}
             </span>
           </>
         )}
@@ -2794,7 +2800,7 @@ function SortableMediaRow({
       <button
         type="button"
         onClick={() => onRemove(item.assetId)}
-        aria-label="Remove item"
+        aria-label={tx('removeItem')}
         className="w-10 h-10 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50"
       >
         <X className="w-4 h-4" />
@@ -2834,23 +2840,24 @@ function Step2Template({
    *  drives whether the "Show touch kiosks too" toggle is worth showing. */
   touchHiddenCount: number;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   const tp = useTranslations('pillWavePlaylists');
   const filterChips: { id: typeof filter; label: string }[] = [
-    { id: 'all', label: 'All' },
-    { id: 'custom', label: 'My templates' },
-    { id: 'system', label: 'Built-in' },
+    { id: 'all', label: tx('all') },
+    { id: 'custom', label: tx('myTemplates') },
+    { id: 'system', label: tx('builtIn') },
   ];
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
         <div>
-          <p className="text-base font-bold text-slate-800">Pick a template</p>
+          <p className="text-base font-bold text-slate-800">{tx('pickATemplate')}</p>
           <p className="text-xs text-slate-500 mt-0.5">
-            Layouts come with live widgets (clock, weather, ticker…). You can tweak them after creating the playlist.
+            {tx('layoutsComeWithLiveWidgetsClock')}
           </p>
         </div>
         {selectedId && (
-          <StatusPill tone="brand" icon={<Check className="w-3 h-3" aria-hidden />}>Template selected</StatusPill>
+          <StatusPill tone="brand" icon={<Check className="w-3 h-3" aria-hidden />}>{tx('templateSelected')}</StatusPill>
         )}
       </div>
 
@@ -2861,7 +2868,7 @@ function Step2Template({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search templates…"
+            placeholder={tx('searchTemplates')}
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-violet-400"
           />
         </div>
@@ -2892,7 +2899,7 @@ function Step2Template({
               onChange={(e) => setIncludeTouchTemplates(e.target.checked)}
               className="w-3.5 h-3.5 accent-violet-500"
             />
-            Show touch kiosks too{touchHiddenCount > 0 && !includeTouchTemplates ? ` (${touchHiddenCount})` : ''}
+            {tx('showTouchKiosksToo')}{touchHiddenCount > 0 && !includeTouchTemplates ? ` (${touchHiddenCount})` : ''}
           </label>
         )}
       </div>
@@ -2900,9 +2907,9 @@ function Step2Template({
       {templates.length === 0 ? (
         <div className="text-center py-12 border-2 border-dashed border-slate-200 rounded-xl">
           <LayoutTemplate className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-          <p className="text-sm font-semibold text-slate-600">No matching templates</p>
+          <p className="text-sm font-semibold text-slate-600">{tx('noMatchingTemplates')}</p>
           <p className="text-xs text-slate-400 mt-1">
-            Create one from the Templates page, or try a built-in.
+            {tx('createOneFromTheTemplatesPage')}
           </p>
         </div>
       ) : (
@@ -2951,8 +2958,8 @@ function Step2Template({
                   <div className="flex items-center mt-0.5">
                     <Layers className="w-3 h-3 text-slate-300 mr-1" />
                     <p className="text-[10px] text-slate-400">
-                      {t.screenWidth || 1920}×{t.screenHeight || 1080} · {zoneCount} zone{zoneCount === 1 ? '' : 's'}
-                      {t.isSystem ? ' · Built-in' : ''}
+                      {tx('zones', { screenWidth: t.screenWidth || 1920, screenHeight: t.screenHeight || 1080, zoneCount })}
+                      {t.isSystem ? tx('builtIn2') : ''}
                     </p>
                   </div>
                 </div>
@@ -3004,6 +3011,7 @@ function DoubleSidedUnitCard({
   pending?: boolean;
   readOnlyMode?: boolean;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   const combined = unit.sidesAreCombined;
   const selection = unitSelection(unit, selectedIds);
   const faces = unit.sides.filter((s) => s.index > 0);
@@ -3031,21 +3039,21 @@ function DoubleSidedUnitCard({
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold text-slate-800 truncate">
-            {unit.primary.name || 'Untitled screen'}
+            {unit.primary.name || tx('untitledScreen')}
           </p>
           {unit.primary.sourceTenant?.name && <p className="text-xs text-slate-500 mt-0.5">{unit.primary.sourceTenant.name}</p>}
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-1">
-            Double-sided · {unit.sides.length} sides
+            {tx('doubleSidedSides', { count: unit.sides.length })}
           </p>
         </div>
       </div>
 
       {/* The one question. */}
-      <div className="flex mt-2.5" role="group" aria-label="How the sides get content">
+      <div className="flex mt-2.5" role="group" aria-label={tx('howTheSidesGetContent')}>
         {(
           [
-            { mode: 'MIRROR' as const, label: 'Same on both sides' },
-            { mode: 'OWN' as const, label: 'Different per side' },
+            { mode: 'MIRROR' as const, label: tx('sameOnBothSides') },
+            { mode: 'OWN' as const, label: tx('differentPerSide') },
           ]
         ).map((opt, i) => {
           const active = combined === (opt.mode === 'MIRROR');
@@ -3055,7 +3063,7 @@ function DoubleSidedUnitCard({
               type="button"
               aria-pressed={active}
               disabled={pending || readOnlyMode}
-              title={readOnlyMode ? 'Side settings are managed at this location' : undefined}
+              title={readOnlyMode ? tx('sideSettingsAreManagedAtThis') : undefined}
               onClick={() => setAll(opt.mode)}
               className={`flex-1 min-h-[44px] px-2 py-2 text-[11px] font-bold ${
                 i === 0 ? 'rounded-l-lg' : 'rounded-r-lg'
@@ -3084,14 +3092,14 @@ function DoubleSidedUnitCard({
             {primarySelected ? (
               <span className="inline-flex items-center justify-center">
                 <Check className="w-4 h-4 mr-1.5" />
-                Playing on both sides
+                {tx('playingOnBothSides')}
               </span>
             ) : (
-              'Play this on both sides'
+              tx('playThisOnBothSides')
             )}
           </button>
           <p className="text-[10px] text-slate-400 mt-1.5">
-            {readOnlyMode ? 'Both sides show this playlist. Side settings are managed at this location.' : 'Both sides show this. Switch to “Different per side” to give the back its own content.'}
+            {readOnlyMode ? tx('bothSidesShowThisPlaylistSide') : tx('bothSidesShowThisSwitchTo')}
           </p>
         </>
       ) : (
@@ -3108,7 +3116,7 @@ function DoubleSidedUnitCard({
                   // footer already has a Back button, and a screen-reader
                   // user hearing two unqualified "Back"s cannot tell the
                   // navigation control from the panel they are assigning.
-                  aria-label={`${side.label} side`}
+                  aria-label={tx('side', { label: side.label })}
                   onClick={() => onToggle(side.screen.id)}
                   className={`w-full min-h-[44px] mb-1.5 rounded-lg border-2 px-3 py-2 text-left ${
                     sel
@@ -3133,8 +3141,8 @@ function DoubleSidedUnitCard({
             // operator discovers a blank panel later.
             <p className="text-[10px] text-amber-700 mt-0.5">
               {selection === 'none'
-                ? 'Neither side is in this playlist yet.'
-                : 'The side you didn’t pick keeps whatever is already scheduled for it.'}
+                ? tx('neitherSideIsInThisPlaylist')
+                : tx('theSideYouDidntPickKeeps')}
             </p>
           )}
         </>
@@ -3191,6 +3199,7 @@ export function Step3Screens({
   faceModePending?: boolean;
   onSkip: () => void;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   // 2026-05-26 — operator: "make sure the screen groups are visible
   // form the wizard." Filter to groups that have at least one screen
   // member — empty groups create no schedules so showing them is just
@@ -3218,20 +3227,20 @@ export function Step3Screens({
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
         <div>
-          <p className="text-base font-bold text-slate-800">Where should it play?</p>
+          <p className="text-base font-bold text-slate-800">{tx('whereShouldItPlay')}</p>
           <p className="text-xs text-slate-500 mt-0.5">
-            Pick a screen group (one click adds all its screens) or pick individual screens. Skip to assign later.
+            {tx('pickAScreenGroupOneClick')}
           </p>
         </div>
         <div className="flex items-center gap-3 shrink-0">
           {onToggleAll && (
             <div className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 min-h-[44px]">
-              <SelectionCheckbox checked={allSelected} indeterminate={someSelected} label="Select all" onChange={onToggleAll} disabled={!selectable.length} />
-              <button type="button" onClick={onToggleAll} disabled={!selectable.length} className="min-h-[44px] disabled:opacity-50">Select all</button>
+              <SelectionCheckbox checked={allSelected} indeterminate={someSelected} label={tx('selectAll')} onChange={onToggleAll} disabled={!selectable.length} />
+              <button type="button" onClick={onToggleAll} disabled={!selectable.length} className="min-h-[44px] disabled:opacity-50">{tx('selectAll')}</button>
             </div>
           )}
         <StatusPill tone="success" icon={<Monitor className="w-3 h-3" aria-hidden />}>
-          {selectedCount ?? selectedIds.size} of {total} screens
+          {tx('ofScreens', { size: selectedCount ?? selectedIds.size, total })}
         </StatusPill>
         </div>
       </div>
@@ -3245,7 +3254,7 @@ export function Step3Screens({
       {groupsWithScreens.length > 0 && (
         <div className="mb-4">
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-            Screen groups
+            {tx('screenGroups')}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2">
             {groupsWithScreens.map((g: any) => {
@@ -3276,14 +3285,14 @@ export function Step3Screens({
                       <Layers className="w-5 h-5" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold text-slate-800 truncate">{g.name || 'Group'}</p>
+                      <p className="text-sm font-bold text-slate-800 truncate">{g.name || tx('group')}</p>
                       <div className="flex items-center mt-1">
                         <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                          {memberIds.length} screen{memberIds.length === 1 ? '' : 's'}
+                          {tx('screens', { count: memberIds.length })}
                         </span>
                         {onlineCount > 0 && (
                           <span className="text-[10px] text-emerald-600 ml-2 font-semibold">
-                            • {onlineCount} online
+                            {tx('online', { onlineCount })}
                           </span>
                         )}
                       </div>
@@ -3309,7 +3318,7 @@ export function Step3Screens({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search individual screens…"
+            placeholder={tx('searchIndividualScreens')}
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-emerald-400"
           />
           </div>
@@ -3319,34 +3328,34 @@ export function Step3Screens({
 
       {total > 0 && groupsWithScreens.length > 0 && (
         <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-          Individual screens
+          {tx('individualScreens')}
         </p>
       )}
 
       {total === 0 ? (
         <div className="text-center py-12 border-2 border-dashed border-slate-200 rounded-xl">
           <Monitor className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-          <p className="text-sm font-semibold text-slate-600">No screens paired yet</p>
+          <p className="text-sm font-semibold text-slate-600">{tx('noScreensPairedYet')}</p>
           <p className="text-xs text-slate-400 mt-1 mb-4">
-            Pair a screen first from the Screens page — or skip this step and assign later.
+            {tx('pairAScreenFirstFromThe')}
           </p>
           <button
             type="button"
             onClick={onSkip}
             className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
           >
-            Skip — assign later
+            {tx('skipAssignLater')}
           </button>
         </div>
       ) : screens.length === 0 ? (
         <div className="text-center py-10 border-2 border-dashed border-slate-200 rounded-xl">
           <Search className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-          <p className="text-sm font-semibold text-slate-600">No screens match the search</p>
+          <p className="text-sm font-semibold text-slate-600">{tx('noScreensMatchTheSearch')}</p>
         </div>
       ) : (
         <>
           {locationSections.map((location) => (
-          <section key={location.id} aria-label={location.name ? `${location.name} screens` : 'Individual screens'} className="mb-4">
+          <section key={location.id} aria-label={location.name ? tx('screens2', { name: location.name }) : tx('individualScreens')} className="mb-4">
             {location.name && <h3 className="text-sm font-bold text-slate-700 mb-2">{location.name}</h3>}
           <div className="grid grid-cols-1 sm:grid-cols-2">
             {location.units.map((unit) => {
@@ -3389,7 +3398,7 @@ export function Step3Screens({
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold text-slate-800 truncate">
-                        {s.name || 'Untitled screen'}
+                        {s.name || tx('untitledScreen')}
                       </p>
                       {s.sourceTenant?.name && <p className="text-xs text-slate-500 mt-0.5">{s.sourceTenant.name}</p>}
                       <div className="flex items-center mt-1">
@@ -3397,14 +3406,14 @@ export function Step3Screens({
                           <>
                             <Wifi className="w-3 h-3 text-emerald-500 mr-1" />
                             <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">
-                              Online
+                              {tx('online2')}
                             </span>
                           </>
                         ) : (
                           <>
                             <WifiOff className="w-3 h-3 text-slate-300 mr-1" />
                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                              Offline
+                              {tx('offline')}
                             </span>
                           </>
                         )}
@@ -3431,7 +3440,7 @@ export function Step3Screens({
               onClick={onSkip}
               className="text-xs font-semibold text-slate-400 hover:text-slate-700"
             >
-              Skip — assign screens later
+              {tx('skipAssignScreensLater')}
             </button>
           </div>
         </>
@@ -3524,6 +3533,7 @@ export function ScheduleWindowFields({
   alwaysLabel?: string;
   className?: string;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   const a = SCHED_ACCENT[accent];
   // LOCAL today, not `toISOString().slice(0,10)` — that is the UTC date, so
   // after ~5pm Pacific the floor jumped to tomorrow and the operator could not
@@ -3536,8 +3546,10 @@ export function ScheduleWindowFields({
   const [coarsePointer] = useState(
     () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches,
   );
+  const { day: dayWord } = usePlaylistWords();
+  const locale = useLocale();
   const fmtDate = (d: string) =>
-    new Date(d + 'T00:00:00').toLocaleDateString(undefined, {
+    new Date(d + 'T00:00:00').toLocaleDateString(locale === 'en' ? undefined : locale, {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
@@ -3548,7 +3560,7 @@ export function ScheduleWindowFields({
       {/* Days of week — buttons wrap on narrow widths, ≥40px tall touch
           targets (was 24–29px). */}
       <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-        Days of week
+        {tx('daysOfWeek')}
       </p>
       <div className="flex flex-wrap mb-1">
         {DAYS.map((d) => (
@@ -3561,15 +3573,15 @@ export function ScheduleWindowFields({
               days.includes(d) ? a.dayOn : a.dayOff
             }`}
           >
-            {d}
+            {dayWord(d)}
           </button>
         ))}
       </div>
       {showQuickPicks && onSetDays && (
         <div className="flex flex-wrap mb-3 -mt-0.5">
-          <button type="button" onClick={() => onSetDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'])} className={`mr-3 mb-1 text-[11px] font-semibold ${a.quick} hover:underline`}>Weekdays</button>
-          <button type="button" onClick={() => onSetDays(['Sat', 'Sun'])} className={`mr-3 mb-1 text-[11px] font-semibold ${a.quick} hover:underline`}>Weekends</button>
-          <button type="button" onClick={() => onSetDays([...DAYS])} className={`mb-1 text-[11px] font-semibold ${a.quick} hover:underline`}>Every day</button>
+          <button type="button" onClick={() => onSetDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'])} className={`mr-3 mb-1 text-[11px] font-semibold ${a.quick} hover:underline`}>{tx('weekdays')}</button>
+          <button type="button" onClick={() => onSetDays(['Sat', 'Sun'])} className={`mr-3 mb-1 text-[11px] font-semibold ${a.quick} hover:underline`}>{tx('weekends')}</button>
+          <button type="button" onClick={() => onSetDays([...DAYS])} className={`mb-1 text-[11px] font-semibold ${a.quick} hover:underline`}>{tx('everyDay')}</button>
         </div>
       )}
       {/* P7 (live-test finding) — a window with no days picked is a schedule
@@ -3581,8 +3593,7 @@ export function ScheduleWindowFields({
         <div className="flex items-start rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 mb-3 mt-0.5">
           <span className="text-amber-600 font-bold mr-1.5 leading-none text-sm" aria-hidden>!</span>
           <p className="text-[11px] text-amber-800 leading-snug">
-            No days picked — this window would run on zero days and never
-            appear on a screen. Pick at least one day above{onSetDays ? ' (or use a shortcut)' : ''}, or switch to {alwaysLabel}.
+            {tx('noDaysPickedThisWindowWould')}{onSetDays ? tx('orUseAShortcut') : ''}{tx('orSwitchTo', { alwaysLabel })}
           </p>
         </div>
       )}
@@ -3591,10 +3602,10 @@ export function ScheduleWindowFields({
       {/* Time of day — stacks on phone, row on sm:. flex-1 inputs never
           clip. */}
       <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-        Time of day
+        {tx('timeOfDay')}
       </p>
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center mb-3">
-        <label className="sr-only" htmlFor="swf-time-start">Start time</label>
+        <label className="sr-only" htmlFor="swf-time-start">{tx('startTime')}</label>
         {coarsePointer ? (
           <input
             id="swf-time-start"
@@ -3608,15 +3619,15 @@ export function ScheduleWindowFields({
             id="swf-time-start"
             value={timeStart}
             onChange={setTimeStart}
-            ariaLabel="Start time"
+            ariaLabel={tx('startTime')}
             accent={accent}
             className="flex-1 min-w-0"
           />
         )}
         <span className="my-1 sm:my-0 sm:mx-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center">
-          to
+          {tx('to')}
         </span>
-        <label className="sr-only" htmlFor="swf-time-end">End time</label>
+        <label className="sr-only" htmlFor="swf-time-end">{tx('endTime')}</label>
         {coarsePointer ? (
           <input
             id="swf-time-end"
@@ -3630,7 +3641,7 @@ export function ScheduleWindowFields({
             id="swf-time-end"
             value={timeEnd}
             onChange={setTimeEnd}
-            ariaLabel="End time"
+            ariaLabel={tx('endTime')}
             accent={accent}
             className="flex-1 min-w-0"
           />
@@ -3639,10 +3650,10 @@ export function ScheduleWindowFields({
 
       {/* Date range (optional) — same stacked pattern. */}
       <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-        Date range <span className="font-normal text-slate-400 normal-case italic">(optional)</span>
+        {tx('dateRange')}{' '}<span className="font-normal text-slate-400 normal-case italic">{tx('optional')}</span>
       </p>
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center">
-        <label className="sr-only" htmlFor="swf-date-start">Start date</label>
+        <label className="sr-only" htmlFor="swf-date-start">{tx('startDate')}</label>
         {coarsePointer ? (
           <input
             id="swf-date-start"
@@ -3658,16 +3669,16 @@ export function ScheduleWindowFields({
             value={startDate}
             onChange={setStartDate}
             min={today}
-            ariaLabel="Start date"
-            placeholder="Start date"
+            ariaLabel={tx('startDate')}
+            placeholder={tx('startDate')}
             accent={accent}
             className="flex-1 min-w-0"
           />
         )}
         <span className="my-1 sm:my-0 sm:mx-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center">
-          through
+          {tx('through')}
         </span>
-        <label className="sr-only" htmlFor="swf-date-end">End date</label>
+        <label className="sr-only" htmlFor="swf-date-end">{tx('endDate')}</label>
         {coarsePointer ? (
           <input
             id="swf-date-end"
@@ -3683,8 +3694,8 @@ export function ScheduleWindowFields({
             value={endDate}
             onChange={setEndDate}
             min={startDate || today}
-            ariaLabel="End date"
-            placeholder="End date"
+            ariaLabel={tx('endDate')}
+            placeholder={tx('endDate')}
             accent={accent}
             className="flex-1 min-w-0"
           />
@@ -3693,16 +3704,16 @@ export function ScheduleWindowFields({
       {showDateHelp ? (
         <p className="text-[10px] text-slate-500 mt-1.5 leading-tight">
           {!startDate && !endDate
-            ? 'Starts immediately and runs until you turn the playlist off.'
+            ? tx('startsImmediatelyAndRunsUntilYou')
             : startDate && !endDate
-              ? `Starts ${fmtDate(startDate)} and runs until you turn it off.`
+              ? tx('startsAndRunsUntilYouTurn', { startDate: fmtDate(startDate) })
               : !startDate && endDate
-                ? `Starts immediately and stops on ${fmtDate(endDate)}.`
-                : `Active ${fmtDate(startDate)} → ${fmtDate(endDate)}.`}
+                ? tx('startsImmediatelyAndStopsOn', { endDate: fmtDate(endDate) })
+                : tx('active', { startDate: fmtDate(startDate), endDate: fmtDate(endDate) })}
         </p>
       ) : (
         <p className="text-[10px] text-slate-400 mt-1">
-          Leave the dates blank to start now and never stop.
+          {tx('leaveTheDatesBlankToStart')}
         </p>
       )}
     </div>
@@ -3736,6 +3747,7 @@ export function Step4Publish({
   screensPicked,
   optimizationNotice,
   companyPublish,
+  finishLabel,
 }: {
   activate: boolean;
   setActivate: (b: boolean) => void;
@@ -3752,7 +3764,10 @@ export function Step4Publish({
   screensPicked: number;
   optimizationNotice?: string | null;
   companyPublish?: boolean;
+  /** What the button that finishes this reads: the sentence names it. */
+  finishLabel: string;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   const tc = useTranslations('companyPublish');
   if (companyPublish) return (
     <div>
@@ -3764,11 +3779,11 @@ export function Step4Publish({
   );
   return (
     <div>
-      <p className="text-base font-bold text-slate-800 mb-1">Publishing</p>
+      <p className="text-base font-bold text-slate-800 mb-1">{tx('publishing')}</p>
       <p className="text-xs text-slate-500 mb-4">
         {screensPicked === 0
-          ? 'No screens were picked — these settings will be saved with the playlist for when you assign screens later.'
-          : `These rules apply to all ${screensPicked} screen${screensPicked === 1 ? '' : 's'} you picked.`}
+          ? tx('noScreensWerePickedTheseSettings')
+          : tx('theseRulesApplyToAllScreens', { screensPicked })}
       </p>
       {optimizationNotice && (
         <p role="status" className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-950">
@@ -3795,16 +3810,16 @@ export function Step4Publish({
             <Play className="w-5 h-5" />
           </div>
           <div className="flex-1">
-            <p className="text-sm font-bold text-slate-800">Activate immediately</p>
+            <p className="text-sm font-bold text-slate-800">{tx('activateImmediately2')}</p>
             <p className="text-xs text-slate-500 mt-0.5">
-              Starts the moment you click Create. Plays 24/7 until you stop it.
+              {tx('startsTheMomentYouClickCreate', { button: finishLabel })}
             </p>
             {activate && (
               <div className="flex flex-wrap mt-2">
                 <StatusPill tone="success" className="mr-2 mb-1" icon={<Play className="w-2.5 h-2.5" aria-hidden />}>
-                  Starts now
+                  {tx('startsNow')}
                 </StatusPill>
-                <StatusPill tone="neutral" className="mr-2 mb-1">Ends never</StatusPill>
+                <StatusPill tone="neutral" className="mr-2 mb-1">{tx('endsNever')}</StatusPill>
               </div>
             )}
           </div>
@@ -3846,9 +3861,9 @@ export function Step4Publish({
               <Calendar className="w-5 h-5" />
             </div>
             <div className="flex-1">
-              <p className="text-sm font-bold text-slate-800">Schedule a window</p>
+              <p className="text-sm font-bold text-slate-800">{tx('scheduleAWindow')}</p>
               <p className="text-xs text-slate-500 mt-0.5">
-                Pick specific days and times. The playlist activates only inside the window.
+                {tx('pickSpecificDaysAndTimesThe')}
               </p>
             </div>
             {!activate && (
@@ -3863,7 +3878,7 @@ export function Step4Publish({
           <ScheduleWindowFields
             accent="sky"
             className="px-4 pb-4 -mt-1"
-            alwaysLabel="“Activate immediately”"
+            alwaysLabel={tx('activateImmediately')}
             days={days}
             onToggleDay={toggleDay}
             timeStart={timeStart}
@@ -3914,19 +3929,21 @@ function Step5Review({
   willSubmitForReview?: boolean;
   companyPublish?: boolean;
 }) {
+  const tx = useTranslations('playlistsPage.create');
   const tc = useTranslations('companyPublish');
+  const { day: dayWord } = usePlaylistWords();
   const scheduleLabel = (() => {
     if (activate) {
-      if (blastRadius.screenCount === 0) return 'Activate immediately when screens are assigned';
-      return 'Starts now · ends never';
+      if (blastRadius.screenCount === 0) return tx('activateImmediatelyWhenScreensAreAssigned');
+      return tx('startsNowEndsNever');
     }
     const parts: string[] = [];
-    if (schedDays.length === 7) parts.push('Every day');
-    else if (schedDays.length > 0) parts.push(schedDays.join(', '));
-    else parts.push('No days picked');
+    if (schedDays.length === 7) parts.push(tx('everyDay'));
+    else if (schedDays.length > 0) parts.push(schedDays.map(dayWord).join(', '));
+    else parts.push(tx('noDaysPicked'));
     parts.push(`${schedTimeStart}–${schedTimeEnd}`);
     if (schedStartDate || schedEndDate) {
-      parts.push(`(${schedStartDate || 'now'} → ${schedEndDate || 'never'})`);
+      parts.push(`(${schedStartDate || tx('now')} → ${schedEndDate || tx('never')})`);
     }
     return parts.join(' · ');
   })();
@@ -3938,38 +3955,38 @@ function Step5Review({
           <Sparkles className="w-5 h-5 text-indigo-600" />
         </div>
         <div>
-          <p className="text-base font-bold text-slate-800">{willSubmitForReview ? 'Ready to send for review' : companyPublish ? tc('reviewTitle') : 'Ready to create'}</p>
-          <p className="text-xs text-slate-500">{willSubmitForReview ? 'Double-check the summary, then send it to an admin to review and publish.' : companyPublish ? tc('reviewBody') : 'Double-check the summary below, then hit Create Playlist.'}</p>
+          <p className="text-base font-bold text-slate-800">{willSubmitForReview ? tx('readyToSendForReview') : companyPublish ? tc('reviewTitle') : tx('readyToCreate')}</p>
+          <p className="text-xs text-slate-500">{willSubmitForReview ? tx('doubleCheckTheSummaryThenSend') : companyPublish ? tc('reviewBody') : tx('doubleCheckTheSummaryBelowThen')}</p>
         </div>
       </div>
 
       <div className="rounded-2xl border border-slate-200 overflow-hidden">
-        <ReviewRow label="Name" value={name || <em className="text-amber-600">No name set</em>} />
+        <ReviewRow label={tx('name')} value={name || <em className="text-amber-600">{tx('noNameSet')}</em>} />
         <ReviewRow
-          label="Type"
+          label={tx('type')}
           value={
             kind === 'media' ? (
               <span className="inline-flex items-center">
                 <Play className="w-3.5 h-3.5 text-indigo-500 mr-1.5" />
-                Media Playlist
+                {tx('mediaPlaylist')}
               </span>
             ) : (
               <span className="inline-flex items-center">
                 <LayoutTemplate className="w-3.5 h-3.5 text-violet-500 mr-1.5" />
-                From Template
+                {tx('fromTemplate')}
               </span>
             )
           }
         />
         {kind === 'media' && (
           <ReviewRow
-            label="Content"
-            value={`${itemCount} asset${itemCount === 1 ? '' : 's'}`}
+            label={tx('content')}
+            value={tx('assets', { count: itemCount })}
           />
         )}
         {kind === 'template' && (
           <ReviewRow
-            label="Template"
+            label={tx('template')}
             value={
               template ? (
                 <span>
@@ -3979,13 +3996,13 @@ function Step5Review({
                   </span>
                 </span>
               ) : (
-                <em className="text-amber-600">Not picked</em>
+                <em className="text-amber-600">{tx('notPicked')}</em>
               )
             }
           />
         )}
         <ReviewRow
-          label="Schedule"
+          label={tx('schedule')}
           value={
             <span
               className={activate ? 'inline-flex items-center text-emerald-700' : 'inline-flex items-center text-sky-700'}
@@ -4011,17 +4028,17 @@ function Step5Review({
         className="mt-3"
         radius={blastRadius}
         warnings={reach}
-        verb={willSubmitForReview ? 'Requests publish to' : 'Publishes to'}
+        requesting={willSubmitForReview}
         groupNoun={companyPublish ? 'location' : 'group'}
       />
       {blastRadius.screenCount === 0 && (
         <p className="text-xs text-slate-500 mt-2 text-center">
-          You can still create it now and assign screens from the playlist page later.
+          {tx('youCanStillCreateItNow')}
         </p>
       )}
 
       <p className="text-xs text-slate-400 mt-3 text-center">
-        You can edit any of this later from the playlist detail page.
+        {tx('youCanEditAnyOfThis')}
       </p>
     </div>
   );

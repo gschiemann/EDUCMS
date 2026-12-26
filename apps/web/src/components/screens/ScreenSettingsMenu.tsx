@@ -44,6 +44,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
+import { timeAgo, useFleetText } from '@/components/dashboard/district/fleetText';
 import { AutoUpdateSection } from './AutoUpdateSection';
 import {
   AlertCircle, Check, CheckCircle2, Copy, ExternalLink, Loader2,
@@ -121,26 +122,6 @@ export function useApkPushState() {
     });
   }, []);
   return { pushState, markPushed, clearPushed };
-}
-
-/**
- * Compact "time ago" formatter, e.g. "12s", "5m", "3h", "2d". Used on the
- * Screens list to replace the old "8:42:11 AM" (time-only, no date). The
- * caller is expected to also set a full-datetime tooltip so nothing is
- * lost — the chip is for at-a-glance, the tooltip is for forensics.
- */
-export function timeAgo(ts: string | number | Date): string {
-  const then = typeof ts === 'string' || typeof ts === 'number' ? new Date(ts) : ts;
-  const sec = Math.max(0, Math.floor((Date.now() - then.getTime()) / 1000));
-  if (sec < 45) return `${sec}s ago`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.floor(hr / 24);
-  if (day < 7) return `${day}d ago`;
-  // Older than a week: show MMM dd.
-  return then.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -786,6 +767,7 @@ function SyncTrimSection({ screen, readOnly }: { screen: any; readOnly?: boolean
  * never overwrites (inferIfUnknown only fills a null column).
  */
 function HardwareIdentityBlock({ screen }: { screen: any }) {
+  const tx = useTranslations('screens.deviceDetails');
   const catalogQ = useHardwareCatalog();
   const setHardware = useSetScreenHardwareModel();
   const [editing, setEditing] = useState(false);
@@ -797,41 +779,41 @@ function HardwareIdentityBlock({ screen }: { screen: any }) {
   // Only the trues show — accuracy beats noise.
   const badges: { label: string }[] = [];
   if (caps) {
-    if (caps.serialPorts >= 2) badges.push({ label: 'Dual RS232' });
+    if (caps.serialPorts >= 2) badges.push({ label: tx('dualRs232') });
     else if (caps.serialPorts >= 1) badges.push({ label: 'RS232' });
     if (caps.rs485) badges.push({ label: 'RS485' });
     if (caps.gpioIn > 0 || caps.gpioOut > 0) {
-      badges.push({ label: `GPIO ${caps.gpioIn}in/${caps.gpioOut}out` });
+      badges.push({ label: tx('gpioInOut', { gpioIn: caps.gpioIn, gpioOut: caps.gpioOut }) });
     }
-    if (caps.hdmiIn) badges.push({ label: 'HDMI IN' });
-    if (caps.rj45Out) badges.push({ label: 'RJ45 passthrough' });
-    if (caps.powerOutVolts != null) badges.push({ label: `${caps.powerOutVolts}V aux out` });
+    if (caps.hdmiIn) badges.push({ label: tx('hdmiIn') });
+    if (caps.rj45Out) badges.push({ label: tx('rj45') });
+    if (caps.powerOutVolts != null) badges.push({ label: tx('vAuxOut', { powerOutVolts: caps.powerOutVolts }) });
     if (caps.npuTops > 0) badges.push({ label: `${caps.npuTops} TOPS NPU` });
-    if (caps.decode4k) badges.push({ label: '4K decode' });
-    if (caps.fanless) badges.push({ label: 'Fanless' });
-    if (caps.duty247Rated) badges.push({ label: '24/7 rated' });
+    if (caps.decode4k) badges.push({ label: tx('n4kDecode') });
+    if (caps.fanless) badges.push({ label: tx('fanless') });
+    if (caps.duty247Rated) badges.push({ label: tx('rated247') });
   }
 
   return (
     <div className="px-3.5 py-3 border-t border-slate-100">
       <div className="flex items-center justify-between gap-2">
-        <MenuSectionLabel hint="Detected automatically from the player's check-in. Change it only if the detection is wrong.">
-          Hardware
+        <MenuSectionLabel hint={tx('detectedAutomaticallyFromThePlayersCheck')}>
+          {tx('hardware')}
         </MenuSectionLabel>
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); setEditing((v) => !v); }}
           className="text-[10px] font-semibold text-slate-400 hover:text-slate-700 px-1.5 py-0.5 rounded hover:bg-slate-100 transition-colors"
-          title="Override the auto-detected hardware model"
+          title={tx('overrideTheAutoDetectedHardwareModel')}
         >
-          {editing ? 'Done' : 'Change'}
+          {editing ? tx('done') : tx('change')}
         </button>
       </div>
       <div className="text-[11px] font-medium text-slate-700 mt-1">
         {known
           ? current!.name
-          : <span className="text-slate-400">Not detected — the player reports it on its next check-in</span>}
-        {setHardware.isPending && <span className="text-slate-400"> · saving…</span>}
+          : <span className="text-slate-400">{tx('notDetectedThePlayerReportsIt')}</span>}
+        {setHardware.isPending && <span className="text-slate-400">{' '}{tx('saving')}</span>}
       </div>
       {known && current!.socOs && (
         <div className="text-[10px] text-slate-500 mt-0.5" title={current!.socOs}>{current!.socOs}</div>
@@ -852,7 +834,7 @@ function HardwareIdentityBlock({ screen }: { screen: any }) {
           }}
           className="mt-1.5 w-full text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded px-1.5 py-1 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <option value="__clear__">Unassigned (re-detect on next check-in)</option>
+          <option value="__clear__">{tx('unassignedReDetectOnNextCheck')}</option>
           {catalogModels.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
@@ -878,14 +860,12 @@ function HardwareIdentityBlock({ screen }: { screen: any }) {
       {caps && caps.chromiumMin <= 83 && (
         <div
           className="flex items-start gap-2 px-2 py-1.5 rounded border border-amber-200 bg-amber-50 mt-1.5"
-          title="This hardware ships an older Chromium that does not support modern CSS shorthand."
+          title={tx('thisHardwareShipsAnOlderChromium')}
         >
           <AlertCircle className="w-3.5 h-3.5 text-amber-600 flex-shrink-0 mt-0.5" />
           <div className="text-[10px] text-amber-800 leading-snug">
-            <span className="font-bold">Chromium {caps.chromiumMin} device.</span>
-            {' '}Uses long-hand CSS per apps/web/CLAUDE.md rule 10
-            (no <code className="font-mono bg-amber-100 px-1 rounded">inset</code> shorthand,
-            no flex <code className="font-mono bg-amber-100 px-1 rounded">gap</code>).
+            <span className="font-bold">{tx('chromiumDevice', { chromiumMin: caps.chromiumMin })}</span>
+            {' '}{tx('olderCss')}
           </div>
         </div>
       )}
@@ -901,6 +881,8 @@ function HardwareIdentityBlock({ screen }: { screen: any }) {
  * the device fingerprint. Operators only come here when support asks.
  */
 function DeviceDetails({ screen }: { screen: any }) {
+  const { t: fleetT, dateLocale } = useFleetText();
+  const tx = useTranslations('screens.deviceDetails');
   const t = useTranslations();
   // Lazy by construction: DeviceDetails only mounts while the drawer is
   // open, so this fetch fires exactly when an operator actually looks.
@@ -920,11 +902,11 @@ function DeviceDetails({ screen }: { screen: any }) {
     : [];
   const cache: any = screen?.lastCacheReport || null;
   const cacheLine = cache
-    ? `${cache.totalAssets ?? '?'} assets · ${cache.totalBytes != null ? Math.round(cache.totalBytes / 1024 / 1024) + ' MB' : '? size'}`
-    : 'not reported';
+    ? tx('cacheLine', { count: cache.totalAssets ?? '?', size: cache.totalBytes != null ? Math.round(cache.totalBytes / 1024 / 1024) + ' MB' : tx('unknownSize') })
+    : tx('cacheNone');
   const emergencyLine = cache?.emergency?.count != null
-    ? `${cache.emergency.count} emergency assets`
-    : 'no emergency report';
+    ? tx('alertAssets', { count: cache.emergency.count })
+    : tx('noEmergencyReport');
 
   const otaState: string | null = screen?.lastOtaState ?? null;
   // NEEDS_TAP is worded here, in the reader's language — never by the player's
@@ -960,53 +942,53 @@ function DeviceDetails({ screen }: { screen: any }) {
       <div className="px-3.5 py-3">
         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
           {row('OS', screen?.osInfo)}
-          {row('Browser', screen?.browserInfo)}
+          {row(tx('browser'), screen?.browserInfo)}
           {/* Classic's row showed the IP; nothing in v3 did (2026-09-14 audit). */}
-          {row('IP address', (screen as any)?.ipAddress)}
+          {row(tx('ipAddress'), (screen as any)?.ipAddress)}
           {/* 2026-07-31 — push-channel health (see the poll-only chip). */}
-          {row('Push channel', (screen as any)?.pushChannel === 'live'
-            ? 'Live (instant commands)'
+          {row(tx('pushChannel'), (screen as any)?.pushChannel === 'live'
+            ? tx('liveInstantCommands')
             : (screen as any)?.pushChannel === 'stale'
-              ? 'Down — polling only'
-              : 'Unknown')}
+              ? tx('downPollingOnly')
+              : tx('unknown'))}
           {/* 2026-08-24 — from the persisted device inventory. Which app
               holds device OWNER decides what a provisioning ceremony would
               have to displace; the vendor-app list is the recipe-authoring
               evidence. Rows render only once a probe has reported. */}
           {inv && row(
-            'Device owner',
+            tx('deviceOwner'),
             ownerPkg
               ? <span className="font-mono" title={ownerPkg}>{ownerPkg}</span>
-              : 'None',
+              : tx('none'),
           )}
           {inv && vendorPkgs.length > 0 && row(
-            'Vendor apps',
+            tx('vendorApps'),
             <span title={vendorPkgs.join('\n')}>
-              {vendorPkgs.length} detected
+              {tx('detected', { count: vendorPkgs.length })}
             </span>,
           )}
           {row(
-            'Player APK',
+            tx('playerApk'),
             playerV ? (
               <>
                 <span className="font-mono">v{playerV}</span>
-                {playerVAt && <span className="text-slate-400"> · {timeAgo(playerVAt)}</span>}
+                {playerVAt && <span className="text-slate-400"> · {timeAgo(playerVAt, fleetT, dateLocale)}</span>}
               </>
             ) : null,
           )}
           {row(
-            'Manager APK',
+            tx('managerApk'),
             managerV ? (
               <>
                 <span className="font-mono">v{managerV}</span>
-                {managerVAt && <span className="text-slate-400"> · {timeAgo(managerVAt)}</span>}
+                {managerVAt && <span className="text-slate-400"> · {timeAgo(managerVAt, fleetT, dateLocale)}</span>}
               </>
             ) : null,
           )}
-          {row('Cache', cacheLine)}
-          {row('Emergency cache', emergencyLine)}
+          {row(tx('cache'), cacheLine)}
+          {row(tx('emergencyCache'), emergencyLine)}
           {row(
-            'Last OTA',
+            tx('lastOta'),
             otaState ? (
               <span className="flex flex-col">
                 {/* 2026-08-14 — UP_TO_DATE is the terminal state of a healthy
@@ -1019,16 +1001,16 @@ function DeviceDetails({ screen }: { screen: any }) {
                       overlay grant / OEM device owner). Amber, not rose:
                       nothing failed, a person is needed. The device's own
                       message (naming the missing grant) renders below. */}
-                  {otaState === 'UP_TO_DATE' ? (couldNotCheck ? t('screens.apk.nothingOffered') : 'Up to date') : otaState === 'RELAUNCH_BLOCKED' ? 'Installed — needs a tap' : otaState}
+                  {otaState === 'UP_TO_DATE' ? (couldNotCheck ? t('screens.apk.nothingOffered') : tx('upToDate')) : otaState === 'RELAUNCH_BLOCKED' ? tx('installedNeedsATap') : otaState}
                   {otaProg != null && otaProg < 100 ? ` ${otaProg}%` : ''}
                 </span>
                 {otaMsg && <span className="text-[10px] text-slate-500 truncate" title={otaMsg}>{otaMsg}</span>}
-                {otaAt && <span className="text-[10px] text-slate-400">{timeAgo(otaAt)}</span>}
+                {otaAt && <span className="text-[10px] text-slate-400">{timeAgo(otaAt, fleetT, dateLocale)}</span>}
               </span>
             ) : null,
           )}
           {row(
-            'Location',
+            tx('location'),
             screen?.address
               ? <span title={`${screen.latitude}, ${screen.longitude}`}>{screen.address}</span>
               : screen?.latitude != null
@@ -1046,6 +1028,7 @@ function DeviceDetails({ screen }: { screen: any }) {
 }
 
 function DeviceFingerprintRow({ fingerprint }: { fingerprint: string }) {
+  const tx = useTranslations('screens.deviceDetails');
   const t = useTranslations();
   const [copied, setCopied] = useState(false);
 
@@ -1053,10 +1036,10 @@ function DeviceFingerprintRow({ fingerprint }: { fingerprint: string }) {
     return (
       <div className="px-3.5 py-2.5 border-t border-slate-100 bg-slate-50/40">
         <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-          Device fingerprint
+          {tx('deviceFingerprint')}
         </div>
         <div className="text-[10px] text-slate-400 italic">
-          Not yet reported — kiosk has not registered.
+          {tx('notYetReportedKioskHasNot')}
         </div>
       </div>
     );
@@ -1088,13 +1071,13 @@ function DeviceFingerprintRow({ fingerprint }: { fingerprint: string }) {
     <div className="px-3.5 py-2.5 border-t border-slate-100 bg-slate-50/40">
       <div className="flex items-center justify-between gap-2 mb-1">
         <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
-          Device fingerprint
+          {tx('deviceFingerprint')}
         </div>
         <button
           type="button"
           onClick={handleCopy}
-          title={copied ? 'Copied!' : 'Copy fingerprint to clipboard'}
-          aria-label={copied ? 'Copied' : 'Copy device fingerprint'}
+          title={copied ? tx('copied') : tx('copyFingerprintToClipboard')}
+          aria-label={copied ? tx('copied2') : tx('copyDeviceFingerprint')}
           className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-slate-800 px-1.5 py-0.5 rounded hover:bg-slate-100 transition-colors"
         >
           {copied ? (
@@ -1247,6 +1230,7 @@ export function ScreenSettingsSections({
   showIdentityHeader?: boolean;
   onClose?: () => void;
 }) {
+  const tx = useTranslations('screens.deviceDetails');
   const t = useTranslations();
   // The panel's own SETUP telemetry. This component only mounts while an
   // operator is actually looking, so the read fires then — never polled.
@@ -1756,7 +1740,7 @@ export function ScreenSettingsSections({
                 title={s.status === 'ONLINE' ? t('screens.statusOnline') : s.status === 'PENDING' ? t('screens.statusPending') : t('screens.statusOffline')}
               />
               <span className="flex-1 min-w-0 text-[13px] font-bold text-slate-800 truncate" title={s.name}>
-                {s.name || 'Screen'}
+                {s.name || tx('screen')}
               </span>
               <button
                 type="button"
@@ -1771,7 +1755,7 @@ export function ScreenSettingsSections({
                 dropdown ("the controller type should auto detect").
                 Correction lives under Device details → Change. */}
             <div className="text-[10px] text-slate-400 font-medium mt-0.5 truncate">
-              {detectedName ?? (isBrowserPlayer ? 'Browser player' : isAndroidPlayer ? 'Android player' : 'Player')}
+              {detectedName ?? (isBrowserPlayer ? tx('browserPlayer') : isAndroidPlayer ? tx('androidPlayer') : tx('player'))}
               {s.resolution ? ` · ${s.resolution}` : ''}
             </div>
           </div>
@@ -1785,11 +1769,11 @@ export function ScreenSettingsSections({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => onClose?.()}
-                title="Open this screen's player in a browser tab"
+                title={tx('openThisScreensPlayerInA')}
                 className="flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors"
               >
                 <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
-                Preview
+                {tx('preview')}
               </a>}
               <button
                 type="button"
@@ -1799,7 +1783,7 @@ export function ScreenSettingsSections({
                 className="flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 hover:border-slate-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshWebPending ? 'animate-spin text-indigo-500' : 'text-slate-400'}`} />
-                {refreshWebPending ? 'Refreshing…' : 'Refresh'}
+                {refreshWebPending ? tx('refreshing') : tx('refresh')}
               </button>
             </div>
           )}

@@ -28,8 +28,8 @@
 
 import { useId, useState } from 'react';
 import { Monitor, Layers, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import {
-  blastRadiusLine,
   type BlastRadius,
   type ReachWarning,
 } from '@/lib/blast-radius';
@@ -41,16 +41,19 @@ export function BlastRadiusSummary({
   radius,
   warnings = [],
   groupNoun = 'group',
-  verb = 'Publishes to',
+  requesting = false,
   className = '',
 }: {
   radius: BlastRadius;
   warnings?: ReachWarning[];
   /** "group" for a tenant's screen groups, "location" for the HQ fleet. */
-  groupNoun?: string;
-  verb?: string;
+  groupNoun?: 'group' | 'location';
+  /** The publish goes to a reviewer first: "Requests publish to". */
+  requesting?: boolean;
   className?: string;
 }) {
+  const t = useTranslations('playlistsPage.reach');
+  const line = `${requesting ? 'requests' : 'publishes'}${radius.groupCount === 0 ? '' : groupNoun === 'location' ? 'Locations' : 'Groups'}`;
   // The operator's manual toggle wins; until they touch it, small selections
   // show their names inline and big ones stay tidy.
   const [override, setOverride] = useState<boolean | null>(null);
@@ -88,7 +91,7 @@ export function BlastRadiusSummary({
               }`}
               aria-live="polite"
             >
-              {blastRadiusLine(radius, { verb, groupNoun })}
+              {t(line, { screens: radius.screenCount, groups: radius.groupCount })}
             </p>
             {expandable && (
               <button
@@ -103,7 +106,7 @@ export function BlastRadiusSummary({
                 ) : (
                   <ChevronRight className="w-3.5 h-3.5 mr-1" />
                 )}
-                {open ? 'Hide the list' : `Show which screen${radius.screenCount === 1 ? '' : 's'}`}
+                {open ? t('hide') : t('show', { n: radius.screenCount })}
               </button>
             )}
           </div>
@@ -124,7 +127,7 @@ export function BlastRadiusSummary({
                       g.empty ? 'text-amber-600' : 'text-slate-400'
                     }`}
                   >
-                    {g.empty ? 'no screens' : `${g.screenCount} screen${g.screenCount === 1 ? '' : 's'}`}
+                    {g.empty ? t('noScreens') : t('screens', { n: g.screenCount })}
                   </span>
                 </div>
                 {g.screenNames.length > 0 && (
@@ -138,7 +141,7 @@ export function BlastRadiusSummary({
               <div>
                 {radius.groups.length > 0 && (
                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">
-                    Individually picked
+                    {t('picked')}
                   </p>
                 )}
                 <p className="text-[11px] text-slate-500 leading-relaxed break-words">
@@ -157,7 +160,7 @@ export function BlastRadiusSummary({
           className="mt-2 flex items-start rounded-xl border border-amber-200 bg-amber-50 px-3 py-2"
         >
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mr-2 mt-0.5" aria-hidden />
-          <p className="text-xs text-amber-800 leading-snug min-w-0 break-words">{w.message}</p>
+          <p className="text-xs text-amber-800 leading-snug min-w-0 break-words">{t(w.words.key, w.words.key === 'noDays' ? { always: w.words.values?.always ?? t('alwaysOn') } : w.words.values)}</p>
         </div>
       ))}
     </div>

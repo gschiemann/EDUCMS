@@ -120,6 +120,7 @@ export function patternToCss(p: { bg: string; svg: string }): string {
 }
 
 export function BackgroundPanel() {
+  const tx = useTranslations('builderBackground');
   const templateId = useBuilderStore((s) => s.templateId);
   const meta = useBuilderStore((s) => s.meta);
   const setMeta = useBuilderStore((s) => s.setMeta);
@@ -149,12 +150,12 @@ export function BackgroundPanel() {
   // first by convention. Order matches the existing Brand Kit panel.
   const brandSwatches = palette
     ? [
-        { label: 'Primary', hex: palette.primary },
-        { label: 'Primary Hover', hex: palette.primaryHover },
-        { label: 'Accent', hex: palette.accent },
-        { label: 'Surface', hex: palette.surface },
-        { label: 'Surface Alt', hex: palette.surfaceAlt },
-        { label: 'Text', hex: palette.ink },
+        { label: tx('primary'), hex: palette.primary },
+        { label: tx('primaryHover'), hex: palette.primaryHover },
+        { label: tx('accent'), hex: palette.accent },
+        { label: tx('surface'), hex: palette.surface },
+        { label: tx('surfaceAlt'), hex: palette.surfaceAlt },
+        { label: tx('text'), hex: palette.ink },
       ].filter((s) => !!s.hex)
     : [];
 
@@ -166,19 +167,19 @@ export function BackgroundPanel() {
   const brandGradients: Array<{ name: string; css: string }> = [];
   if (palette?.primary && palette?.accent) {
     brandGradients.push({
-      name: 'Brand • Primary → Accent',
+      name: tx('brandPrimaryAccent'),
       css: `linear-gradient(135deg, ${palette.primary} 0%, ${palette.accent} 100%)`,
     });
   }
   if (palette?.primary && palette?.ink) {
     brandGradients.push({
-      name: 'Brand • Primary → Ink',
+      name: tx('brandPrimaryInk'),
       css: `linear-gradient(135deg, ${palette.primary} 0%, ${palette.ink} 100%)`,
     });
   }
   if (palette?.surface && palette?.accent) {
     brandGradients.push({
-      name: 'Brand • Surface → Accent',
+      name: tx('brandSurfaceAccent'),
       css: `linear-gradient(135deg, ${palette.surface} 0%, ${palette.accent} 100%)`,
     });
   }
@@ -227,7 +228,7 @@ export function BackgroundPanel() {
       }
       applyImage(fileUrl);
     } catch (err: any) {
-      setUploadError(err?.message || 'Upload failed.');
+      setUploadError(err?.message || tx('uploadFailed'));
     } finally {
       setUploading(false);
     }
@@ -238,7 +239,7 @@ export function BackgroundPanel() {
       {/* Currently-applied preview strip — shows what's on the canvas */}
       <div className="border-b border-slate-200/50 p-3 bg-slate-50/40">
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-          Current background
+          {tx('currentBackground')}
         </div>
         <div className="flex items-center gap-3">
           <div
@@ -251,17 +252,17 @@ export function BackgroundPanel() {
             }}
           />
           <div className="flex-1 min-w-0 text-[11px] text-slate-600">
-            {currentBgImage ? 'Image' :
-             currentBgGradient ? 'Gradient / Pattern' :
-             currentBgColor ? `Solid ${currentBgColor}` :
-             'None (transparent)'}
+            {currentBgImage ? tx('image') :
+             currentBgGradient ? tx('gradientPattern') :
+             currentBgColor ? tx('solid', { currentBgColor }) :
+             tx('noneTransparent')}
           </div>
           {(currentBgColor || currentBgGradient || currentBgImage) && (
             <button
               type="button"
               onClick={clearAll}
               className="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-2 py-1 rounded hover:bg-red-50 transition-colors"
-              title="Remove background"
+              title={tx('removeBackground')}
             >
               <X className="w-3 h-3" />
             </button>
@@ -274,11 +275,11 @@ export function BackgroundPanel() {
         <section className="border-b border-slate-200/50 p-4 space-y-2">
           <div className="flex items-center gap-2">
             <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
-              From your brand kit
+              {tx('fromYourBrandKit')}
             </div>
             <Palette className="w-3 h-3 text-indigo-400" />
           </div>
-          <div className="text-[11px] text-slate-500">Click to apply as a solid background</div>
+          <div className="text-[11px] text-slate-500">{tx('clickToApplyAsASolid')}</div>
           <div className="grid grid-cols-6 gap-2">
             {brandSwatches.map((s) => (
               <button
@@ -306,10 +307,10 @@ export function BackgroundPanel() {
       {brandGradients.length > 0 && (
         <section className="border-b border-slate-200/50 p-4 space-y-2">
           <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">
-            Brand gradients
+            {tx('brandGradients')}
           </div>
           <div className="text-[11px] text-slate-500">
-            Auto-generated from your brand colors
+            {tx('autoGeneratedFromYourBrandColors')}
           </div>
           <div className="grid grid-cols-3 gap-2">
             {brandGradients.map((g) => (
@@ -353,10 +354,10 @@ export function BackgroundPanel() {
           Properties panel uses, so the two surfaces stay in sync. */}
       <section className="border-b border-slate-200/50 p-4 space-y-3">
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-          From your templates
+          {tx('fromYourTemplates')}
         </div>
         <div className="text-[11px] text-slate-500">
-          Every background already in use across your system + custom templates
+          {tx('everyBackgroundAlreadyInUseAcross')}
         </div>
         <TemplateBackdropPicker
           current={{
@@ -375,10 +376,10 @@ export function BackgroundPanel() {
       {/* PRESET GRADIENTS — curated for signage */}
       <section className="border-b border-slate-200/50 p-4 space-y-2">
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-          Preset gradients
+          {tx('presetGradients')}
         </div>
         <div className="text-[11px] text-slate-500">
-          Hand-tuned for high readability over signage content
+          {tx('handTunedForHighReadabilityOver')}
         </div>
         <div className="grid grid-cols-3 gap-2">
           {PRESET_GRADIENTS.map((g) => (
@@ -386,7 +387,7 @@ export function BackgroundPanel() {
               key={g.name}
               type="button"
               onClick={() => applyGradient(g.css)}
-              title={g.name}
+              title={tx(`gradient.${g.name}`)}
               className={`group relative aspect-[3/2] rounded-lg border-2 transition-all overflow-hidden ${
                 isCurrentGradient(g.css)
                   ? 'border-indigo-500 ring-2 ring-indigo-200 scale-105'
@@ -395,7 +396,7 @@ export function BackgroundPanel() {
               style={{ background: g.css }}
             >
               <div className="absolute bottom-0 left-0 right-0 bg-black/40 text-white text-[9px] font-bold py-0.5 text-center opacity-0 group-hover:opacity-100 transition-opacity">
-                {g.name}
+                {tx(`gradient.${g.name}`)}
               </div>
               {isCurrentGradient(g.css) && (
                 <Check className="absolute inset-0 m-auto w-4 h-4 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
@@ -408,10 +409,10 @@ export function BackgroundPanel() {
       {/* SVG PATTERNS — subtle texture */}
       <section className="border-b border-slate-200/50 p-4 space-y-2">
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-          Subtle patterns
+          {tx('subtlePatterns')}
         </div>
         <div className="text-[11px] text-slate-500">
-          Texture without competing with content
+          {tx('textureWithoutCompetingWithContent')}
         </div>
         <div className="grid grid-cols-3 gap-2">
           {SVG_PATTERNS.map((p) => {
@@ -422,7 +423,7 @@ export function BackgroundPanel() {
                 key={p.name}
                 type="button"
                 onClick={() => applyPattern(p)}
-                title={p.name}
+                title={tx(`pattern.${p.name}`)}
                 className={`group relative aspect-[3/2] rounded-lg border-2 transition-all overflow-hidden ${
                   isActive
                     ? 'border-indigo-500 ring-2 ring-indigo-200 scale-105'
@@ -431,7 +432,7 @@ export function BackgroundPanel() {
                 style={{ background: css }}
               >
                 <div className="absolute bottom-0 left-0 right-0 bg-black/40 text-white text-[9px] font-bold py-0.5 text-center opacity-0 group-hover:opacity-100 transition-opacity">
-                  {p.name}
+                  {tx(`pattern.${p.name}`)}
                 </div>
                 {isActive && (
                   <Check className="absolute inset-0 m-auto w-4 h-4 text-slate-700 drop-shadow-[0_1px_2px_rgba(255,255,255,0.6)]" />
@@ -449,10 +450,10 @@ export function BackgroundPanel() {
           when PEXELS_API_KEY is unset (StockPhotoSearch's own gate). */}
       <section className="border-b border-slate-200/50 p-4 space-y-2">
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-          Photos
+          {tx('photos')}
         </div>
         <div className="text-[11px] text-slate-500">
-          Search free stock photos and set one as your background
+          {tx('searchFreeStockPhotosAndSet')}
         </div>
         <StockPhotoSearch
           orientation={(meta.screenHeight || 0) > (meta.screenWidth || 0) ? 'portrait' : 'landscape'}
@@ -463,7 +464,7 @@ export function BackgroundPanel() {
       {/* CUSTOM IMAGE UPLOAD */}
       <section className="border-b border-slate-200/50 p-4 space-y-2">
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-          Image background
+          {tx('imageBackground')}
         </div>
         <input
           ref={fileInputRef}
@@ -483,10 +484,10 @@ export function BackgroundPanel() {
           className="w-full px-3 py-2.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-700 disabled:bg-slate-300 disabled:cursor-wait flex items-center justify-center gap-2"
         >
           {uploading ? (
-            <>Uploading…</>
+            <>{tx('uploading')}</>
           ) : (
             <>
-              <Upload className="w-3.5 h-3.5" /> Upload image from your computer
+              <Upload className="w-3.5 h-3.5" />{' '}{tx('uploadImageFromYourComputer')}
             </>
           )}
         </button>
@@ -508,14 +509,14 @@ export function BackgroundPanel() {
           onClick={() => setAdvancedOpen((v) => !v)}
           className="w-full text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-700 flex items-center gap-1"
         >
-          <Code2 className="w-3 h-3" /> Advanced
+          <Code2 className="w-3 h-3" />{' '}{tx('advanced')}
           <span className="ml-auto text-[10px] opacity-60">{advancedOpen ? '−' : '+'}</span>
         </button>
         {advancedOpen && (
           <div className="space-y-2 pt-1">
             <div>
               <label htmlFor="bg-panel-custom-gradient" className="block text-[10px] font-semibold text-slate-500 mb-1">
-                Custom CSS gradient
+                {tx('customCssGradient')}
               </label>
               {/* One visit = one Undo step (edit-burst.tsx). */}
               <BurstInput
@@ -530,7 +531,7 @@ export function BackgroundPanel() {
             </div>
             <div>
               <label htmlFor="bg-panel-solid-color" className="block text-[10px] font-semibold text-slate-500 mb-1">
-                Solid color (hex)
+                {tx('solidColorHex')}
               </label>
               <BurstInput
                 spellCheck={false}
@@ -543,8 +544,7 @@ export function BackgroundPanel() {
               />
             </div>
             <div className="text-[10px] text-slate-400 leading-relaxed pt-1">
-              Tip: any valid CSS background value works. Try <code className="bg-slate-100 px-1 rounded">conic-gradient(...)</code> or stack multiple <code className="bg-slate-100 px-1 rounded">url()</code>s.
-            </div>
+              {tx.rich('cssTip', { code: (c) => <code className="bg-slate-100 px-1 rounded">{c}</code> })}</div>
           </div>
         )}
       </section>
@@ -562,6 +562,7 @@ export function BackgroundPanel() {
  * with the same HSV picker the rest of the app uses.
  */
 function ColorPickerSection({ currentColor, onPick }: { currentColor: string; onPick: (hex: string) => void }) {
+  const tx = useTranslations('builderBackground');
   const [open, setOpen] = useState(false);
   const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -626,10 +627,10 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
     <section className="border-b border-slate-200/50 p-4 space-y-3 relative">
       <div>
         <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-          Pick any color
+          {tx('pickAnyColor')}
         </div>
         <div className="text-[11px] text-slate-500 mt-1">
-          Click the swatch to open the color picker
+          {tx('clickTheSwatchToOpenThe')}
         </div>
       </div>
       <div className="flex items-center gap-3">
@@ -637,7 +638,7 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
           ref={triggerRef}
           type="button"
           data-template-brand="true"
-          aria-label="Open color picker"
+          aria-label={tx('openColorPicker')}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen(o => !o)}
@@ -652,10 +653,10 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
         </button>
         <div className="flex-1 min-w-0">
           <div className="text-xs font-bold text-slate-800">
-            {isUnset ? 'No color set' : display.toUpperCase()}
+            {isUnset ? tx('noColorSet') : display.toUpperCase()}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            {isUnset ? 'Tap the swatch →' : 'Tap to change'}
+            {isUnset ? tx('tapTheSwatch') : tx('tapToChange')}
           </div>
         </div>
       </div>
@@ -664,7 +665,7 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
         <div
           ref={popRef}
           role="dialog"
-          aria-label="Color picker"
+          aria-label={tx('colorPicker')}
           className="fixed z-[100000] w-[280px] bg-white rounded-xl shadow-2xl ring-1 ring-slate-200 p-3 space-y-3"
           style={{ top: popPos.top, left: popPos.left }}
         >
@@ -678,7 +679,7 @@ function ColorPickerSection({ currentColor, onPick }: { currentColor: string; on
               onClick={() => setOpen(false)}
               className="px-3 py-1.5 rounded-md text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700"
             >
-              Done
+              {tx('done')}
             </button>
           </div>
         </div>,

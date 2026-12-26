@@ -92,6 +92,7 @@
  * clicking each one.
  */
 
+import { useTranslations } from 'next-intl';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutTemplate, Image as ImageIcon, Video, Globe, Music, Layers, Play, File, FileText } from 'lucide-react';
 import { TemplateContentThumb } from '@/components/templates/TemplateContentThumb';
@@ -329,6 +330,7 @@ function StaticAssetFrame({ asset, className, onPictureLoad }: { asset: any; cla
  * don't leak the operator's playlist page URL to Supabase logs.
  */
 function LazyPdfThumb({ url }: { url: string }) {
+  const tx = useTranslations('playlistsPage.thumb');
   // 2026-05-26 round 3 — switched from IntersectionObserver+always-
   // mount to hover-only via PdfHoverThumb. Operator: "when you first
   // hit the assets page the stupid settings pops up on the PDF
@@ -343,7 +345,7 @@ function LazyPdfThumb({ url }: { url: string }) {
   // shared component.
   return (
     <div className="absolute top-0 right-0 bottom-0 left-0 bg-slate-100 overflow-hidden">
-      <PdfHoverThumb fileUrl={url} title="PDF preview" />
+      <PdfHoverThumb fileUrl={url} title={tx('pdfPreview')} />
     </div>
   );
 }
@@ -553,6 +555,7 @@ function shellClasses(size: 'tile' | 'list', className?: string): string {
 }
 
 export function PlaylistPreviewThumb({ playlist, templateLookup, size = 'tile', className }: Props) {
+  const tx = useTranslations('playlistsPage.thumb');
   const isTemplate = !!playlist?.template;
   const items: any[] = playlist?.items || [];
 
@@ -602,7 +605,7 @@ export function PlaylistPreviewThumb({ playlist, templateLookup, size = 'tile', 
             aria-hidden="true"
           />
           {size === 'tile' && (
-            <span className="mt-1 text-[10px] font-bold text-violet-700/80 uppercase tracking-wider">Template</span>
+            <span className="mt-1 text-[10px] font-bold text-violet-700/80 uppercase tracking-wider">{tx('template')}</span>
           )}
         </div>
       </div>
@@ -786,7 +789,7 @@ export function PlaylistPreviewThumb({ playlist, templateLookup, size = 'tile', 
             />
             {size === 'tile' && (
               <span className="mt-1 text-[10px] font-bold text-rose-700/80 uppercase tracking-wider">
-                {isPdf ? 'PDF' : 'Document'}
+                {isPdf ? 'PDF' : tx('document')}
               </span>
             )}
           </div>
@@ -816,7 +819,7 @@ export function PlaylistPreviewThumb({ playlist, templateLookup, size = 'tile', 
             aria-hidden="true"
           />
           {size === 'tile' && (
-            <span className="mt-1 text-[10px] font-bold text-amber-700/80 uppercase tracking-wider">Audio</span>
+            <span className="mt-1 text-[10px] font-bold text-amber-700/80 uppercase tracking-wider">{tx('audio')}</span>
           )}
         </div>
       </div>

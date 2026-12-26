@@ -93,6 +93,7 @@ export function TemplatePreviewModal({
   open, onClose, zones, screenWidth, screenHeight,
   bgColor, bgGradient, bgImage, templateName, scenes, touchEnabled,
 }: Props) {
+  const tx = useTranslations('builderPreview');
   const t = useTranslations('touchBuild');
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1);
@@ -239,12 +240,12 @@ export function TemplatePreviewModal({
       className="fixed inset-0 z-[10000] bg-slate-950/95 backdrop-blur-md flex flex-col"
       role="dialog"
       aria-modal="true"
-      aria-label={`Preview: ${templateName || 'Template'}`}
+      aria-label={tx('previewOf', { name: templateName || tx('template') })}
     >
       {/* Top bar — name + close */}
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10 shrink-0">
         <div className="text-white/90 text-sm font-bold truncate">
-          {templateName || 'Template Preview'}
+          {templateName || tx('templatePreview')}
           <span className="ml-3 text-[10px] font-mono text-white/50">
             {screenWidth}&times;{screenHeight}
           </span>
@@ -305,12 +306,12 @@ export function TemplatePreviewModal({
         )}
         <div className="flex items-center gap-3">
           <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider text-white/50">
-            Press <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono">Esc</kbd> to close
+            {tx.rich('escToClose', { key: () => <kbd className="px-1.5 py-0.5 rounded bg-white/10 font-mono">Esc</kbd> })}
           </span>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close preview"
+            aria-label={tx('closePreview')}
             className="w-9 h-9 rounded-lg flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-indigo-400"
           >
             <XIcon className="w-5 h-5" aria-hidden />

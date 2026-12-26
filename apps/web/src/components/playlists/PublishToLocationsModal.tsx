@@ -29,6 +29,7 @@ export function PublishToLocationsModal({
   onClose: () => void;
   initialPlaylistId?: string;
 }) {
+  const tx = useTranslations('playlistsPage.locations');
   const qc = useQueryClient();
   const t = useTranslations();
   const fleet = useFleet({ enabled: open });
@@ -113,8 +114,8 @@ export function PublishToLocationsModal({
         {/* Header */}
         <div className="flex items-center gap-2 px-5 py-4 border-b border-slate-100">
           <Building2 className="w-5 h-5" style={{ color: 'var(--brand-primary, #4f46e5)' }} />
-          <h2 className="text-base font-black text-slate-800 flex-1">Publish to locations</h2>
-          <button onClick={close} aria-label="Close" className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><X className="w-5 h-5" /></button>
+          <h2 className="text-base font-black text-slate-800 flex-1">{tx('publishToLocations')}</h2>
+          <button onClick={close} aria-label={tx('close')} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><X className="w-5 h-5" /></button>
         </div>
 
         {result ? (
@@ -122,14 +123,14 @@ export function PublishToLocationsModal({
           <div className="p-5 overflow-y-auto">
             <div className="flex items-center gap-2 text-emerald-700 mb-3">
               <CheckCircle2 className="w-5 h-5" />
-              <span className="font-bold">Published to {result.totalLocations} location{result.totalLocations === 1 ? '' : 's'} · {result.totalScreens} screen{result.totalScreens === 1 ? '' : 's'}</span>
+              <span className="font-bold">{tx('publishedToLocationsScreens', { totalLocations: result.totalLocations, totalScreens: result.totalScreens })}</span>
             </div>
             <div className="space-y-1.5">
               {result.perLocation.map((l) => (
                 <div key={l.tenantId} className="flex items-center justify-between text-sm rounded-lg border border-slate-200 px-3 py-2">
-                  <span className="font-medium text-slate-700">{l.tenantName}{l.isParent && <span className="ml-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">HQ</span>}</span>
+                  <span className="font-medium text-slate-700">{l.tenantName}{l.isParent && <span className="ml-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">{tx('hq')}</span>}</span>
                   <span className="text-slate-500 text-xs inline-flex items-center gap-1 flex-wrap justify-end">
-                    <MonitorCheck className="w-3.5 h-3.5 text-emerald-600" /> {l.screensScheduled} screen{l.screensScheduled === 1 ? '' : 's'} · copy {l.isParent ? 'scheduled' : 'delivered'}
+                    <MonitorCheck className="w-3.5 h-3.5 text-emerald-600" />{' '}{tx('screensCopy', { screensScheduled: l.screensScheduled })}{' '}{l.isParent ? tx('scheduled') : tx('delivered')}
                     {/* Rule 16 (2026-09-26): a held screen is not "delivered" —
                         it keeps what it shows and starts when its copy lands. */}
                     {(l.screensPending ?? 0) > 0 && (
@@ -141,13 +142,13 @@ export function PublishToLocationsModal({
                 </div>
               ))}
             </div>
-            <p className="text-xs text-slate-400 mt-3">Each location now has its own copy of this playlist, scheduled live. Re-publishing updates the copy in place.</p>
+            <p className="text-xs text-slate-400 mt-3">{tx('eachLocationNowHasItsOwn')}</p>
             {(result.screensPending ?? 0) > 0 && (
               <p className="text-xs text-indigo-700 mt-1">{t('playlistsPage.fleetPendingNote')}</p>
             )}
             <div className="flex justify-end gap-2 mt-4">
-              <button onClick={() => { setResult(null); }} className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">Publish more</button>
-              <button onClick={close} className="px-4 py-2 text-sm font-bold rounded-lg text-white" style={{ background: 'var(--brand-primary, #4f46e5)' }}>Done</button>
+              <button onClick={() => { setResult(null); }} className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">{tx('publishMore')}</button>
+              <button onClick={close} className="px-4 py-2 text-sm font-bold rounded-lg text-white" style={{ background: 'var(--brand-primary, #4f46e5)' }}>{tx('done')}</button>
             </div>
           </div>
         ) : (
@@ -156,14 +157,14 @@ export function PublishToLocationsModal({
             <div className="p-5 overflow-y-auto space-y-4">
               {/* Playlist picker */}
               <div>
-                <label htmlFor="publish-to-locations-playlist" className="text-xs font-bold uppercase tracking-wider text-slate-400">Playlist to publish</label>
+                <label htmlFor="publish-to-locations-playlist" className="text-xs font-bold uppercase tracking-wider text-slate-400">{tx('playlistToPublish')}</label>
                 <select
                   id="publish-to-locations-playlist"
                   value={playlistId}
                   onChange={(e) => setPlaylistId(e.target.value)}
                   className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-200 bg-white outline-none focus:border-slate-400"
                 >
-                  <option value="">— Choose a playlist —</option>
+                  <option value="">{tx('chooseAPlaylist')}</option>
                   {(playlists ?? []).filter((p: any) => !p.isProtected).map((p: any) => (
                     <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
@@ -173,13 +174,13 @@ export function PublishToLocationsModal({
               {/* Screen picker grouped by location */}
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Screens across your locations</span>
-                  <span className="text-xs text-slate-500">{selected.size} selected</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">{tx('screensAcrossYourLocations')}</span>
+                  <span className="text-xs text-slate-500">{tx('selected', { size: selected.size })}</span>
                 </div>
                 {fleet.isLoading ? (
                   <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
                 ) : byStore.length === 0 ? (
-                  <p className="text-sm text-slate-500 py-6 text-center">No locations with screens found.</p>
+                  <p className="text-sm text-slate-500 py-6 text-center">{tx('noLocationsWithScreensFound')}</p>
                 ) : (
                   <div className="space-y-2">
                     {byStore.map((store) => {
@@ -201,8 +202,8 @@ export function PublishToLocationsModal({
                               onChange={() => toggleStore(store.screens)}
                             />
                             <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => toggleStore(store.screens)} className="flex-1 min-w-0 flex items-center gap-2 text-left">
-                              <span className="font-bold text-sm text-slate-700 flex-1">{store.name}{store.id === rootId && <span className="ml-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">HQ</span>}</span>
-                              <span className="text-xs text-slate-400">{store.screens.length} screen{store.screens.length === 1 ? '' : 's'}</span>
+                              <span className="font-bold text-sm text-slate-700 flex-1">{store.name}{store.id === rootId && <span className="ml-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">{tx('hq')}</span>}</span>
+                              <span className="text-xs text-slate-400">{tx('screens', { count: store.screens.length })}</span>
                             </button>
                           </div>
                           <div className="px-3 pb-2 flex flex-wrap gap-1.5">
@@ -237,13 +238,13 @@ export function PublishToLocationsModal({
               )}
 
               {publish.isError && (
-                <p className="text-sm text-rose-600">{(publish.error as any)?.message || 'Publish failed.'}</p>
+                <p className="text-sm text-rose-600">{(publish.error as any)?.message || tx('publishFailed')}</p>
               )}
             </div>
 
             {/* Footer */}
             <div className="flex items-center justify-between gap-2 px-5 py-4 border-t border-slate-100">
-              <span className="text-xs text-slate-400">Copies the playlist into each location + schedules it live.</span>
+              <span className="text-xs text-slate-400">{tx('copiesThePlaylistIntoEachLocation')}</span>
               <button
                 onClick={doPublish}
                 disabled={!canPublish}
@@ -251,7 +252,7 @@ export function PublishToLocationsModal({
                 style={{ background: 'var(--brand-primary, #4f46e5)' }}
               >
                 {publish.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                Publish to {selected.size || ''} screen{selected.size === 1 ? '' : 's'}
+                {tx('publishTo', { size: selected.size })}
               </button>
             </div>
           </>

@@ -111,6 +111,7 @@ export function AiImageGenerateButton({
   /** External disable (e.g. RESTRICTED_VIEWER). */
   disabled?: boolean;
 }) {
+  const tx = useTranslations('aiImage');
   const [open, setOpen] = useState(false);
   const available = useAiImageAvailable();
   const tPanel = useTranslations('builderPanel');
@@ -131,11 +132,11 @@ export function AiImageGenerateButton({
         type="button"
         onClick={() => setOpen(true)}
         disabled={disabled}
-        title={disabled ? 'Read-only — viewer role' : 'Generate a custom image with AI'}
+        title={disabled ? tx('readOnlyViewerRole') : tx('generateACustomImageWithAi')}
         className="min-h-11 sm:min-h-0 px-3 py-2 bg-white border border-violet-200 hover:border-violet-400 text-violet-700 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
         data-testid="ai-image-generate-button"
       >
-        <Sparkles className="w-3.5 h-3.5 text-violet-500" /> Generate with AI
+        <Sparkles className="w-3.5 h-3.5 text-violet-500" />{' '}{tx('generateWithAi')}
       </button>
       {open && (
         <AiImageModal
@@ -158,6 +159,7 @@ export function AiImageModal({
   onClose: () => void;
   onGenerated: (asset: { id: string; fileUrl: string; name: string; status: string }) => void;
 }) {
+  const tx = useTranslations('aiImage');
   const [prompt, setPrompt] = useState('');
   const [orientation, setOrientation] = useState<Orientation>('square');
   const [error, setError] = useState<string | null>(null);
@@ -214,7 +216,7 @@ export function AiImageModal({
 
   const run = async () => {
     if (!prompt.trim()) {
-      setError('Describe the image you want — what should it show?');
+      setError(tx('describeTheImageYouWantWhat'));
       return;
     }
     setError(null);
@@ -242,17 +244,17 @@ export function AiImageModal({
         setNeedsImageProvider(true);
         setError(null);
       } else if (code === 'AI_PROVIDER_OUT_OF_CREDIT') {
-        setError(e?.body?.message || msg || 'Your AI provider is out of credit. Add credits and try again.');
+        setError(e?.body?.message || msg || tx('yourAiProviderIsOutOf'));
       } else if (code === 'AI_IMAGE_CAP_REACHED' || (status === 429 && /image cap/i.test(msg))) {
-        setError('You’ve hit the hourly AI image limit. Try again in a bit.');
+        setError(tx('youveHitTheHourlyAiImage'));
       } else if (code === 'AI_CAP_REACHED' || status === 402) {
-        setError("This month's included AI is used up. Add your own AI key in Settings → Connections → AI to keep going.");
+        setError(tx('thisMonthsIncludedAiIsUsed'));
       } else if (/not configured/i.test(msg)) {
-        setError('AI is not configured. Ask your admin to add a provider key in Settings → Connections → AI.');
+        setError(tx('aiIsNotConfiguredAskYour'));
       } else if (/rejected|re-enter/i.test(msg)) {
         setError(msg);
       } else {
-        setError(msg || 'Image generation failed. Try rephrasing your prompt.');
+        setError(msg || tx('imageGenerationFailedTryRephrasingYour'));
       }
     }
   };
@@ -275,11 +277,11 @@ export function AiImageModal({
               <ImagePlus className="w-6 h-6" />
             </div>
             <div>
-              <h2 id={titleId} className="text-lg font-bold text-slate-800">Generate an image with AI</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Describe it — we’ll create a custom, on-brand image and save it to your library.</p>
+              <h2 id={titleId} className="text-lg font-bold text-slate-800">{tx('generateAnImageWithAi')}</h2>
+              <p className="text-xs text-slate-500 mt-0.5">{tx('describeItWellCreateACustom')}</p>
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} aria-label={tx('close')} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="p-6 space-y-4">
@@ -290,10 +292,9 @@ export function AiImageModal({
               <div className="w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 mx-auto flex items-center justify-center text-white mb-3">
                 <Settings2 className="w-6 h-6" />
               </div>
-              <h3 className="text-sm font-bold text-slate-900 mb-1">Image generation needs OpenAI or Google</h3>
+              <h3 className="text-sm font-bold text-slate-900 mb-1">{tx('imageGenerationNeedsOpenaiOrGoogle')}</h3>
               <p className="text-xs text-slate-600 max-w-sm mx-auto leading-relaxed mb-4">
-                Your current AI provider can write copy but doesn’t create images. Add an OpenAI or Google
-                key in Settings → Connections → AI, then come back and generate.
+                {tx('yourCurrentAiProviderCanWrite')}
               </p>
               <a
                 href={aiSettingsHref}
@@ -301,14 +302,14 @@ export function AiImageModal({
                 rel="noopener noreferrer"
                 className="inline-block px-4 py-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-sm font-bold hover:from-violet-700 hover:to-fuchsia-700"
               >
-                Open AI settings
+                {tx('openAiSettings')}
               </a>
             </div>
           ) : (
             <>
               {/* Prompt */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">What should the image show?</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">{tx('whatShouldTheImageShow')}</label>
                 <textarea
                   ref={textareaRef}
                   value={prompt}
@@ -319,13 +320,13 @@ export function AiImageModal({
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400"
                 />
                 <p className="text-[10px] text-slate-400 mt-1">
-                  Be specific about subject, mood, and colors. We automatically weave in your brand name and palette.
+                  {tx('beSpecificAboutSubjectMoodAnd')}
                 </p>
               </div>
 
               {/* Orientation */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Orientation</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">{tx('orientation')}</label>
                 <div className="flex flex-wrap gap-1.5">
                   {(['square', 'landscape', 'portrait'] as const).map((o) => (
                     <button
@@ -336,7 +337,7 @@ export function AiImageModal({
                         orientation === o ? 'bg-violet-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                       }`}
                     >
-                      {o}
+                      {tx(`shape.${o}`)}
                     </button>
                   ))}
                 </div>
@@ -349,13 +350,13 @@ export function AiImageModal({
                 className="w-full px-4 py-2.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed hover:from-violet-700 hover:to-fuchsia-700 transition-all"
               >
                 {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                {running ? 'Generating image…' : 'Generate image'}
+                {running ? tx('generatingImage') : tx('generateImage')}
               </button>
               <AiImagesLeft className="text-center" />
 
               {running && (
                 <p className="text-[10px] text-slate-400 text-center">
-                  This takes a few seconds — the AI is rendering your image.
+                  {tx('thisTakesAFewSecondsThe')}
                 </p>
               )}
 
@@ -366,7 +367,7 @@ export function AiImageModal({
               )}
 
               <p className="text-[10px] text-slate-400 text-center pt-1">
-                Powered by OpenAI / Google · saved to Assets
+                {tx('poweredByOpenaiGoogleSavedTo')}
               </p>
             </>
           )}

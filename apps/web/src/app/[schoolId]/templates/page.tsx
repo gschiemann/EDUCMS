@@ -126,7 +126,7 @@ import {
 } from '@/hooks/use-ai-designer';
 import { conciergeVenueName } from '@/components/templates/conciergeVenue';
 import { pickConciergeDesignerAssets } from '@/lib/concierge-designer-assets';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { ConciergeIntake, ConciergeReference } from '@cms/api-types';
 import { useParams, useRouter } from 'next/navigation';
 import { isFeatureEnabled, FLAGS } from '@/lib/feature-flags';
@@ -167,12 +167,12 @@ import { transformedImageUrl } from '@/lib/asset-image';
  * phases of the AI template modal (Slice 1c) so both speak the same
  * language. Mirrors the structured-code handling in AiGenerateButton.tsx.
  */
-function friendlyAiError(e: any): string {
+function friendlyAiError(e: any, tAi: AiBoardsT): string {
   const code = String(e?.code || '');
   const status = Number(e?.status || 0);
   const raw = (e?.message || '').toLowerCase();
   if (code === 'AI_PROVIDER_OUT_OF_CREDIT') {
-    return e?.body?.message || e?.message || 'Your AI provider is out of credit. Add credits with your provider and try again.';
+    return e?.body?.message || e?.message || tAi('error.outOfCredit');
   }
   if (code === 'AI_CAP_REACHED' || status === 402) {
     // 2026-09-23 — the server's own words: for the Designer they name the numbers ("This batch
@@ -180,33 +180,33 @@ function friendlyAiError(e: any): string {
     // boards … or add your own AI key …"), for everything else when the included AI comes back.
     // The dialog puts Buy more / Add your own key right under it (AiCapActions).
     const own = e?.body?.message || (typeof e?.message === 'string' && !/^API error: \d+$/.test(e.message) ? e.message : '');
-    return own || "This month's included AI is used up. Add your own AI key in Settings → Connections → AI to keep going, or wait for it to reset next month.";
+    return own || tAi('error.cap');
   }
   if (code === 'AI_FAILURE_CAP_REACHED') {
-    return 'Too many failed AI requests in the last hour. Wait an hour, or contact support if you think this is wrong.';
+    return tAi('error.failures');
   }
   // 2026-09-22 — a POS-bound board: the server's own words are the actionable
   // ones ("21 items don't fit one screen — choose fewer sections.").
   if (['MENU_BINDING_INCOMPLETE', 'MENU_TOO_MANY_ITEMS', 'POS_SELECTION_EMPTY', 'POS_CONNECTION_NOT_FOUND'].includes(code)) {
-    return e?.body?.message || e?.message || 'Choose fewer menu sections and try again.';
+    return e?.body?.message || e?.message || tAi('error.menuSections');
   }
   if (code === 'AI_TIMEOUT' || raw.includes('took longer than usual')) {
-    return 'The AI took longer than usual on this one. Tap Generate again — it almost always works on the next try.';
+    return tAi('error.timeout');
   }
   if (raw.includes('not configured')) {
-    return "AI isn't enabled for this site. Ask your administrator to add an API key in Settings → Connections → AI.";
+    return tAi('error.notConfigured');
   }
   if (raw.includes('rejected') || raw.includes('re-enter')) return e.message;
   if (status === 429 || raw.includes('hourly') || raw.includes('rate-limit')) {
-    return "You've hit this hour's AI generation limit. Try again in a few minutes.";
+    return tAi('error.hourly');
   }
   if (raw.includes('empty response')) return e.message;
   if (raw.includes('unparseable') || raw.includes('no usable') || raw.includes('any usable options')) {
-    return 'The AI returned something unusable. Try rephrasing your prompt with more concrete details.';
+    return tAi('error.unusable');
   }
-  if (raw.includes('unreachable')) return 'Could not reach the AI service. Check your connection or retry.';
+  if (raw.includes('unreachable')) return tAi('error.unreachable');
   if (status === 503 && e?.message) return e.message;
-  return 'Generation failed. Try rephrasing or try again later.';
+  return tAi('error.other');
 }
 
 /**
@@ -216,14 +216,14 @@ function friendlyAiError(e: any): string {
  * fixed "Balanced / Bold / Detailed" described nothing that was requested; it
  * stays only for the engine's candidates, which have no layout id.
  */
-type AiBoardsT = { (key: string): string; has(key: string): boolean };
+type AiBoardsT = { (key: string, values?: Record<string, string | number>): string; has(key: string): boolean };
 function candidateLabel(t: AiBoardsT, c: { _structure?: string; _artDirection?: string }, i: number): string {
   if (c._structure) {
     const key = `structures.${c._structure.replace(/-([a-z])/g, (_m, ch: string) => ch.toUpperCase())}`;
     if (t.has(key)) return t(key);
   }
   if (c._artDirection) return c._artDirection;
-  return ['Balanced', 'Bold', 'Detailed'][i] || `Option ${i + 1}`;
+  return i < 3 ? t(['option.balanced', 'option.bold', 'option.detailed'][i]) : t('option.other', { n: i + 1 });
 }
 
 // ── AI Designer background jobs (2026-09-23) ─────────────────────────────
@@ -243,7 +243,7 @@ interface TrackedDesignerJob {
  * the jobs' own 429: two generations already running is not "this hour's AI limit".
  */
 function designerJobStartError(e: unknown, tAi: AiBoardsT): string {
-  return (e as { code?: unknown } | null)?.code === DESIGNER_JOBS_BUSY_CODE ? tAi('job.busy') : friendlyAiError(e);
+  return (e as { code?: unknown } | null)?.code === DESIGNER_JOBS_BUSY_CODE ? tAi('job.busy') : friendlyAiError(e, tAi);
 }
 
 /**
@@ -386,6 +386,16 @@ export function aiCanvasForFleetSize(w: number, h: number): { canvas: { w: numbe
   if (near(16 / 9)) return { canvas: { ...AI_CANVAS_4K_LANDSCAPE }, custom: false };
   if (near(9 / 16)) return { canvas: { ...AI_CANVAS_4K_PORTRAIT }, custom: false };
   return { canvas: { w, h }, custom: true };
+}
+
+/** One-tap translations: the word sent to the AI, and its code for the button's own name. */
+const TRANSLATE_LANGS = [
+  ['Spanish', 'es'], ['French', 'fr'], ['Chinese', 'zh'], ['Vietnamese', 'vi'], ['Korean', 'ko'], ['Arabic', 'ar'],
+] as const;
+
+function useLanguageNames(): Intl.DisplayNames {
+  const locale = useLocale();
+  return useMemo(() => new Intl.DisplayNames(locale, { type: 'language' }), [locale]);
 }
 
 const RESOLUTION_PRESETS = [
@@ -618,6 +628,18 @@ export function sortTemplates<T extends {
 }
 
 /**
+ * A category tab's word in the reader's language. The tab sets are per vertical
+ * and carry English labels (packages/api-types); a label the catalogue does not
+ * know — a category somebody else named — is shown as it came.
+ */
+type TemplatesT = { (key: string): string; has(key: string): boolean };
+function categoryTabLabel(t: unknown, label: string): string {
+  const say = t as TemplatesT;
+  const key = `tab.${label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+  return say.has(key) ? say(key) : label;
+}
+
+/**
  * Readable fallback for a raw category key (`MEMBER_EDUCATION` →
  * `Member education`). Only used when the caller hasn't resolved the
  * tenant's own vertical-aware label — never as a substitute for it.
@@ -672,6 +694,7 @@ interface Template {
 // ═════════════════════════════════════════════════════
 
 export default function TemplatesPage() {
+  const tx = useTranslations('templatesPage.gallery');
   // 2026-05-15 — render gate to defer the full gallery until after
   // client mount. Why: this page renders ScaledTemplateThumbnail
   // children that mount the full widget catalog (60+ themes, each
@@ -693,6 +716,7 @@ export default function TemplatesPage() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   const tAi = useTranslations('aiBoards') as unknown as AiBoardsT;
+  const langNames = useLanguageNames();
   const tDel = useTranslations('templateDelete');
   // Page chrome (QA 2026-10-23: header, actions and section headings were
   // English for es/zh operators).
@@ -945,10 +969,10 @@ export default function TemplatesPage() {
     // unchanged. Matches the 1024px `lg` breakpoint of the builder gate.
     if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches) {
       void appAlert({
-        title: 'Open this on a larger screen to edit',
-        message: `"${t.name}" is ready in your gallery. The layout editor needs a tablet in landscape or a desktop (at least 1024px wide) — open it there to arrange widgets.`,
+        title: tx('openThisOnALargerScreen'),
+        message: tx('isReadyInYourGalleryThe', { name: t.name }),
         tone: 'info',
-        confirmLabel: 'Got it',
+        confirmLabel: tx('gotIt'),
       });
       return;
     }
@@ -959,7 +983,7 @@ export default function TemplatesPage() {
     } else {
       setEditingTemplate(t);
     }
-  }, [useV2Builder, router, params?.schoolId, isViewer]);
+  }, [useV2Builder, router, params?.schoolId, isViewer, tx]);
 
   // Create form state now lives inside <CreateTemplateFlow /> and comes back
   // as one CreateDraft. The page used to hold six separate pieces of it
@@ -1119,10 +1143,10 @@ export default function TemplatesPage() {
           h = parseInt(m[2], 10);
         }
       }
-      if (w > 0 && h > 0) list.push({ id: s.id, name: s.name || 'Screen', w, h });
+      if (w > 0 && h > 0) list.push({ id: s.id, name: s.name || tx('screen'), w, h });
     }
     return list;
-  }, [screensData]);
+  }, [screensData, tx]);
 
   // Prefill the AI canvas from the tenant's MOST-COMMON screen size the first
   // time the screen list resolves, so an operator whose fleet is all 960×1080
@@ -1341,7 +1365,7 @@ export default function TemplatesPage() {
       if (batch) {
         // The ONE job → boards mapping (lib/designer-jobs.ts) — the board history reuses it.
         if (!batch.candidates.length) {
-          setAiError('The AI returned no options. Try rephrasing your prompt with more concrete details.');
+          setAiError(tx('theAiReturnedNoOptionsTry'));
           return;
         }
         // A fresh batch — its Back goes to the intake, even when it regenerated a reopened one.
@@ -1358,7 +1382,7 @@ export default function TemplatesPage() {
       }
       if (job?.status === 'failed') {
         const err = designerJobErrorAsApiError(job.error);
-        const message = designerJobFailureIsStall(job.error) ? tAi('job.stalled') : friendlyAiError(err);
+        const message = designerJobFailureIsStall(job.error) ? tAi('job.stalled') : friendlyAiError(err, tAi);
         setAiError(message);
         // Refused for want of boards (the 402): Buy more / Add your own key go right under it.
         if (isAiCapError(err)) setAiCapError(message);
@@ -1374,7 +1398,7 @@ export default function TemplatesPage() {
       // on the way to generating; the operator came from the intake.
       setAiPhase((p) => (p === 'confirm' && !designerBriefHasSignal(aiBrief) ? 'intake' : p));
     },
-    [pendingJobKey, persistLastBatch, tAi, closeAiModal, aiBrief, refreshAiBoards],
+    [pendingJobKey, persistLastBatch, tAi, closeAiModal, aiBrief, refreshAiBoards, tx],
   );
   useEffect(() => {
     if (!designerJob) return;
@@ -1513,7 +1537,7 @@ export default function TemplatesPage() {
       setAiError(null);
       const prompt = rawPrompt.trim();
       if (!prompt) {
-        setAiError('Tell the AI what to build.');
+        setAiError(tx('tellTheAiWhatToBuild'));
         return;
       }
       // AI Designer (2026-06-29): a top model authors the WHOLE board as HTML.
@@ -1601,7 +1625,7 @@ export default function TemplatesPage() {
         });
         const cands = res?.candidates || [];
         if (!cands.length) {
-          setAiError('The AI returned no options. Try rephrasing your prompt with more concrete details.');
+          setAiError(tx('theAiReturnedNoOptionsTry'));
           return;
         }
         setAiCandidates(cands);
@@ -1614,10 +1638,10 @@ export default function TemplatesPage() {
         setAiFullscreenIdx(null);
         setAiPhase('pick');
       } catch (e: any) {
-        setAiError(friendlyAiError(e));
+        setAiError(friendlyAiError(e, tAi));
       }
     },
-    [aiInteractive, aiSetMode, aiDesignerMode, aiCanvas, tenantCopy.vertical, generateCandidates, startDesignerJob, trackDesignerJob, tAi, persistLastBatch],
+    [aiInteractive, aiSetMode, aiDesignerMode, aiCanvas, tenantCopy.vertical, generateCandidates, startDesignerJob, trackDesignerJob, tAi, persistLastBatch, tx],
   );
 
   // BRIEF-ECHO CONFIRM handoff (#268 item 3 / task #277) — the shared
@@ -1928,15 +1952,15 @@ export default function TemplatesPage() {
         setAiSavedIds((prev) => ({ ...prev, [index]: created!.id }));
         return created;
       }
-      setAiError('That option could not be created. Pick another or regenerate.');
+      setAiError(tx('thatOptionCouldNotBeCreated'));
       return null;
     } catch (e: any) {
-      setAiError(friendlyAiError(e));
+      setAiError(friendlyAiError(e, tAi));
       return null;
     } finally {
       setAiPicking(null);
     }
-  }, [aiCandidates, aiSavedIds, aiInteractive, aiCanvas, createFromCandidate, createDesigner]);
+  }, [aiCandidates, aiSavedIds, aiInteractive, aiCanvas, createFromCandidate, createDesigner, tAi, tx]);
 
   // "Open in editor" — save (if not already) AND navigate to the layout builder.
   // This one DOES leave the modal (it navigates away) — expected for the
@@ -1993,7 +2017,7 @@ export default function TemplatesPage() {
           setAiTweakIdx(null);
           setAiTweakText('');
         } else {
-          setAiError("That change couldn't be applied. Try rephrasing it.");
+          setAiError(tx('thatChangeCouldntBeAppliedTry'));
         }
         return;
       }
@@ -2018,10 +2042,10 @@ export default function TemplatesPage() {
         setAiTweakIdx(null);
         setAiTweakText('');
       } else {
-        setAiError('That change produced nothing usable. Try rephrasing it.');
+        setAiError(tx('thatChangeProducedNothingUsableTry'));
       }
     } catch (e: any) {
-      const message = aiNotStartedText(tPlan, e) ?? friendlyAiError(e);
+      const message = aiNotStartedText(tPlan, e) ?? friendlyAiError(e, tAi);
       setAiError(message);
       // A Designer edit refused for want of a board (the 402): Buy more / Add your own key under it.
       if (candidate._designerHtml && isAiCapError(e)) {
@@ -2032,17 +2056,18 @@ export default function TemplatesPage() {
     } finally {
       setAiRefiningIdx(null);
     }
-  }, [aiCandidates, refineSignage, refineDesignerBoard, tenantCopy.vertical, refreshAiBoards, tPlan]);
+  }, [aiCandidates, refineSignage, refineDesignerBoard, tenantCopy.vertical, refreshAiBoards, tPlan, tAi, tx]);
 
   // Human label for a category key — reads the vertical-aware tab set
   // (same source the filter buttons render from) so the empty-state copy
   // matches the operator's vocabulary. Falls back to the raw key.
   const categoryLabel = (key: string): string => {
-    if (!key) return 'matching';
+    if (!key) return tTpl('tab.matching');
     const cats = (tenantCopy.templateCategories && tenantCopy.templateCategories.length > 0)
       ? tenantCopy.templateCategories
       : CATEGORY_TABS;
-    return cats.find((c) => c.key === key)?.label || key;
+    const label = cats.find((c) => c.key === key)?.label;
+    return label ? categoryTabLabel(tTpl, label) : key;
   };
 
   // Human label for a school-level key — same lookup pattern as
@@ -2050,7 +2075,7 @@ export default function TemplatesPage() {
   // level-only ("High School") dead end reads as clearly as a
   // category-only one.
   const levelLabel = (key: string): string =>
-    SCHOOL_LEVEL_CHIPS.find((c) => c.key === key)?.label || key;
+    SCHOOL_LEVEL_CHIPS.some((c) => c.key === key) ? tTpl(`level.${key || 'ALL'}`) : key;
 
   const q = searchQuery.trim().toLowerCase();
   const sportsPackTabOnly = tenantCopy.vertical === 'K12';
@@ -2169,7 +2194,7 @@ export default function TemplatesPage() {
     const cats = (tenantCopy.templateCategories && tenantCopy.templateCategories.length > 0)
       ? tenantCopy.templateCategories
       : CATEGORY_TABS;
-    return cats.find((c) => c.key === key)?.label || categoryDisplayName(key);
+    return categoryTabLabel(tTpl, cats.find((c) => c.key === key)?.label || categoryDisplayName(key));
   };
 
   /** Everything the gallery needs to render one tenant-owned card. */
@@ -2360,10 +2385,10 @@ export default function TemplatesPage() {
       window.matchMedia('(max-width: 1023px)').matches
     ) {
       void appAlert({
-        title: 'Open this on a larger screen to edit',
-        message: `"${source.name}" opens in the layout editor, which needs a tablet in landscape or a desktop (at least 1024px wide). You can still browse it here on your phone.`,
+        title: tx('openThisOnALargerScreen'),
+        message: tx('opensInTheLayoutEditorWhich', { name: source.name }),
         tone: 'info',
-        confirmLabel: 'Got it',
+        confirmLabel: tx('gotIt'),
       });
       return;
     }
@@ -2402,7 +2427,7 @@ export default function TemplatesPage() {
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      await appAlert({ title: 'Export failed', message: err?.message || 'Could not export this template.' });
+      await appAlert({ title: tx('exportFailed'), message: err?.message || tx('couldNotExportThisTemplate') });
     }
   }
 
@@ -2412,8 +2437,8 @@ export default function TemplatesPage() {
       envelope = JSON.parse(await file.text());
     } catch {
       await appAlert({
-        title: 'Import failed',
-        message: `"${file.name}" is not valid JSON. Pick a .educms-template.json file exported from a template.`,
+        title: tx('importFailed'),
+        message: tx('isNotValidJsonPickA', { name: file.name }),
       });
       return;
     }
@@ -2421,7 +2446,7 @@ export default function TemplatesPage() {
       const created = await importTemplate.mutateAsync(envelope);
       openInBuilder(created);
     } catch (err: any) {
-      await appAlert({ title: 'Import failed', message: err?.message || 'Could not import that template file.' });
+      await appAlert({ title: tx('importFailed'), message: err?.message || tx('couldNotImportThatTemplateFile') });
     }
   }
 
@@ -2556,7 +2581,7 @@ export default function TemplatesPage() {
     return (
       <div className="min-h-[60vh] flex items-center justify-center text-slate-400 text-sm">
         <Loader2 className="w-5 h-5 animate-spin mr-2" />
-        Loading templates…
+        {tx('loadingTemplates')}
       </div>
     );
   }
@@ -2603,7 +2628,7 @@ export default function TemplatesPage() {
           design` quiet. */}
       <div className="flex items-start justify-between gap-4 max-md:flex-col max-md:items-stretch">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-800">Templates</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-800">{tx('templates')}</h1>
           <p className="mt-0.5 text-sm text-slate-500">{summaryLine}</p>
         </div>
         {/* Mobile (§12.4): `New template` stays directly visible and takes
@@ -2718,7 +2743,7 @@ export default function TemplatesPage() {
                   onClick={() => { if (!aiBusy && aiPicking === null) closeAiModal(); }}
                   disabled={aiBusy || aiPicking !== null}
                   className="text-slate-400 hover:text-slate-600 disabled:opacity-40"
-                  aria-label="Close"
+                  aria-label={tx('close')}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2733,7 +2758,7 @@ export default function TemplatesPage() {
                 className="w-full flex items-center justify-center gap-2 rounded-xl border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-700 text-sm font-semibold px-3 py-2.5 mb-3 transition-colors"
               >
                 <RotateCcw className="w-4 h-4" />
-                Resume your last {aiLastBatch.candidates.length} generated board{aiLastBatch.candidates.length === 1 ? '' : 's'} — no re-generate
+                {tx('resumeYourLastGeneratedBoardsNo', { count: aiLastBatch.candidates.length })}
               </button>
             ) : null}
 
@@ -2766,7 +2791,7 @@ export default function TemplatesPage() {
                   }`}
                 >
                   {aiCandidates.map((c, i) => {
-                    const label = aiSetMode ? 'Your set' : candidateLabel(tAi, c, i);
+                    const label = aiSetMode ? tx('yourSet') : candidateLabel(tAi, c, i);
                     const picking = aiPicking === i;
                     const tweakOpen = aiTweakIdx === i;
                     const refining = aiRefiningIdx === i;
@@ -2800,8 +2825,8 @@ export default function TemplatesPage() {
                         <button
                           type="button"
                           onClick={() => { setAiError(null); setAiFullscreenIdx(i); }}
-                          title="Open full-screen preview"
-                          aria-label={`Open ${c.name} full-screen`}
+                          title={tx('openFullScreenPreview')}
+                          aria-label={tx('openFullScreen', { name: c.name })}
                           className="group relative block w-full bg-slate-100 overflow-hidden cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-violet-500 focus:ring-offset-1"
                           style={{ aspectRatio: '16 / 9' }}
                         >
@@ -2838,18 +2863,18 @@ export default function TemplatesPage() {
                           </span>
                           {saved && (
                             <span className="absolute top-1.5 right-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow flex items-center gap-0.5">
-                              <Check className="w-3 h-3" /> Saved
+                              <Check className="w-3 h-3" />{' '}{tx('saved')}
                             </span>
                           )}
                           {/* Expand affordance — visible on hover (desktop) and always
                               tappable; the whole tile is the hit target on mobile. */}
                           <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-full bg-slate-900/70 text-white shadow opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                            <Expand className="w-3 h-3" /> Full-screen
+                            <Expand className="w-3 h-3" />{' '}{tx('fullScreen')}
                           </span>
                           {refining && (
                             <div className="absolute top-0 right-0 bottom-0 left-0 bg-white/70 backdrop-blur-sm flex flex-col items-center justify-center gap-1.5">
                               <Loader2 className="w-5 h-5 animate-spin text-violet-600" />
-                              <span className="text-[10px] font-bold text-violet-700">Applying your change…</span>
+                              <span className="text-[10px] font-bold text-violet-700">{tx('applyingYourChange')}</span>
                             </div>
                           )}
                         </button>
@@ -2857,8 +2882,8 @@ export default function TemplatesPage() {
                           <div>
                             <p className="text-xs font-bold text-slate-800 truncate" title={c.name}>{c.name}</p>
                             <p className="text-[10px] text-slate-400">
-                              {c.zones.length} element{c.zones.length === 1 ? '' : 's'}
-                              {c.scenes && c.scenes.length > 1 ? ` · ${c.scenes.length} scenes` : ''}
+                              {tx('elements', { count: c.zones.length })}
+                              {c.scenes && c.scenes.length > 1 ? tx('scenes', { count: c.scenes.length }) : ''}
                             </p>
                           </div>
                           {/* Wave 3 — chat-to-edit: tweak this board in plain English */}
@@ -2869,7 +2894,7 @@ export default function TemplatesPage() {
                                 value={aiTweakText}
                                 onChange={(e) => setAiTweakText(e.target.value)}
                                 onKeyDown={(e) => { if (e.key === 'Enter' && aiTweakText.trim()) refineCandidate(i, aiTweakText); }}
-                                placeholder='e.g. "darker theme", "punchier headline", "add a stat"'
+                                placeholder={tx('eGDarkerThemePunchierHeadline')}
                                 disabled={refining}
                                 className="w-full px-2.5 py-1.5 text-[11px] rounded-lg bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-violet-400 disabled:opacity-60"
                               />
@@ -2880,27 +2905,27 @@ export default function TemplatesPage() {
                                   className="flex-1 px-2 py-1.5 text-[11px] font-bold rounded-lg bg-violet-600 text-white disabled:opacity-50 flex items-center justify-center gap-1"
                                 >
                                   {refining ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                                  Apply
+                                  {tx('apply')}
                                 </button>
                                 <button
                                   onClick={() => { setAiTweakIdx(null); setAiTweakText(''); }}
                                   disabled={refining}
                                   className="px-2 py-1.5 text-[11px] font-bold rounded-lg bg-white border border-slate-200 text-slate-600 disabled:opacity-50"
                                 >
-                                  Cancel
+                                  {tx('cancel')}
                                 </button>
                               </div>
                               {/* Wave 3b — one-tap auto-translate (reuses the refine pipeline) */}
                               <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                                <span className="text-[10px] text-slate-400 mr-0.5">🌐 Translate:</span>
-                                {['Spanish', 'French', 'Chinese', 'Vietnamese', 'Korean', 'Arabic'].map((lang) => (
+                                <span className="text-[10px] text-slate-400 mr-0.5">{tx('translate')}</span>
+                                {TRANSLATE_LANGS.map(([lang, code]) => (
                                   <button
                                     key={lang}
                                     onClick={() => refineCandidate(i, `Translate ALL visible copy to ${lang}. Keep the layout, theme, structure, and any prices/times/numbers identical.`)}
                                     disabled={refining}
                                     className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 hover:bg-violet-100 hover:text-violet-700 disabled:opacity-50"
                                   >
-                                    {lang}
+                                    {langNames.of(code)}
                                   </button>
                                 ))}
                               </div>
@@ -2915,17 +2940,17 @@ export default function TemplatesPage() {
                               <button
                                 onClick={() => { setAiTweakIdx(i); setAiTweakText(''); setAiError(null); }}
                                 disabled={busy}
-                                title="Refine this board by describing a change"
+                                title={tx('refineThisBoardByDescribingA')}
                                 className="w-full px-2.5 py-2 text-xs font-bold rounded-lg bg-white border border-violet-200 text-violet-700 hover:bg-violet-50 disabled:opacity-50 flex items-center justify-center gap-1"
                               >
-                                <Sparkles className="w-3.5 h-3.5" /> Tweak
+                                <Sparkles className="w-3.5 h-3.5" />{' '}{tx('tweak')}
                               </button>
                             )}
                             <div className="flex gap-1.5">
                               <button
                                 onClick={() => { void saveCandidate(i); }}
                                 disabled={busy || saved}
-                                title={saved ? 'Already saved to your templates' : 'Save this board to your templates (keeps the other options open)'}
+                                title={saved ? tx('alreadySavedToYourTemplates') : tx('saveThisBoardToYourTemplates')}
                                 className={`flex-1 px-3 py-2 text-xs font-bold rounded-lg shadow-sm disabled:cursor-not-allowed flex items-center justify-center gap-1.5 ${
                                   saved
                                     ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 disabled:opacity-100'
@@ -2933,20 +2958,20 @@ export default function TemplatesPage() {
                                 }`}
                               >
                                 {picking ? (
-                                  <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving…</>
+                                  <><Loader2 className="w-3.5 h-3.5 animate-spin" />{' '}{tx('saving')}</>
                                 ) : saved ? (
-                                  <><Check className="w-3.5 h-3.5" /> Saved</>
+                                  <><Check className="w-3.5 h-3.5" />{' '}{tx('saved')}</>
                                 ) : (
-                                  'Save'
+                                  tx('save')
                                 )}
                               </button>
                               <button
                                 onClick={() => { void openCandidateInEditor(i); }}
                                 disabled={busy}
-                                title="Save this board and open the layout editor (desktop)"
+                                title={tx('saveThisBoardAndOpenThe')}
                                 className="px-2.5 py-2 text-xs font-bold rounded-lg bg-white border border-violet-200 text-violet-700 hover:bg-violet-50 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
                               >
-                                <Pencil className="w-3.5 h-3.5" /> Edit
+                                <Pencil className="w-3.5 h-3.5" />{' '}{tx('edit')}
                               </button>
                             </div>
                           </div>
@@ -2967,7 +2992,7 @@ export default function TemplatesPage() {
                     disabled={aiBusy || aiPicking !== null}
                     className="px-4 py-2 text-sm font-bold rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                   >
-                    ← Back
+                    {tx('back')}
                   </button>
                   <button
                     onClick={() => { void regenerateBatch(); }}
@@ -2975,7 +3000,7 @@ export default function TemplatesPage() {
                     className="px-4 py-2 text-sm font-bold rounded-xl bg-white border border-violet-200 text-violet-700 hover:bg-violet-50 disabled:opacity-50 flex items-center gap-1.5"
                   >
                     {aiBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCcw className="w-4 h-4" />}
-                    {aiBusy ? 'Generating…' : 'Regenerate'}
+                    {aiBusy ? tx('generating') : tx('regenerate')}
                   </button>
                 </div>
               </>
@@ -3022,7 +3047,7 @@ export default function TemplatesPage() {
                   disabled={aiBusy}
                   className="self-start px-4 py-2 text-sm font-bold rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
-                  ← Back
+                  {tx('back')}
                 </button>
               </div>
             ) : aiPhase === 'history' ? (
@@ -3076,27 +3101,27 @@ export default function TemplatesPage() {
                 const showEngineToggles = aiIntakeMode !== 'chat';
                 const typeToggle = (
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-semibold text-slate-500">Type:</span>
-                    <div className="inline-flex rounded-xl bg-slate-100 p-1 flex-wrap" role="group" aria-label="Board type">
+                    <span className="text-xs font-semibold text-slate-500">{tx('type')}</span>
+                    <div className="inline-flex rounded-xl bg-slate-100 p-1 flex-wrap" role="group" aria-label={tx('boardType')}>
                       <button
                         type="button"
                         onClick={() => { setAiInteractive(false); setAiSetMode(false); setAiDesignerMode(false); }}
                         disabled={aiBusy}
                         aria-pressed={!aiInteractive && !aiSetMode && !aiDesignerMode}
-                        title="A board people look at — menus, welcome walls, promos"
+                        title={tx('aBoardPeopleLookAtMenus')}
                         className={seg(!aiInteractive && !aiSetMode && !aiDesignerMode)}
                       >
-                        Display (no touch)
+                        {tx('displayNoTouch')}
                       </button>
                       <button
                         type="button"
                         onClick={() => { setAiInteractive(true); setAiSetMode(false); setAiDesignerMode(false); }}
                         disabled={aiBusy}
                         aria-pressed={aiInteractive && !aiSetMode && !aiDesignerMode}
-                        title="A kiosk people tap — wayfinding, check-in, browsable menus"
+                        title={tx('aKioskPeopleTapWayfindingCheck')}
                         className={seg(aiInteractive && !aiSetMode && !aiDesignerMode)}
                       >
-                        Touch (interactive)
+                        {tx('touchInteractive')}
                       </button>
                       {showEngineToggles && (
                         <>
@@ -3105,20 +3130,20 @@ export default function TemplatesPage() {
                             onClick={() => { setAiSetMode(true); setAiInteractive(false); setAiDesignerMode(false); }}
                             disabled={aiBusy}
                             aria-pressed={aiSetMode && !aiDesignerMode}
-                            title="One idea (or one per line) → a whole set of boards that plays as a loop"
+                            title={tx('oneIdeaOrOnePerLine')}
                             className={seg(aiSetMode && !aiDesignerMode)}
                           >
-                            ✨ Build a set
+                            {tx('buildASet')}
                           </button>
                           <button
                             type="button"
                             onClick={() => { setAiDesignerMode(true); setAiInteractive(false); setAiSetMode(false); }}
                             disabled={aiBusy}
                             aria-pressed={aiDesignerMode}
-                            title="The designer engine authors the whole board as HTML (what the Concierge chat always uses) — pick from 3 distinct options"
+                            title={tx('theDesignerEngineAuthorsTheWhole')}
                             className={seg(aiDesignerMode)}
                           >
-                            ✨ Designer (HTML)
+                            {tx('designerHtml')}
                           </button>
                         </>
                       )}
@@ -3158,41 +3183,41 @@ export default function TemplatesPage() {
                   }`;
                 const screenPicker = (
                   <div className="flex items-center gap-2 flex-wrap">
-                    <div className="inline-flex rounded-xl bg-slate-100 p-1" role="group" aria-label="Board size">
+                    <div className="inline-flex rounded-xl bg-slate-100 p-1" role="group" aria-label={tx('boardSize')}>
                       <button
                         type="button"
                         onClick={() => pickStandard(AI_CANVAS_4K_LANDSCAPE)}
                         disabled={aiBusy}
                         aria-pressed={!customActive && isLandscape4k}
-                        title={`4K UHD · ${AI_CANVAS_4K_LANDSCAPE.w}×${AI_CANVAS_4K_LANDSCAPE.h}`}
+                        title={tx('n4kUhd', { w: AI_CANVAS_4K_LANDSCAPE.w, h: AI_CANVAS_4K_LANDSCAPE.h })}
                         className={segBtn(!customActive && isLandscape4k)}
                       >
-                        Landscape
+                        {tx('landscape')}
                       </button>
                       <button
                         type="button"
                         onClick={() => pickStandard(AI_CANVAS_4K_PORTRAIT)}
                         disabled={aiBusy}
                         aria-pressed={!customActive && isPortrait4k}
-                        title={`4K UHD · ${AI_CANVAS_4K_PORTRAIT.w}×${AI_CANVAS_4K_PORTRAIT.h}`}
+                        title={tx('n4kUhd', { w: AI_CANVAS_4K_PORTRAIT.w, h: AI_CANVAS_4K_PORTRAIT.h })}
                         className={segBtn(!customActive && isPortrait4k)}
                       >
-                        Portrait
+                        {tx('portrait')}
                       </button>
                       <button
                         type="button"
                         onClick={openCustom}
                         disabled={aiBusy}
                         aria-pressed={customActive}
-                        title="Type the exact size of your screen"
+                        title={tx('typeTheExactSizeOfYour')}
                         className={segBtn(customActive)}
                       >
-                        Custom
+                        {tx('custom')}
                       </button>
                     </div>
                     {customActive ? (
                       <span className="inline-flex items-center gap-1.5">
-                        <label htmlFor="ai-canvas-w" className="sr-only">Width in pixels</label>
+                        <label htmlFor="ai-canvas-w" className="sr-only">{tx('widthInPixels')}</label>
                         <input
                           id="ai-canvas-w"
                           type="text"
@@ -3205,7 +3230,7 @@ export default function TemplatesPage() {
                           className="w-[68px] px-2 py-1.5 text-xs font-semibold tabular-nums rounded-lg bg-slate-50 border border-slate-200 text-slate-700 focus:outline-none focus:ring-2 focus:ring-violet-400 disabled:opacity-50"
                         />
                         <span className="text-xs text-slate-400" aria-hidden>×</span>
-                        <label htmlFor="ai-canvas-h" className="sr-only">Height in pixels</label>
+                        <label htmlFor="ai-canvas-h" className="sr-only">{tx('heightInPixels')}</label>
                         <input
                           id="ai-canvas-h"
                           type="text"
@@ -3220,7 +3245,7 @@ export default function TemplatesPage() {
                         <span className="text-[11px] text-slate-400">px</span>
                       </span>
                     ) : (
-                      <span className="text-[11px] text-slate-400 tabular-nums">4K UHD · {aiCanvas.w}×{aiCanvas.h}</span>
+                      <span className="text-[11px] text-slate-400 tabular-nums">{tx('n4kUhd', { w: aiCanvas.w, h: aiCanvas.h })}</span>
                     )}
                   </div>
                 );
@@ -3253,7 +3278,7 @@ export default function TemplatesPage() {
                         disabled={aiBusy}
                         className="self-center text-xs font-semibold text-slate-400 hover:text-violet-600 underline-offset-2 hover:underline disabled:opacity-50"
                       >
-                        Use the guided form instead
+                        {tx('useTheGuidedFormInstead')}
                       </button>
                     </div>
                   );
@@ -3285,7 +3310,7 @@ export default function TemplatesPage() {
                       disabled={aiBusy}
                       className="self-center text-xs font-semibold text-slate-400 hover:text-violet-600 underline-offset-2 hover:underline disabled:opacity-50"
                     >
-                      ← Back to chat with the Concierge
+                      {tx('backToChatWithTheConcierge')}
                     </button>
                   </div>
                 );
@@ -3463,7 +3488,7 @@ export default function TemplatesPage() {
         if (activeCategory === 'HOLIDAYS') {
           filterGroups.push({
             id: 'holiday', label: tTpl('filterHoliday'), type: 'single',
-            options: HOLIDAY_SUB_FILTERS.map((h) => ({ value: h.key, label: h.label })),
+            options: HOLIDAY_SUB_FILTERS.map((h) => ({ value: h.key, label: tTpl(`holiday.${h.key || 'all'}`) })),
           });
         }
         const selecting = !isPhone && selectedTpls.length > 0;
@@ -3506,7 +3531,7 @@ export default function TemplatesPage() {
                     // a new filter is a new result set — back to the first page
                     setPresetPages(1);
                   }}
-                  tabs={cats.map((c) => ({ key: c.key, label: c.label, count: c.count }))}
+                  tabs={cats.map((c) => ({ key: c.key, label: categoryTabLabel(tTpl, c.label), count: c.count }))}
                 />
               }
               search={
@@ -3823,7 +3848,7 @@ export default function TemplatesPage() {
                   categoryLabelFor={categoryChipLabel}
                   onPreview={(t) => setPreviewTemplate(t)}
                   onPrimary={(t) => setPreviewTemplate(t)}
-                  primaryLabel="Preview"
+                  primaryLabel={tx('preview')}
                 />
               ) : (
                 <div className={GALLERY_GRID_CLASS}>
@@ -4012,15 +4037,16 @@ export function TemplateListView({
   onPrimary?: (t: Template) => void;
   primaryLabel: string;
 }) {
+  const tUse = useTranslations('templateUsage');
   const tTpl = useTranslations('templatesPage');
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <ul className="divide-y divide-slate-100">
         {templates.map((t) => {
           const usage = usageFor?.(t);
-          const reach = usage ? usageReachLabel(usage) : null;
-          const pill = usage ? usagePillLabel(usage) : null;
-          const edited = t.isSystem ? null : lastEditedLabel(t.updatedAt);
+          const reach = usage ? usageReachLabel(usage, tUse) : null;
+          const pill = usage ? usagePillLabel(usage, tUse) : null;
+          const edited = t.isSystem ? null : lastEditedLabel(t.updatedAt, undefined, tUse);
           const isSelected = !!selection && !t.isSystem && selection.selected.has(t.id);
           return (
             <li
@@ -4135,6 +4161,7 @@ export function TemplateUsageImpactDialog({
   canDelete?: boolean;
   onRetry?: () => void;
 }) {
+  const tx = useTranslations('templatesPage.gallery');
   const tDel = useTranslations('templateDelete');
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const primaryRef = useRef<HTMLButtonElement | null>(null);
@@ -4241,7 +4268,7 @@ export function TemplateUsageImpactDialog({
               {impact.playlists.length > 0 && (
                 <ul className="max-h-32 space-y-1 overflow-y-auto rounded-lg bg-slate-50 p-2.5">
                   {impact.playlists.map((p) => {
-                    const name = (p.name || 'Untitled').replace(/\s+/g, ' ').trim() || 'Untitled';
+                    const name = (p.name || tx('untitled')).replace(/\s+/g, ' ').trim() || tx('untitled');
                     return (
                       <li key={p.id} className="truncate text-[12px] font-medium text-slate-600">
                         {onOpenPlaylist ? (
@@ -4353,6 +4380,7 @@ export function CandidateFullscreenPreview({
   onCancelTweak?: () => void;
   onApplyTweak?: (text: string) => void;
 }) {
+  const tx = useTranslations('templatesPage.gallery');
   // Live viewport height so the engine render fills the available area (same
   // hydration-safe pattern as TemplatePreviewModal: SSR-safe default, then bump
   // to the real value post-mount).
@@ -4386,6 +4414,7 @@ export function CandidateFullscreenPreview({
   const bg = candidate.background || {};
   const maxH = Math.max(300, vh - 48);
   const tAi = useTranslations('aiBoards') as unknown as AiBoardsT;
+  const langNames = useLanguageNames();
   const label = candidateLabel(tAi, candidate, index);
 
   if (typeof document === 'undefined') return null;
@@ -4396,7 +4425,7 @@ export function CandidateFullscreenPreview({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={`Full-screen preview: ${candidate.name}`}
+      aria-label={tx('fullScreenPreview', { name: candidate.name })}
     >
       {/* Full-bleed stage */}
       <div
@@ -4436,21 +4465,21 @@ export function CandidateFullscreenPreview({
             <StatusPill tone="brand">{label}</StatusPill>
             <span className="truncate max-w-[50vw]">{candidate.name}</span>
             {saved && (
-              <StatusPill tone="success" icon={<Check className="w-3 h-3" aria-hidden />}>Saved</StatusPill>
+              <StatusPill tone="success" icon={<Check className="w-3 h-3" aria-hidden />}>{tx('saved')}</StatusPill>
             )}
           </div>
           <div className="text-[11px] text-white/60 drop-shadow">
-            {sw}×{sh} · {candidate.zones.length} element{candidate.zones.length === 1 ? '' : 's'}
-            {total > 1 ? ` · ${index + 1} of ${total}` : ''} · Esc to close
+            {tx('elements2', { sw, sh, count: candidate.zones.length })}
+            {total > 1 ? tx('of', { index: index + 1, total }) : ''}{' '}{tx('escToClose')}
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           className="pointer-events-auto flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-900 text-sm font-bold rounded-full transition-colors shadow-lg"
-          aria-label="Close preview"
+          aria-label={tx('closePreview')}
         >
-          <X className="w-4 h-4" /> Close
+          <X className="w-4 h-4" />{' '}{tx('close')}
         </button>
       </div>
 
@@ -4460,7 +4489,7 @@ export function CandidateFullscreenPreview({
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onPrev(); }}
-            aria-label="Previous option"
+            aria-label={tx('previousOption')}
             className="pointer-events-auto absolute left-2 md:left-4 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-lg active:scale-95 transition"
           >
             <ChevronLeft className="w-6 h-6" />
@@ -4468,7 +4497,7 @@ export function CandidateFullscreenPreview({
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onNext(); }}
-            aria-label="Next option"
+            aria-label={tx('nextOption')}
             className="pointer-events-auto absolute right-2 md:right-4 top-1/2 -translate-y-1/2 w-12 h-12 flex items-center justify-center rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-lg active:scale-95 transition"
           >
             <ChevronRight className="w-6 h-6" />
@@ -4492,7 +4521,7 @@ export function CandidateFullscreenPreview({
               value={tweakText || ''}
               onChange={(e) => onTweakTextChange?.(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && (tweakText || '').trim()) onApplyTweak?.(tweakText || ''); }}
-              placeholder='e.g. "darker theme", "punchier headline", "add a stat"'
+              placeholder={tx('eGDarkerThemePunchierHeadline')}
               disabled={refining}
               className="w-full px-3 py-2 text-xs rounded-lg bg-white/10 border border-white/15 text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-violet-400 disabled:opacity-60"
             />
@@ -4504,7 +4533,7 @@ export function CandidateFullscreenPreview({
                 className="flex-1 px-3 py-2 text-xs font-bold rounded-lg bg-violet-600 text-white disabled:opacity-50 flex items-center justify-center gap-1"
               >
                 {refining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                Apply
+                {tx('apply')}
               </button>
               <button
                 type="button"
@@ -4512,12 +4541,12 @@ export function CandidateFullscreenPreview({
                 disabled={refining}
                 className="px-3 py-2 text-xs font-bold rounded-lg bg-white/10 border border-white/15 text-white/80 disabled:opacity-50"
               >
-                Cancel
+                {tx('cancel')}
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-1 pt-0.5">
-              <span className="text-[10px] text-white/40 mr-0.5">🌐 Translate:</span>
-              {['Spanish', 'French', 'Chinese', 'Vietnamese', 'Korean', 'Arabic'].map((lang) => (
+              <span className="text-[10px] text-white/40 mr-0.5">{tx('translate')}</span>
+              {TRANSLATE_LANGS.map(([lang, code]) => (
                 <button
                   key={lang}
                   type="button"
@@ -4525,7 +4554,7 @@ export function CandidateFullscreenPreview({
                   disabled={refining}
                   className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 text-white/70 hover:bg-violet-500/40 hover:text-white disabled:opacity-50"
                 >
-                  {lang}
+                  {langNames.of(code)}
                 </button>
               ))}
             </div>
@@ -4537,7 +4566,7 @@ export function CandidateFullscreenPreview({
       {refining && (
         <div className="absolute top-0 right-0 bottom-0 left-0 bg-slate-950/60 flex flex-col items-center justify-center gap-2 pointer-events-none">
           <Loader2 className="w-6 h-6 animate-spin text-violet-400" />
-          <span className="text-xs font-bold text-white">Applying your change…</span>
+          <span className="text-xs font-bold text-white">{tx('applyingYourChange')}</span>
         </div>
       )}
 
@@ -4552,10 +4581,10 @@ export function CandidateFullscreenPreview({
               type="button"
               onClick={onOpenTweak}
               disabled={saving || refining}
-              title="Refine this board by describing a change"
+              title={tx('refineThisBoardByDescribingA')}
               className="px-4 py-2.5 text-sm font-bold rounded-full bg-white/10 border border-white/15 text-white hover:bg-white/20 disabled:opacity-50 flex items-center gap-1.5"
             >
-              <Sparkles className="w-4 h-4" /> Tweak
+              <Sparkles className="w-4 h-4" />{' '}{tx('tweak')}
             </button>
           )}
           <button
@@ -4569,11 +4598,11 @@ export function CandidateFullscreenPreview({
             }`}
           >
             {saving ? (
-              <><Loader2 className="w-4 h-4 animate-spin" /> Saving…</>
+              <><Loader2 className="w-4 h-4 animate-spin" />{' '}{tx('saving')}</>
             ) : saved ? (
-              <><Check className="w-4 h-4" /> Saved to templates</>
+              <><Check className="w-4 h-4" />{' '}{tx('savedToTemplates')}</>
             ) : (
-              <><Check className="w-4 h-4" /> Save this board</>
+              <><Check className="w-4 h-4" />{' '}{tx('saveThisBoard')}</>
             )}
           </button>
         </div>
@@ -4623,6 +4652,8 @@ export function TemplatePreviewModal({
   /** Names of the playlists this template is bound to, when known. */
   usagePlaylists?: Array<{ id: string; name: string }>;
 }) {
+  const tUse = useTranslations('templateUsage');
+  const tx = useTranslations('templatesPage.gallery');
   const tTpl = useTranslations('templatesPage');
   // Live viewport size — recomputed on resize so the template scales
   // to fill the available area instead of a once-at-mount snapshot.
@@ -4693,15 +4724,15 @@ export function TemplatePreviewModal({
   // instead of losing 150+ px to stacked toolbars.
   const maxH = Math.max(300, vh - 48);
 
-  const reach = usage ? usageReachLabel(usage) : null;
-  const statusPill = usage ? usagePillLabel(usage) : null;
+  const reach = usage ? usageReachLabel(usage, tUse) : null;
+  const statusPill = usage ? usagePillLabel(usage, tUse) : null;
 
   // §6.5 / §8.2 — everything that isn't the one primary and the one
   // secondary action lives behind the tray's own overflow.
   const trayMenu: OverflowItem[] = [];
-  if (onDuplicate) trayMenu.push({ key: 'duplicate', label: 'Duplicate', icon: Copy, onSelect: onDuplicate });
-  if (onAdaptForLED) trayMenu.push({ key: 'adapt', label: 'Adapt to screen size', icon: Settings2, onSelect: onAdaptForLED });
-  if (onExport) trayMenu.push({ key: 'export', label: 'Export template', icon: Download, onSelect: onExport });
+  if (onDuplicate) trayMenu.push({ key: 'duplicate', label: tx('duplicate'), icon: Copy, onSelect: onDuplicate });
+  if (onAdaptForLED) trayMenu.push({ key: 'adapt', label: tx('adaptToScreenSize'), icon: Settings2, onSelect: onAdaptForLED });
+  if (onExport) trayMenu.push({ key: 'export', label: tx('exportTemplate'), icon: Download, onSelect: onExport });
 
   // Portal to document.body so the modal isn't trapped inside the
   // DashboardLayout's flex container (which leaves the sidebar peeking
@@ -4717,7 +4748,7 @@ export function TemplatePreviewModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={`Preview: ${active.name}`}
+      aria-label={tx('preview2', { name: active.name })}
     >
       {/* Full-bleed stage */}
       <div
@@ -4746,7 +4777,7 @@ export function TemplatePreviewModal({
         <div className="pointer-events-auto min-w-0">
           <div className="truncate text-base font-bold text-white drop-shadow">{active.name}</div>
           <div className="text-[11px] text-white/60 drop-shadow">
-            {sw}×{sh} · {canvasBadgeLabel(active)} · {tTpl('zonesCount', { count: (active.zones || []).length })}
+            {sw}×{sh} · {tUse(`canvas.${canvasBadgeLabel(active)}`)} · {tTpl('zonesCount', { count: (active.zones || []).length })}
             <span className="hidden sm:inline"> · {tTpl('escToClose')}</span>
           </div>
         </div>
@@ -4923,6 +4954,7 @@ function AdaptForLedModal({
   onAdapt: (canvas: { screenWidth: number; screenHeight: number; orientation: 'LANDSCAPE' | 'PORTRAIT' }) => void | Promise<void>;
   pending: boolean;
 }) {
+  const tx = useTranslations('templatesPage.gallery');
   // Pick a sensible starting mode: if the source is portrait, default
   // the picker to portrait; otherwise landscape. Operator can flip.
   const sourceOrient: 'LANDSCAPE' | 'PORTRAIT' =
@@ -5006,9 +5038,9 @@ function AdaptForLedModal({
         </div>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-lg font-bold text-slate-800">Adapt for an LED</h2>
+            <h2 className="text-lg font-bold text-slate-800">{tx('adaptForAnLed')}</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              We'll copy <span className="font-semibold">{source.name}</span> to a new canvas size and open the builder so you can fine-tune widget placement.
+              {tx('wellCopy')}{' '}<span className="font-semibold">{source.name}</span>{' '}{tx('toANewCanvasSizeAnd')}
             </p>
           </div>
           <button onClick={onClose} className="shrink-0 -mr-2 -mt-1 w-10 h-10 md:w-auto md:h-auto rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 active:bg-slate-100">
@@ -5017,19 +5049,19 @@ function AdaptForLedModal({
         </div>
 
         <div>
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2.5 block">Canvas shape</label>
+          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2.5 block">{tx('canvasShape')}</label>
           <div className="flex gap-2">
             <button onClick={() => setMode('PORTRAIT')} className={orientButtonStyle(mode === 'PORTRAIT')}>
-              <div className="text-sm font-bold flex items-center gap-1.5"><Smartphone className="w-4 h-4" /> Portrait</div>
-              <div className="text-[10px] opacity-70 mt-0.5">1080×1920 (tall)</div>
+              <div className="text-sm font-bold flex items-center gap-1.5"><Smartphone className="w-4 h-4" />{' '}{tx('portrait')}</div>
+              <div className="text-[10px] opacity-70 mt-0.5">{tx('n10801920Tall')}</div>
             </button>
             <button onClick={() => setMode('LANDSCAPE')} className={orientButtonStyle(mode === 'LANDSCAPE')}>
-              <div className="text-sm font-bold flex items-center gap-1.5"><Monitor className="w-4 h-4" /> Landscape</div>
-              <div className="text-[10px] opacity-70 mt-0.5">1920×1080 (wide)</div>
+              <div className="text-sm font-bold flex items-center gap-1.5"><Monitor className="w-4 h-4" />{' '}{tx('landscape')}</div>
+              <div className="text-[10px] opacity-70 mt-0.5">{tx('n19201080Wide')}</div>
             </button>
             <button onClick={() => setMode('CUSTOM')} className={orientButtonStyle(mode === 'CUSTOM')}>
-              <div className="text-sm font-bold flex items-center gap-1.5"><Settings2 className="w-4 h-4" /> Custom</div>
-              <div className="text-[10px] opacity-70 mt-0.5">Any resolution</div>
+              <div className="text-sm font-bold flex items-center gap-1.5"><Settings2 className="w-4 h-4" />{' '}{tx('custom')}</div>
+              <div className="text-[10px] opacity-70 mt-0.5">{tx('anyResolution')}</div>
             </button>
           </div>
         </div>
@@ -5037,7 +5069,7 @@ function AdaptForLedModal({
         {mode === 'CUSTOM' && (
           <div className="space-y-3">
             <div>
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 block">Resolution</label>
+              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 block">{tx('resolution')}</label>
               <div className="flex items-center gap-3">
                 <input
                   type="number"
@@ -5046,7 +5078,7 @@ function AdaptForLedModal({
                   value={customW}
                   onChange={(e) => setCustomW(e.target.value)}
                   className="flex-1 px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                  aria-label="Custom canvas width in pixels"
+                  aria-label={tx('customCanvasWidthInPixels')}
                 />
                 <span className="text-slate-400 text-xs font-bold">×</span>
                 <input
@@ -5056,13 +5088,13 @@ function AdaptForLedModal({
                   value={customH}
                   onChange={(e) => setCustomH(e.target.value)}
                   className="flex-1 px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                  aria-label="Custom canvas height in pixels"
+                  aria-label={tx('customCanvasHeightInPixels')}
                 />
-                <span className="text-[10px] text-slate-400 w-20">{numW > numH ? 'landscape' : 'portrait'}</span>
+                <span className="text-[10px] text-slate-400 w-20">{numW > numH ? tx('landscape2') : tx('portrait2')}</span>
               </div>
             </div>
             <div>
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 block">Or pick an LED poster setup</label>
+              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 block">{tx('orPickAnLedPosterSetup')}</label>
               <div className="grid grid-cols-3 gap-2">
                 {ledPanelShortcuts.map((p) => {
                   const active = numW === p.w && numH === p.h;
@@ -5072,7 +5104,7 @@ function AdaptForLedModal({
                       onClick={() => { setCustomW(String(p.w)); setCustomH(String(p.h)); }}
                       className={`px-3 py-2 rounded-lg text-left transition-all border ${active ? 'bg-indigo-50 border-indigo-400 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-200'}`}
                     >
-                      <div className="text-xs font-bold">{p.panels} panel{p.panels > 1 ? 's' : ''}</div>
+                      <div className="text-xs font-bold">{tx('panel', { panels: p.panels })}</div>
                       <div className="text-[10px] opacity-60 mt-0.5">{p.w}×{p.h}</div>
                     </button>
                   );
@@ -5091,14 +5123,14 @@ function AdaptForLedModal({
           <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5 flex items-start gap-2">
             <Sparkles className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
             <p className="text-[11px] text-emerald-800 leading-relaxed">
-              We'll start from <strong>{previewBase.name}</strong> — its portrait layout is a closer match to your {previewCanvas.w}×{previewCanvas.h} canvas than the landscape version.
+              {tx('wellStartFrom')}{' '}<strong>{previewBase.name}</strong>{' '}{tx('itsPortraitLayoutIsACloser', { w: previewCanvas.w, h: previewCanvas.h })}
             </p>
           </div>
         )}
         <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 flex items-start gap-2">
           <Sparkles className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
           <p className="text-[11px] text-amber-800 leading-relaxed">
-            We'll keep every widget at its original visual size so nothing looks stretched. After we open the builder, drag the widgets around to lay them out for the new canvas shape.
+            {tx('wellKeepEveryWidgetAtIts')}
           </p>
         </div>
 
@@ -5108,7 +5140,7 @@ function AdaptForLedModal({
           className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-xl shadow-sm disabled:opacity-50 flex items-center justify-center gap-2 transition-colors"
         >
           {pending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Maximize2 className="w-4 h-4" />}
-          Adapt &amp; Open Builder
+          {tx('adaptOpenBuilder')}
         </button>
       </div>
     </div>
@@ -5226,6 +5258,9 @@ export function GalleryCard({
    *  form of the raw key. */
   categoryLabel?: string;
 }) {
+  const tUse = useTranslations('templateUsage');
+  const tTpl = useTranslations('templatesPage');
+  const tx = useTranslations('templatesPage.gallery');
   const zones = template.zones || [];
   const sw = template.screenWidth || 3840;
   const sh = template.screenHeight || 2160;
@@ -5288,9 +5323,9 @@ export function GalleryCard({
   const canEdit = !!onEdit && !isViewerDisabled;
   const primary: { label: string; icon: React.ComponentType<{ className?: string }>; run: () => void } | null =
     canEdit
-      ? { label: 'Edit', icon: Pencil, run: onEdit! }
+      ? { label: tx('edit'), icon: Pencil, run: onEdit! }
       : fire
-        ? { label: 'Preview', icon: Eye, run: fire }
+        ? { label: tx('preview'), icon: Eye, run: fire }
         : null;
 
   // §6.5 order: Preview · Put on a screen · Duplicate · Adapt to screen
@@ -5299,24 +5334,24 @@ export function GalleryCard({
   const menuItems: OverflowItem[] = [];
   // Preview is only worth a menu row when it isn't already the primary
   // button — otherwise the menu just repeats the button beside it.
-  if (fire && primary?.label !== 'Preview') menuItems.push({ key: 'preview', label: 'Preview', icon: Eye, onSelect: fire });
+  if (fire && primary?.run !== fire) menuItems.push({ key: 'preview', label: tx('preview'), icon: Eye, onSelect: fire });
   if (onPutOnScreen && !isViewerDisabled) {
     menuItems.push({
       key: 'put-on-screen',
-      label: putOnScreenBusy ? 'Opening publish…' : 'Put on a screen',
+      label: putOnScreenBusy ? tx('openingPublish') : tx('putOnAScreen'),
       icon: MonitorPlay,
       onSelect: onPutOnScreen,
       disabled: putOnScreenBusy,
     });
   }
   if (isSportsGameCard && onUseForGame && !isViewerDisabled) {
-    menuItems.push({ key: 'use-for-game', label: 'Use for a game', icon: Trophy, onSelect: onUseForGame });
+    menuItems.push({ key: 'use-for-game', label: tx('useForAGame'), icon: Trophy, onSelect: onUseForGame });
   }
-  if (onDuplicate && !isViewerDisabled) menuItems.push({ key: 'duplicate', label: 'Duplicate', icon: Copy, onSelect: onDuplicate });
+  if (onDuplicate && !isViewerDisabled) menuItems.push({ key: 'duplicate', label: tx('duplicate'), icon: Copy, onSelect: onDuplicate });
   if (onAdaptForLED && !isViewerDisabled) {
-    menuItems.push({ key: 'adapt', label: 'Adapt to screen size', icon: Settings2, onSelect: onAdaptForLED });
+    menuItems.push({ key: 'adapt', label: tx('adaptToScreenSize'), icon: Settings2, onSelect: onAdaptForLED });
   }
-  if (onExport && !isViewerDisabled) menuItems.push({ key: 'export', label: 'Export template', icon: Download, onSelect: onExport });
+  if (onExport && !isViewerDisabled) menuItems.push({ key: 'export', label: tx('exportTemplate'), icon: Download, onSelect: onExport });
   if (onDelete && !isViewerDisabled) {
     // §11.1 asks for "Move to trash". We do NOT say that: there is no
     // Trash, no retention window and no restore behind this call (§11.4
@@ -5324,7 +5359,7 @@ export function GalleryCard({
     // honor would be the single most expensive lie on this page, so the
     // label states what the button actually does. The confirmation copy
     // in page.tsx matches.
-    menuItems.push({ key: 'delete', label: 'Delete template', icon: Trash2, onSelect: onDelete, destructive: true });
+    menuItems.push({ key: 'delete', label: tx('deleteTemplate'), icon: Trash2, onSelect: onDelete, destructive: true });
   }
 
   // §10.5 — a saved layout with nothing in it has no artwork to show.
@@ -5355,7 +5390,7 @@ export function GalleryCard({
         type="button"
         onClick={fire}
         disabled={!fire}
-        aria-label={fire ? `Preview of ${template.name} template` : undefined}
+        aria-label={fire ? tx('previewOfTemplate', { name: template.name }) : undefined}
         className={`relative flex h-[168px] w-full items-center justify-center overflow-hidden rounded-t-xl border-b border-slate-100 bg-slate-100 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${
           fire ? 'cursor-pointer' : 'cursor-default'
         }`}
@@ -5363,7 +5398,7 @@ export function GalleryCard({
         {previewUnavailable ? (
           <span className="flex flex-col items-center gap-1.5 text-slate-500">
             <ImageIcon className="h-6 w-6" aria-hidden />
-            <span className="text-[11px] font-semibold">Preview unavailable</span>
+            <span className="text-[11px] font-semibold">{tx('previewUnavailable')}</span>
           </span>
         ) : (
           <ScaledTemplateThumbnail
@@ -5395,7 +5430,7 @@ export function GalleryCard({
             §7.3: one badge, never a stack. */}
         {template.isSystem && (
           <span className="pointer-events-none absolute top-2.5 right-2.5 rounded-md bg-white/95 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-slate-600 shadow-sm ring-1 ring-slate-900/5">
-            PRESET
+            {tx('preset')}
           </span>
         )}
 
@@ -5408,7 +5443,7 @@ export function GalleryCard({
               className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-md bg-slate-900/80 px-2 py-1 text-[10px] font-bold text-white opacity-0 shadow transition-opacity duration-200 group-hover:opacity-100 motion-reduce:transition-none"
               aria-hidden="true"
             >
-              <Eye className="h-3 w-3" /> Preview
+              <Eye className="h-3 w-3" />{' '}{tx('preview')}
             </span>
           </>
         )}
@@ -5420,7 +5455,7 @@ export function GalleryCard({
           <h3 className="min-w-0 flex-1 truncate text-[14px] font-bold text-slate-800" title={template.name}>
             {template.name}
           </h3>
-          <TemplateOverflowMenu items={menuItems} label={`More actions for ${template.name}`} />
+          <TemplateOverflowMenu items={menuItems} label={tx('moreActionsFor', { name: template.name })} />
         </div>
 
         {/* §6.1 items 4-6 — usage, playlist reach, last edited. Renders
@@ -5433,7 +5468,7 @@ export function GalleryCard({
         )}
 
         {!template.isSystem && (() => {
-          const edited = lastEditedLabel(template.updatedAt);
+          const edited = lastEditedLabel(template.updatedAt, undefined, tUse);
           return edited ? <p className="text-[11px] text-slate-500">{edited}</p> : null;
         })()}
 
@@ -5441,22 +5476,22 @@ export function GalleryCard({
             usage, because a preset has neither playlists nor screens. */}
         {template.isSystem && (
           <p className="truncate text-[11px] text-slate-500" title={`${template.category} · ${sw}×${sh}`}>
-            {categoryLabel || categoryDisplayName(template.category)} · {sw}×{sh}
+            {categoryLabel || categoryTabLabel(tTpl, categoryDisplayName(template.category))} · {sw}×{sh}
           </p>
         )}
 
-        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+        <div className="mt-auto flex items-center justify-between gap-1.5 pt-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="inline-flex items-center gap-1 truncate text-[11px] font-medium text-slate-500">
               <Monitor className="h-3 w-3 shrink-0 text-slate-400" aria-hidden />
-              {canvasBadgeLabel(template)}
+              {tUse(`canvas.${canvasBadgeLabel(template)}`)}
             </span>
             {isBranded && (
               <span
                 className="shrink-0 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-emerald-700"
-                title="This template uses your brand kit colors"
+                title={tx('thisTemplateUsesYourBrandKit')}
               >
-                Branded
+                {tx('branded')}
               </span>
             )}
           </span>
@@ -5469,9 +5504,10 @@ export function GalleryCard({
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onDelete(); }}
-              aria-label={`Delete ${template.name}`}
-              title="Delete template"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-rose-500 motion-reduce:transition-none"
+              aria-label={tx('delete', { name: template.name })}
+              title={tx('deleteTemplate')}
+              // -ml-2.5: the button's empty left edge is the label's room ("Horizontal").
+              className="-ml-2.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-rose-500 motion-reduce:transition-none"
             >
               <Trash2 className="h-4 w-4" aria-hidden />
             </button>

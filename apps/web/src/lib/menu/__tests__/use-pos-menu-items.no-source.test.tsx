@@ -35,7 +35,7 @@ afterEach(() => {
 it.each([
   ['a 404', notFound],
   ['an answer that says no source is configured', answer(false, [])],
-])('%s: the next ask is 15 minutes later, and never on the user route', async (_name, res) => {
+])('%s: the next ask is two minutes later, and never on the user route', async (_name, res) => {
   fetchMock.mockResolvedValue(res);
   renderHook(() => usePosMenuItems(true));
   await wait(0);
@@ -43,7 +43,7 @@ it.each([
   expect(fetchMock).toHaveBeenCalledTimes(1);
   await wait(1000);
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  expect(MENU_NO_SOURCE_RETRY_MS).toBe(15 * 60_000);
+  expect(MENU_NO_SOURCE_RETRY_MS).toBe(120_000);
   expect(apiFetch).not.toHaveBeenCalled();
 });
 

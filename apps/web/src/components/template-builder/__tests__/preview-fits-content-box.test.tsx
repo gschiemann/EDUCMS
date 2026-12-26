@@ -11,7 +11,9 @@ import React from 'react';
 import { render } from '@testing-library/react';
 
 jest.mock('next/dynamic', () => () => () => null);
-jest.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }));
+jest.mock('next-intl', () => ({
+  useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }),
+}));
 
 import { TemplatePreviewModal } from '../TemplatePreviewModal';
 

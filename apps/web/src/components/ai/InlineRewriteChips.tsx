@@ -53,21 +53,21 @@ const LANGS: Array<[string, string]> = [
 ];
 
 /** Compact, structured-code-first friendly error mapping (mirrors AiGenerateButton). */
-function friendlyRewriteError(e: any, billing: AiBillingMessages): string {
+function friendlyRewriteError(e: any, billing: AiBillingMessages, say: (key: string) => string): string {
   const code = String(e?.code || '');
   const status = Number(e?.status || 0);
   const raw = (e?.message || '').toLowerCase();
-  if (code === 'AI_PROVIDER_OUT_OF_CREDIT') return e?.body?.message || e?.message || 'Your AI provider is out of credit.';
+  if (code === 'AI_PROVIDER_OUT_OF_CREDIT') return e?.body?.message || e?.message || say('outOfCredit');
   if (code === 'AI_PLAN_REQUIRED') return billing.planRequired;
   if (code === 'AI_CAP_REACHED' || status === 402) return billing.capReached;
-  if (code === 'AI_FAILURE_CAP_REACHED') return 'Too many failed AI requests this hour. Try again later.';
-  if (raw.includes('not configured')) return 'AI isn’t enabled — ask your admin to add a provider key.';
+  if (code === 'AI_FAILURE_CAP_REACHED') return say('failures');
+  if (raw.includes('not configured')) return say('notEnabled');
   if (raw.includes('rejected') || raw.includes('re-enter')) return e.message;
-  if (status === 429 || raw.includes('hourly') || raw.includes('rate-limit')) return 'Hit this hour’s AI limit. Try again soon.';
-  if (raw.includes('empty')) return 'The AI returned nothing — try again.';
-  if (raw.includes('unreachable')) return 'Couldn’t reach the AI. Check your connection.';
+  if (status === 429 || raw.includes('hourly') || raw.includes('rate-limit')) return say('hourly');
+  if (raw.includes('empty')) return say('empty');
+  if (raw.includes('unreachable')) return say('unreachable');
   if (status === 503 && e?.message) return e.message;
-  return 'Rewrite failed — try again.';
+  return say('rewriteOther');
 }
 
 export function InlineRewriteChips({
@@ -95,6 +95,8 @@ export function InlineRewriteChips({
   /** Apply the chosen rewrite to the field (must commit via the store). */
   onPick: (text: string) => void;
 }) {
+  const tx = useTranslations('aiRewrite');
+  const tErr = useTranslations('aiErrors');
   const billing = useAiBillingMessages();
   const tp = useTranslations('pillWavePlaylists');
   const menuAnchor = useRef<HTMLButtonElement>(null);
@@ -153,10 +155,10 @@ export function InlineRewriteChips({
       });
       const opts = res?.options || [];
       setOptions(opts);
-      if (!opts.length) setError('No suggestion — try again.');
+      if (!opts.length) setError(tx('noSuggestionTryAgain'));
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
-      setError(friendlyRewriteError(e, billing));
+      setError(friendlyRewriteError(e, billing, tErr));
       setOpenOp(null);
     } finally {
       setBusyOp(null);
@@ -171,7 +173,7 @@ export function InlineRewriteChips({
 
   return (
     <div className="relative">
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Rewrite this text with AI">
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={tx('rewriteThisTextWithAi')}>
         <button
           ref={menuAnchor}
           type="button"
@@ -182,7 +184,7 @@ export function InlineRewriteChips({
           className="inline-flex items-center gap-1 min-h-11 sm:min-h-8 px-2.5 rounded-lg border border-violet-200 bg-white text-xs font-bold text-violet-700 hover:bg-violet-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
         >
           {busyOp ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Sparkles className="w-3.5 h-3.5" aria-hidden />}
-          AI
+          {tx('ai')}
           <ChevronDown className="w-3 h-3 opacity-70" aria-hidden />
         </button>
       </div>
@@ -228,7 +230,7 @@ export function InlineRewriteChips({
 
       {/* Translate language submenu */}
       {langOpen && (
-        <div role="menu" aria-label="Translate to" data-overlay-inline className="mt-1.5 flex flex-wrap gap-1" style={{ contain: 'layout paint' }}>
+        <div role="menu" aria-label={tx('translateTo')} data-overlay-inline className="mt-1.5 flex flex-wrap gap-1" style={{ contain: 'layout paint' }}>
           {LANGS.map(([code, label]) => (
             <button
               key={code}
@@ -252,10 +254,10 @@ export function InlineRewriteChips({
             value={customText}
             onChange={(e) => setCustomText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && customText.trim()) { e.preventDefault(); void run('custom', { instruction: customText.trim() }); } }}
-            placeholder="e.g. make it rhyme"
+            placeholder={tx('eGMakeItRhyme')}
             maxLength={200}
             disabled={busyOp !== null}
-            aria-label="Describe the change to make"
+            aria-label={tx('describeTheChangeToMake')}
             className="flex-1 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] focus:outline-none focus:ring-2 focus:ring-violet-400 disabled:opacity-60"
           />
           <button
@@ -264,14 +266,14 @@ export function InlineRewriteChips({
             disabled={busyOp !== null || !customText.trim()}
             className="text-[10px] font-bold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50 px-2.5 py-1 rounded-md"
           >
-            Go
+            {tx('go')}
           </button>
         </div>
       )}
 
       {/* SR-only live region so screen readers hear the result state. */}
       <span aria-live="polite" className="sr-only">
-        {busyOp ? 'Generating rewrite suggestions' : options.length ? `${options.length} suggestion${options.length === 1 ? '' : 's'} ready` : ''}
+        {busyOp ? tx('generatingRewriteSuggestions') : options.length ? tx('suggestionsReady', { count: options.length }) : ''}
       </span>
 
       {error && (
@@ -283,15 +285,15 @@ export function InlineRewriteChips({
       {openOp && options.length > 0 && (
         <div
           role="dialog"
-          aria-label="AI rewrite suggestions"
+          aria-label={tx('aiRewriteSuggestions')}
           data-overlay-inline
           className="mt-1.5 rounded-lg border border-violet-200 bg-white shadow-lg p-1.5 space-y-1"
           // mobile-perf: no backdrop-blur; contain the repaint to this card.
           style={{ contain: 'layout paint' }}
         >
           <div className="flex items-center justify-between px-1 pb-0.5">
-            <span className="text-[10px] font-bold text-slate-500">Tap one to use it</span>
-            <button type="button" onClick={close} aria-label="Close suggestions" className="text-slate-400 hover:text-slate-600">
+            <span className="text-[10px] font-bold text-slate-500">{tx('tapOneToUseIt')}</span>
+            <button type="button" onClick={close} aria-label={tx('closeSuggestions')} className="text-slate-400 hover:text-slate-600">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -311,7 +313,7 @@ export function InlineRewriteChips({
             disabled={busyOp !== null}
             className="w-full inline-flex items-center justify-center gap-1 text-[10px] font-semibold text-violet-600 hover:text-violet-700 disabled:opacity-50 px-2 py-1"
           >
-            <RefreshCw className="w-3 h-3" /> Try again
+            <RefreshCw className="w-3 h-3" />{' '}{tx('tryAgain')}
           </button>
         </div>
       )}

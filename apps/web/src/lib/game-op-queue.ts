@@ -402,6 +402,7 @@ export function isNetworkFailure(err: unknown): boolean {
   const status = (err as { status?: unknown } | null)?.status;
   if (typeof status === 'number') return false; // server responded — never enqueue
   if (err instanceof TypeError) return true;
+  if ((err as { unanswered?: unknown } | null | undefined)?.unanswered === true) return true;
   if (err instanceof Error && err.message.startsWith("Can't reach the server")) return true;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
   return false;

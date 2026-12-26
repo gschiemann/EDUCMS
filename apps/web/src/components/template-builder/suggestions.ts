@@ -290,6 +290,7 @@ export function computeSuggestions(input: SuggestionInput): Suggestion[] {
           zoneId: z.id,
           title: `Hard to tap: ${label}`,
           detail: `This is a tappable element but it’s only ${pxW}×${pxH}px on this screen — below the ~44px finger-friendly minimum.`,
+          i18n: { title: 'reviewHardTapTitle', detail: 'reviewHardTapBody', values: { name: label, w: pxW, h: pxH } },
           fix: {
             label: 'Make it tappable',
             patch: {
@@ -314,6 +315,7 @@ export function computeSuggestions(input: SuggestionInput): Suggestion[] {
         zoneId: z.id,
         title: `Very small: ${label}`,
         detail: 'This element is tiny — likely shrunk by accident. Tap to review it, or resize to a sensible size.',
+        i18n: { title: 'reviewTinyTitle', detail: 'reviewTinyBody', values: { name: label } },
         fix: {
           label: 'Resize',
           patch: {
@@ -364,6 +366,7 @@ export function computeSuggestions(input: SuggestionInput): Suggestion[] {
           zoneId: top.id,
           title: `Overlapping text: ${zoneLabel(top)}`,
           detail: `“${zoneLabel(top)}” and “${zoneLabel(other)}” sit on top of each other — the text will be hard to read. Move one apart.`,
+          i18n: { title: 'reviewOverlapTitle', detail: 'reviewOverlapBody', values: { name: zoneLabel(top), other: zoneLabel(other) } },
         });
       }
     }

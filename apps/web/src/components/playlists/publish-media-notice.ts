@@ -2,7 +2,10 @@
 type MediaAsset = { mimeType?: string | null; processingMeta?: unknown };
 type Target = { resolution?: string | null };
 
-export function publicationOptimizationNotice(assets: MediaAsset[], targets: readonly Target[]): string | null {
+/** `say` renders a `playlistsPage.reach` sentence in the reader's language; without it the text is English. */
+type Say = (key: string, values: Record<string, string | number>) => string;
+
+export function publicationOptimizationNotice(assets: MediaAsset[], targets: readonly Target[], say?: Say): string | null {
   const lowerResolution = targets.some(({ resolution }) => {
     const m = /^\s*(\d+)\s*[x×X*]\s*(\d+)\s*$/.exec(resolution ?? '');
     return !!m && Math.max(Number(m[1]), Number(m[2])) <= 1920 &&
@@ -29,5 +32,9 @@ export function publicationOptimizationNotice(assets: MediaAsset[], targets: rea
     const meta = asset.processingMeta as Record<string, any> | null;
     return !(meta?.processedDimensions ?? meta?.originalDimensions ?? meta?.probe);
   });
+  if (say) {
+    const files = say(videos && images ? 'copyBoth' : videos ? 'copyVideos' : 'copyImages', { videos, images });
+    return say(unknownSize ? 'copyMayBeNeeded' : 'copyNeeded', { files, screens: targets.length });
+  }
   return `${names} ${unknownSize ? 'may need' : 'need'} a 1080p playback copy for your selected screen${targets.length === 1 ? '' : 's'}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens.`;
 }

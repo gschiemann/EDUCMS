@@ -34,6 +34,7 @@ import {
 } from '@/components/playlists/v1/PlaylistWorkspace';
 import { AddScreensDialog } from '@/components/playlists/v1/PlaylistDialogs';
 import { askScreenConflicts } from '@/components/playlists/v1/conflictPrompt';
+import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
 import { startPlaylist } from '@/components/playlists/v1/startPlaylist';
 import {
   buildPlaylistRow, deriveDeliveryFromScreens, derivePlaybackCopyStates, describeScreenConflicts, findScreenConflicts,
@@ -58,6 +59,7 @@ const InlineDownloadButton = dynamic(
 );
 
 export default function PlaylistWorkspacePage() {
+  const tx = useTranslations('playlistsPage.alerts');
   const params = useParams<{ schoolId: string; playlistId: string }>();
   const router = useRouter();
   const schoolId = params?.schoolId || '';
@@ -65,6 +67,7 @@ export default function PlaylistWorkspacePage() {
   const currentUser = useUIStore((s) => s.user);
   const isViewer = currentUser?.role === 'RESTRICTED_VIEWER';
   const t = useTranslations();
+  const { say } = usePlaylistWords();
   // "Keep screens in sync" (2026-09-16) — moved off the screen group's ⋮ menu.
   const setPlaylistSync = useSetPlaylistSync();
 
@@ -130,7 +133,7 @@ export default function PlaylistWorkspacePage() {
       message: t('playlistsPage.removeScreenMessage', { name: screenName })
         + (preparing ? ` ${t('playlistsPage.removeScreenCancelsCopy')}` : ''),
       confirmLabel: t('playlistsPage.removeScreenConfirm'),
-      cancelLabel: 'Cancel',
+      cancelLabel: tx('cancel'),
       tone: 'danger',
     });
     if (!ok) return;
@@ -138,12 +141,12 @@ export default function PlaylistWorkspacePage() {
       await removeScreen.mutateAsync({ playlistId, screenId });
     } catch (err: any) {
       await appAlert({
-        title: "Couldn't remove that screen",
+        title: tx('couldntRemoveThatScreen'),
         message: err?.message || t('playlistsPage.refreshTryAgain'),
         tone: 'danger',
       });
     }
-  }, [removeScreen, playlistId, t]);
+  }, [removeScreen, playlistId, t, tx]);
   const [refreshingScreenId, setRefreshingScreenId] = useState<string | null>(null);
 
   /**
@@ -265,7 +268,7 @@ export default function PlaylistWorkspacePage() {
         const g = groupById.get(s.screenGroupId);
         const members = g?.screens ?? screens.filter((sc) => sc.screenGroupId === s.screenGroupId);
         for (const m of members) {
-          if (m?.id) via.set(m.id, { name: g?.name || 'its group', active });
+          if (m?.id) via.set(m.id, { name: g?.name || tx('itsGroup'), active });
         }
       }
     }
@@ -282,7 +285,7 @@ export default function PlaylistWorkspacePage() {
         playback: playbackByScreen.get(s.id) ?? null,
       };
     });
-  }, [targetScreens, mySchedules, groups, screens, playbackByScreen]);
+  }, [targetScreens, mySchedules, groups, screens, playbackByScreen, tx]);
 
   /**
    * The power button on a screen row (2026-09-19).
@@ -315,7 +318,7 @@ export default function PlaylistWorkspacePage() {
           title: t('playlistsPage.stopCancelPublishScreenTitle', { name: screenName }),
           message: t('playlistsPage.stopCancelPublishScreenMessage', { name: screenName }),
           confirmLabel: t('playlistsPage.stopCancelPublish'),
-          cancelLabel: 'Cancel',
+          cancelLabel: tx('cancel'),
           tone: 'danger',
         });
         if (!ok) return;
@@ -382,12 +385,12 @@ export default function PlaylistWorkspacePage() {
       await setScreenActive.mutateAsync({ playlistId, screenId, active: next });
     } catch (err: any) {
       await appAlert({
-        title: next ? `Couldn't start it on ${screenName}` : `Couldn't stop it on ${screenName}`,
+        title: next ? tx('couldntStartItOn', { screenName }) : tx('couldntStopItOn', { screenName }),
         message: err?.message || t('playlistsPage.refreshTryAgain'),
         tone: 'danger',
       });
     }
-  }, [setScreenActive, updateSchedule, toggleSchedule, playlistId, playlist, playlists, schedules, screens, groups, mySchedules, playbackByScreen, t, screensKnown, groupsKnown, schedulesKnown, playlistsKnown]);
+  }, [setScreenActive, updateSchedule, toggleSchedule, playlistId, playlist, playlists, schedules, screens, groups, mySchedules, playbackByScreen, t, screensKnown, groupsKnown, schedulesKnown, playlistsKnown, tx]);
 
   /**
    * Which delivery source is answering?
@@ -429,12 +432,12 @@ export default function PlaylistWorkspacePage() {
           message: t('playlistsPage.stopCancelPublishMessage', { rules: mySchedules.length, screens: row.reach.screens }),
           confirmLabel: t('playlistsPage.stopCancelPublish'),
         }
-      : pauseEverywhereCopy(row.name, row.reach, mySchedules.length);
+      : pauseEverywhereCopy(row.name, row.reach, mySchedules.length, say);
     const ok = await appConfirm({
       title: copy.title,
       message: copy.message,
       confirmLabel: copy.confirmLabel,
-      cancelLabel: 'Cancel',
+      cancelLabel: tx('cancel'),
       tone: 'danger',
     });
     if (!ok) return;
@@ -442,12 +445,12 @@ export default function PlaylistWorkspacePage() {
       await setPlaylistActive.mutateAsync({ id: row.id, active: false });
     } catch (err: any) {
       await appAlert({
-        title: "Couldn't pause this playlist",
+        title: tx('couldntPauseThisPlaylist'),
         message: err?.message || t('playlistsPage.refreshTryAgain'),
         tone: 'danger',
       });
     }
-  }, [row, mySchedules.length, setPlaylistActive, preparingMedia, t]);
+  }, [row, mySchedules.length, setPlaylistActive, preparingMedia, t, say, tx]);
 
   /**
    * The other direction. One press, unless another playlist is on one of these
@@ -487,12 +490,12 @@ export default function PlaylistWorkspacePage() {
       });
     } catch (err: any) {
       await appAlert({
-        title: "Couldn't start this playlist",
+        title: tx('couldntStartThisPlaylist'),
         message: err?.message || t('playlistsPage.refreshTryAgain'),
         tone: 'danger',
       });
     }
-  }, [row, setPlaylistActive, setScreenActive, updateSchedule, toggleSchedule, screensKnown, groupsKnown, schedulesKnown, playlistsKnown, t]);
+  }, [row, setPlaylistActive, setScreenActive, updateSchedule, toggleSchedule, screensKnown, groupsKnown, schedulesKnown, playlistsKnown, t, tx]);
 
   const handleRefreshScreen = useCallback(async (screenId: string) => {
     setRefreshingScreenId(screenId);
@@ -500,14 +503,14 @@ export default function PlaylistWorkspacePage() {
       await refreshWeb.mutateAsync({ screenId });
     } catch (err: any) {
       await appAlert({
-        title: "Couldn't reach that screen",
-        message: err?.message || 'The request was not accepted. Try again in a moment.',
+        title: tx('couldntReachThatScreen'),
+        message: err?.message || tx('theRequestWasNotAcceptedTry'),
         tone: 'danger',
       });
     } finally {
       setRefreshingScreenId(null);
     }
-  }, [refreshWeb]);
+  }, [refreshWeb, tx]);
 
   // Hold the decision until ?tab= has been read — landing on Content and
   // swapping to Screens a frame later is the same first-guess flash the

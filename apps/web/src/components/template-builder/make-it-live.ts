@@ -69,6 +69,8 @@ export const LIVE_WIDGETS: readonly LiveWidget[] = [
 export interface LiveSuggestion extends LiveWidget {
   /** Plain English, quoting the exact phrase that matched. Shown to the operator. */
   because: string;
+  /** The phrase that promoted it, for a caller that writes the sentence in another language. */
+  matched: string;
 }
 
 interface Rule {
@@ -234,7 +236,7 @@ export function suggestLiveWidgets(zone: Pick<Zone, 'name' | 'widgetType' | 'def
     if (!base) continue;
     const matched = firstSignal(text, rule.signals);
     if (!matched) continue;
-    suggested.push({ ...base, because: rule.because(matched) });
+    suggested.push({ ...base, because: rule.because(matched), matched: matched.trim() });
   }
 
   const taken = new Set(suggested.map((s) => s.type));

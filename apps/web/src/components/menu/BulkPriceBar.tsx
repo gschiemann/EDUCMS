@@ -15,6 +15,7 @@
  * Dashboard-only → no Chromium-83 constraints.
  */
 
+import { useTranslations } from 'next-intl';
 import { Layers, EyeOff, Eye } from 'lucide-react';
 import { appPrompt } from '@/components/ui/app-dialog';
 import { dollarsToCents } from '@/lib/menu/menu-console-api';
@@ -34,14 +35,15 @@ export function BulkPriceBar({
   onBulkPrice: (cents: number | null) => void;
   onBulk86: (available: boolean) => void;
 }) {
-  const scopeText = scopeLabel ? scopeLabel : 'all locations';
+  const tx = useTranslations('menuReach.bulk');
+  const scopeText = scopeLabel ? scopeLabel : tx('allLocations');
 
   const promptPrice = async () => {
     const v = await appPrompt({
-      title: `Set price across ${scopeText}`,
-      message: `Enter the new price for “${itemName}”. This overrides ${scopeText}.`,
+      title: tx('setPriceAcross', { scopeText }),
+      message: tx('enterTheNewPriceForThis', { itemName, scopeText }),
       placeholder: 'e.g. 4.99',
-      confirmLabel: 'Apply to all',
+      confirmLabel: tx('applyToAll'),
     });
     if (v === null) return;
     const cents = dollarsToCents(v);
@@ -54,15 +56,15 @@ export function BulkPriceBar({
       <button
         type="button"
         onClick={promptPrice}
-        title={`Set one price across ${scopeText}`}
+        title={tx('setOnePriceAcross', { scopeText })}
         className="inline-flex items-center gap-1 rounded-md bg-orange-50 hover:bg-orange-100 text-orange-700 px-2 py-1 text-[10px] font-bold uppercase tracking-wide transition-colors"
       >
-        <Layers className="w-3 h-3" /> Set all
+        <Layers className="w-3 h-3" />{' '}{tx('setAll')}
       </button>
       <button
         type="button"
         onClick={() => onBulk86(!allVisible)}
-        title={allVisible ? `86 across ${scopeText}` : `Restore across ${scopeText}`}
+        title={allVisible ? tx('n86Across', { scopeText }) : tx('restoreAcross', { scopeText })}
         className={[
           'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-bold uppercase tracking-wide transition-colors',
           allVisible
@@ -71,7 +73,7 @@ export function BulkPriceBar({
         ].join(' ')}
       >
         {allVisible ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-        {allVisible ? '86 all' : 'Restore all'}
+        {allVisible ? tx('n86All') : tx('restoreAll')}
       </button>
     </div>
   );

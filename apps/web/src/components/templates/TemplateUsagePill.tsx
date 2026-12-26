@@ -9,6 +9,7 @@
  * colour-blind operator reads the same fact as everyone else (§14).
  */
 
+import { useTranslations } from 'next-intl';
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import {
@@ -25,8 +26,9 @@ export function TemplateUsagePill({
   /** §10.5 — the SAVED template is broken (not merely its thumbnail). */
   needsAttention?: boolean;
 }) {
-  const pill = usagePillLabel(state);
-  const reach = usageReachLabel(state);
+  const tx = useTranslations('templateUsage');
+  const pill = usagePillLabel(state, tx);
+  const reach = usageReachLabel(state, tx);
 
   if (!pill && !reach && !needsAttention) return null;
 
@@ -40,10 +42,10 @@ export function TemplateUsagePill({
             <span
               data-testid="template-attention-pill"
               className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800"
-              title="This layout has no content yet — a screen running it would show nothing."
+              title={tx('thisLayoutHasNoContentYet')}
             >
               <AlertTriangle className="h-3 w-3" aria-hidden />
-              Needs attention
+              {tx('needsAttention')}
             </span>
           )}
           {pill && (

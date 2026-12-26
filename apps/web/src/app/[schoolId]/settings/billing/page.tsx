@@ -105,6 +105,10 @@ interface Invoice {
 
 /** The operator's language for numbers and dates (US dollars always). */
 const intlLocale = (l: string) => (l === 'zh' ? 'zh-CN' : l === 'es' ? 'es-US' : 'en-US');
+/** Dates: some browsers write es-US in English order ("dic 10, 2026"); plain Spanish is "10 dic 2026". */
+const dateLocale = (l: string) => (l === 'es' ? 'es' : intlLocale(l));
+/** The plans with a name in the catalog (`billingCommerce.tierName`); any other keeps the API's name. */
+const NAMED_TIERS = ['FREE_TRIAL', 'MONTHLY', 'ANNUAL', 'COMP', 'CUSTOM'];
 
 /**
  * Prices and dates in the operator's language (2026-10-26 — they were forced
@@ -114,6 +118,7 @@ function useBillingFormat() {
   const t = useTranslations('billingCommerce');
   const locale = useLocale();
   const tag = intlLocale(locale);
+  const dateTag = dateLocale(locale);
   return {
     locale,
     cents: (c: number | null | undefined) =>
@@ -129,10 +134,10 @@ function useBillingFormat() {
       const date = typeof d === 'number' ? new Date(d * 1000) : new Date(d);
       return Number.isNaN(date.getTime())
         ? '—'
-        : date.toLocaleDateString(tag, { year: 'numeric', month: 'short', day: 'numeric' });
+        : date.toLocaleDateString(dateTag, { year: 'numeric', month: 'short', day: 'numeric' });
     },
     /** A date of the invoice account (renewal, issued, due): the same day the owner console shows. */
-    day: (d: string | null | undefined) => formatCalendarDay(d, tag),
+    day: (d: string | null | undefined) => formatCalendarDay(d, dateTag),
   };
 }
 
@@ -620,7 +625,7 @@ function CurrentPlanCard({
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="text-[17px] font-medium text-slate-900">
-              {license?.tierName || license?.tier || t('billingCommerce.freePilot')}
+              {license && NAMED_TIERS.includes(license.tier) ? t(`billingCommerce.tierName.${license.tier}`) : license?.tierName || license?.tier || t('billingCommerce.freePilot')}
             </span>
             <StatusPill kind={statusKind} label={status === 'ENDED' ? t('customerConsole.customerBilling.ended') : t('billingCommerce.licenseStatusLabel', { status })} />
           </div>

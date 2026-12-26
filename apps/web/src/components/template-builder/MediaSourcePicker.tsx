@@ -42,6 +42,7 @@
  * inference is how a board ends up claiming a live feed it does not have.
  */
 
+import { useTranslations } from 'next-intl';
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
@@ -105,12 +106,13 @@ export function dispositionOf(p: ProviderLite): SourceDisposition {
 }
 
 function StatusPill({ c }: { c: ConnectionLite }) {
+  const tx = useTranslations('builderSources');
   const map: Record<string, { label: string; cls: string; Icon: typeof CheckCircle2 }> = {
-    ACTIVE: { label: 'Verified', cls: 'text-emerald-700 bg-emerald-50 border-emerald-200', Icon: CheckCircle2 },
-    PENDING: { label: 'Setting up', cls: 'text-amber-700 bg-amber-50 border-amber-200', Icon: Clock },
-    ERROR: { label: 'Not reachable', cls: 'text-rose-700 bg-rose-50 border-rose-200', Icon: AlertCircle },
-    EXPIRED: { label: 'Expired', cls: 'text-rose-700 bg-rose-50 border-rose-200', Icon: AlertCircle },
-    REVOKED: { label: 'Revoked', cls: 'text-rose-700 bg-rose-50 border-rose-200', Icon: AlertCircle },
+    ACTIVE: { label: tx('verified'), cls: 'text-emerald-700 bg-emerald-50 border-emerald-200', Icon: CheckCircle2 },
+    PENDING: { label: tx('settingUp'), cls: 'text-amber-700 bg-amber-50 border-amber-200', Icon: Clock },
+    ERROR: { label: tx('notReachable'), cls: 'text-rose-700 bg-rose-50 border-rose-200', Icon: AlertCircle },
+    EXPIRED: { label: tx('expired'), cls: 'text-rose-700 bg-rose-50 border-rose-200', Icon: AlertCircle },
+    REVOKED: { label: tx('revoked'), cls: 'text-rose-700 bg-rose-50 border-rose-200', Icon: AlertCircle },
   };
   const s = map[c.status] || map.PENDING;
   return (
@@ -134,6 +136,7 @@ function Slot({
   testing: string | null;
   emptyHint: string;
 }) {
+  const tx = useTranslations('builderSources');
   const chosen = connections.find((c) => c.id === value);
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
@@ -147,11 +150,11 @@ function Slot({
         onChange={(e) => onChange(e.target.value || undefined)}
         className="w-full px-2 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500"
       >
-        <option value="">Not connected</option>
+        <option value="">{tx('notConnected')}</option>
         {connections.map((c) => (
           <option key={c.id} value={c.id}>
             {c.displayName || c.providerName}
-            {c.status === 'ACTIVE' ? ' — verified' : c.status === 'ERROR' ? ' — not reachable' : ' — adapter pending'}
+            {c.status === 'ACTIVE' ? tx('verified2') : c.status === 'ERROR' ? tx('notReachable2') : tx('adapterPending')}
           </option>
         ))}
       </select>
@@ -167,19 +170,19 @@ function Slot({
                 disabled={testing === chosen.id}
                 className="text-[10px] font-semibold text-indigo-600 hover:underline disabled:opacity-50"
               >
-                {testing === chosen.id ? 'Testing…' : 'Test again'}
+                {testing === chosen.id ? tx('testing') : tx('testAgain')}
               </button>
             )}
           </div>
           <p className="text-[10px] leading-relaxed text-slate-500">
             {chosen.mediaRole === 'RENDERS' && chosen.status === 'ACTIVE' &&
-              'VenueOS plays this feed. The board shows LIVE once the screen reports it playing.'}
+              tx('venueosPlaysThisFeedTheBoard')}
             {chosen.mediaRole === 'RENDERS' && chosen.status === 'ERROR' &&
-              (chosen.statusReason || 'We could not reach this stream. The board will show SOURCE OFFLINE.')}
+              (chosen.statusReason || tx('weCouldNotReachThisStream'))}
             {chosen.mediaRole === 'EXTERNAL' &&
-              'Playback stays on the provider’s licensed device. The board shows EXTERNAL LICENSED DEVICE — never LIVE.'}
+              tx('playbackStaysOnTheProvidersLicensed')}
             {chosen.mediaRole === 'PENDING_ADAPTER' &&
-              'Recorded, but our adapter for this provider is not finished — it cannot drive the screen yet.'}
+              tx('recordedButOurAdapterForThis')}
           </p>
         </div>
       ) : (
@@ -191,7 +194,7 @@ function Slot({
         onClick={onConnect}
         className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
       >
-        <Plus className="w-3 h-3" /> Connect a source
+        <Plus className="w-3 h-3" />{' '}{tx('connectASource')}
       </button>
     </div>
   );
@@ -207,6 +210,7 @@ function ConnectSheet({
   onConnecting: () => void;
   onConnected: (id: string) => void;
 }) {
+  const tx = useTranslations('builderSources');
   const [picked, setPicked] = useState<ProviderLite | null>(null);
   const [creds, setCreds] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState('');
@@ -230,8 +234,8 @@ function ConnectSheet({
   return (
     <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 space-y-3">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">Connect a media source</span>
-        <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-600">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">{tx('connectAMediaSource')}</span>
+        <button type="button" onClick={onClose} aria-label={tx('close')} className="text-slate-400 hover:text-slate-600">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -260,14 +264,14 @@ function ConnectSheet({
             <span className="text-base">{picked.iconEmoji || '📺'}</span>
             <span className="text-xs font-semibold text-slate-800">{picked.name}</span>
             <button type="button" onClick={() => setPicked(null)} className="ml-auto text-[10px] text-indigo-600 hover:underline">
-              Change
+              {tx('change')}
             </button>
           </div>
 
           <input
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
-            placeholder={`Name it (optional) — e.g. “${picked.name} · Cardio floor”`}
+            placeholder={tx('nameItOptionalEGCardio', { name: picked.name })}
             className="w-full px-2 py-1.5 rounded-md border border-slate-300 text-xs outline-none focus:ring-2 focus:ring-indigo-500"
           />
 
@@ -281,8 +285,7 @@ function ConnectSheet({
                 className="w-full px-2 py-1.5 rounded-md border border-slate-300 text-xs outline-none focus:ring-2 focus:ring-indigo-500"
               />
               <p className="text-[10px] leading-relaxed text-slate-500">
-                Your own feed, or one you hold a written license to show. We check that the URL plays — that
-                check cannot tell us whether you are licensed, so that part is on you.
+                {tx('yourOwnFeedOrOneYou')}
               </p>
             </>
           )}
@@ -292,7 +295,7 @@ function ConnectSheet({
               spellCheck={false}
               value={creds.apiKey || ''}
               onChange={(e) => setCreds({ ...creds, apiKey: e.target.value })}
-              placeholder="API key from your provider account"
+              placeholder={tx('apiKeyFromYourProviderAccount')}
               className="w-full px-2 py-1.5 rounded-md border border-slate-300 text-xs outline-none focus:ring-2 focus:ring-indigo-500"
             />
           )}
@@ -302,7 +305,7 @@ function ConnectSheet({
               spellCheck={false}
               value={creds.licenseNumber || ''}
               onChange={(e) => setCreds({ ...creds, licenseNumber: e.target.value })}
-              placeholder="Commercial account / license number"
+              placeholder={tx('commercialAccountLicenseNumber')}
               className="w-full px-2 py-1.5 rounded-md border border-slate-300 text-xs outline-none focus:ring-2 focus:ring-indigo-500"
             />
           )}
@@ -310,7 +313,7 @@ function ConnectSheet({
           {picked.requiresVenueLicense && (
             <label className="flex items-start gap-2 text-[10px] leading-relaxed text-slate-600">
               <input type="checkbox" checked={attested} onChange={(e) => setAttested(e.target.checked)} className="mt-0.5" />
-              <span>This location holds a current commercial license for this content.</span>
+              <span>{tx('thisLocationHoldsACurrentCommercial')}</span>
             </label>
           )}
 
@@ -322,7 +325,7 @@ function ConnectSheet({
             onClick={() => { setErr(null); onConnecting(); save.mutate(); }}
             className="w-full rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
-            {save.isPending ? <><Loader2 className="inline w-3 h-3 animate-spin mr-1" />Checking the source…</> : 'Connect'}
+            {save.isPending ? <><Loader2 className="inline w-3 h-3 animate-spin mr-1" />{tx('checkingTheSource')}</> : tx('connect')}
           </button>
         </div>
       )}
@@ -342,6 +345,7 @@ export function MediaSourcePicker({
    *  its result is written to this board by id, not through `setField`. */
   zoneId: string;
 }) {
+  const tx = useTranslations('builderSources');
   const qc = useQueryClient();
   const [connecting, setConnecting] = useState<null | 'program' | 'music'>(null);
   const [testing, setTesting] = useState<string | null>(null);
@@ -420,7 +424,7 @@ export function MediaSourcePicker({
   if (connsQ.isLoading || providersQ.isLoading) {
     return (
       <div data-edit-media className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-500">
-        <Loader2 className="inline w-3 h-3 animate-spin mr-1" /> Loading your media sources…
+        <Loader2 className="inline w-3 h-3 animate-spin mr-1" />{' '}{tx('loadingYourMediaSources')}
       </div>
     );
   }
@@ -430,7 +434,7 @@ export function MediaSourcePicker({
     // board — tapping the now-playing track lands here.
     <div className="space-y-2" data-edit-media>
       <Slot
-        title="Program video"
+        title={tx('programVideo')}
         Icon={Tv}
         connections={videoConns}
         value={binding.programConnectionId}
@@ -438,10 +442,10 @@ export function MediaSourcePicker({
         onConnect={() => setConnecting('program')}
         onTest={test}
         testing={testing}
-        emptyHint="Until a source is connected the board reads SOURCE NOT CONFIGURED on screen. That is deliberate — it never pretends to be live."
+        emptyHint={tx('untilASourceIsConnectedThe')}
       />
       <Slot
-        title="Business music"
+        title={tx('businessMusic')}
         Icon={Music}
         connections={musicConns}
         value={binding.musicConnectionId}
@@ -449,7 +453,7 @@ export function MediaSourcePicker({
         onConnect={() => setConnecting('music')}
         onTest={test}
         testing={testing}
-        emptyHint="Optional. Track and provider details appear only once a music adapter reports them — the board will not invent a now-playing track."
+        emptyHint={tx('optionalTrackAndProviderDetailsAppear')}
       />
 
       {connecting && (

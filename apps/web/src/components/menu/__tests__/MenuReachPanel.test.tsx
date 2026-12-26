@@ -7,8 +7,13 @@
  * so and offers the way out, when something does it names it, and an item
  * that lands nowhere is called out rather than left to look fine.
  */
+import type { ReactNode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
+import { useTranslations } from 'next-intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { __setTestLocale } from '../../../../test-mocks/next-intl';
+import es from '@/i18n/messages/es.json';
+import zh from '@/i18n/messages/zh.json';
 import { MenuReachPanel, type ReachItem } from '../MenuReachPanel';
 
 const apiFetch = jest.fn();
@@ -78,7 +83,7 @@ it('does not list every board that shows nothing — that is one number, not a w
   await waitFor(() => expect(screen.getByText(/None of your own boards show/i)).toBeInTheDocument());
   expect(screen.queryAllByText(/none of your items match/i)).toHaveLength(0);
   // Every board is accounted for, as a count.
-  expect(screen.getByText(/15 menu boards have/i)).toBeInTheDocument();
+  expect(screen.getByText(/none of your 15 menu boards has/i)).toBeInTheDocument();
 });
 
 it('shows only the boards that carry your items, and counts the rest', async () => {
@@ -185,7 +190,7 @@ it('a widget set to one section carries that section only', async () => {
 
 it('a widget set to a section that holds nothing: says why, without the name rule', async () => {
   mount([widget({ posSync: true, posCategory: 'Desserts' })], DISHES);
-  await waitFor(() => expect(screen.getByText(/set to show other sections/i)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(/Your menu board is set to show another section/i)).toBeInTheDocument());
   expect(screen.queryByText(/by name/i)).not.toBeInTheDocument();
 });
 
@@ -209,4 +214,76 @@ it('a board file that cannot be read: no claim that nothing shows the items', as
   (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.resolve({ ok: false }));
   await waitFor(() => expect(screen.queryByText(/Checking which boards/i)).not.toBeInTheDocument());
   expect(screen.queryByText(/None of your own boards show/i)).not.toBeInTheDocument();
+});
+
+describe('in the operator\'s language', () => {
+  afterEach(() => __setTestLocale('en'));
+
+  it('Spanish: no board shows the item, and the way out is named', async () => {
+    __setTestLocale('es', es);
+    mount([menuTemplate], ['Taco']);
+    expect(await screen.findByText("Ninguno de tus tableros muestra todavía este artículo")).toBeInTheDocument();
+    const panel = document.body.textContent ?? '';
+    expect(panel).toContain('Taco');
+    expect(panel).not.toMatch(/None of your|Boards match|Open a menu board|Use my price book/);
+  });
+
+  it('Chinese: a board that shows some of the items', async () => {
+    __setTestLocale('zh', zh);
+    mount([{ ...menuTemplate, name: 'A' }], ['Burger', 'Taco']);
+    await waitFor(() => expect(screen.getByRole('link', { name: 'A' })).toBeInTheDocument());
+    expect((document.body.textContent ?? '').match(/[A-Za-z]{2,}/g)).toEqual(['Taco']);
+  });
+});
+
+/** Every counting sentence of the Menu page, for none, one and two. */
+describe.each([
+  ['en', undefined, {
+    'menuPage.reachNoBoard': ['None of your own boards show any items yet', 'None of your own boards show this item yet', 'None of your own boards show these 2 items yet'],
+    'menuPage.reachOtherSection': ['You have no menu board yet.', 'Your menu board is set to show another section or other items.', 'Your 2 menu boards are set to show other sections or other items.'],
+    'menuPage.bulkUpdateAppliedMessage': ['No location was updated.', 'Updated 1 location.', 'Updated 2 locations.'],
+    'menuReach.onBoards': ['On no board', 'On 1 board', 'On 2 boards'],
+    'menuReach.itemsOnBoard': [' — no items', ' — 1 item', ' — 2 items'],
+    'menuReach.typedRows': ['; no rows still on a typed price', '; 1 row still on a typed price', '; 2 rows still on a typed price'],
+    'menuReach.moreBoards': ['No other board shows your items.', '1 more board shows your items.', '2 more boards show your items.'],
+    'menuReach.silentBoards': ['Every menu board shows some of them.', '1 other menu board shows none of them.', '2 other menu boards show none of them.'],
+    'menuReach.noRows': ['and no menu board of yours has a row called “A”.', 'and your menu board does not have a row called “A”.', 'and none of your 2 menu boards has a row called “A”.'],
+  }],
+  ['es', es, {
+    'menuPage.reachNoBoard': ['Ninguno de tus tableros muestra todavía ningún artículo', 'Ninguno de tus tableros muestra todavía este artículo', 'Ninguno de tus tableros muestra todavía estos 2 artículos'],
+    'menuPage.reachOtherSection': ['Aún no tienes ningún tablero de menú.', 'Tu tablero de menú está configurado para mostrar otra sección u otros artículos.', 'Tus 2 tableros de menú están configurados para mostrar otras secciones u otros artículos.'],
+    'menuPage.bulkUpdateAppliedMessage': ['No se actualizó ninguna ubicación.', 'Se actualizó 1 ubicación.', 'Se actualizaron 2 ubicaciones.'],
+    'menuReach.onBoards': ['En ningún tablero', 'En 1 tablero', 'En 2 tableros'],
+    'menuReach.itemsOnBoard': [': ningún artículo', ': 1 artículo', ': 2 artículos'],
+    'menuReach.typedRows': ['; ninguna fila con precio escrito a mano', '; 1 fila con precio escrito a mano', '; 2 filas con precio escrito a mano'],
+    'menuReach.moreBoards': ['Ningún otro tablero muestra tus artículos.', '1 tablero más muestra tus artículos.', '2 tableros más muestran tus artículos.'],
+    'menuReach.silentBoards': ['Todos los tableros de menú muestran alguno.', '1 tablero de menú más no muestra ninguno.', 'Otros 2 tableros de menú no muestran ninguno.'],
+    'menuReach.noRows': ['y ningún tablero de menú tuyo tiene una fila llamada “A”.', 'y tu tablero de menú no tiene una fila llamada “A”.', 'y ninguno de tus 2 tableros de menú tiene una fila llamada “A”.'],
+  }],
+  ['zh', zh, {
+    'menuPage.reachNoBoard': ['你自己的看板都还没有显示任何菜品', '你自己的看板都还没有显示这 1 个菜品', '你自己的看板都还没有显示这 2 个菜品'],
+    'menuPage.reachOtherSection': ['你还没有菜单看板。', '你的 1 个菜单看板设置为显示其他分类或其他菜品。', '你的 2 个菜单看板设置为显示其他分类或其他菜品。'],
+    'menuPage.bulkUpdateAppliedMessage': ['没有更新任何门店。', '已更新 1 个门店。', '已更新 2 个门店。'],
+    'menuReach.onBoards': ['不在任何看板上', '在 1 个看板上', '在 2 个看板上'],
+    'menuReach.itemsOnBoard': [' — 没有菜品', ' — 1 个菜品', ' — 2 个菜品'],
+    'menuReach.typedRows': ['；没有行仍使用手动输入的价格', '；1 行仍使用手动输入的价格', '；2 行仍使用手动输入的价格'],
+    'menuReach.moreBoards': ['没有其他看板显示你的菜品。', '另有 1 个看板显示你的菜品。', '另有 2 个看板显示你的菜品。'],
+    'menuReach.silentBoards': ['每个菜单看板都显示了其中的菜品。', '另外 1 个菜单看板未显示任何菜品。', '另外 2 个菜单看板未显示任何菜品。'],
+    'menuReach.noRows': ['而你没有任何菜单看板含有名为 “A” 的行。', '而你的 1 个菜单看板中没有名为 “A” 的行。', '而你的 2 个菜单看板中没有名为 “A” 的行。'],
+  }],
+] as Array<[string, Record<string, unknown> | undefined, Record<string, string[]>]>)('the counts read right in %s', (locale, messages, sentences) => {
+  afterEach(() => __setTestLocale('en'));
+
+  function Say({ k, n }: { k: string; n: number }) {
+    const t = useTranslations();
+    return <p data-testid="s">{t.rich(k, { b: (c: ReactNode) => <b>{c}</b>, count: n, n, boards: n, names: '“A”' })}</p>;
+  }
+  it.each(Object.entries(sentences))('%s', (k, expected) => {
+    __setTestLocale(locale, messages);
+    expected.forEach((words, n) => {
+      const { unmount } = render(<Say k={k} n={n} />);
+      expect(screen.getByTestId('s').textContent).toContain(words);
+      unmount();
+    });
+  });
 });

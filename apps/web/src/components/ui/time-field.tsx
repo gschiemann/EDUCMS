@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Clock } from 'lucide-react';
 import { AnchoredMenu } from './anchored-menu';
@@ -51,6 +52,7 @@ export function TimeField({
   className = '',
   disabled = false,
 }: TimeFieldProps) {
+  const tx = useTranslations('uiKit.time');
   const a = FIELD_ACCENT[accent];
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -266,7 +268,7 @@ export function TimeField({
           tabIndex={-1}
           disabled={disabled}
           data-popover-trigger
-          aria-label="Show times"
+          aria-label={tx('showTimes')}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             if (open) {
@@ -286,7 +288,7 @@ export function TimeField({
 
       {invalid && (
         <p id={hintId} className="mt-1 text-[11px] font-semibold text-red-600 leading-tight">
-          Try 8:30 AM or 14:00
+          {tx('try830AmOr14')}
         </p>
       )}
 

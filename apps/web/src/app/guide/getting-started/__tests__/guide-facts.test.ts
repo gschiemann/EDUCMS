@@ -3,6 +3,7 @@
  * drawer for every non-sports industry) must fit the reader's industry and
  * agree with the product on limits, counts and places.
  */
+import en from '@/i18n/messages/en.json';
 import fs from 'node:fs';
 import path from 'node:path';
 import { guideTemplateExamples, ANONYMOUS_EXAMPLE_VERTICALS } from '../guide-examples';
@@ -66,8 +67,13 @@ describe('guide copy that must stay true', () => {
   it('names the buttons and wizard steps the Playlists and Emergency pages show today', () => {
     expect(page).not.toMatch(/Schedule to Screen|Add to\s+Playlist|Add assets|on\/off toggle|\+ New Playlist/);
     const wizard = fs.readFileSync(path.resolve(__dirname, '../../../../components/playlists/PlaylistCreateWizard.tsx'), 'utf8');
+    expect(wizard).toContain('`steps.${');
     for (const label of ['Name & type', 'Pick content', 'Pick screens', 'Publishing', 'Review', 'Activate immediately', 'Schedule a window', 'Create Playlist', 'From Template']) {
-      expect(wizard).toContain(label);
+      // The wizard reads its words from the catalog: a step name by the step's id, the rest by key.
+      const { steps, ...words } = en.playlistsPage.create;
+      const keys = Object.entries(words).filter(([, text]) => text === label).map(([key]) => key);
+      const used = Object.values(steps).includes(label) || keys.some((key) => wizard.includes(`'${key}'`));
+      expect({ label, used }).toEqual({ label, used: true });
       expect(page).toContain(label);
     }
     expect(page).toMatch(/Turn on emergency\s+alerts/);

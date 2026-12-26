@@ -2,6 +2,7 @@
 
 // Moved verbatim out of PropertiesPanel.tsx so it loads on demand (next/dynamic) instead of in the builder's main chunk.
 
+import { useTranslations } from 'next-intl';
 import { boardHasMenuRuntime, boardMenuRows, matchMenuToBoard, planRowFills } from '@/lib/menu/menu-matching';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
@@ -28,6 +29,7 @@ export function MenuMatchReport({ cfg, setField, url }: {
   setField: (patch: Record<string, unknown>) => void;
   url: string;
 }) {
+  const tx = useTranslations('builderMenuMatch');
   const posOn = cfg?.posSync === true || cfg?.dataSource === 'POS';
   // 2026-09-23 (POS-A) — the name join only happens on a board that carries its
   // own menu runtime. The sixteen redesign-* boards do not: this report used to
@@ -79,7 +81,7 @@ export function MenuMatchReport({ cfg, setField, url }: {
   if (catalogQ.isLoading || boardFields === null) {
     return (
       <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[10px] text-slate-500">
-        <Loader2 className="inline w-3 h-3 animate-spin mr-1" /> Checking which items this board will pull&hellip;
+        <Loader2 className="inline w-3 h-3 animate-spin mr-1" />{' '}{tx('checkingWhichItemsThisBoardWill')}
       </div>
     );
   }
@@ -94,8 +96,7 @@ export function MenuMatchReport({ cfg, setField, url }: {
   if (!catalogNames.length) {
     return (
       <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] leading-relaxed text-amber-800">
-        Your price book is empty, so nothing on this board will change. Add items in <strong>Menu</strong> first —
-        this board has {rowCount} row{rowCount === 1 ? '' : 's'} waiting to be filled.
+        {tx.rich('emptyBook', { count: rowCount, b: (c) => <strong>{c}</strong> })}
       </div>
     );
   }
@@ -103,20 +104,20 @@ export function MenuMatchReport({ cfg, setField, url }: {
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 space-y-1.5">
       <div className="text-[11px] font-semibold text-slate-700">
-        {report.matched.length} of {rowCount} rows pull a live price
+        {tx('ofRowsPullALivePrice', { count: report.matched.length, rowCount })}
       </div>
       {report.boardOnly.length > 0 && (
         <div className="text-[10px] leading-relaxed text-amber-700">
-          <strong>Keeping the price you typed</strong> — not in your price book:{' '}
+          {tx.rich('keeping', { b: (c) => <strong>{c}</strong> })}{' '}
           {report.boardOnly.slice(0, 6).map((b) => b.displayName).join(', ')}
-          {report.boardOnly.length > 6 ? ` +${report.boardOnly.length - 6} more` : ''}
+          {report.boardOnly.length > 6 ? ` ${tx('more', { count: report.boardOnly.length - 6 })}` : ''}
         </div>
       )}
       {report.catalogOnly.length > 0 && (
         <div className="text-[10px] leading-relaxed text-slate-500">
-          <strong>Not shown on this board</strong> — in your price book but no row displays it:{' '}
+          {tx.rich('notShown', { b: (c) => <strong>{c}</strong> })}{' '}
           {report.catalogOnly.slice(0, 6).join(', ')}
-          {report.catalogOnly.length > 6 ? ` +${report.catalogOnly.length - 6} more` : ''}
+          {report.catalogOnly.length > 6 ? ` ${tx('more', { count: report.catalogOnly.length - 6 })}` : ''}
         </div>
       )}
 
@@ -135,19 +136,19 @@ export function MenuMatchReport({ cfg, setField, url }: {
             }}
             className="w-full rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
           >
-            Use my price book for {fills.length} row{fills.length === 1 ? '' : 's'}
+            {tx('useMyPriceBookForRows', { count: fills.length })}
           </button>
           <ul className="text-[10px] leading-relaxed text-emerald-900">
             {fills.slice(0, 4).map((f) => (
               <li key={f.fieldKey}>{f.from} <span className="text-emerald-600">→</span> {f.to}</li>
             ))}
-            {fills.length > 4 && <li>+{fills.length - 4} more</li>}
+            {fills.length > 4 && <li>{tx('more', { count: fills.length - 4 })}</li>}
           </ul>
         </div>
       )}
 
       <p className="text-[10px] leading-relaxed text-slate-400">
-        Items match by name. Rename a row below to point it at a different item.
+        {tx('itemsMatchByNameRenameA')}
       </p>
     </div>
   );

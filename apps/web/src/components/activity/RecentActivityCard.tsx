@@ -90,14 +90,14 @@ export function RecentActivityCard({
       aria-labelledby="recent-activity-title"
       className="bg-white rounded-2xl border border-slate-200 overflow-hidden"
     >
-      <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
+      <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-x-3">
         <div className="flex items-center gap-2 min-w-0">
           <History className="w-4 h-4 text-slate-500 shrink-0" aria-hidden />
           <h2 id="recent-activity-title" className="text-sm font-bold text-slate-800 truncate">{tDash('recentActivity')}</h2>
         </div>
         <Link
           href={viewAllHref}
-          className="dash-link shrink-0 inline-flex items-center gap-1 min-h-[44px] -my-2 text-[12px] font-semibold"
+          className="dash-link shrink-0 ml-auto inline-flex items-center gap-1 min-h-[44px] -my-2 text-[12px] font-semibold"
         >
           {t('viewAll')} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
         </Link>

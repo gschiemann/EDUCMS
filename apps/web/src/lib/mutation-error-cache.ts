@@ -1,7 +1,6 @@
 import { MutationCache } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  BURST_ERROR_MESSAGE,
   ERROR_TOAST_DURATION_MS,
   MUTATION_ERROR_TOAST_ID,
   humanizeMutationError,
@@ -10,6 +9,7 @@ import {
   planErrorToast,
   type BurstState,
 } from './mutation-error-toast';
+import { requestErrorText } from '@/i18n/request-errors';
 
 /**
  * Kill silent mutation failure, app-wide (operator-trust wave).
@@ -48,7 +48,7 @@ export function buildMutationCache(): MutationCache {
       // that fails eight in-flight mutations leaves ONE toast rather than a
       // wall of them. Once several land inside the burst window, naming the
       // individual failure stops being useful — say what's actually going on.
-      toast.error(planned.collapsed ? BURST_ERROR_MESSAGE : humanizeMutationError(error), {
+      toast.error(planned.collapsed ? requestErrorText('burst') : humanizeMutationError(error), {
         id: MUTATION_ERROR_TOAST_ID,
         duration: ERROR_TOAST_DURATION_MS,
       });

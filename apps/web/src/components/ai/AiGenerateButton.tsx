@@ -25,7 +25,7 @@
 
 import { useState, useEffect, useRef, useId } from 'react';
 import { useParams } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Sparkles, Loader2, X, RefreshCw, AlertCircle, Zap, Settings2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { AiPlanUpsell } from './AiPlanUpsell';
@@ -57,14 +57,6 @@ export type AiIntent =
   | 'daypart'
   | 'ticker';
 
-const INTENT_LABELS: Record<AiIntent, string> = {
-  announcement: 'announcement',
-  quote: 'motivational quote',
-  menu_item: 'menu item description',
-  promo: 'daily promo',
-  daypart: 'daypart copy',
-  ticker: 'ticker line',
-};
 
 /**
  * The example in the "What's this about?" box, per intent AND per customer type (2026-12-05) — a
@@ -191,6 +183,7 @@ export function AiGenerateButton({
   /** Pre-fill the modal's context box (e.g. existing field text). */
   defaultContext?: string;
 }) {
+  const tx = useTranslations('aiWrite');
   const [open, setOpen] = useState(false);
   // 2026-05-26 audit AI-P0-3 + 2026-05-29 §3 discoverability.
   // Three render states driven by the cached /ai/key status:
@@ -239,10 +232,10 @@ export function AiGenerateButton({
         target="_blank"
         rel="noopener noreferrer"
         className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-500 hover:text-violet-700 px-1.5 py-0.5 rounded hover:bg-violet-50 transition-colors"
-        title="Add AI to your plan — or use your own AI key"
+        title={tx('addAiToYourPlanOr')}
         data-testid="ai-plan-affordance"
       >
-        <Sparkles className="w-3 h-3" /> Add AI
+        <Sparkles className="w-3 h-3" />{' '}{tx('addAi')}
       </a>
     );
   }
@@ -258,10 +251,10 @@ export function AiGenerateButton({
         target="_blank"
         rel="noopener noreferrer"
         className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-violet-600 px-1.5 py-0.5 rounded hover:bg-violet-50 transition-colors"
-        title="Add your AI provider key to generate copy with AI"
+        title={tx('addYourAiProviderKeyTo')}
         data-testid="ai-setup-affordance"
       >
-        <Settings2 className="w-3 h-3" /> Set up AI
+        <Settings2 className="w-3 h-3" />{' '}{tx('setUpAi')}
       </a>
     );
   }
@@ -274,7 +267,7 @@ export function AiGenerateButton({
         className={buttonClassName ?? 'inline-flex items-center gap-1 text-[10px] font-bold text-violet-600 hover:text-violet-700 px-1.5 py-0.5 rounded hover:bg-violet-50 transition-colors'}
         title={tSparkle('buttonTitle')}
       >
-        <Sparkles className="w-3 h-3" /> {buttonLabel ?? 'AI'}
+        <Sparkles className="w-3 h-3" /> {buttonLabel ?? tx('ai')}
       </button>
       {open && (
         <AiGenerateModal
@@ -302,6 +295,8 @@ function AiGenerateModal({
   onClose: () => void;
   onPick: (text: string) => void;
 }) {
+  const tx = useTranslations('aiWrite');
+  const locale = useLocale();
   const tenantCopy = useTenantCopy();
   const tAi = useTranslations('aiBoards');
   const tPlaceholder = useTranslations('aiCopy.placeholders');
@@ -412,7 +407,7 @@ function AiGenerateModal({
 
   const run = async () => {
     if (!context.trim()) {
-      setError('Type some context for the AI — what is this about?');
+      setError(tx('typeSomeContextForTheAi'));
       return;
     }
     setError(null);
@@ -466,7 +461,7 @@ function AiGenerateModal({
       // so we just display it. keySource tells us whether to point the
       // operator at THEIR provider (BYOK) or escalate to admin (platform).
       if (code === 'AI_PROVIDER_OUT_OF_CREDIT') {
-        setError(e?.body?.message || msg || 'Your AI provider is out of credit. Add credits with your provider and try again.');
+        setError(e?.body?.message || msg || tx('yourAiProviderIsOutOf'));
       } else if (isAiPlanRequired(e)) {
         setPlanRequired(true);
         setError(null);
@@ -474,14 +469,14 @@ function AiGenerateModal({
         setCapHit(true);
         setError(null);
       } else if (code === 'AI_FAILURE_CAP_REACHED' || (status === 429 && /failed AI/i.test(msg))) {
-        setError('Too many failed AI requests in the last hour. Wait an hour, or contact support if you think this is wrong.');
+        setError(tx('tooManyFailedAiRequestsIn'));
       } else if (/not configured/i.test(msg)) {
         // The ONLY true "no key on file" case — backend message is literally
         // "AI is not configured…". (Was `status === 503 || …`, which
         // mislabeled EVERY downstream 503 — bad key, empty/truncated model
         // reply, provider 4xx — as "not configured", hiding the real,
         // fixable error from the operator.)
-        setError('AI is not configured for this deployment. Ask your admin to add a provider key in Settings → Connections → AI, then try again.');
+        setError(tx('aiIsNotConfiguredForThis'));
       } else if (/rejected|re-enter/i.test(msg)) {
         setError(msg); // BYOK key invalid/expired — server message is actionable
       } else if (status === 429 || /hourly AI cap|rate.?limit/i.test(msg)) {
@@ -494,7 +489,7 @@ function AiGenerateModal({
         // message rather than a misleading generic.
         setError(msg);
       } else {
-        setError(msg || 'AI request failed. Try rephrasing your context.');
+        setError(msg || tx('aiRequestFailedTryRephrasingYour'));
       }
     } finally {
       setRunning(false);
@@ -508,11 +503,11 @@ function AiGenerateModal({
    */
   const usageBadgeText = () => {
     if (!usage) return null;
-    if (usage.source === 'tenant') return 'Unlimited (your provider)';
+    if (usage.source === 'tenant') return tx('unlimitedYourProvider');
     if (usage.source === 'none') return null;
     if (usage.cap == null || usage.cap <= 0) return null;
     const pct = Math.min(100, Math.max(0, Math.round((usage.used / usage.cap) * 100)));
-    return `${pct}% of this month's included AI used`;
+    return tx('ofThisMonthsIncludedAiUsed', { pct });
   };
 
   return (
@@ -531,17 +526,17 @@ function AiGenerateModal({
               <Sparkles className="w-6 h-6" />
             </div>
             <div>
-              <h2 id={titleId} className="text-lg font-bold text-slate-800 capitalize">Generate {INTENT_LABELS[intent]} with AI</h2>
+              <h2 id={titleId} className="text-lg font-bold text-slate-800 capitalize">{tx(`generateTitle.${intent}`)}</h2>
               <p className="text-xs text-slate-500 mt-0.5">{tAi('sparkle.modalSubtitle')}</p>
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} aria-label={tx('close')} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="p-6 space-y-4">
           {/* Context input */}
           <div>
-            <label htmlFor={contextId} className="block text-xs font-bold text-slate-700 mb-1.5">What's this about?</label>
+            <label htmlFor={contextId} className="block text-xs font-bold text-slate-700 mb-1.5">{tx('whatsThisAbout')}</label>
             <textarea
               id={contextId}
               ref={textareaRef}
@@ -552,13 +547,13 @@ function AiGenerateModal({
               className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400"
             />
             <p className="text-[10px] text-slate-400 mt-1">
-              Be specific — names, numbers, hours, the actual menu item. The more real detail you give, the better the copy.
+              {tx('beSpecificNamesNumbersHoursThe')}
             </p>
           </div>
 
           {/* Tone picker */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1.5">Tone</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1.5">{tx('tone')}</label>
             <div className="flex flex-wrap gap-1.5">
               {(['casual', 'energetic', 'elegant', 'playful', 'serious'] as const).map((t) => (
                 <button
@@ -571,7 +566,7 @@ function AiGenerateModal({
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
-                  {t}
+                  {tx(`toneName.${t}`)}
                 </button>
               ))}
             </div>
@@ -584,7 +579,7 @@ function AiGenerateModal({
             className="w-full px-4 py-2.5 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed hover:from-violet-700 hover:to-fuchsia-700 transition-all"
           >
             {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            {running ? 'Generating…' : options.length > 0 ? 'Regenerate' : 'Generate 3 options'}
+            {running ? tx('generating') : options.length > 0 ? tx('regenerate') : tx('generate3Options')}
           </button>
 
           {error && (
@@ -597,7 +592,7 @@ function AiGenerateModal({
           {options.length > 0 && (
             <div className="space-y-2">
               <h3 className="text-xs font-bold text-slate-700 flex items-center gap-2">
-                <RefreshCw className="w-3.5 h-3.5" /> Pick one — click to use
+                <RefreshCw className="w-3.5 h-3.5" />{' '}{tx('pickOneClickToUse')}
               </h3>
               {options.map((opt, i) => (
                 <button
@@ -650,14 +645,14 @@ function AiGenerateModal({
               <Zap className="w-8 h-8" />
             </div>
             <h3 className="text-lg font-bold text-slate-900 mb-1">
-              This month&apos;s included AI is used up
+              {tx('thisMonthsIncludedAiIsUsed')}
             </h3>
             <p className="text-sm text-slate-600 max-w-md leading-relaxed mb-5">
-              Your plan includes AI for every screen you run, shared across your locations.
+              {tx('yourPlanIncludesAiForEvery')}
               {usage?.resetAt
-                ? ` It resets ${new Date(usage.resetAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}.`
+                ? ` ${tx('itResets', { date: new Date(usage.resetAt).toLocaleDateString(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }) })}`
                 : ''}
-              {' '}Connect your own Anthropic, OpenAI or Google key in Settings to keep going — you pay your provider directly, with no limit here.
+              {' '}{tx('connectYourOwnAnthropicOpenaiOr')}
             </p>
             <div className="flex gap-2">
               <a
@@ -666,14 +661,14 @@ function AiGenerateModal({
                 rel="noopener noreferrer"
                 className="px-4 py-2 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-sm font-bold hover:from-violet-700 hover:to-fuchsia-700"
               >
-                Open Settings
+                {tx('openSettings')}
               </a>
               <button
                 onClick={onClose}
                 type="button"
                 className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm font-bold hover:bg-slate-200"
               >
-                Got it
+                {tx('gotIt')}
               </button>
             </div>
           </div>

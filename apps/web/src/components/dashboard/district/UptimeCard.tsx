@@ -213,7 +213,11 @@ export function UptimeCard({
 
       {/* right now */}
       <p className="text-[10px] tracking-[.1em] uppercase text-slate-500 font-medium border-t border-slate-200 pt-2 mb-1">{t('uptime.rightNow')}</p>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
+      {/* Beside the other two cards (lg and up) this card is 210-300px wide:
+          four columns ran "Reproducción sin confirmar" into its neighbour, so
+          the counts stand two by two. The right padding keeps the second
+          column clear of the floating bug button, which sits over this edge. */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1 lg:pr-5">
         {stat('offline', offlineNow, t('uptime.offline'), offlineNow ? 'text-rose-600' : 'text-slate-900', `${screensHref}?filter=offline`)}
         {stat('unconfirmed', notPaintingNow, t('uptime.unconfirmed'), notPaintingNow ? 'text-amber-700' : 'text-slate-900', `${screensHref}?filter=attention`)}
         {stat('unknown', unknownNow, t('uptime.unknown'), 'text-slate-900', screensHref)}

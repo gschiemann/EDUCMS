@@ -15,6 +15,7 @@
  * <AppDialogHost /> must be mounted exactly once at the app root.
  */
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
@@ -204,6 +205,7 @@ function getFocusable(container: HTMLElement): HTMLElement[] {
 }
 
 export function AppDialogHost() {
+  const tx = useTranslations('uiKit.dialog');
   const [current, setCurrent] = useState<DialogRequest | null>(null);
   const [promptValue, setPromptValue] = useState('');
   // Hide the mobile tab bar while a confirm/alert/prompt is up so its
@@ -428,7 +430,7 @@ export function AppDialogHost() {
         {current.kind !== 'alert' && (
           <button
             onClick={() => close(current.kind === 'prompt' ? null : current.kind === 'choice' ? 'cancel' : false)}
-            aria-label="Cancel"
+            aria-label={tx('cancel')}
             className="absolute top-2 right-2 md:top-3 md:right-3 w-11 h-11 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
           >
             <X className="w-5 h-5 md:w-4 md:h-4" aria-hidden />
@@ -495,7 +497,7 @@ export function AppDialogHost() {
               onClick={() => close(current.kind === 'prompt' ? null : current.kind === 'choice' ? 'cancel' : false)}
               className={`${DIALOG_BTN} text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 active:bg-slate-100 focus:ring-indigo-500`}
             >
-              {current.cancelLabel || 'Cancel'}
+              {current.cancelLabel || tx('cancel')}
             </button>
           )}
           {current.kind === 'choice' && (
@@ -517,7 +519,7 @@ export function AppDialogHost() {
             onClick={() => close(current.kind === 'prompt' ? promptValue : current.kind === 'choice' ? 'confirm' : true)}
             className={`${DIALOG_BTN} text-white focus:ring-indigo-300 ${tone.confirmBtn}`}
           >
-            {current.confirmLabel || (current.kind === 'alert' ? 'OK' : current.kind === 'prompt' ? 'Submit' : 'Confirm')}
+            {current.confirmLabel || (current.kind === 'alert' ? tx('ok') : current.kind === 'prompt' ? tx('submit') : tx('confirm'))}
           </button>
           </div>
         </div>

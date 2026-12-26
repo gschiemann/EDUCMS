@@ -36,10 +36,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, ArrowLeft, Download, Loader2, Monitor, PauseCircle, PlayCircle, Plus, Power, Settings, Trash2 } from 'lucide-react';
 import {
-  deriveTargetsFromScreens, describeReach, exactStamp, isUpdateInFlight, timeAgo,
+  deriveTargetsFromScreens, isUpdateInFlight,
   type DeliveryPayload, type DeliverySummary, type OpsScreenRef, type PlaylistSummaryRow,
   type ScreenPlaybackCopy,
 } from './playlistOps';
+import { usePlaylistWords } from './playlistWords';
 import { downloadLine } from '@/components/screens/contentDownload';
 
 const INK = 'text-[#111A3A]';
@@ -78,12 +79,6 @@ export function resolveWorkspaceTab(v: unknown): WorkspaceTab | null {
   if (isWorkspaceTab(v)) return v;
   return typeof v === 'string' && RENAMED_TABS[v] ? RENAMED_TABS[v] : null;
 }
-
-const TAB_LABELS: Record<WorkspaceTab, string> = {
-  content: 'Content',
-  screens: 'Screens',
-  schedule: 'Schedule',
-};
 
 export interface PlaylistWorkspaceProps {
   row: PlaylistSummaryRow | null;
@@ -182,6 +177,7 @@ export interface PlaylistWorkspaceProps {
 }
 
 export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
+  const tw = useTranslations('playlistsPage.workspace');
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 15_000);
@@ -189,6 +185,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
   }, []);
   const { row, tab } = props;
   const t = useTranslations();
+  const words = usePlaylistWords();
   // Delivery evidence per screen, keyed for the Screens tab's cards. The list
   // is a SCREEN list now, but each row still carries what that screen reports
   // about itself — dropping that was how the G43 "not received" signal briefly
@@ -212,9 +209,9 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
   if (props.notFound) {
     return (
       <div className={`rounded-[14px] px-6 py-14 text-center ${SURFACE}`}>
-        <h1 className={`text-[16px] font-bold ${INK}`}>That playlist isn’t here</h1>
+        <h1 className={`text-[16px] font-bold ${INK}`}>{tw('thatPlaylistIsntHere')}</h1>
         <p className={`text-[13px] ${INK_2} mt-1`}>
-          It may have been removed, or it belongs to another location.
+          {tw('itMayHaveBeenRemovedOr')}
         </p>
         <button
           type="button"
@@ -222,7 +219,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
           className="mt-4 h-10 px-4 rounded-[10px] text-[13px] font-bold text-white"
           style={{ background: 'var(--brand-primary, #3515E8)' }}
         >
-          Back to Playlists
+          {tw('backToPlaylists')}
         </button>
       </div>
     );
@@ -238,8 +235,9 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
     );
   }
 
+  const delivery = words.delivery(props.deliverySummary);
   // DEV-025: the pending word names the request in flight, whichever button is showing.
-  const pendingLabel = props.pauseDirection === 'resume' ? 'Starting…' : props.pauseDirection === 'pause' ? 'Pausing…' : row?.scheduleState === 'PAUSED' ? 'Starting…' : 'Pausing…';
+  const pendingLabel = props.pauseDirection === 'resume' ? tw('starting') : props.pauseDirection === 'pause' ? tw('pausing') : row?.scheduleState === 'PAUSED' ? tw('starting') : tw('pausing');
   return (
     <div className="space-y-4">
       {/* ── §12 header. No global on/off switch lives here. ── */}
@@ -248,7 +246,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
           <button
             type="button"
             onClick={props.onBack}
-            aria-label="Back to Playlists"
+            aria-label={tw('backToPlaylists')}
             className={`shrink-0 mt-1 p-2 rounded-[10px] ${INK_3} hover:bg-slate-100 hover:${INK_2} transition-colors`}
           >
             <ArrowLeft className="w-5 h-5" aria-hidden />
@@ -256,11 +254,11 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className={`text-[22px] font-extrabold tracking-tight ${INK} truncate`}>
-                {row?.name ?? 'Playlist'}
+                {row?.name ?? tw('playlist')}
               </h1>
               {row && (
                 <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
-                  {row.kind === 'template' ? 'Template' : 'Media'}
+                  {row.kind === 'template' ? tw('template') : tw('media')}
                 </span>
               )}
               {row && (
@@ -269,14 +267,14 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                   style={{ color: 'var(--brand-primary, #3515E8)' }}
                   data-testid="workspace-status"
                 >
-                  {row.statusLabel}
+                  {words.status(row.statusLabel)}
                 </span>
               )}
             </div>
             {row && (
               <p className={`text-[13px] ${INK_2} mt-0.5`}>
-                {describeReach(row.reach)} · {row.scheduleSummary} ·{' '}
-                <span title={exactStamp(row.updatedAt)}>updated {timeAgo(row.updatedAt)}</span>
+                {words.reach(row.reach)} · {words.schedule(row)} ·{' '}
+                <span title={words.exact(row.updatedAt)}>{words.say('updated', { ago: words.ago(row.updatedAt) })}</span>
               </p>
             )}
           </div>
@@ -299,7 +297,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                 onClick={() => props.onTab('schedule')}
                 className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg border border-amber-200 bg-white text-[13px] font-bold text-amber-800 shadow-sm hover:bg-amber-50"
               >
-                Review publishing
+                {tw('reviewPublishing')}
               </button>
             ) : row?.scheduleState === 'PAUSED' ? (
               <button
@@ -316,7 +314,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                 className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg border border-slate-200 bg-white text-[13px] font-bold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
               >
                 <PlayCircle className="w-4 h-4" aria-hidden />
-                {props.pausePending ? pendingLabel : 'Play everywhere'}
+                {props.pausePending ? pendingLabel : tw('playEverywhere')}
               </button>
             ) : (
               <button
@@ -326,7 +324,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                 className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg border border-slate-200 bg-white text-[13px] font-bold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
               >
                 <PauseCircle className="w-4 h-4" aria-hidden />
-                {props.pausePending ? pendingLabel : row?.statusLabel === 'PREPARING 1080P' ? t('playlistsPage.stopCancelPublish') : 'Pause everywhere'}
+                {props.pausePending ? pendingLabel : row?.statusLabel === 'PREPARING 1080P' ? t('playlistsPage.stopCancelPublish') : tw('pauseEverywhere')}
               </button>
             )
           )}
@@ -335,7 +333,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
 
       {row?.statusLabel === 'PREPARING 1080P' && (
         <div role="status" aria-live="polite" data-testid="workspace-playback-preparation" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-950">
-          Preparing a 1080p playback copy{typeof props.playbackProgress === 'number' ? ` · ${props.playbackProgress}%` : '…'}
+          {tw('preparingA1080pPlaybackCopy', { playbackProgress: typeof props.playbackProgress === 'number' ? ` · ${props.playbackProgress}%` : '…' })}
           <span className="block text-xs text-indigo-700 mt-0.5">{t('playlistsPage.preparingPublishNote')}</span>
         </div>
       )}
@@ -353,9 +351,9 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
         >
           <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" aria-hidden />
           <div className="flex-1 min-w-0">
-            <p className="text-[13px] font-bold text-amber-900">{props.deliverySummary.label}</p>
-            {props.deliverySummary.detail && (
-              <p className="text-[13px] text-amber-800/90 mt-0.5">{props.deliverySummary.detail}</p>
+            <p className="text-[13px] font-bold text-amber-900">{delivery.label}</p>
+            {delivery.detail && (
+              <p className="text-[13px] text-amber-800/90 mt-0.5">{delivery.detail}</p>
             )}
           </div>
           {/* Unconditional: the block above already only renders off the
@@ -366,13 +364,13 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
             className="shrink-0 text-[13px] font-bold hover:underline"
             style={{ color: 'var(--brand-primary, #3515E8)' }}
           >
-            Review screens
+            {tw('reviewScreens')}
           </button>
         </div>
       )}
 
       {/* ── Tabs (§3 level 2) ── */}
-      <div role="tablist" aria-label="Playlist sections" className="flex items-center gap-1 overflow-x-auto">
+      <div role="tablist" aria-label={tw('playlistSections')} className="flex items-center gap-1 overflow-x-auto">
         {WORKSPACE_TABS.map((t) => {
           const on = t === tab;
           return (
@@ -386,7 +384,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
               }`}
               style={on ? { borderColor: 'var(--brand-soft, #CFC4FF)' } : undefined}
             >
-              {TAB_LABELS[t]}
+              {tw(`tabs.${t}`)}
             </button>
           );
         })}
@@ -414,7 +412,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
             this behave across screens" is the question being asked. */}
         <div className={`rounded-[14px] px-4 py-3.5 flex items-start justify-between gap-4 ${SURFACE}`}>
           <div className="min-w-0">
-            <h2 className={`text-[13px] font-bold ${INK}`}>Keep screens in sync</h2>
+            <h2 className={`text-[13px] font-bold ${INK}`}>{tw('keepScreensInSync')}</h2>
             <p className={`text-[12.5px] ${INK_2} mt-0.5 leading-snug`}>
               {row.syncPlayback ? t('playlistsPage.syncOnHelp') : t('playlistsPage.syncOffHelp')}
             </p>
@@ -423,7 +421,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
             type="button"
             role="switch"
             aria-checked={row.syncPlayback}
-            aria-label="Keep screens in sync"
+            aria-label={tw('keepScreensInSync')}
             disabled={props.isViewer || props.syncPending}
             onClick={() => props.onToggleSync(!row.syncPlayback)}
             className={`shrink-0 relative h-7 w-12 rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
@@ -451,7 +449,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
         {!props.isViewer && (
           <div className="flex items-center justify-between gap-3">
             <p className={`text-[13px] ${INK_2}`}>
-              Every screen this playlist is published to.
+              {tw('everyScreenThisPlaylistIsPublished')}
             </p>
             <button
               type="button"
@@ -460,7 +458,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
               style={{ background: 'var(--brand-primary, #3515E8)' }}
             >
               <Plus className="w-4 h-4" aria-hidden />
-              Add screens
+              {tw('addScreens')}
             </button>
           </div>
         )}
@@ -477,13 +475,13 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
           <div className="rounded-[12px] border border-amber-200 bg-amber-50/60 p-4 flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-700" aria-hidden />
             <div className="flex-1 min-w-0">
-              <p className="text-[14px] font-bold text-amber-700">{props.deliverySummary.label}</p>
+              <p className="text-[14px] font-bold text-amber-700">{delivery.label}</p>
               <button
                 type="button"
                 onClick={props.delivery.onRetry}
                 className="mt-2 inline-flex items-center gap-1.5 h-9 px-3 rounded-[9px] border border-amber-300 bg-white text-[13px] font-bold text-amber-800"
               >
-                Retry delivery status
+                {tw('retryDeliveryStatus')}
               </button>
             </div>
           </div>
@@ -501,9 +499,9 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
           <div className="flex items-start gap-3 rounded-[12px] border border-amber-200 bg-amber-50/70 px-4 py-3">
             <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" aria-hidden />
             <div className="min-w-0">
-              <p className="text-[13px] font-bold text-amber-900">{props.deliverySummary.label}</p>
-              {props.deliverySummary.detail && (
-                <p className="text-[13px] text-amber-800/90 mt-0.5">{props.deliverySummary.detail}</p>
+              <p className="text-[13px] font-bold text-amber-900">{delivery.label}</p>
+              {delivery.detail && (
+                <p className="text-[13px] text-amber-800/90 mt-0.5">{delivery.detail}</p>
               )}
             </div>
           </div>
@@ -520,9 +518,9 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
             whether or not anything was wrong. */}
         {props.screenRows.length === 0 ? (
           <div className={`rounded-[12px] px-6 py-10 text-center ${SURFACE}`}>
-            <p className={`text-[14px] font-bold ${INK}`}>Not published to any screen</p>
+            <p className={`text-[14px] font-bold ${INK}`}>{tw('notPublishedToAnyScreen')}</p>
             <p className={`text-[13px] ${INK_2} mt-1`}>
-              Use Add screens above and this list will show every screen it reaches.
+              {tw('useAddScreensAboveAndThis')}
             </p>
           </div>
         ) : (
@@ -541,11 +539,11 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
               const preparing = pb?.state === 'preparing';
               const groupLocked = pb?.state === 'group-preparing';
               const failed = pb?.state === 'failed';
-              const powerLabel = props.isViewer ? 'Read-only — viewer role'
+              const powerLabel = props.isViewer ? tw('readOnlyViewerRole')
                 : preparing ? t('playlistsPage.stopCancelPublishOn', { name: s.name })
-                : groupLocked ? t('playlistsPage.groupPreparingLocked', { group: pb?.groupName || s.viaGroupName || 'its group' })
+                : groupLocked ? t('playlistsPage.groupPreparingLocked', { group: pb?.groupName || s.viaGroupName || tw('itsGroup') })
                 : failed ? t('playlistsPage.retryPublishOn', { name: s.name })
-                : s.active ? `Stop this playlist on ${s.name}` : `Play this playlist on ${s.name}`;
+                : s.active ? tw('stopThisPlaylistOn', { name: s.name }) : tw('playThisPlaylistOn', { name: s.name });
               return (
               <div
                 key={s.id}
@@ -563,11 +561,11 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                   <Monitor className={`w-4 h-4 shrink-0 ${INK_3}`} aria-hidden />
                   <p className={`text-[14px] font-bold ${INK} truncate`}>{s.name}</p>
                   <span className={`text-[11px] font-semibold shrink-0 ${s.online ? 'text-emerald-600' : 'text-slate-400'}`}>
-                    {s.online ? 'Online' : 'Offline'}
+                    {s.online ? tw('online') : tw('offline')}
                   </span>
                   {s.viaGroupName && (
                     <span className="text-[11px] font-semibold text-slate-400 truncate shrink-0">
-                      via {s.viaGroupName}
+                      {tw('via', { viaGroupName: s.viaGroupName })}
                     </span>
                   )}
                   {(preparing || groupLocked) && (
@@ -592,7 +590,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                     </span>
                   )}
                   {ev && ev.state === 'no-picture' && (
-                    <span className="text-[11px] font-bold text-rose-700 shrink-0">No picture confirmed</span>
+                    <span className="text-[11px] font-bold text-rose-700 shrink-0">{tw('noPictureConfirmed')}</span>
                   )}
                   {/* New content still downloading to this screen (2026-09-27):
                       nothing of it on glass yet, the previous content held
@@ -616,7 +614,7 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                     );
                   })()}
                   {sc?.pushChannel === 'stale' && (
-                    <span className={`text-[11px] ${INK_3} shrink-0`}>Instant commands not arriving</span>
+                    <span className={`text-[11px] ${INK_3} shrink-0`}>{tw('instantCommandsNotArriving')}</span>
                   )}
                   {sc?.authState === 'REPAIR_REQUIRED' && (
                     <span className="text-[11px] font-bold text-rose-700 shrink-0">{t('screens.status.repairRequired')}</span>
@@ -653,10 +651,10 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                     type="button"
                     disabled={props.isViewer || props.screenActionPending || groupLocked}
                     onClick={() => props.onRemoveScreen(s.id, s.name)}
-                    aria-label={`Remove ${s.name} from this playlist`}
-                    title={props.isViewer ? 'Read-only — viewer role'
-                      : groupLocked ? t('playlistsPage.groupPreparingLocked', { group: pb?.groupName || s.viaGroupName || 'its group' })
-                      : `Remove ${s.name} from this playlist`}
+                    aria-label={tw('removeFromThisPlaylist', { name: s.name })}
+                    title={props.isViewer ? tw('readOnlyViewerRole')
+                      : groupLocked ? t('playlistsPage.groupPreparingLocked', { group: pb?.groupName || s.viaGroupName || tw('itsGroup') })
+                      : tw('removeFromThisPlaylist', { name: s.name })}
                     className="p-2 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Trash2 className="w-4 h-4" aria-hidden />
@@ -669,8 +667,8 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
                   <button
                     type="button"
                     onClick={() => props.onOpenScreen(s.id)}
-                    aria-label={`Settings for ${s.name}`}
-                    title={`Settings for ${s.name}`}
+                    aria-label={tw('settingsFor', { name: s.name })}
+                    title={tw('settingsFor', { name: s.name })}
                     className="p-2 rounded-lg text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
                   >
                     <Settings className="w-4 h-4" aria-hidden />
@@ -686,27 +684,6 @@ export function PlaylistWorkspace(props: PlaylistWorkspaceProps) {
 
     </div>
   );
-}
-
-/** ACTION_TOKEN → "Action token", with the handful worth naming properly. */
-function humaniseAction(action: string): string {
-  const known: Record<string, string> = {
-    PLAYLIST_CREATED: 'Playlist created',
-    PLAYLIST_UPDATED: 'Playlist updated',
-    PLAYLIST_DELETED: 'Playlist removed',
-    PLAYLIST_ITEMS_REORDERED: 'Content changed',
-    PLAYLIST_ACTIVE_TOGGLED: 'Publishing switched on or off',
-    SCHEDULE_CREATED: 'Publishing rule created',
-    SCHEDULE_DELETED: 'Publishing rule removed',
-    SCHEDULE_TOGGLED: 'Publishing rule paused or resumed',
-    PLAYLIST_PUBLISHED_TO_FLEET: 'Distributed to locations',
-    SUBMISSION_CREATED: 'Sent for review',
-    SUBMISSION_APPROVED: 'Approved',
-    SUBMISSION_REJECTED: 'Sent back',
-  };
-  if (known[action]) return known[action];
-  const words = action.toLowerCase().replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export default PlaylistWorkspace;

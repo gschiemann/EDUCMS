@@ -23,6 +23,7 @@
  * Dashboard surface (not player/widget) → CSS `inset`/`gap` are fine here.
  */
 
+import { useTranslations } from 'next-intl';
 import { countOnlineScreens, isScreenOnline } from '@/lib/screen-online';
 import { useCallback, useMemo, useState } from 'react';
 import { ChevronRight, ChevronDown, Building2, Loader2, Search, X } from 'lucide-react';
@@ -56,6 +57,7 @@ function parseState(addr?: string | null): string {
 type StatusFilter = 'all' | 'online' | 'offline';
 
 export function FleetRollup({ fleet }: { fleet: FleetResponse }) {
+  const tx = useTranslations('fleetCommand.rollup');
   const { switchToTenant, switchingId } = useTenantSwitch();
   const rootId = fleet.root?.id;
 
@@ -186,12 +188,12 @@ export function FleetRollup({ fleet }: { fleet: FleetResponse }) {
       <div className="bg-white rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] p-5">
         <div className="flex items-center gap-2 mb-3">
           <Building2 className="w-5 h-5" style={{ color: 'var(--brand-primary, #4f46e5)' }} />
-          <h2 className="text-base font-black text-slate-800">{fleet.root?.name || 'Corporate'} — fleet overview</h2>
+          <h2 className="text-base font-black text-slate-800">{fleet.root?.name || tx('corporate')}{' '}{tx('fleetOverview')}</h2>
         </div>
         <div className="grid grid-cols-3 gap-3">
-          <Stat label="Locations" value={storeCount} sub={storeCount === 1 ? 'store' : 'stores'} />
-          <Stat label="Screens" value={total} sub="across the fleet" />
-          <Stat label="Online" value={onlineCount} sub={`${offlineCount} offline`} tone={offlineCount > 0 ? 'warn' : 'ok'} />
+          <Stat label={tx('locations')} value={storeCount} sub={storeCount === 1 ? tx('store') : tx('stores')} />
+          <Stat label={tx('screens')} value={total} sub={tx('acrossTheFleet')} />
+          <Stat label={tx('online')} value={onlineCount} sub={tx('offline', { offlineCount })} tone={offlineCount > 0 ? 'warn' : 'ok'} />
         </div>
       </div>
 
@@ -202,20 +204,20 @@ export function FleetRollup({ fleet }: { fleet: FleetResponse }) {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Filter by location, address, or screen…"
+            placeholder={tx('filterByLocationAddressOrScreen')}
             className="w-full pl-9 pr-8 py-2 text-sm rounded-lg border border-slate-200 outline-none focus:border-slate-400 bg-white"
           />
           {q && (
-            <button onClick={() => setQ('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+            <button onClick={() => setQ('')} aria-label={tx('clearSearch')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
         <LocationFilter locations={fleet.locations} value={locationIds} onChange={setLocationIds} />
         <div className="flex gap-1.5">
-          <Chip k="all" label="All" count={total} />
-          <Chip k="online" label="Online" count={onlineCount} />
-          <Chip k="offline" label="Offline" count={offlineCount} />
+          <Chip k="all" label={tx('all')} count={total} />
+          <Chip k="online" label={tx('online')} count={onlineCount} />
+          <Chip k="offline" label={tx('offline2')} count={offlineCount} />
         </div>
       </div>
 
@@ -226,14 +228,14 @@ export function FleetRollup({ fleet }: { fleet: FleetResponse }) {
           <div className="rounded-2xl border border-slate-200 flex flex-col overflow-hidden max-h-[440px] lg:max-h-none lg:h-[600px]">
             <div className="px-3 py-2.5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between shrink-0">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <Building2 className="w-3.5 h-3.5" aria-hidden /> Locations
+                <Building2 className="w-3.5 h-3.5" aria-hidden />{' '}{tx('locations')}
               </span>
               <span className="text-[11px] font-mono text-slate-400">{filtering ? `${byStore.length}/${storeCount}` : storeCount}</span>
             </div>
             <div className="flex-1 overflow-y-auto">
               {tree.length === 0 ? (
                 <div className="px-3 py-10 text-center text-sm text-slate-400">
-                  No locations match{norm ? ` “${q.trim()}”` : ''}{statusFilter !== 'all' ? ` in “${statusFilter}”` : ''}.
+                  {tx('noLocationsMatch')}{norm ? ` “${q.trim()}”` : ''}{statusFilter !== 'all' ? tx('in', { statusFilter: statusFilter === 'online' ? tx('online') : tx('offline2') }) : ''}.
                 </div>
               ) : (
                 tree.map((grp) => {
@@ -246,9 +248,9 @@ export function FleetRollup({ fleet }: { fleet: FleetResponse }) {
                         className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-slate-50 transition-colors"
                       >
                         {open ? <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
-                        <span className="font-bold text-slate-700 text-sm">{grp.state}</span>
+                        <span className="font-bold text-slate-700 text-sm">{grp.state === 'Other' ? tx('otherState') : grp.state}</span>
                         <span className="ml-auto flex items-center gap-2 shrink-0">
-                          {grp.off > 0 && <span className="text-[10px] font-bold text-rose-500">{grp.off} down</span>}
+                          {grp.off > 0 && <span className="text-[10px] font-bold text-rose-500">{tx('down', { off: grp.off })}</span>}
                           <span className="text-[11px] font-medium text-slate-400">{grp.stores.length}</span>
                         </span>
                       </button>
@@ -291,7 +293,7 @@ export function FleetRollup({ fleet }: { fleet: FleetResponse }) {
                                       ))}
                                     </div>
                                   ) : (
-                                    <div className="text-[11px] text-slate-400">No screens paired yet.</div>
+                                    <div className="text-[11px] text-slate-400">{tx('noScreensPairedYet')}</div>
                                   )}
                                   <button
                                     onClick={() => enter(st.meta)}
@@ -300,7 +302,7 @@ export function FleetRollup({ fleet }: { fleet: FleetResponse }) {
                                     style={{ background: 'var(--brand-primary, #4f46e5)' }}
                                   >
                                     {switching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                                    Manage this location <ChevronRight className="w-3.5 h-3.5" />
+                                    {tx('manageThisLocation')}{' '}<ChevronRight className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
                               )}

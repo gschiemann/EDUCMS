@@ -22,6 +22,7 @@
  * not something to cram inside the tab.
  */
 
+import { useTranslations } from 'next-intl';
 import { useState, useRef, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Map, Plus, Loader2, Upload, MapPin } from 'lucide-react';
@@ -38,6 +39,7 @@ import { FloorPlanManageActions } from '@/components/floor-plans/FloorPlanManage
 import { EmbeddedFloorPlanView } from '@/components/floor-plans/EmbeddedFloorPlanView';
 
 export function FloorPlansView({ embedded = false }: { embedded?: boolean } = {}) {
+  const tx = useTranslations('screens.floorPlansView');
   const params = useParams<{ schoolId: string }>();
   const schoolId = params?.schoolId ?? '';
   const router = useRouter();
@@ -66,7 +68,7 @@ export function FloorPlansView({ embedded = false }: { embedded?: boolean } = {}
               <Map className="w-4 h-4" />
             </div>
             <p className="text-xs text-slate-500">
-              Drag each screen to where it physically sits. Pins show live status, and emergency content can then target a room or wing.
+              {tx('dragEachScreenToWhereIt')}
             </p>
           </div>
           <RoleGate allowedRoles={['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN']} fallback={null}>
@@ -74,7 +76,7 @@ export function FloorPlansView({ embedded = false }: { embedded?: boolean } = {}
               onClick={() => setShowUpload(true)}
               className="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors shrink-0 self-start sm:self-auto"
             >
-              <Plus className="w-3.5 h-3.5" /> Upload floor plan
+              <Plus className="w-3.5 h-3.5" /> {tx('uploadFloorPlan')}
             </button>
           </RoleGate>
         </div>
@@ -85,8 +87,8 @@ export function FloorPlansView({ embedded = false }: { embedded?: boolean } = {}
               <Map className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-slate-800">Floor plans</h1>
-              <p className="text-xs text-slate-500">Drop screen pins on building floors so you can trigger emergency content per room or wing.</p>
+              <h1 className="text-xl font-bold text-slate-800">{tx('floorPlans')}</h1>
+              <p className="text-xs text-slate-500">{tx('dropScreenPinsOnBuildingFloors')}</p>
             </div>
           </div>
           <RoleGate
@@ -97,7 +99,7 @@ export function FloorPlansView({ embedded = false }: { embedded?: boolean } = {}
               onClick={() => setShowUpload(true)}
               className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold flex items-center gap-2 shadow-sm transition-colors"
             >
-              <Plus className="w-4 h-4" /> Upload floor plan
+              <Plus className="w-4 h-4" /> {tx('uploadFloorPlan')}
             </button>
           </RoleGate>
         </header>
@@ -112,7 +114,7 @@ export function FloorPlansView({ embedded = false }: { embedded?: boolean } = {}
       ) : embedded ? (
         <div className="space-y-3">
           {plans.length > 1 && (
-            <div role="tablist" aria-label="Floor plans" className="flex flex-wrap gap-2">
+            <div role="tablist" aria-label={tx('floorPlans')} className="flex flex-wrap gap-2">
               {plans.map((p) => {
                 const active = p.id === selectedPlan?.id;
                 const placed = p.screens.filter((sc) => sc.floorX != null && sc.floorY != null).length;
@@ -128,7 +130,7 @@ export function FloorPlansView({ embedded = false }: { embedded?: boolean } = {}
                     }`}
                   >
                     {p.name}
-                    <span className={`ml-1.5 ${active ? 'text-slate-300' : 'text-slate-400'}`}>{placed}/{p.screens.length} placed</span>
+                    <span className={`ml-1.5 ${active ? 'text-slate-300' : 'text-slate-400'}`}>{tx('placed', { placed, count: p.screens.length })}</span>
                   </button>
                 );
               })}
@@ -169,8 +171,8 @@ export function FloorPlansView({ embedded = false }: { embedded?: boolean } = {}
               else router.push(`/${schoolId}/floor-plans/${created.id}`);
             } catch (err: any) {
               await appAlert({
-                title: "Couldn't upload plan",
-                message: err?.message || 'Make sure the file is a PNG / JPG / WEBP under 25 MB.',
+                title: tx('couldntUploadPlan'),
+                message: err?.message || tx('makeSureTheFileIsA'),
                 tone: 'danger',
               });
             }
@@ -185,21 +187,22 @@ export function FloorPlansView({ embedded = false }: { embedded?: boolean } = {}
 // ─── Empty state ──────────────────────────────────────────────────
 
 function EmptyState({ onUpload }: { onUpload: () => void }) {
+  const tx = useTranslations('screens.floorPlansView');
   return (
     <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 px-6 text-center">
       <div className="inline-flex w-12 h-12 rounded-2xl bg-violet-100 text-violet-600 items-center justify-center mb-3">
         <Map className="w-6 h-6" />
       </div>
-      <h2 className="text-base font-bold text-slate-800 mb-1">No floor plans yet</h2>
+      <h2 className="text-base font-bold text-slate-800 mb-1">{tx('noFloorPlansYet')}</h2>
       <p className="text-xs text-slate-500 mb-5 max-w-md mx-auto leading-relaxed">
-        Upload a PNG, JPG, or WEBP of your building&rsquo;s floor plan. Once it&rsquo;s here you can drop a pin on each paired screen so the emergency dashboard knows where every display physically lives.
+        {tx('uploadAPngJpgOrWebp')}
       </p>
       <RoleGate allowedRoles={['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN']} fallback={null}>
         <button
           onClick={onUpload}
           className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
         >
-          <Upload className="w-4 h-4" /> Upload your first floor plan
+          <Upload className="w-4 h-4" /> {tx('uploadYourFirstFloorPlan')}
         </button>
       </RoleGate>
     </div>
@@ -209,13 +212,14 @@ function EmptyState({ onUpload }: { onUpload: () => void }) {
 // ─── Plan card ────────────────────────────────────────────────────
 
 function PlanCard({ plan, onOpen }: { plan: FloorPlan; onOpen: () => void }) {
+  const tx = useTranslations('screens.floorPlansView');
   const placedCount = plan.screens.filter((s) => s.floorX != null && s.floorY != null).length;
   return (
     <div className="group relative rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm hover:shadow-lg hover:border-violet-300 transition-all">
       <button
         onClick={onOpen}
         className="block w-full text-left"
-        aria-label={`Open ${plan.name}`}
+        aria-label={tx('open', { name: plan.name })}
       >
         <div className="aspect-[16/10] bg-slate-100 overflow-hidden border-b border-slate-200">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -232,9 +236,9 @@ function PlanCard({ plan, onOpen }: { plan: FloorPlan; onOpen: () => void }) {
             {[plan.buildingLabel, plan.floorLabel].filter(Boolean).join(' · ') || '—'}
           </p>
           <div className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-violet-700 bg-violet-50 border border-violet-100 rounded-full px-2 py-0.5">
-            <MapPin className="w-3 h-3" /> {placedCount} placed
+            <MapPin className="w-3 h-3" /> {tx('placed2', { placedCount })}
             {plan.screens.length - placedCount > 0 && (
-              <span className="text-slate-400 font-normal">· {plan.screens.length - placedCount} unplaced</span>
+              <span className="text-slate-400 font-normal">{tx('unplaced', { count: plan.screens.length - placedCount })}</span>
             )}
           </div>
         </div>
@@ -259,6 +263,7 @@ function UploadModal({
   onUpload: (input: { file: File; name: string; buildingLabel?: string; floorLabel?: string }) => Promise<void>;
   uploading: boolean;
 }) {
+  const tx = useTranslations('screens.floorPlansView');
   useOverlayLock(); // hide mobile tab bar so the upload modal footer clears it
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -277,11 +282,11 @@ function UploadModal({
       <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
       <div className="relative bg-white rounded-2xl shadow-2xl ring-1 ring-slate-200 max-w-md w-full overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-100">
-          <h2 className="text-sm font-bold text-slate-800">Upload floor plan</h2>
+          <h2 className="text-sm font-bold text-slate-800">{tx('uploadFloorPlan')}</h2>
         </div>
         <div className="p-5 space-y-4">
           <div>
-            <div className="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">Plan image</div>
+            <div className="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">{tx('planImage')}</div>
             <input
               ref={fileRef}
               type="file"
@@ -302,8 +307,8 @@ function UploadModal({
                 className="w-full h-32 rounded-xl border-2 border-dashed border-slate-200 hover:border-violet-300 hover:bg-violet-50/40 flex flex-col items-center justify-center gap-1 text-xs text-slate-500 transition-colors"
               >
                 <Upload className="w-5 h-5 text-slate-400" />
-                <span>Click to choose a PNG / JPG / WEBP</span>
-                <span className="text-[10px] text-slate-400">Up to 25 MB</span>
+                <span>{tx('clickToChooseAPngJpg')}</span>
+                <span className="text-[10px] text-slate-400">{tx('upTo25Mb')}</span>
               </button>
             ) : (
               <div className="space-y-2">
@@ -316,37 +321,37 @@ function UploadModal({
                   onClick={() => { setFile(null); }}
                   className="text-[11px] text-slate-500 hover:text-rose-600 underline"
                 >
-                  Choose a different file
+                  {tx('chooseADifferentFile')}
                 </button>
               </div>
             )}
           </div>
 
           <div>
-            <label htmlFor="fp-name" className="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">Name</label>
+            <label htmlFor="fp-name" className="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">{tx('name')}</label>
             <input
               id="fp-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Lincoln HS — Floor 1"
+              placeholder={tx('lincolnHsFloor1')}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400"
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label htmlFor="fp-building" className="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">Building (optional)</label>
+              <label htmlFor="fp-building" className="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">{tx('buildingOptional')}</label>
               <input
                 id="fp-building"
                 type="text"
                 value={buildingLabel}
                 onChange={(e) => setBuildingLabel(e.target.value)}
-                placeholder="Main"
+                placeholder={tx('main')}
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400"
               />
             </div>
             <div>
-              <label htmlFor="fp-floor" className="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">Floor (optional)</label>
+              <label htmlFor="fp-floor" className="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">{tx('floorOptional')}</label>
               <input
                 id="fp-floor"
                 type="text"
@@ -359,14 +364,14 @@ function UploadModal({
           </div>
         </div>
         <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/40 flex items-center justify-end gap-2">
-          <button onClick={onClose} className="px-3 py-2 rounded-lg text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50">Cancel</button>
+          <button onClick={onClose} className="px-3 py-2 rounded-lg text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50">{tx('cancel')}</button>
           <button
             onClick={submit}
             disabled={!file || !name.trim() || uploading}
             className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 disabled:cursor-not-allowed inline-flex items-center gap-2"
           >
             {uploading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {uploading ? 'Uploading' : 'Upload'}
+            {uploading ? tx('uploading') : tx('upload')}
           </button>
         </div>
       </div>

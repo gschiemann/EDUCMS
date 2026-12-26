@@ -46,6 +46,7 @@ import {
   type OpsScheduleRef,
   type OpsScreenRef,
 } from './playlistOps';
+import { usePlaylistWords } from './playlistWords';
 import {
   allKnown,
   campaignWindowChoice,
@@ -315,6 +316,7 @@ function AddScreensBody({
   const tConflict = useTranslations('playlistConflict');
   const tTouch = useTranslations('touchBuild');
   const words = useWindowWords();
+  const tReach = useTranslations('playlistsPage.reach');
   const [search, setSearch] = useState('');
   const [pickedScreens, setPickedScreens] = useState<Set<string>>(new Set());
   const [pickedGroups, setPickedGroups] = useState<Set<string>>(new Set());
@@ -403,7 +405,7 @@ function AddScreensBody({
   const hiddenBySearch = !!search && targets.some((tg) => tg.screenId && !visible.some((s) => s.id === tg.screenId));
   const pickedTargets = (screens ?? []).filter((s) => toSend.some((tg) => tg.screenIds.includes(s.id)));
   const mediaNotice = publicationOptimizationNotice(
-    (playlistItems ?? []).flatMap((item) => item.asset ? [item.asset] : []), pickedTargets,
+    (playlistItems ?? []).flatMap((item) => item.asset ? [item.asset] : []), pickedTargets, tReach,
   );
   const canSubmit = !busy && !!ready && !!window_ && toSend.length > 0;
 
@@ -762,7 +764,6 @@ function AddScreensBody({
 /* ── Overlap ──────────────────────────────────────────────────────── */
 
 const ALL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-/** Still local: `describeWindow` below names the days for the collision copy. */
 const daysOf = (d: string | null | undefined) =>
   !d ? ALL_DAYS : d.split(',').map((x) => x.trim()).filter(Boolean);
 
@@ -793,13 +794,6 @@ export function firstCollision(
     if (windowsCollide(candidate, s)) return s;
   }
   return null;
-}
-
-/** Plain-English window, for naming the rule a new one collides with. */
-function describeWindow(s: { daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null }): string {
-  const d = !s.daysOfWeek || daysOf(s.daysOfWeek).length === 7 ? 'Every day' : daysOf(s.daysOfWeek).join(', ');
-  const t = s.timeStart && s.timeEnd ? `${s.timeStart}–${s.timeEnd}` : 'all day';
-  return `${d} · ${t}`;
 }
 
 /** The form's day and time fields for a saved window, or the defaults of a new one. */
@@ -871,6 +865,13 @@ function ScheduleDialogForm({
 }: Omit<ScheduleDialogProps, 'open'>) {
   const tDialogs = useTranslations('playlistDialogs');
   const tConflict = useTranslations('playlistConflict');
+  const { day, say } = usePlaylistWords();
+  /** The window a new one collides with, named in the block below. */
+  const describeWindow = (s: { daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null }): string => {
+    const d = !s.daysOfWeek || daysOf(s.daysOfWeek).length === 7 ? say('everyDay') : daysOf(s.daysOfWeek).map(day).join(', ');
+    const hours = s.timeStart && s.timeEnd ? `${s.timeStart}–${s.timeEnd}` : tDialogs('allDayInline');
+    return `${d} · ${hours}`;
+  };
   const saved = schedule && !isAlwaysOnWindow(schedule) ? schedule : null;
   const [opened] = useState(() => savedWindowFields(saved));
   const [activate, setActivate] = useState(!saved);
@@ -913,7 +914,7 @@ function ScheduleDialogForm({
     schedule ? (applyToIds && applyToIds.length > 0 ? applyToIds : [schedule.id]) : [],
   );
   const collisionText = collision
-    ? `This overlaps a schedule already on this playlist (${describeWindow(collision)}). Pick days or times it does not already run.`
+    ? tDialogs('overlaps', { window: describeWindow(collision) })
     : null;
 
   const submit = async () => {
@@ -991,7 +992,7 @@ function ScheduleDialogForm({
       onDone();
       onClose();
     } catch (e: any) {
-      setError(e?.message || 'That schedule was not saved. Try again.');
+      setError(e?.message || tDialogs('scheduleNotSaved'));
     } finally {
       setBusy(false);
     }
@@ -999,8 +1000,8 @@ function ScheduleDialogForm({
 
   return (
     <Shell
-      title={schedule ? 'Edit schedule' : 'Add schedule'}
-      subtitle="Choose the days and times this playlist plays."
+      title={schedule ? tDialogs('editSchedule') : tDialogs('addSchedule')}
+      subtitle={tDialogs('scheduleSubtitle')}
       onClose={() => { if (!busy) onClose(); }}
       busy={busy}
       footer={
@@ -1022,20 +1023,20 @@ function ScheduleDialogForm({
             style={{ background: 'var(--brand-primary, #3515E8)' }}
           >
             {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
-            Save schedule
+            {tDialogs('saveSchedule')}
           </button>
         </>
       }
     >
       {!schedule && !hasTargets ? (
         <p className="text-sm text-slate-500 py-10 text-center">
-          This playlist is not on a screen yet. Add screens first, then set when it plays.
+          {tDialogs('scheduleNoScreens')}
         </p>
       ) : (
         <>
           {!activate && days.length === 0 && (
             <p role="alert" className="mb-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-              Pick at least one day, or choose Activate immediately.
+              {tDialogs('schedulePickDay')}
             </p>
           )}
           {collisionText && (
@@ -1044,6 +1045,7 @@ function ScheduleDialogForm({
             </p>
           )}
           <Step4Publish
+            finishLabel={tDialogs('saveSchedule')}
             activate={activate}
             setActivate={setActivate}
             startDate={startDate}

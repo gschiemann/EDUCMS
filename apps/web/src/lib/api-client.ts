@@ -2,7 +2,7 @@ import { useUIStore } from '@/store/ui-store';
 import { ensureCsrfToken, invalidateCsrfToken } from './csrf';
 import { API_URL, warnIfMisconfigured } from './api-url';
 import { clog } from './client-logger';
-import { OFFLINE_ERROR_MESSAGE } from './mutation-error-toast';
+import { isServerBusy, requestErrorText } from '@/i18n/request-errors';
 import { emitAuthEvent, subscribeAuthEvents } from './auth-events';
 import { hasRememberMarker, refreshRememberedSession } from './session-client';
 
@@ -339,7 +339,7 @@ export async function apiFetch<T = any>(path: string, options: ApiFetchOptions =
             // Only an explicit refusal clears them; an outage must not
             // destroy a recoverable session when a phone returns to the app.
             emit('unreachable', attempt, fullUrl, 'Session refresh unavailable');
-            const error = new Error('Can\u2019t reconnect your session. Please try again.') as Error & { status: number };
+            const error = new Error(requestErrorText('reconnect')) as Error & { status: number };
             error.status = 503;
             throw error;
           }
@@ -354,7 +354,7 @@ export async function apiFetch<T = any>(path: string, options: ApiFetchOptions =
           // it can router.push('/login'). apiFetch runs outside React so
           // can't call useRouter() directly — event bus is the bridge.
           emitAuthEvent({ reason: 'session-expired', url: fullUrl });
-          throw new Error('Session expired. Please log in again.');
+          throw new Error(requestErrorText('sessionEnded'));
         }
         // No-token 401, or follow-on 401 in the redirect window.
         // Throw so the caller can react, but DON'T nuke the session.
@@ -445,7 +445,7 @@ export async function apiFetch<T = any>(path: string, options: ApiFetchOptions =
         // for the AI cap-reached UX, but applies broadly: any
         // controller that throws `HttpException({code,...}, status)`
         // now exposes that code as `err.code` on the FE.
-        const err: any = new Error(body.message || `API error: ${res.status}`);
+        const err: any = new Error(isServerBusy(body) ? requestErrorText('busy') : body.message || `API error: ${res.status}`);
         err.status = res.status;
         if (body && typeof body === 'object') {
           err.code = body.code;
@@ -497,7 +497,7 @@ export async function apiFetch<T = any>(path: string, options: ApiFetchOptions =
         // the browser's network panel), never in a sentence a customer reads.
         // `unanswered`: no answer at all — for a write, it may or may not have
         // landed (lib/guarded-write.ts `isUnanswered`).
-        throw Object.assign(new Error(OFFLINE_ERROR_MESSAGE), { unanswered: true });
+        throw Object.assign(new Error(requestErrorText('offline')), { unanswered: true });
       }
       // A request the page aborted itself (navigation, an unmounted query,
       // a superseded search) is not a failure. Logging it as an error put a

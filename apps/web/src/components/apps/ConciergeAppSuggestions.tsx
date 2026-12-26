@@ -20,6 +20,7 @@
  * chip visuals without a template/canvas context existing yet.
  */
 
+import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Loader2, Wand2, X } from 'lucide-react';
 import { BRAND_ICONS } from './brand-icons';
@@ -54,7 +55,7 @@ export function ConciergeSuggestionRow({
   suggestions,
   onSelect,
   onDismiss,
-  chipLabel = (app) => `We found your ${app.name}`,
+  chipLabel,
 }: {
   suggestions: SuggestedApp[];
   onSelect: (app: AppDefinition, prefill: Record<string, string>) => void;
@@ -63,18 +64,19 @@ export function ConciergeSuggestionRow({
    *  the Apps panel wants "We found your YouTube". */
   chipLabel?: (app: AppDefinition) => string;
 }) {
+  const tx = useTranslations('appSuggest');
   if (suggestions.length === 0) return null;
   return (
     <div className="rounded-lg border border-violet-200 bg-violet-50/60 px-2.5 py-2">
       <div className="flex items-center justify-between gap-2 mb-1.5">
         <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-700">
           <Wand2 className="w-3 h-3" aria-hidden />
-          Suggested for you
+          {tx('suggestedForYou')}
         </div>
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Dismiss suggestions"
+          aria-label={tx('dismissSuggestions')}
           className="text-violet-400 hover:text-violet-600"
         >
           <X className="w-3 h-3" aria-hidden />
@@ -87,10 +89,10 @@ export function ConciergeSuggestionRow({
             type="button"
             onClick={() => onSelect(app, prefill)}
             className="flex items-center gap-1.5 text-[10px] font-semibold text-violet-800 bg-white border border-violet-200 rounded-full pl-1.5 pr-2.5 py-1 hover:border-violet-400 hover:bg-violet-50 transition-colors"
-            title={`We found this on your site — ${app.name}`}
+            title={tx('weFoundThisOnYourSite', { name: app.name })}
           >
             <AppIcon appId={app.id} name={app.icon} className="w-3 h-3 text-violet-500" />
-            {chipLabel(app)}
+            {chipLabel ? chipLabel(app) : tx('weFoundYour', { name: app.name })}
           </button>
         ))}
       </div>
@@ -105,7 +107,7 @@ export function ConciergeSuggestionRow({
  * results (already resolved to SuggestedApp[]) via `results`.
  */
 export function ConciergeDescribeIntake({
-  placeholder = 'Tell us what you do (e.g. “coffee shop in Austin”)',
+  placeholder,
   isPending,
   results,
   onSubmit,
@@ -119,6 +121,7 @@ export function ConciergeDescribeIntake({
   onSelect: (app: AppDefinition, prefill: Record<string, string>) => void;
   onDismissResults: () => void;
 }) {
+  const tx = useTranslations('appSuggest');
   const [value, setValue] = useState('');
 
   if (results) {
@@ -127,19 +130,19 @@ export function ConciergeDescribeIntake({
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-700">
             <Wand2 className="w-3 h-3" aria-hidden />
-            Suggested for you
+            {tx('suggestedForYou')}
           </div>
           <button
             type="button"
             onClick={onDismissResults}
-            aria-label="Dismiss suggestions"
+            aria-label={tx('dismissSuggestions')}
             className="text-violet-400 hover:text-violet-600"
           >
             <X className="w-3 h-3" aria-hidden />
           </button>
         </div>
         {results.length === 0 ? (
-          <p className="text-[10px] text-violet-700/80">No matches yet — try browsing the grid below.</p>
+          <p className="text-[10px] text-violet-700/80">{tx('noMatchesYetTryBrowsingThe')}</p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {results.map(({ app, prefill }) => (
@@ -166,15 +169,15 @@ export function ConciergeDescribeIntake({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') onSubmit(value); }}
-        placeholder={placeholder}
-        aria-label="Describe your business to get app suggestions"
+        placeholder={placeholder ?? tx('tellUsWhatYouDoE')}
+        aria-label={tx('describeYourBusinessToGetApp')}
         className="flex-1 px-2.5 py-1.5 text-[11px] border border-dashed border-slate-300 rounded-md placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-300 focus:border-violet-300"
       />
       <button
         type="button"
         onClick={() => onSubmit(value)}
         disabled={!value.trim() || isPending}
-        aria-label="Get app suggestions"
+        aria-label={tx('getAppSuggestions')}
         className="shrink-0 p-1.5 rounded-md bg-violet-100 text-violet-600 hover:bg-violet-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
       >
         {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Wand2 className="w-3.5 h-3.5" aria-hidden />}

@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Check, Loader2, Pencil, Sparkles } from 'lucide-react';
 import {
@@ -23,13 +24,14 @@ import {
  * language (violet/fuchsia, rounded-xl, text-xs).
  */
 
-const CHIP_FIELDS: Array<{ key: keyof DesignerBrief; label: string; placeholder: string; multi?: boolean }> = [
-  { key: 'headline', label: 'Headline', placeholder: 'e.g. "Friday Night Lights"' },
-  { key: 'occasion', label: 'Occasion', placeholder: 'e.g. "homecoming promo"' },
-  { key: 'items', label: 'Items', placeholder: 'Comma-separated: Nachos $5, Soda $2', multi: true },
-  { key: 'dateTime', label: 'When', placeholder: 'e.g. "Fridays 4-6pm"' },
-  { key: 'tone', label: 'Tone', placeholder: 'e.g. "bold"' },
-  { key: 'callToAction', label: 'Call to action', placeholder: 'e.g. "Order now"' },
+// Each chip's label and example are `briefStrip.field.<key>`.
+const CHIP_FIELDS: Array<{ key: keyof DesignerBrief; multi?: boolean }> = [
+  { key: 'headline' },
+  { key: 'occasion' },
+  { key: 'items', multi: true },
+  { key: 'dateTime' },
+  { key: 'tone' },
+  { key: 'callToAction' },
 ];
 
 function chipText(brief: DesignerBrief, key: keyof DesignerBrief): string {
@@ -52,6 +54,7 @@ export interface BriefConfirmStripProps {
 }
 
 export function BriefConfirmStrip({ loading, brief, onChange, onConfirm, onSkip, generating }: BriefConfirmStripProps) {
+  const tx = useTranslations('briefStrip');
   const [editingKey, setEditingKey] = useState<keyof DesignerBrief | null>(null);
   const [draft, setDraft] = useState('');
 
@@ -82,7 +85,7 @@ export function BriefConfirmStrip({ loading, brief, onChange, onConfirm, onSkip,
     >
       <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-700">
         <Sparkles className="w-3.5 h-3.5" />
-        {loading ? 'Reading your brief…' : 'Here’s what I heard — tap anything to fix it'}
+        {loading ? tx('readingYourBrief') : tx('heresWhatIHeardTapAnything')}
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -111,8 +114,8 @@ export function BriefConfirmStrip({ loading, brief, onChange, onConfirm, onSkip,
                         if (e.key === 'Escape') { setEditingKey(null); setDraft(''); }
                       }}
                       onBlur={commitEdit}
-                      placeholder={f.placeholder}
-                      aria-label={`Edit ${f.label}`}
+                      placeholder={tx(`field.${f.key}.example`)}
+                      aria-label={tx('edit', { label: tx(`field.${f.key}.label`) })}
                       className="px-2.5 py-1 text-xs rounded-full border border-violet-400 bg-white focus:outline-none focus:ring-2 focus:ring-violet-400 min-w-[120px]"
                     />
                   </span>
@@ -123,10 +126,10 @@ export function BriefConfirmStrip({ loading, brief, onChange, onConfirm, onSkip,
                   key={f.key}
                   type="button"
                   onClick={() => startEdit(f.key)}
-                  title={`Tap to edit ${f.label.toLowerCase()}`}
+                  title={tx('tapToEdit', { toLowerCase: tx(`field.${f.key}.label`).toLowerCase() })}
                   className="group inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full bg-white border border-violet-200 text-violet-800 hover:border-violet-400 hover:bg-violet-100 transition-colors max-w-[220px]"
                 >
-                  <span className="text-violet-400 font-normal">{f.label}:</span>
+                  <span className="text-violet-400 font-normal">{tx(`field.${f.key}.label`)}:</span>
                   <span className="truncate">{text}</span>
                   <Pencil className="w-2.5 h-2.5 text-violet-300 group-hover:text-violet-500 shrink-0" />
                 </button>
@@ -142,7 +145,7 @@ export function BriefConfirmStrip({ loading, brief, onChange, onConfirm, onSkip,
           className="flex-1 px-3 py-2 text-xs font-bold rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-sm disabled:opacity-60 flex items-center justify-center gap-1.5"
         >
           {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-          {generating ? 'Generating…' : 'Looks right — Generate'}
+          {generating ? tx('generating') : tx('looksRightGenerate')}
         </button>
         <button
           type="button"
@@ -150,7 +153,7 @@ export function BriefConfirmStrip({ loading, brief, onChange, onConfirm, onSkip,
           disabled={!!generating}
           className="px-3 py-2 text-xs font-semibold text-slate-400 hover:text-slate-600 disabled:opacity-50"
         >
-          Skip
+          {tx('skip')}
         </button>
       </div>
     </div>

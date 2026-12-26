@@ -12,6 +12,7 @@
  * address is named in the DPA's Annex B. OSM attribution linked at the bottom.
  */
 
+import { useTranslations } from 'next-intl';
 import { useState, useEffect, useRef } from 'react';
 import { Search, MapPin, X, Loader2, CheckCircle2 } from 'lucide-react';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
@@ -51,6 +52,7 @@ interface Props {
 }
 
 export function ScreenLocationModal({ screenName, currentAddress, onClose, onSave }: Props) {
+  const tx = useTranslations('screens.locationModal');
   // Hide the mobile tab bar so the Cancel/Save footer isn't occluded.
   useOverlayLock();
   const [query, setQuery] = useState(currentAddress || '');
@@ -220,21 +222,20 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
       className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Set screen location"
+      aria-label={tx('setScreenLocation')}
     >
-      <button className="absolute inset-0 cursor-default" aria-label="Close" onClick={onClose} />
+      <button className="absolute inset-0 cursor-default" aria-label={tx('close')} onClick={onClose} />
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 relative z-10">
         <div className="flex justify-between items-center mb-4">
           <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-            <MapPin className="w-5 h-5 text-indigo-500" /> Where is &ldquo;{screenName}&rdquo;?
+            <MapPin className="w-5 h-5 text-indigo-500" /> {tx('whereIs', { screenName })}
           </h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600" aria-label="Close dialog">
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600" aria-label={tx('closeDialog')}>
             <X className="w-5 h-5" />
           </button>
         </div>
         <p className="text-sm text-slate-500 mb-4">
-          Start typing the building address. Pick a suggestion so we get exact coordinates — the screen pin
-          drops on the fleet map immediately.
+          {tx('startTypingTheBuildingAddressPick')}
         </p>
 
         {/* WAI-ARIA 1.2 combobox pattern — all the combobox semantics
@@ -251,11 +252,11 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
               ref={inputRef}
               value={query}
               onChange={(e) => { setQuery(e.target.value); setSelected(null); }}
-              placeholder="e.g., 150 Chardon Ave, Chardon, OH"
+              placeholder={tx('eG150ChardonAveChardon')}
               className="flex-1 bg-transparent outline-none text-sm"
               autoComplete="off"
               spellCheck={false}
-              aria-label="Address"
+              aria-label={tx('address')}
               aria-autocomplete="list"
               aria-controls="screen-location-results"
               aria-expanded={results.length > 0}
@@ -268,7 +269,7 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
             <div
               id="screen-location-results"
               role="listbox"
-              aria-label="Address suggestions"
+              aria-label={tx('addressSuggestions')}
               className="absolute z-10 top-full left-0 right-0 mt-1 bg-white rounded-xl border border-slate-200 shadow-xl max-h-64 overflow-y-auto"
             >
               {results.map((r) => (
@@ -291,20 +292,17 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
           <div className="mt-3 text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2 flex items-start gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span className="flex-1">
-              Pinned at <span className="font-mono">{parseFloat(selected.lat).toFixed(4)}, {parseFloat(selected.lon).toFixed(4)}</span>
+              {tx('pinnedAt')}{' '} <span className="font-mono">{parseFloat(selected.lat).toFixed(4)}, {parseFloat(selected.lon).toFixed(4)}</span>
             </span>
           </div>
         )}
 
         {noMatch && !selected && query.trim().length >= 3 && !searching && (
           <div className="mt-3 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-            No matches. Try adding the city &amp; state, or save anyway — the address will show in the list
-            but the screen won&rsquo;t pin on the map until coordinates are found.
+            {tx('noMatchesTryAddingTheCity')}
             {googleConfigured === false && (
               <>
-                {' '}Search is using free approximate address matching (no
-                Google Maps key configured) — most street addresses still
-                resolve, but some newer or rural addresses may not.
+                {' '}{tx('searchIsUsingFreeApproximateAddress')}
               </>
             )}
           </div>
@@ -317,7 +315,7 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
             disabled={saving || (!currentAddress && !selected && !query.trim())}
             className="px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed"
           >
-            Clear location
+            {tx('clearLocation')}
           </button>
           <div className="flex gap-2">
             <button
@@ -326,7 +324,7 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
               disabled={saving}
               className="px-4 py-2 text-sm font-semibold text-slate-500 hover:bg-slate-100 rounded-lg disabled:opacity-50"
             >
-              Cancel
+              {tx('cancel')}
             </button>
             <button
               type="button"
@@ -335,13 +333,13 @@ export function ScreenLocationModal({ screenName, currentAddress, onClose, onSav
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-bold rounded-lg flex items-center gap-1.5 min-w-[110px] justify-center"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {saving ? 'Saving…' : 'Save location'}
+              {saving ? tx('saving') : tx('saveLocation')}
             </button>
           </div>
         </div>
 
         <p className="text-[11px] text-slate-400 mt-4 text-center">
-          Search powered by <a
+          {tx('searchPoweredBy')}{' '} <a
             href="https://www.openstreetmap.org/copyright"
             target="_blank"
             rel="noopener noreferrer"

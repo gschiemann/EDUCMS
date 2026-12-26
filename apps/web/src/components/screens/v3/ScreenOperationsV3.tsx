@@ -26,7 +26,8 @@ import {
   AlertCircle, AlertTriangle, Building2, CheckCircle2, ChevronDown, ChevronRight, Clock, Download, Loader2, MapPin, Monitor, MoreVertical, Plus, RefreshCw, Search, Wifi, X, List as ListIcon, Map as MapIcon, Info,
   Moon,
 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import type { OpsMessage } from '../contentDownload';
 import { ACTION_KEYS, FILTER_KEYS } from './statusCopy';
 import {
@@ -110,8 +111,8 @@ function StatusIcon({ tone, statusKey }: { tone: string; statusKey?: string }) {
 
 
 /** Full human datetime for a tooltip. */
-function fullDateTime(ms: number) {
-  return new Date(ms).toLocaleString(undefined, {
+function fullDateTime(ms: number, dateLocale?: string) {
+  return new Date(ms).toLocaleString(dateLocale, {
     month: 'short', day: 'numeric', year: 'numeric',
     hour: 'numeric', minute: '2-digit', second: '2-digit',
   });
@@ -122,6 +123,7 @@ function lastContact(
   row: OpsRow,
   now: number,
   t: (key: string, values?: Record<string, string | number>) => string,
+  dateLocale?: string,
 ): { primary: string; secondary: string; title: string } {
   const ms = msOf(row.screen.lastPingAt);
   const online = row.screen.status === 'ONLINE';
@@ -132,9 +134,9 @@ function lastContact(
   const age = now - ms;
   if (online && age >= 0 && age < FRESH_CONTACT_MS) {
     return {
-      primary: new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }),
+      primary: new Date(ms).toLocaleTimeString(dateLocale, { hour: 'numeric', minute: '2-digit', second: '2-digit' }),
       secondary,
-      title: fullDateTime(ms),
+      title: fullDateTime(ms, dateLocale),
     };
   }
   const sec = Math.max(0, Math.floor(age / 1000));
@@ -143,7 +145,7 @@ function lastContact(
       : sec < 3600 ? t('screensOps.agoMinutes', { count: Math.floor(sec / 60) })
         : sec < 86400 ? t('screensOps.agoHours', { count: Math.floor(sec / 3600) })
           : t('screensOps.agoDays', { count: Math.floor(sec / 86400) });
-  return { primary, secondary, title: fullDateTime(ms) };
+  return { primary, secondary, title: fullDateTime(ms, dateLocale) };
 }
 
 function GroupAddress({ address }: { address?: string | null }) {
@@ -273,6 +275,9 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
   // The states added 2026-09-27 carry catalogue references; everything else
   // is still the module's English.
   const t = useTranslations();
+  // Times in the reader's language; English keeps the browser's own form.
+  const locale = useLocale();
+  const dateLocale = locale !== 'en' && isAppLocale(locale) ? LOCALE_HTML_LANG[locale] : undefined;
   // The ungrouped bucket's name is built in screenOps.ts (a pure module) in
   // English; translate it at display time (QA 2026-10-23).
   const groupLabel = (g: { id: string; name: string }) =>
@@ -356,7 +361,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           await uploadFloorPlan.mutateAsync({ file: newGroupFloor, name: `${name} — floor plan`, buildingLabel: name });
         } catch (err) {
           // The group exists; only the drawing failed. Say exactly that.
-          setNewGroupError(`"${name}" was created, but the floor map did not upload (${err instanceof Error ? err.message : 'upload failed'}). Add it from Floor plans.`);
+          setNewGroupError(t('screensOps.groupMadeNoFloor', { name, reason: err instanceof Error ? err.message : t('screensOps.uploadFailed') }));
           setNewGroupName(''); setNewGroupAddress(''); setNewGroupGeo(null); setNewGroupFloor(null);
           onChanged();
           return;
@@ -701,8 +706,9 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
   return (
     <div className="space-y-5">
       {/* ─── Header (§5) ─────────────────────────────────────── */}
-      <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4">
-        <div className="min-w-0 flex-1">
+      {/* The buttons take their own line where the words leave the title no room. */}
+      <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center gap-3 lg:gap-4">
+        <div className="min-w-0 lg:min-w-44 flex-1">
           <h1 className="text-2xl leading-8 font-bold tracking-tight text-slate-900">{t('screensOps.title')}</h1>
           <p className="text-sm text-slate-500 mt-0.5">{t('screensOps.subtitle')}</p>
         </div>
@@ -1001,7 +1007,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                   {visibleGroups.map((g) => {
                     const expanded = isExpanded(g);
                     const contact = g.lastContactMs
-                      ? new Date(g.lastContactMs).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+                      ? new Date(g.lastContactMs).toLocaleTimeString(dateLocale, { hour: 'numeric', minute: '2-digit', second: '2-digit' })
                       : '—';
                     return (
                       <section key={g.id} data-screen-group={g.id} id={`screen-group-${g.id}`} aria-labelledby={`screen-group-${g.id}-name`} className={GROUP_CARD_CLASS}>
@@ -1031,7 +1037,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                     if (e.key === 'Enter') saveGroupName(g.id);
                                     if (e.key === 'Escape') setEditingGroup(null);
                                   }}
-                                  aria-label={`Rename ${g.name}`}
+                                  aria-label={t('screensOps.renameNamed', { name: g.name })}
                                   className="px-2 py-1 rounded-lg border border-slate-300 text-[13px] font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-300"
                                 />
                               ) : (
@@ -1105,7 +1111,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                         {g.rows.map((row) => {
                           const s = row.screen;
                           const selected = selectedId === s.id;
-                          const lc = lastContact(row, now, t);
+                          const lc = lastContact(row, now, t, dateLocale);
                           const actionable = row.status.action === 'Resync' || row.status.action === 'Retry';
                           return (
                             <tr
@@ -1183,7 +1189,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                     type="button"
                                     onClick={(e) => { e.stopPropagation(); runRowAction(row); }}
                                     disabled={actionable && (!canControl || refreshWeb.isPending)}
-                                    className={`px-3 py-1.5 rounded-lg text-[12px] font-bold border disabled:opacity-50 ${
+                                    className={`px-3 py-1.5 rounded-lg text-[12px] font-bold whitespace-nowrap border disabled:opacity-50 ${
                                       actionable
                                         ? 'border-transparent text-white'
                                         : 'border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -1324,7 +1330,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                           <ul>
                             {g.rows.map((row) => {
                               const s = row.screen;
-                              const lc = lastContact(row, now, t);
+                              const lc = lastContact(row, now, t, dateLocale);
                               const actionable = row.status.action === 'Resync' || row.status.action === 'Retry';
                               return (
                                 <li
@@ -1482,7 +1488,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           onClose={() => { setSelectedId(null); setDrawerVerify(false); }}
           onChanged={onChanged}
           onOpenDisplaySchedule={() =>
-            onOpenDisplaySchedule({ kind: 'screen', id: selectedRow.screen.id, name: selectedRow.screen.name ?? 'Screen' })}
+            onOpenDisplaySchedule({ kind: 'screen', id: selectedRow.screen.id, name: selectedRow.screen.name ?? t('screensOps.thisScreen') })}
           pushState={pushState[selectedRow.screen.id]}
           onPushCancelled={() => clearPushed(selectedRow.screen.id)}
           apkPending={forceApk.isPending}
@@ -1511,7 +1517,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           syncActive={selectedRow.screen.syncActive === true}
           syncStatus={syncStatusFor(selectedRow.screen, screens, now)}
           onSetLocation={onSetScreenLocation
-            ? () => onSetScreenLocation({ id: selectedRow.screen.id, name: selectedRow.screen.name ?? 'Screen', address: (selectedRow.screen as any).address ?? null })
+            ? () => onSetScreenLocation({ id: selectedRow.screen.id, name: selectedRow.screen.name ?? t('screensOps.thisScreen'), address: (selectedRow.screen as any).address ?? null })
             : undefined}
         />
       )}

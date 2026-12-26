@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useReducer } from 'react';
 import { CloudOff, Wifi } from 'lucide-react';
 import { subscribeApiStatus } from '@/lib/api-client';
@@ -38,6 +39,7 @@ import {
  *   • No poller — it's a passive subscriber plus one dismissal timer.
  */
 export function ApiStatusBanner() {
+  const tw = useTranslations('apiStatus');
   const [state, dispatch] = useReducer(apiBannerReducer, initialApiBannerState);
 
   useEffect(
@@ -82,7 +84,7 @@ export function ApiStatusBanner() {
         ) : (
           <CloudOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         )}
-        <span>{recovered ? 'Back online' : 'Connection trouble — reconnecting…'}</span>
+        <span>{recovered ? tw('backOnline') : tw('connectionTroubleReconnecting')}</span>
       </div>
     </div>
   );

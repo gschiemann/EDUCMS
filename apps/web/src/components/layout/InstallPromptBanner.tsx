@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { X, Download, Share2 } from 'lucide-react';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -36,6 +37,7 @@ const REMIND_AFTER_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const NEVER_KEY = 'edu_install_prompt_never';
 
 export function InstallPromptBanner() {
+  const tw = useTranslations('installPrompt');
   const isMobile = useIsMobile();
   const overlayOpenCount = useAppStore((s) => s.overlayOpenCount);
   const moreSheetOpen = useAppStore((s) => s.moreSheetOpen);
@@ -160,7 +162,7 @@ export function InstallPromptBanner() {
         // 28×28 (w-7 h-7) to 44×44 (min-h/min-w-[44px]). On a phone the
         // small X was easy to miss-tap into the banner content below it.
         className="absolute top-1 right-1 min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-        aria-label="Dismiss install prompt"
+        aria-label={tw('dismissInstallPrompt')}
       >
         <X className="w-4 h-4" />
       </button>
@@ -179,16 +181,17 @@ export function InstallPromptBanner() {
               for a lockdown, and nothing will. §M03: "Do not mention push
               alerts, offline emergency operation or background delivery until
               those capabilities exist and are verified." */}
-          <p className="text-sm font-bold leading-tight mb-0.5">Install VenueOS</p>
+          <p className="text-sm font-bold leading-tight mb-0.5">{tw('installVenueos')}</p>
           {deferredPrompt ? (
             <p className="text-[12px] text-slate-300 leading-snug">
-              Open VenueOS from your Home Screen for faster access and a full-screen workspace.
+              {tw('openVenueosFromYourHomeScreen')}
             </p>
           ) : (
             <p className="text-[12px] text-slate-300 leading-snug">
-              Open VenueOS from your Home Screen for faster access and a full-screen workspace. Tap{' '}
-              <Share2 className="w-3 h-3 inline -translate-y-0.5" aria-hidden /> in Safari&apos;s toolbar, then{' '}
-              <strong>Add to Home Screen</strong>.
+              {tw.rich('iosSteps', {
+                icon: () => <Share2 className="w-3 h-3 inline -translate-y-0.5" aria-hidden />,
+                b: (c) => <strong>{c}</strong>,
+              })}
             </p>
           )}
         </div>
@@ -204,7 +207,7 @@ export function InstallPromptBanner() {
             className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-bold flex items-center justify-center gap-1.5 transition-colors"
           >
             <Download className="w-4 h-4" />
-            Install
+            {tw('install')}
           </button>
         )}
         <button
@@ -212,14 +215,14 @@ export function InstallPromptBanner() {
           onClick={dismiss}
           className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-sm font-bold transition-colors"
         >
-          Not now
+          {tw('notNow')}
         </button>
         <button
           type="button"
           onClick={dismissForever}
           className="shrink-0 min-h-[44px] px-3 rounded-xl text-[12px] font-semibold text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
         >
-          Don&apos;t show again
+          {tw('dontShowAgain')}
         </button>
       </div>
     </div>

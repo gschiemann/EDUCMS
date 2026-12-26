@@ -79,6 +79,8 @@ export async function placeDroppedImageFiles(
   dropAt?: { x: number; y: number },
   /** Told when a finished upload is not placed (page switched / reloaded); the file is in the library. */
   onKeptInLibrary?: () => void,
+  /** The `builderCanvas` catalog. Without it the dialog keeps its English words. */
+  say?: (key: string) => string,
 ): Promise<string[]> {
   const newIds: string[] = [];
   // Owner-reported bug (2026-12-13): a drop lands on the design AND page it
@@ -107,8 +109,8 @@ export async function placeDroppedImageFiles(
     } catch (err) {
       console.error('Canvas drop upload failed:', err);
       await appAlert({
-        title: "Couldn't upload that image",
-        message: 'The upload failed. Check your connection or try a smaller file (under 50 MB) and try again.',
+        title: say ? say('dropFailedTitle') : "Couldn't upload that image",
+        message: say ? say('dropFailedBody') : 'The upload failed. Check your connection or try a smaller file (under 50 MB) and try again.',
         tone: 'danger',
       });
       break;
@@ -195,6 +197,10 @@ function useBottomBarClearance(previewMode: boolean): number {
  * template's own screenWidth/screenHeight (what Canva shows instead of
  * a meaningless raw percentage). Exported for the A7 regression spec.
  */
+const GUIDE_WORDS: Record<string, string> = {
+  Center: 'center', Edge: 'edge', Thirds: 'thirds', 'Center match': 'centerMatch', 'Equal spacing': 'equalSpacing', Grid: 'grid',
+};
+
 export function guideLabelFor(line: SnapLine, screenWidth: number, screenHeight: number): string {
   const isCenterCanvas = line.kind === 'canvas' && Math.abs(line.position - 50) < 0.05;
   const isEdgeCanvas = line.kind === 'canvas' && (line.position < 0.05 || line.position > 99.95);
@@ -584,6 +590,7 @@ export const ZONE_FOCUS_RING_CSS = `
 `;
 
 export function BuilderCanvas() {
+  const tx = useTranslations('builderCanvas.ui');
   // dnd-kit drop target. BuilderShell.handleDragEnd checks
   // `over.id === 'builder-canvas'` to know whether to add a zone, but
   // before this fix the canvas wasn't registered as a droppable at all
@@ -1241,8 +1248,8 @@ export function BuilderCanvas() {
       ? { x: ((e.clientX - rect.left) / rect.width) * 100, y: ((e.clientY - rect.top) / rect.height) * 100 }
       : undefined;
     setDroppingFiles(true);
-    void placeDroppedImageFiles(files, dropAt, () => toast(tUpload('mediaUploadKeptInLibrary'))).finally(() => setDroppingFiles(false));
-  }, [previewMode, tUpload]);
+    void placeDroppedImageFiles(files, dropAt, () => toast(tUpload('mediaUploadKeptInLibrary')), tCanvas).finally(() => setDroppingFiles(false));
+  }, [previewMode, tUpload, tCanvas]);
 
   // The template's background — the SAME stack the screen and Preview paint
   // (lib/template-background.ts; owner-reported 2026-12-13: an image with no
@@ -1345,7 +1352,7 @@ export function BuilderCanvas() {
           onDragLeave={() => setHoverFromDrag(false)}
           onDrop={onCanvasDrop}
           role="application"
-          aria-label="Template canvas"
+          aria-label={tx('templateCanvas')}
         >
           {/* The background layer, keyed by its form: the forms use different
               CSS keys and React does not move one element between a shorthand
@@ -1369,7 +1376,7 @@ export function BuilderCanvas() {
               aria-hidden
               className="absolute top-3 right-3 z-50 px-3 py-1.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold tracking-wider uppercase shadow-lg animate-pulse pointer-events-none"
             >
-              Uploading image…
+              {tx('uploadingImage')}
             </div>
           )}
 
@@ -1401,8 +1408,8 @@ export function BuilderCanvas() {
                   <path d="M22 18 L8 32 L22 46" />
                 </svg>
                 <div>
-                  <p className="text-sm font-bold text-slate-800">Pick a widget to start</p>
-                  <p className="text-xs text-slate-500 mt-1">Click one in the <strong className="text-indigo-600">Widgets</strong> tab on the left — or drag it onto the canvas â€” Clock, Weather, Text, Image, Web page, and more.</p>
+                  <p className="text-sm font-bold text-slate-800">{tx('pickAWidgetToStart')}</p>
+                  <p className="text-xs text-slate-500 mt-1">{tCanvas.rich('pickWidgetHint', { b: (c) => <strong className="text-indigo-600">{c}</strong> })}</p>
                 </div>
               </div>
             </div>
@@ -1416,7 +1423,7 @@ export function BuilderCanvas() {
               aria-hidden
               className="absolute top-3 left-3 pointer-events-none px-3 py-1.5 rounded-full bg-white/80 backdrop-blur-sm shadow-md border border-indigo-200/60 text-[10px] font-bold text-indigo-700 tracking-wider uppercase"
             >
-              Add an image, video, or text to get started
+              {tx('addAnImageVideoOrText')}
             </div>
           )}
 
@@ -1518,7 +1525,7 @@ export function BuilderCanvas() {
                   <button
                     key={h}
                     type="button"
-                    aria-label={`Resize group ${h}`}
+                    aria-label={tx('resizeGroup', { h })}
                     title={tCanvas('groupResizeKeys')}
                     aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
                     className="absolute w-3 h-3 rounded-sm bg-white border-2 border-indigo-500 shadow-sm hover:scale-125 transition-transform pointer-events-auto"
@@ -1533,7 +1540,8 @@ export function BuilderCanvas() {
           })()}
 
           {showGuides && activeSnapLines.map((line, i) => {
-            const label = guideLabelFor(line, meta.screenWidth, meta.screenHeight);
+            const english = guideLabelFor(line, meta.screenWidth, meta.screenHeight);
+            const label = GUIDE_WORDS[english] ? tCanvas(`guide.${GUIDE_WORDS[english]}`) : english;
             const lineColor = line.kind === 'equal-gap' ? '#ec4899' : line.kind === 'canvas' ? '#a855f7' : line.kind === 'grid' ? '#0ea5e9' : '#ec4899';
             return (
               <div

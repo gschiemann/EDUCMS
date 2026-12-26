@@ -122,6 +122,7 @@ export interface AiIntakeWizardProps {
 const TOTAL_STEPS = 6;
 
 export function AiIntakeWizard(props: AiIntakeWizardProps) {
+  const tx = useTranslations('aiIntake');
   const {
     answers,
     onChange,
@@ -165,9 +166,9 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
   };
 
   const generateLabel = useMemo(() => {
-    if (isPending) return setMode ? 'Building set…' : 'Generating…';
-    return setMode ? 'Build the set' : 'Generate 3 options';
-  }, [isPending, setMode]);
+    if (isPending) return setMode ? tx('buildingSet') : tx('generating');
+    return setMode ? tx('buildTheSet') : tx('generate3Options');
+  }, [isPending, setMode, tx]);
 
   // ───────────────────────────────────────────────────────────────────────
   // SHARED field renderers (used by BOTH wizard steps AND advanced view).
@@ -191,8 +192,8 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
             }`}
           >
             <Icon className={`w-5 h-5 ${active ? 'text-violet-600' : 'text-slate-400'}`} />
-            <span className="text-xs font-bold text-slate-800">{o.label}</span>
-            <span className="text-[10px] text-slate-500 leading-tight">{o.hint}</span>
+            <span className="text-xs font-bold text-slate-800">{tx(`purposeName.${o.key}`)}</span>
+            <span className="text-[10px] text-slate-500 leading-tight">{tx(`purposeHint.${o.key}`)}</span>
           </button>
         );
       })}
@@ -221,7 +222,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
               <span className="w-4 h-4 rounded-full border border-white" style={{ background: t.swatch[0] }} />
               <span className="w-4 h-4 rounded-full border border-white" style={{ background: t.swatch[1] }} />
             </span>
-            {t.key}
+            {tx(`mood.${t.key}`)}
           </button>
         );
       })}
@@ -236,9 +237,9 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
         onChange={(v) => { if (!isPending) patch({ paletteMode: v }); }}
         fullWidthOnMobile
         options={[
-          { value: 'brand', label: 'Use my brand colors' },
-          { value: 'custom', label: 'Pick a palette' },
-          { value: 'auto', label: 'Let AI choose' },
+          { value: 'brand', label: tx('useMyBrandColors') },
+          { value: 'custom', label: tx('pickAPalette') },
+          { value: 'auto', label: tx('letAiChoose') },
         ]}
       />
       {answers.paletteMode === 'custom' && (
@@ -253,8 +254,8 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
                 type="button"
                 onClick={() => patch({ paletteColors: [...p.colors] })}
                 disabled={isPending}
-                title={p.label}
-                aria-label={`${p.label} palette`}
+                title={tx(`palette.${p.key}`)}
+                aria-label={tx('paletteNamed', { name: tx(`palette.${p.key}`) })}
                 aria-pressed={active}
                 className={`flex items-center gap-1.5 rounded-lg border-2 px-2 py-1.5 transition-colors disabled:opacity-50 ${
                   active ? 'border-violet-500 bg-violet-50' : 'border-slate-200 bg-white hover:border-violet-300'
@@ -265,7 +266,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
                     <span key={i} className="w-4 h-4 rounded-full border border-white" style={{ background: c }} />
                   ))}
                 </span>
-                <span className="text-[11px] font-semibold text-slate-600">{p.label}</span>
+                <span className="text-[11px] font-semibold text-slate-600">{tx(`palette.${p.key}`)}</span>
               </button>
             );
           })}
@@ -284,7 +285,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
             type="button"
             onClick={() => patch({ background: b.key as IntakeBackground })}
             disabled={isPending}
-            title={b.hint}
+            title={tx(`backdrop.${b.key}.hint`)}
             role="radio"
             aria-checked={active}
             className={`flex flex-col items-start gap-0.5 rounded-lg border-2 px-3 py-2 text-left transition-colors disabled:opacity-50 ${
@@ -293,8 +294,8 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
                 : 'border-slate-200 bg-white text-slate-600 hover:border-violet-300'
             }`}
           >
-            <span className="text-xs font-bold">{b.label}</span>
-            <span className="text-[10px] font-medium text-slate-500 leading-tight">{b.hint}</span>
+            <span className="text-xs font-bold">{tx(`backdrop.${b.key}.label`)}</span>
+            <span className="text-[10px] font-medium text-slate-500 leading-tight">{tx(`backdrop.${b.key}.hint`)}</span>
           </button>
         );
       })}
@@ -320,7 +321,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
             }`}
           >
             {active ? <Check className="w-3.5 h-3.5" /> : <Icon className="w-3.5 h-3.5 opacity-70" />}
-            {w.label}
+            {tx(`element.${w.key}`)}
           </button>
         );
       })}
@@ -332,7 +333,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
       <textarea
         value={promptText}
         onChange={(e) => onPromptChange(e.target.value)}
-        placeholder={'What should it say? e.g. "Welcome to Riverside Cafe — now serving brunch"'}
+        placeholder={tx('whatShouldItSayEG')}
         maxLength={1800}
         rows={3}
         disabled={isPending}
@@ -340,7 +341,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
       />
       {exampleChips && exampleChips.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          <span className="text-[10px] text-slate-400 self-center mr-0.5">Try:</span>
+          <span className="text-[10px] text-slate-400 self-center mr-0.5">{tx('try')}</span>
           {exampleChips.slice(0, 4).map((c) => (
             <button
               key={c}
@@ -362,42 +363,42 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
   // ───────────────────────────────────────────────────────────────────────
   const steps: Array<{ title: string; subtitle: string; body: React.ReactNode }> = [
     {
-      title: "What's this screen for?",
-      subtitle: 'Pick the kind of board — or skip and let AI decide.',
+      title: tx('whatsThisScreenFor'),
+      subtitle: tx('pickTheKindOfBoardOr'),
       body: (
         <div className="space-y-4">
           {typeToggle}
           {PurposeGrid}
           <div>
-            <p className="text-xs font-semibold text-slate-500 mb-1.5">What should it say?</p>
+            <p className="text-xs font-semibold text-slate-500 mb-1.5">{tx('whatShouldItSay')}</p>
             {PromptBox}
           </div>
         </div>
       ),
     },
     {
-      title: 'Style & mood',
-      subtitle: 'How should it feel? (Optional — AI picks one that fits otherwise.)',
+      title: tx('styleMood'),
+      subtitle: tx('howShouldItFeelOptionalAi'),
       body: ThemeChips,
     },
     {
-      title: 'Colors',
-      subtitle: 'Your brand, a ready-made palette, or let AI choose.',
+      title: tx('colors'),
+      subtitle: tx('yourBrandAReadyMadePalette'),
       body: PaletteRow,
     },
     {
-      title: 'Background',
-      subtitle: 'The backdrop behind your content.',
+      title: tx('background'),
+      subtitle: tx('theBackdropBehindYourContent'),
       body: BackgroundChips,
     },
     {
-      title: "What's on it?",
-      subtitle: 'Tap the elements you want — we pre-picked the usual ones.',
+      title: tx('whatsOnIt'),
+      subtitle: tx('tapTheElementsYouWantWe'),
       body: WidgetChips,
     },
     {
-      title: 'Screen',
-      subtitle: 'Lay it out for the right shape so nothing gets clipped.',
+      title: tx('screen'),
+      subtitle: tx('layItOutForTheRight'),
       body: <div className="space-y-2">{screenPicker}</div>,
     },
   ];
@@ -411,51 +412,51 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
     return (
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <p className="text-[11px] font-semibold text-slate-400">Advanced — set everything at once</p>
+          <p className="text-[11px] font-semibold text-slate-400">{tx('advancedSetEverythingAtOnce')}</p>
           <button
             type="button"
             onClick={() => setMode_('wizard')}
             disabled={isPending}
             className="text-[11px] font-bold text-violet-600 hover:text-violet-700 disabled:opacity-50 flex items-center gap-1"
           >
-            <Wand2 className="w-3.5 h-3.5" /> Guide me instead
+            <Wand2 className="w-3.5 h-3.5" />{' '}{tx('guideMeInstead')}
           </button>
         </div>
 
         {typeToggle}
 
         <div className="space-y-1">
-          <p className="text-xs font-semibold text-slate-500">What should it say?</p>
+          <p className="text-xs font-semibold text-slate-500">{tx('whatShouldItSay')}</p>
           {PromptBox}
         </div>
 
         <details open className="group">
-          <summary className="text-xs font-bold text-slate-500 cursor-pointer select-none mb-2">Purpose</summary>
+          <summary className="text-xs font-bold text-slate-500 cursor-pointer select-none mb-2">{tx('purpose')}</summary>
           {PurposeGrid}
         </details>
 
         <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-slate-500">Style / mood</p>
+          <p className="text-xs font-semibold text-slate-500">{tx('styleMood2')}</p>
           {ThemeChips}
         </div>
 
         <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-slate-500">Colors</p>
+          <p className="text-xs font-semibold text-slate-500">{tx('colors')}</p>
           {PaletteRow}
         </div>
 
         <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-slate-500">Background</p>
+          <p className="text-xs font-semibold text-slate-500">{tx('background')}</p>
           {BackgroundChips}
         </div>
 
         <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-slate-500">What's on it?</p>
+          <p className="text-xs font-semibold text-slate-500">{tx('whatsOnIt')}</p>
           {WidgetChips}
         </div>
 
         <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-slate-500">Screen</p>
+          <p className="text-xs font-semibold text-slate-500">{tx('screen')}</p>
           {screenPicker}
         </div>
 
@@ -475,7 +476,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
             disabled={isPending}
             className="px-4 py-2 text-sm font-bold rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
-            Cancel
+            {tx('cancel')}
           </button>
           <button
             onClick={onGenerate}
@@ -514,7 +515,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
           disabled={isPending}
           className="text-[11px] font-bold text-violet-600 hover:text-violet-700 disabled:opacity-50"
         >
-          I know what I want → advanced
+          {tx('iKnowWhatIWantAdvanced')}
         </button>
       </div>
 
@@ -522,7 +523,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-base font-bold text-slate-800">{cur.title}</h3>
           <span className="text-[10px] font-semibold text-slate-400 shrink-0">
-            Step {step + 1} of {TOTAL_STEPS}
+            {tx('stepOf', { step: step + 1, n: TOTAL_STEPS })}
           </span>
         </div>
         <p className="text-xs text-slate-500 mt-0.5">{cur.subtitle}</p>
@@ -547,7 +548,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
           disabled={isPending}
           className="px-4 py-2 text-sm font-bold rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50 flex items-center gap-1"
         >
-          {step === 0 ? 'Cancel' : (<><ChevronLeft className="w-4 h-4" /> Back</>)}
+          {step === 0 ? tx('cancel') : (<><ChevronLeft className="w-4 h-4" />{' '}{tx('back')}</>)}
         </button>
 
         <div className="flex items-center gap-2">
@@ -558,7 +559,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
               disabled={isPending}
               className="px-3 py-2 text-xs font-bold rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
-              Skip
+              {tx('skip')}
             </button>
           )}
           {isLast ? (
@@ -576,7 +577,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
               disabled={isPending}
               className="px-5 py-2 text-sm font-bold rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md disabled:opacity-50 flex items-center gap-1.5"
             >
-              Next <ChevronRight className="w-4 h-4" />
+              {tx('next')}{' '}<ChevronRight className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -590,7 +591,7 @@ export function AiIntakeWizard(props: AiIntakeWizardProps) {
           disabled={isPending || !promptText.trim()}
           className="w-full text-[11px] font-semibold text-violet-600 hover:text-violet-700 disabled:opacity-40"
         >
-          or generate now with what I&apos;ve picked
+          {tx('orGenerateNowWithWhatIve')}
         </button>
       )}
     </div>

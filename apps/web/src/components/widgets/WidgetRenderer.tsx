@@ -51,6 +51,8 @@ import { useCustomData } from '@/lib/data/use-custom-data';
 import { GAME_STATE_WIDGET_TYPES as LIVE_GAME_STATE_WIDGET_TYPES, packagedBoardReadsMenu } from '@/lib/live-data/template-live-data';
 import { usePosMenuItems } from '@/lib/menu/use-pos-menu-items';
 import { menuSourceConfigured } from '@/lib/menu/device-menu';
+import { normalizeMenuName } from '@/lib/menu/menu-matching';
+import { useBoardTextRestore } from './use-board-text-restore';
 import {
   boardLangOf,
   countMenuBindings,
@@ -4684,8 +4686,8 @@ function ExternalHtmlWidget({ config, freeze }: { config: any; freeze?: boolean 
     if (!win) return;
     // 2026-09-11 — an EMPTY array is posted, a NULL is not. `liveMenu` is null
     // only when the POS could not be reached or is not configured; then the
-    // board keeps whatever it has, which is the right failure behaviour (and a
-    // source that was taken away reloads the board, below). But an
+    // board keeps whatever it has, which is the right failure behaviour (what
+    // left the menu is handled below, by use-board-text-restore.ts). But an
     // empty ARRAY is the POS answering "this category has nothing in it", and
     // the old `length === 0` guard swallowed it — so a sold-out or emptied
     // category left the board's baked-in items, and their prices, on the glass.
@@ -4707,24 +4709,31 @@ function ExternalHtmlWidget({ config, freeze }: { config: any; freeze?: boolean 
     postMenu();
     const el = frameRef.current;
     if (!el) return;
+    // A packaged board says it is ready before its pictures have loaded: sending
+    // the menu then, too, keeps its typed prices off the glass on a reload.
+    const onReady = (e: MessageEvent) => {
+      if (!inlineHtml && e.source === el.contentWindow && (e.data as { type?: string } | null)?.type === 'educms-ready') postMenu();
+    };
     el.addEventListener('load', postMenu);
-    return () => { el.removeEventListener('load', postMenu); };
-  }, [postMenu]);
+    window.addEventListener('message', onReady);
+    return () => {
+      el.removeEventListener('load', postMenu);
+      window.removeEventListener('message', onReady);
+    };
+  }, [postMenu, inlineHtml]);
 
-  // A packaged board writes live names and prices over its own text and has no
-  // way back to it. When the source behind it is taken away (the feed goes from
-  // a list to "no source"; a failed request never does that) load the board's
-  // page again: same frame, same address, so its own text returns and every
-  // load listener above runs. An AI board restores itself from the bindings
-  // message.
-  const hadLiveMenu = useRef(false);
-  useEffect(() => {
-    const has = Array.isArray(liveMenu);
-    const lost = hadLiveMenu.current && !has;
-    hadLiveMenu.current = has;
-    const el = frameRef.current;
-    if (lost && !inlineHtml && el) el.setAttribute('src', el.getAttribute('src') || '');
-  }, [liveMenu, inlineHtml]);
+  // What this answer writes on a packaged board, so that a value whose item has
+  // left the menu gives way to the board's own text (use-board-text-restore.ts).
+  // The board matches rows by name; bound fields go by their key. A Super Taco
+  // wall draws its whole menu afresh from every answer, an empty one included,
+  // so only the loss of its source matters. An AI board restores itself from
+  // the bindings message.
+  const writtenOnBoard = useMemo<ReadonlySet<string> | null>(() => {
+    if (inlineHtml || !Array.isArray(boardMenu)) return null;
+    const names = isSuperTacoWall ? ['menu'] : boardMenu.map((it) => `name:${normalizeMenuName(it.name)}`);
+    return new Set([...names, ...Object.keys(resolvedBindingText(resolvedBindings)).map((k) => `field:${k}`)]);
+  }, [inlineHtml, boardMenu, isSuperTacoWall, resolvedBindings]);
+  useBoardTextRestore(frameRef, writtenOnBoard);
 
   // W0-02 (2026-07-13) — register this board frame's window + its
   // OPERATOR-SAVED action map with the parent-side registry. The player's

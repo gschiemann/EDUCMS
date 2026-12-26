@@ -22,25 +22,27 @@
  * than regex-matching prose.
  */
 
+import { REQUEST_ERRORS_EN, isServerBusy, requestErrorText } from '@/i18n/request-errors';
+
 /** Generic "we couldn't save it" line — the safe default. */
 export const FALLBACK_ERROR_MESSAGE =
-  "That change didn't save — check your connection and try again.";
+  REQUEST_ERRORS_EN.notSaved;
 
 /** apiFetch throws this shape when fetch itself fails (offline / API down). */
 export const OFFLINE_ERROR_MESSAGE =
-  "Can't reach the server — check your connection and try again.";
+  REQUEST_ERRORS_EN.offline;
 
 /** 401 — AuthExpirationGuard is already redirecting; say why. */
 export const SESSION_ERROR_MESSAGE =
-  'Your session expired — please sign in again.';
+  REQUEST_ERRORS_EN.session;
 
 /** 5xx with no useful server sentence. */
 export const SERVER_ERROR_MESSAGE =
-  "The server had a problem saving that — please try again.";
+  REQUEST_ERRORS_EN.server;
 
 /** Replaces the specific message once several failures land at once. */
 export const BURST_ERROR_MESSAGE =
-  "Several changes didn't save — connection trouble?";
+  REQUEST_ERRORS_EN.burst;
 
 /** How long a toast sits on screen. Long enough to read on a phone. */
 export const ERROR_TOAST_DURATION_MS = 7000;
@@ -73,7 +75,9 @@ export const MUTATION_ERROR_TOAST_ID = 'mutation-error';
 interface ApiErrorish {
   message?: unknown;
   status?: unknown;
-  body?: { message?: unknown } | null;
+  /** Set by apiFetch when no answer came back at all. */
+  unanswered?: unknown;
+  body?: { message?: unknown; code?: unknown } | null;
 }
 
 function asErrorish(err: unknown): ApiErrorish | null {
@@ -128,25 +132,27 @@ function isNetworkMessage(message: unknown): boolean {
 }
 
 /**
- * Turn whatever a mutation threw into one sentence the operator can act on.
+ * Turn whatever a mutation threw into one sentence the operator can act on,
+ * in the language on screen.
  * Prefers the server's own wording when it's human-readable.
  */
 export function humanizeMutationError(err: unknown): string {
   const e = asErrorish(err);
-  if (!e) return FALLBACK_ERROR_MESSAGE;
+  if (!e) return requestErrorText('notSaved');
 
   // Network failure first: its message IS a sentence, but it leaks the raw
   // API origin, which means nothing to a non-technical operator.
-  if (isNetworkMessage(e.message)) return OFFLINE_ERROR_MESSAGE;
+  if (e.unanswered === true || isNetworkMessage(e.message)) return requestErrorText('offline');
 
   const status = typeof e.status === 'number' ? e.status : null;
-  if (status === 401) return SESSION_ERROR_MESSAGE;
+  if (status === 401) return requestErrorText('session');
+  if (isServerBusy(e.body)) return requestErrorText('busy');
 
   const serverMessage = pickServerMessage(e);
   if (isHumanReadable(serverMessage)) return serverMessage;
 
-  if (status !== null && status >= 500) return SERVER_ERROR_MESSAGE;
-  return FALLBACK_ERROR_MESSAGE;
+  if (status !== null && status >= 500) return requestErrorText('server');
+  return requestErrorText('notSaved');
 }
 
 /**

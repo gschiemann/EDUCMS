@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { Copy, ClipboardPaste, Trash2, ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, Lock, Unlock, Paintbrush, CopyPlus, Brush } from 'lucide-react';
 import { useBuilderStore } from './useBuilderStore';
@@ -37,6 +38,7 @@ interface Props {
 const MENU_WIDTH = 208;
 
 export function CanvasContextMenu({ clipboard, onCopy, onPaste }: Props) {
+  const tx = useTranslations('builderMenu');
   const [menu, setMenu] = useState<{ x: number; y: number; zoneId: string | null } | null>(null);
   // "Copy style" clipboard — local to the menu (Canva scope: style
   // travels within the editing session).
@@ -141,7 +143,7 @@ export function CanvasContextMenu({ clipboard, onCopy, onPaste }: Props) {
     <div
       data-canvas-context-menu="true"
       role="menu"
-      aria-label={clicked ? 'Zone actions' : 'Canvas actions'}
+      aria-label={clicked ? tx('zoneActions') : tx('canvasActions')}
       // a11y wave (2026-08-24) — jsx-a11y/interactive-supports-focus: a
       // role="menu" container must itself be focusable per the ARIA menu
       // pattern. -1 keeps it out of sequential Tab order (it's summoned
@@ -162,49 +164,49 @@ export function CanvasContextMenu({ clipboard, onCopy, onPaste }: Props) {
             // One edit for the whole selection (one undo, copies selected).
             state.duplicateZones(state.selectedIds);
           })}>
-            <CopyPlus className="w-3.5 h-3.5" aria-hidden /> Duplicate <Kbd k="⌘D" />
+            <CopyPlus className="w-3.5 h-3.5" aria-hidden />{' '}{tx('duplicate')}{' '}<Kbd k="⌘D" />
           </button>
           <button type="button" role="menuitem" className={itemCls} onClick={run(copySelection)}>
-            <Copy className="w-3.5 h-3.5" aria-hidden /> Copy <Kbd k="⌘C" />
+            <Copy className="w-3.5 h-3.5" aria-hidden />{' '}{tx('copy')}{' '}<Kbd k="⌘C" />
           </button>
         </>
       )}
       <button type="button" role="menuitem" className={itemCls} disabled={!canPaste} onClick={run(onPaste)}>
-        <ClipboardPaste className="w-3.5 h-3.5" aria-hidden /> Paste <Kbd k="⌘V" />
+        <ClipboardPaste className="w-3.5 h-3.5" aria-hidden />{' '}{tx('paste')}{' '}<Kbd k="⌘V" />
       </button>
       {clicked && (
         <>
           <Divider />
           <button type="button" role="menuitem" className={itemCls} onClick={run(copyStyle)}>
-            <Brush className="w-3.5 h-3.5" aria-hidden /> Copy style
+            <Brush className="w-3.5 h-3.5" aria-hidden />{' '}{tx('copyStyle')}
           </button>
           <button type="button" role="menuitem" className={itemCls} disabled={!hasStyle} onClick={run(pasteStyle)}>
-            <Paintbrush className="w-3.5 h-3.5" aria-hidden /> Paste style
+            <Paintbrush className="w-3.5 h-3.5" aria-hidden />{' '}{tx('pasteStyle')}
           </button>
           <Divider />
           <button type="button" role="menuitem" className={itemCls} onClick={run(() => {
             const state = useBuilderStore.getState();
             state.selectedIds.forEach((id) => state.moveLayer(id, 'up'));
           })}>
-            <ChevronUp className="w-3.5 h-3.5" aria-hidden /> Bring forward
+            <ChevronUp className="w-3.5 h-3.5" aria-hidden />{' '}{tx('bringForward')}
           </button>
           <button type="button" role="menuitem" className={itemCls} onClick={run(() => {
             const state = useBuilderStore.getState();
             state.selectedIds.forEach((id) => state.moveLayer(id, 'down'));
           })}>
-            <ChevronDown className="w-3.5 h-3.5" aria-hidden /> Send back
+            <ChevronDown className="w-3.5 h-3.5" aria-hidden />{' '}{tx('sendBack')}
           </button>
           <button type="button" role="menuitem" className={itemCls} onClick={run(() => {
             const state = useBuilderStore.getState();
             state.selectedIds.forEach((id) => state.moveLayer(id, 'top'));
           })}>
-            <ChevronsUp className="w-3.5 h-3.5" aria-hidden /> Bring to front
+            <ChevronsUp className="w-3.5 h-3.5" aria-hidden />{' '}{tx('bringToFront')}
           </button>
           <button type="button" role="menuitem" className={itemCls} onClick={run(() => {
             const state = useBuilderStore.getState();
             state.selectedIds.forEach((id) => state.moveLayer(id, 'bottom'));
           })}>
-            <ChevronsDown className="w-3.5 h-3.5" aria-hidden /> Send to back
+            <ChevronsDown className="w-3.5 h-3.5" aria-hidden />{' '}{tx('sendToBack')}
           </button>
           <Divider />
           <button type="button" role="menuitem" className={itemCls} onClick={run(() => {
@@ -212,19 +214,19 @@ export function CanvasContextMenu({ clipboard, onCopy, onPaste }: Props) {
             state.selectedIds.forEach((id) => state.toggleLock(id));
           })}>
             {anyLocked
-              ? <><Unlock className="w-3.5 h-3.5" aria-hidden /> Unlock</>
-              : <><Lock className="w-3.5 h-3.5" aria-hidden /> Lock</>}
+              ? <><Unlock className="w-3.5 h-3.5" aria-hidden />{' '}{tx('unlock')}</>
+              : <><Lock className="w-3.5 h-3.5" aria-hidden />{' '}{tx('lock')}</>}
           </button>
           <Divider />
           <button
             type="button"
             role="menuitem"
             disabled={allLocked}
-            title={allLocked ? 'Locked — unlock to delete' : undefined}
+            title={allLocked ? tx('lockedUnlockToDelete') : undefined}
             className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
             onClick={run(() => useBuilderStore.getState().removeSelected())}
           >
-            <Trash2 className="w-3.5 h-3.5" aria-hidden /> Delete <Kbd k="Del" />
+            <Trash2 className="w-3.5 h-3.5" aria-hidden />{' '}{tx('delete')}{' '}<Kbd k="Del" />
           </button>
         </>
       )}

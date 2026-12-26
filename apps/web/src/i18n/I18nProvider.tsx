@@ -15,6 +15,7 @@ import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import en from './messages/en.json';
+import { setRequestErrorCatalog } from './request-errors';
 import { onTouchBoardReset } from '@/lib/touch-board-reset';
 import {
   type AppLocale,
@@ -127,7 +128,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const localeRef = useRef<AppLocale>(locale);
   useEffect(() => { localeRef.current = locale; }, [locale]);
   const messagesRef = useRef<AbstractIntlMessages>(messages);
-  useEffect(() => { messagesRef.current = messages; }, [messages]);
+  useEffect(() => { messagesRef.current = messages; setRequestErrorCatalog(messages); }, [messages]);
 
   const setLocale = useCallback(
     (l: AppLocale) => {

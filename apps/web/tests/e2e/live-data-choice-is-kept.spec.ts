@@ -305,7 +305,7 @@ const BOOT_TOKEN = `test.${Buffer.from(JSON.stringify({ kind: 'device', sub: FAK
 type Seen = { feed: Array<{ auth: boolean }>; menu: number };
 
 /** A paired screen playing one template, every request mocked; counts feed and menu requests. */
-async function bootScreen(page: Page, zones: Zone[], kind: 'template' | 'slide'): Promise<Seen> {
+async function bootScreen(page: Page, zones: Zone[], kind: 'template' | 'slide', menu: (nth: number) => unknown = () => []): Promise<Seen> {
   const seen: Seen = { feed: [], menu: 0 };
   const ok = (route: Route, body: unknown, status = 200) =>
     route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
@@ -340,7 +340,7 @@ async function bootScreen(page: Page, zones: Zone[], kind: 'template' | 'slide')
     return ok(route, { rows: [{ headline: 'From the feed' }], columns: ['headline'], totalRows: 1, format: 'csv' });
   });
   await page.route('**/api/v1/auth/csrf', (route) => ok(route, { token: 'e2e-csrf' }));
-  await page.route(`**/api/v1/screens/${FAKE_SCREEN_ID}/menu*`, (route) => { seen.menu += 1; return ok(route, []); });
+  await page.route(`**/api/v1/screens/${FAKE_SCREEN_ID}/menu*`, (route) => { seen.menu += 1; return ok(route, menu(seen.menu)); });
   await page.route('**/api/v1/pos/menu*', (route) => { seen.menu += 1; return ok(route, []); });
   await page.route('**/api/v1/screens/register', (route) => ok(route, { screenId: FAKE_SCREEN_ID, deviceToken: BOOT_TOKEN, paired: true, tenantId: FAKE_TENANT_ID, tenantName: 'Live Tenant', status: 'ONLINE' }));
   await page.route(`**/api/v1/screens/${FAKE_SCREEN_ID}/manifest*`, (route) => ok(route, {
@@ -403,6 +403,32 @@ test.describe('screen — a disconnected source is not polled', () => {
       const seen = await bootScreen(page, [{ ...MENU, defaultConfig: { ...MENU.defaultConfig, posSync: false } }], kind);
       await page.waitForTimeout(WATCH_MS);
       expect(seen.menu).toBe(0);
+    });
+  }
+});
+
+test.describe('screen — a live price leaves the board with its item', () => {
+  test.describe.configure({ timeout: 240_000 });
+  const PRICE = '[data-field="i.0.0.p"]';
+  const OYSTERS = { name: 'Carolina oysters', externalId: 'oy', priceCents: 2688 };
+  const OTHER = { name: 'Harbor Slaw', externalId: 'sl', priceCents: 415 };
+  const live = (...items: unknown[]) => ({ sourceConfigured: true, items });
+
+  for (const [what, later] of [['another source remains', live(OTHER)], ['the menu is empty', live()]] as const) {
+    test(`${what}: the board's own price is back within one poll, by one load of the frame`, async ({ page }) => {
+      const board: Zone = { ...MENU, defaultConfig: { url: '/templates/signage/menus-pos/01-fullservice-menu.html', posSync: true } };
+      await bootScreen(page, [board], 'template', (nth) => (nth === 1 ? live(OYSTERS, OTHER) : later));
+      const price = page.frameLocator('iframe[title="Signage template"]').locator(PRICE);
+      const own = '$22';
+      await expect(price).toHaveText('$26.88', { timeout: 30_000 });
+      let loads = 0;
+      page.on('framenavigated', (f) => { if (f.url().includes('01-fullservice-menu')) loads += 1; });
+      await expect(price).toHaveText(own, { timeout: 40_000 });
+      expect(loads).toBe(1);
+      // The next answers change nothing: no second load.
+      await page.waitForTimeout(WATCH_MS);
+      await expect(price).toHaveText(own);
+      expect(loads).toBe(1);
     });
   }
 });

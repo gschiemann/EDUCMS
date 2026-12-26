@@ -35,7 +35,7 @@ import {
   LogIn as LoginTierIcon,
 } from 'lucide-react';
 import {
-  APP_REGISTRY, listApps, APP_CATEGORY_LABEL, FRICTION_TIER_LABEL,
+  APP_REGISTRY, listApps, FRICTION_TIER_LABEL,
   listAppCategories, getApp,
   type AppDefinition, type AppCategory,
 } from './app-registry';
@@ -65,6 +65,7 @@ import {
 let __conciergeDiscoverCache: { sourceUrl: string; suggestions: SuggestedApp[]; connections?: DetectedConnection[] } | null = null;
 
 export function AppLibraryPanel() {
+  const tx = useTranslations('appLibrary');
   const tApps = useTranslations('builderApps');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<AppCategory | 'ALL'>('ALL');
@@ -248,12 +249,12 @@ export function AppLibraryPanel() {
     <div className="flex flex-col h-full min-h-0 overflow-hidden">
       {/* Header */}
       <div className="px-4 py-3 border-b border-slate-100 shrink-0 space-y-2.5">
-        <h2 className="text-sm font-bold text-slate-800">Apps</h2>
+        <h2 className="text-sm font-bold text-slate-800">{tx('apps')}</h2>
 
         {/* Paste-first / auto-detect — THE headline "wow": paste any link,
             we figure out which app it is and open it prefilled. */}
         <div>
-          <label htmlFor="app-paste-anything" className="sr-only">Paste any link</label>
+          <label htmlFor="app-paste-anything" className="sr-only">{tx('pasteAnyLink')}</label>
           <input
             spellCheck={false}
             id="app-paste-anything"
@@ -261,14 +262,14 @@ export function AppLibraryPanel() {
             inputMode="url"
             value={pasteValue}
             onChange={(e) => setPasteValue(e.target.value)}
-            placeholder="Paste any link — YouTube, Slides, Maps…"
+            placeholder={tx('pasteAnyLinkYoutubeSlidesMaps')}
             className="w-full px-3 py-2 text-xs border-2 border-indigo-200 rounded-lg bg-indigo-50/40 placeholder:text-indigo-400/70 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400"
           />
           {pasteMatch && (
             <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 min-w-0">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
-                <span className="truncate">We recognized this — {pasteMatch.app.name}</span>
+                <span className="truncate">{tx('weRecognizedThis', { name: pasteMatch.app.name })}</span>
               </div>
               <button
                 type="button"
@@ -280,14 +281,14 @@ export function AppLibraryPanel() {
                 }}
                 className="shrink-0 text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
               >
-                Set up
+                {tx('setUp')}
               </button>
             </div>
           )}
           {pasteNoMatch && (
             <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-slate-400 px-0.5">
               <X className="w-3 h-3 shrink-0" aria-hidden />
-              We couldn’t recognize that link — try searching below, or use Web Page / URL for any site.
+              {tx('weCouldntRecognizeThatLinkTry')}
             </div>
           )}
         </div>
@@ -318,8 +319,8 @@ export function AppLibraryPanel() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search apps…"
-            aria-label="Search apps"
+            placeholder={tx('searchApps')}
+            aria-label={tx('searchApps2')}
             className="w-full pl-7 pr-2 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-400"
           />
         </div>
@@ -342,12 +343,12 @@ export function AppLibraryPanel() {
       {/* Category filter row */}
       <div
         role="group"
-        aria-label="Filter by category"
+        aria-label={tx('filterByCategory')}
         className="px-3 py-2 border-b border-slate-100 flex flex-wrap gap-1 shrink-0"
       >
-        <CategoryChip label="All apps" active={category === 'ALL'} onClick={() => setCategory('ALL')} />
+        <CategoryChip label={tx('allApps')} active={category === 'ALL'} onClick={() => setCategory('ALL')} />
         {categories.map((c) => (
-          <CategoryChip key={c} label={APP_CATEGORY_LABEL[c]} active={category === c} onClick={() => setCategory(c)} />
+          <CategoryChip key={c} label={tx(`category.${c}`)} active={category === c} onClick={() => setCategory(c)} />
         ))}
       </div>
 
@@ -359,7 +360,7 @@ export function AppLibraryPanel() {
               <div className="text-left rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 mb-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
-                  We found a match: {searchDetected.app.name}
+                  {tx('weFoundAMatch', { name: searchDetected.app.name })}
                 </div>
                 <button
                   type="button"
@@ -370,11 +371,11 @@ export function AppLibraryPanel() {
                   }}
                   className="w-full text-[10px] font-bold uppercase tracking-wide px-2 py-1.5 rounded bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
                 >
-                  Click to set up
+                  {tx('clickToSetUp')}
                 </button>
               </div>
             ) : (
-              <p>No apps match your search.</p>
+              <p>{tx('noAppsMatchYourSearch')}</p>
             )}
             {hasFilters && (
               <button
@@ -382,7 +383,7 @@ export function AppLibraryPanel() {
                 onClick={() => { setSearch(''); setCategory('ALL'); }}
                 className="text-[10px] font-bold uppercase tracking-wide px-3 py-1.5 rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors"
               >
-                Clear search &amp; filters
+                {tx('clearSearchFilters')}
               </button>
             )}
             <div className="flex flex-col items-center gap-1">
@@ -394,7 +395,7 @@ export function AppLibraryPanel() {
                 }}
                 className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
               >
-                Or add any web page by URL
+                {tx('orAddAnyWebPageBy')}
               </button>
               {!searchDetected && (
                 <button
@@ -407,7 +408,7 @@ export function AppLibraryPanel() {
                   }}
                   className="text-[10px] font-semibold text-violet-600 hover:text-violet-700 underline underline-offset-2"
                 >
-                  Not sure? Describe your venue and we’ll pick apps
+                  {tx('notSureDescribeYourVenueAnd')}
                 </button>
               )}
             </div>
@@ -426,7 +427,7 @@ export function AppLibraryPanel() {
       </div>
 
       <div className="px-3 py-2 border-t border-slate-100 text-[10px] text-slate-400 shrink-0" aria-live="polite" role="status">
-        {apps.length} app{apps.length === 1 ? '' : 's'} · {APP_REGISTRY.length} total
+        {tx('appsTotal', { count: apps.length, n: APP_REGISTRY.length })}
       </div>
     </div>
   );
@@ -475,6 +476,7 @@ function FrictionBadge({ tier }: { tier: AppDefinition['frictionTier'] }) {
 }
 
 function AppCard({ app, onClick }: { app: AppDefinition; onClick: (trigger: HTMLButtonElement) => void }) {
+  const tx = useTranslations('appLibrary');
   const ref = useRef<HTMLButtonElement | null>(null);
   // 2026-10-12 (owner) — apps drag onto the canvas exactly like widget tiles:
   // the SAME DndContext + 'builder-canvas' droppable, handled in
@@ -518,7 +520,7 @@ function AppCard({ app, onClick }: { app: AppDefinition; onClick: (trigger: HTML
             <FrictionBadge tier={app.frictionTier} />
             {app.comingSoon && (
               <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
-                Soon
+                {tx('soon')}
               </span>
             )}
           </div>

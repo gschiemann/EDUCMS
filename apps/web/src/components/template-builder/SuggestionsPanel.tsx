@@ -18,7 +18,10 @@ import { computeSuggestions } from './suggestions';
 // bundle by about 32 KB; a static import grew the editor's largest chunk).
 type TextFitFindingsProps = import('./TextFitFindings').TextFitFindingsProps;
 
+const FIX_WORDS: Record<string, string> = { 'Bring into frame': 'fixFrame', 'Make it tappable': 'fixTap', Resize: 'fixResize' };
+
 export function SuggestionsPanel() {
+  const tx = useTranslations('builderReview');
   const zones = useBuilderStore((s) => s.zones);
   const meta = useBuilderStore((s) => s.meta);
   const isTouchEnabled = useBuilderStore((s) => s.isTouchEnabled);
@@ -55,7 +58,7 @@ export function SuggestionsPanel() {
     <div className="p-3 space-y-2.5">
       <div className="flex items-center gap-2 px-1 pb-1">
         <Wand2 className="w-4 h-4 text-indigo-500" aria-hidden />
-        <h2 className="text-sm font-bold text-slate-800">Review</h2>
+        <h2 className="text-sm font-bold text-slate-800">{tx('review')}</h2>
         {total > 0 && (
           <span
             className={`ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold ${
@@ -68,8 +71,7 @@ export function SuggestionsPanel() {
       </div>
 
       <p className="text-[11px] text-slate-400 px-1 leading-relaxed">
-        Automatic checks against what plays well on real screens — off-screen elements, finger-friendly
-        tap targets, and accidental tiny pieces. Every fix is one tap and fully undoable.
+        {tx('automaticChecksAgainstWhatPlaysWell')}
       </p>
 
       {TextFitFindings && (
@@ -95,10 +97,9 @@ export function SuggestionsPanel() {
           <div className="w-11 h-11 rounded-full bg-emerald-50 border border-emerald-100 flex items-center justify-center">
             <Check className="w-5 h-5 text-emerald-500" aria-hidden />
           </div>
-          <p className="text-sm font-semibold text-slate-700">No layout issues detected by these checks</p>
+          <p className="text-sm font-semibold text-slate-700">{tx('noLayoutIssuesDetectedByThese')}</p>
           <p className="text-[11px] text-slate-400 max-w-[240px]">
-            Checked, per page: off-screen elements, hairline sizes, tap-target size, overlapping text.
-            Not checked: contrast, font size, brand palette, what the words say.
+            {tx('checkedPerPageOffScreenElements')}
           </p>
         </div>
       )) : (
@@ -125,7 +126,7 @@ export function SuggestionsPanel() {
                     select(s.zoneId, false, { source: 'panel' });
                   }}
                   className="w-full text-left flex items-start gap-2 focus:outline-none"
-                  title={s.zoneId ? 'Select this element' : undefined}
+                  title={s.zoneId ? tx('selectThisElement') : undefined}
                 >
                   <Icon
                     className={`w-4 h-4 mt-0.5 shrink-0 ${isWarn ? 'text-amber-500' : 'text-slate-400'}`}
@@ -147,9 +148,9 @@ export function SuggestionsPanel() {
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold hover:bg-indigo-700 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
                     >
                       <Wand2 className="w-3 h-3" aria-hidden />
-                      {s.fix.label}
+                      {FIX_WORDS[s.fix.label] ? tx(FIX_WORDS[s.fix.label]) : s.fix.label}
                     </button>
-                    <span className="text-[10px] text-slate-400">one tap · undoable</span>
+                    <span className="text-[10px] text-slate-400">{tx('oneTapUndoable')}</span>
                   </div>
                 )}
               </li>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -49,6 +50,7 @@ export interface AssetPreviewOverlayProps {
 }
 
 export function AssetPreviewOverlay({ url, mimeType, name, onClose, onPrev, onNext, position }: AssetPreviewOverlayProps) {
+  const tx = useTranslations('playlistsPage.preview');
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -87,19 +89,19 @@ export function AssetPreviewOverlay({ url, mimeType, name, onClose, onPrev, onNe
       className="fixed top-0 right-0 bottom-0 left-0 z-[200] bg-black/70 md:backdrop-blur-sm flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={`Preview: ${name}`}
+      aria-label={tx('preview', { name })}
       data-testid="playlist-item-preview"
     >
       <button
         type="button"
-        aria-label="Close preview"
+        aria-label={tx('closePreview')}
         onClick={onClose}
         className="absolute top-0 right-0 bottom-0 left-0 cursor-default"
         data-testid="playlist-item-preview-backdrop"
       />
       <div className="relative flex items-center gap-3 max-w-[96vw]">
         {(onPrev || onNext) && (
-          <button type="button" onClick={onPrev} disabled={!onPrev} aria-label="Previous item" className={stepBtn}>
+          <button type="button" onClick={onPrev} disabled={!onPrev} aria-label={tx('previousItem')} className={stepBtn}>
             <ChevronLeft className="w-6 h-6" aria-hidden />
           </button>
         )}
@@ -113,13 +115,13 @@ export function AssetPreviewOverlay({ url, mimeType, name, onClose, onPrev, onNe
           )}
           {url && !isVideo && !isImage && (
             <div className="rounded-xl bg-white/95 px-6 py-5 text-center shadow-2xl">
-              <p className="text-sm font-semibold text-slate-800">This file type can’t be previewed here.</p>
+              <p className="text-sm font-semibold text-slate-800">{tx('thisFileTypeCantBePreviewed')}</p>
               <a href={url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm font-bold text-indigo-600 hover:underline">
-                Open it in a new tab
+                {tx('openItInANewTab')}
               </a>
             </div>
           )}
-          {!url && <p className="text-white/90 text-sm font-semibold">This item has no file to preview.</p>}
+          {!url && <p className="text-white/90 text-sm font-semibold">{tx('thisItemHasNoFileTo')}</p>}
           <div className="flex items-center gap-3 max-w-full">
             {position && (
               <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-1 text-[12px] font-bold text-white tabular-nums" data-testid="playlist-item-preview-position">
@@ -133,12 +135,12 @@ export function AssetPreviewOverlay({ url, mimeType, name, onClose, onPrev, onNe
               onClick={onClose}
               className="shrink-0 px-3 py-1.5 rounded-lg bg-white/90 hover:bg-white text-slate-800 text-xs font-bold"
             >
-              Close
+              {tx('close')}
             </button>
           </div>
         </div>
         {(onPrev || onNext) && (
-          <button type="button" onClick={onNext} disabled={!onNext} aria-label="Next item" className={stepBtn}>
+          <button type="button" onClick={onNext} disabled={!onNext} aria-label={tx('nextItem')} className={stepBtn}>
             <ChevronRight className="w-6 h-6" aria-hidden />
           </button>
         )}

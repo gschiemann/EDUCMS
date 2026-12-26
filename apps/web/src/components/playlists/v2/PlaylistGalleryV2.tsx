@@ -41,6 +41,7 @@ import { OverflowMenu, type OverflowItem } from '@/components/ui/overflow-menu';
 import { ActionDock, SelectionToolbar, type SelectionBarProps } from '@/components/ui/selection-toolbar';
 import { AnchoredMenu } from '@/components/ui/anchored-menu';
 import { useDismiss } from '@/components/ui/use-dismiss';
+import { usePlaylistWords } from '../v1/playlistWords';
 import { formatDuration, needsAttention, type OpsGroupRef, type OpsScheduleRef, type PlaylistSummaryRow } from '../v1/playlistOps';
 import {
   applyGallery, countGallery, EMPTY_GALLERY_FILTERS, GALLERY_PAGE_SIZE, pageGallery, playingWhere, playlistOrientation,
@@ -554,6 +555,7 @@ function statusWord(entry: GalleryEntry, t: ReturnType<typeof useTranslations>):
 /** "On Lobby Screens, Library Desk +1 · Gym Entrance offline" — the full list one press away. */
 function WhereLine({ entry, compact, ctx }: { entry: GalleryEntry; compact?: boolean; ctx?: CardCtx }) {
   const t = useTranslations('playlistsPage.v2');
+  const words = usePlaylistWords();
   const { row, where } = entry;
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -564,7 +566,7 @@ function WhereLine({ entry, compact, ctx }: { entry: GalleryEntry; compact?: boo
     return (
       <p className="flex items-center gap-1.5 text-[13px] text-slate-500 min-w-0">
         <StatusMark entry={entry} />
-        <span className="truncate">{row.scheduleState === 'UNASSIGNED' ? t('notOnScreen') : row.scheduleSummary}</span>
+        <span className="truncate">{row.scheduleState === 'UNASSIGNED' ? t('notOnScreen') : words.schedule(row)}</span>
       </p>
     );
   }
@@ -675,11 +677,12 @@ function WherePanel({ where, live, onStop, onManage }: {
 }
 
 function AttentionLine({ entry, ctx }: { entry: GalleryEntry; ctx: CardCtx }) {
+  const words = usePlaylistWords();
   const t = useTranslations('playlistsPage.v2');
   return (
     <p className="flex items-center gap-1.5 text-[12.5px] text-slate-600 min-w-0" data-testid="card-attention">
       <span aria-hidden className="inline-block shrink-0 w-1.5 h-1.5 rounded-full bg-amber-500" />
-      <span className="min-w-0 truncate">{entry.row.delivery.label}</span>
+      <span className="min-w-0 truncate">{words.delivery(entry.row.delivery).label}</span>
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); ctx.onReviewDelivery(entry.row.id); }}

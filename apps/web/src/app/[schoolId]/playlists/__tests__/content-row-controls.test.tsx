@@ -229,7 +229,7 @@ describe('bulk remove from the selection toolbar', () => {
     expect(rtl.queryByText('Kickoff.mp4')).not.toBeInTheDocument();
     expect(rtl.queryByText('Season Tickets.png')).not.toBeInTheDocument();
     expect(rtl.getByText('Halftime.mp4')).toBeInTheDocument();
-    expect(rtl.getByText('1 items')).toBeInTheDocument(); // selection cleared
+    expect(rtl.getByText('1 item')).toBeInTheDocument(); // selection cleared
     expect(rtl.queryByRole('button', { name: /selected slide/ })).toBeNull();
     expect(rowCheckbox('Halftime.mp4')).not.toBeChecked();
     expect(saveButton()).toBeEnabled();

@@ -1,5 +1,6 @@
 'use client';
 
+import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { AnchoredMenu } from './anchored-menu';
@@ -49,15 +50,13 @@ const monthOf = (iso: string) => {
   return { year: d.getFullYear(), month: d.getMonth() };
 };
 
-const WEEKDAYS = [
-  { letter: 'S', name: 'Sunday' },
-  { letter: 'M', name: 'Monday' },
-  { letter: 'T', name: 'Tuesday' },
-  { letter: 'W', name: 'Wednesday' },
-  { letter: 'T', name: 'Thursday' },
-  { letter: 'F', name: 'Friday' },
-  { letter: 'S', name: 'Saturday' },
-];
+/** Sunday first, in the reader's language ("S" / "Sunday" in English). */
+const weekdaysIn = (locale: string) => Array.from({ length: 7 }, (_, i) => {
+  // 2023-01-01 was a Sunday: only the weekday is read.
+  const day = new Date(Date.UTC(2023, 0, 1 + i));
+  const as = (weekday: 'narrow' | 'long') => new Intl.DateTimeFormat(locale, { weekday, timeZone: 'UTC' }).format(day);
+  return { letter: as('narrow'), name: as('long') };
+});
 
 const PANEL_WIDTH = 336;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -102,6 +101,9 @@ export function DateField({
   disabled = false,
   useHeldDraft = noHeldDraft,
 }: DateFieldProps) {
+  const tx = useTranslations('uiKit.date');
+  const locale = useLocale();
+  const weekdays = useMemo(() => weekdaysIn(locale), [locale]);
   const a = FIELD_ACCENT[accent];
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -205,8 +207,8 @@ export function DateField({
 
   const monthLabel = useMemo(
     () =>
-      new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(new Date(view.year, view.month, 1)),
-    [view.year, view.month],
+      new Intl.DateTimeFormat(locale === 'en' ? undefined : locale, { month: 'long', year: 'numeric' }).format(new Date(view.year, view.month, 1)),
+    [view.year, view.month, locale],
   );
 
   const showMonthOf = useCallback((iso: string) => {
@@ -493,7 +495,7 @@ export function DateField({
           <button
             type="button"
             tabIndex={-1}
-            aria-label="Clear date"
+            aria-label={tx('clearDate')}
             onMouseDown={keepFocus}
             onClick={() => {
               commit('');
@@ -511,7 +513,7 @@ export function DateField({
           disabled={disabled}
           data-popover-trigger
           aria-haspopup="dialog"
-          aria-label="Choose date"
+          aria-label={tx('chooseDate')}
           onMouseDown={keepFocus}
           onClick={() => {
             if (open) closeMenu('refocus');
@@ -526,7 +528,7 @@ export function DateField({
 
       {invalid && (
         <p id={hintId} className="mt-1 text-[11px] font-semibold text-red-600 leading-tight">
-          {invalid === 'too-early' ? `Pick ${formatDateDisplay(floor)} or later` : 'Try 10/12/2026 or Oct 12'}
+          {invalid === 'too-early' ? tx('pickOrLater', { formatDateDisplay: formatDateDisplay(floor) }) : tx('try10122026OrOct')}
         </p>
       )}
 
@@ -536,7 +538,7 @@ export function DateField({
         align="left"
         width={panelWidth}
         onPlaced={handlePlaced}
-        ariaLabel={`Choose ${ariaLabel}`}
+        ariaLabel={tx('choose', { ariaLabel })}
       >
         {/*
           `tabIndex={-1}` instead of a mousedown handler: a press on the
@@ -546,7 +548,7 @@ export function DateField({
         */}
         <div
           role="dialog"
-          aria-label={`Choose ${ariaLabel}`}
+          aria-label={tx('choose', { ariaLabel })}
           tabIndex={-1}
           className="px-3.5 py-3 outline-none"
         >
@@ -554,7 +556,7 @@ export function DateField({
             <button
               type="button"
               tabIndex={-1}
-              aria-label="Previous month"
+              aria-label={tx('previousMonth')}
               onMouseDown={keepFocus}
               onClick={() => setView((v) => stepView(v, -1))}
               className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
@@ -567,7 +569,7 @@ export function DateField({
             <button
               type="button"
               tabIndex={-1}
-              aria-label="Next month"
+              aria-label={tx('nextMonth')}
               onMouseDown={keepFocus}
               onClick={() => setView((v) => stepView(v, 1))}
               className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
@@ -577,7 +579,7 @@ export function DateField({
           </div>
 
           <div className="flex">
-            {WEEKDAYS.map((d, i) => (
+            {weekdays.map((d, i) => (
               <div
                 key={`${d.name}-${i}`}
                 className="w-11 text-center text-[10px] font-bold text-slate-400 uppercase tracking-wider"
@@ -594,7 +596,7 @@ export function DateField({
               — the cell carrying tabIndex 0 is the way in. */}
           <div
             role="grid"
-            aria-label={`Choose ${ariaLabel}`}
+            aria-label={tx('choose', { ariaLabel })}
             tabIndex={-1}
             className="outline-none"
             onKeyDown={handleGridKeyDown}
@@ -663,7 +665,7 @@ export function DateField({
                 todayDisabled ? 'text-slate-300 cursor-not-allowed' : a.text
               }`}
             >
-              Today
+              {tx('today')}
             </button>
             {value && (
               <button
@@ -676,7 +678,7 @@ export function DateField({
                 }}
                 className="min-h-[36px] px-2 text-xs font-semibold rounded-lg text-slate-500 hover:text-slate-800"
               >
-                Clear
+                {tx('clear')}
               </button>
             )}
           </div>

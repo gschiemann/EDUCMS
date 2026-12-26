@@ -453,7 +453,7 @@ export default function DashboardPage() {
     [userRole, tenantBase, autoBrandingEnabled, brandingAdopted, starter.template?.id, starter.hasOwnContent, assets, screens, schedules, mySubmissions, user],
   );
   const onrampOpen = onrampReady && onramp.length > 0 && onramp.some((st) => !st.done);
-  const tenantName = (tenant as any)?.name || (user as any)?.tenantName || 'Your Organization';
+  const tenantName = (tenant as any)?.name || (user as any)?.tenantName || t('dashboard.yourOrganization');
   // 2026-05-11 — operator: "say Hi Greg not gschiemann." Helper
   // prefers User.firstName when set; falls back to email-prefix for
   // legacy rows that haven't filled in their profile. Single source
@@ -783,7 +783,7 @@ export default function DashboardPage() {
               <div className="flex items-center gap-2 text-xs text-slate-600">
                 <Activity className="w-3.5 h-3.5 text-slate-400" />
                 <span className="font-semibold">{fleet.online.toLocaleString()}</span>
-                <span className="text-slate-500">{t('dashboard.fleetOnlineOf', { total: activeTotal.toLocaleString() })}</span>
+                <span className="text-slate-500">{t('dashboard.fleetOnlineOf', { total: activeTotal })}</span>
               </div>
             </>
           )}
@@ -840,7 +840,7 @@ export default function DashboardPage() {
           href={`${tenantBase}/screens`}
           label={t('dashboard.fleetHealth')}
           bigValue={activeTotal > 0 ? `${activePct.toFixed(activePct === 100 ? 0 : 1)}%` : '—'}
-          sub={`${fleet.online.toLocaleString()} ${t('dashboard.fleetOnlineOf', { total: activeTotal.toLocaleString() })}`}
+          sub={`${fleet.online.toLocaleString()} ${t('dashboard.fleetOnlineOf', { total: activeTotal })}`}
           tone={activeTotal === 0 ? 'slate' : activePct >= 99 ? 'emerald' : activePct >= 90 ? 'amber' : 'rose'}
           Icon={MonitorCheck}
           emptyText={

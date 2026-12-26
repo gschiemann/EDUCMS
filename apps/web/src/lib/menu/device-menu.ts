@@ -323,5 +323,7 @@ export const MENU_POLL_INTERVAL_MS = 30_000;
 
 /** How long a screen waits before it asks again when there is no menu source
  *  behind it (no point-of-sale connection). A connection made later is picked
- *  up on the next ask. */
-export const MENU_NO_SOURCE_RETRY_MS = 15 * 60_000;
+ *  up on the next ask, so this is how long a restaurant that connects its till
+ *  after building its board waits. Both intervals are in the request budget
+ *  (tools/request-budget.json, docs/COST.md). */
+export const MENU_NO_SOURCE_RETRY_MS = 120_000;
