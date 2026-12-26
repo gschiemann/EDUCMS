@@ -189,11 +189,15 @@ for (const locale of ['en', 'es', 'zh'] as const) {
   });
 }
 
+// The dialog's sentences are composed when the button is pressed, so the page
+// must be in the test's language first: Spanish and Chinese arrive after English.
+const TOOLS_HEADING = { en: /Advanced platform tools/, es: /avanzadas/, zh: /高级/ } as const;
+
 for (const [locale, free] of [['en', 'Free, with no end date'], ['es', 'Gratis, sin fecha de fin'], ['zh', '免费，无截止日期']] as const) {
   test(`"Comp seats" (${locale}) says it is free with no end date, and that a card subscription goes on`, async ({ page, browserName }) => {
     const writes = await open(page, locale);
     await page.goto('/super', { waitUntil: 'domcontentloaded' });
-    await page.locator('summary').filter({ hasText: /Advanced platform tools|avanzadas|高级/ }).click({ timeout: 30_000 });
+    await page.locator('summary').filter({ hasText: TOOLS_HEADING[locale] }).click({ timeout: 30_000 });
     await page.getByRole('row').filter({ hasText: 'Beta Church' }).getByRole('button', { name: 'Comp seats' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.locator('input').press('Enter');
