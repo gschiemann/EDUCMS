@@ -244,29 +244,35 @@ for (const locale of ['en', 'es', 'zh'] as const) {
     const check = async (state: string) => {
       for (const width of [1325, 1280, 1440, 1024]) {
         await page.setViewportSize({ width, height: 758 });
+        // The bar fits itself once the browser reports its new width, which a
+        // busy machine does late. It must settle, and then hold.
+        await expect(() => holds(state, width)).toPass({ timeout: 10_000 });
         await page.waitForTimeout(150);
+        await holds(state, width);
         if (width !== 1024) await shot(page, `builder-${locale}-${state}-${width}`, browserName);
-        const at = `${state}, ${width}px`;
-        const [m] = await linesOf(page, BAR);
-        expect(m.text.filter((x) => x.lines > 1).map((x) => x.t), `${at}: wrapped`).toEqual([]);
-        // The board's own name may shorten; no other text may.
-        expect(m.text.filter((x) => x.t !== BOARD.name && (x.top < m.top || x.b > m.b || x.l < m.l || x.r > m.r)).map((x) => x.t), `${at}: outside the bar`).toEqual([]);
-        const buttons = await bar.locator('button:visible').evaluateAll((els) => els.map((e) => {
-          const b = e.getBoundingClientRect();
-          return { name: (e.getAttribute('aria-label') || e.textContent || e.getAttribute('title') || '').trim(), title: e.getAttribute('title') ?? '', words: (e as HTMLElement).innerText.trim(), l: b.left, r: b.right, top: b.top, b: b.bottom };
-        }));
-        expect(buttons.length, at).toBe(10);
-        for (const [i, b] of buttons.entries()) {
-          expect(b.name, `${at}: a button without a name`).not.toBe('');
-          if (!b.words && i > 0) expect(b.title, `${at}: "${b.name}" shows only its icon`).not.toBe('');
-          expect(b.l >= m.l && b.r <= m.r && b.top >= m.top && b.b <= m.b, `${at}: "${b.name}" leaves the bar`).toBe(true);
-          if (i) expect(b.l, `${at}: "${b.name}" lies on "${buttons[i - 1].name}"`).toBeGreaterThanOrEqual(buttons[i - 1].r);
-        }
-        // English at the owner's window keeps every word.
-        if (locale === 'en' && state === 'saved' && width !== 1024) {
-          for (const word of ['Touch screen', 'Put on a screen', 'Discard changes', 'Save as copy', 'Save', 'Close']) {
-            expect(m.text.map((x) => x.t), at).toContain(word);
-          }
+      }
+    };
+    const holds = async (state: string, width: number) => {
+      const at = `${state}, ${width}px`;
+      const [m] = await linesOf(page, BAR);
+      expect(m.text.filter((x) => x.lines > 1).map((x) => x.t), `${at}: wrapped`).toEqual([]);
+      // The board's own name may shorten; no other text may.
+      expect(m.text.filter((x) => x.t !== BOARD.name && (x.top < m.top || x.b > m.b || x.l < m.l || x.r > m.r)).map((x) => x.t), `${at}: outside the bar`).toEqual([]);
+      const buttons = await bar.locator('button:visible').evaluateAll((els) => els.map((e) => {
+        const b = e.getBoundingClientRect();
+        return { name: (e.getAttribute('aria-label') || e.textContent || e.getAttribute('title') || '').trim(), title: e.getAttribute('title') ?? '', words: (e as HTMLElement).innerText.trim(), l: b.left, r: b.right, top: b.top, b: b.bottom };
+      }));
+      expect(buttons.length, at).toBe(10);
+      for (const [i, b] of buttons.entries()) {
+        expect(b.name, `${at}: a button without a name`).not.toBe('');
+        if (!b.words && i > 0) expect(b.title, `${at}: "${b.name}" shows only its icon`).not.toBe('');
+        expect(b.l >= m.l && b.r <= m.r && b.top >= m.top && b.b <= m.b, `${at}: "${b.name}" leaves the bar`).toBe(true);
+        if (i) expect(b.l, `${at}: "${b.name}" lies on "${buttons[i - 1].name}"`).toBeGreaterThanOrEqual(buttons[i - 1].r);
+      }
+      // English at the owner's window keeps every word.
+      if (locale === 'en' && state === 'saved' && width !== 1024) {
+        for (const word of ['Touch screen', 'Put on a screen', 'Discard changes', 'Save as copy', 'Save', 'Close']) {
+          expect(m.text.map((x) => x.t), at).toContain(word);
         }
       }
     };
