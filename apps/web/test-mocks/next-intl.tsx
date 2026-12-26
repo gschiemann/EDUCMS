@@ -1,6 +1,6 @@
-// Jest stand-in for `next-intl`, which ships ESM-only (see jest.config.js —
-// same situation as `lucide-react/dynamic`; transforming the real package
-// would slow every suite and still require per-test providers). Resolves
+// Jest stand-in for `next-intl`, which ships ESM-only (see jest.config.js;
+// transforming the real package would slow every suite and still require
+// per-test providers). Resolves
 // translations from the real English catalog so suites written against the
 // pre-i18n hardcoded copy keep asserting the same visible strings.
 import * as React from 'react';

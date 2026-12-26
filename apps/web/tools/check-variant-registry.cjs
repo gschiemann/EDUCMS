@@ -70,7 +70,7 @@ const STUB = new Proxy(function () { return null; }, {
 });
 
 // ESM-only packages + non-JS assets. Mirrors apps/web/jest.config.js.
-const STUB_SPECIFIERS = new Set(['lucide-react/dynamic', 'next-intl']);
+const STUB_SPECIFIERS = new Set(['next-intl']);
 const STUB_EXTENSIONS = /\.(css|scss|sass|png|jpe?g|gif|svg|webp|avif|woff2?)$/;
 const STUB_PREFIX = '\0variant-registry-stub:';
 
