@@ -10,14 +10,16 @@
  *  1. While ANY input of the "who plays there now" check is unknown — loading,
  *     failed, or failed again on retry — nothing that can replace is sent; the
  *     dialog says it is checking, offers Retry, and the submit cannot fire.
- *     Every replacing rule carries `confirmedDisplacedScheduleIds`, and a 409
- *     from the server re-asks with the server's own list.
+ *     Every replacing rule carries `confirmedDisplacedScheduleIds`: what is
+ *     switched off, and nothing that was said to keep playing. A 409 from the
+ *     server re-asks with the server's own list.
  *  2. Every way out (Cancel, the X, Escape, the backdrop, a successful add)
  *     leaves no selection and no search behind; the selection is always shown
  *     by name, including rows the search hides.
  *  3. The window a new screen gets is shown before submit and carries the
  *     whole campaign: start date, end date, days, hours. When the existing
- *     rules disagree the operator chooses — never a silent default.
+ *     rules disagree the operator chooses — never a silent default. A campaign
+ *     that begins later stops nothing before that, so it asks nothing.
  *  4. After a partial success each target shows its own result, counts stay
  *     true and a retry sends only what failed.
  *  5. While requests are pending the dialog stays, says so, cannot be
@@ -37,12 +39,14 @@ const CORS: Record<string, string> = {
 const USER = { id: 'u1', email: 'e2e@example.com', role: 'SCHOOL_ADMIN', tenantId: SCHOOL_ID, canTriggerPanic: false };
 
 const DAY = 86_400_000;
-/** A campaign that starts next week and ends three weeks out — local midnight, like the publish sheet writes. */
+/** A campaign that ends three weeks out — local midnight, like the publish sheet writes. */
 function localMidnight(offsetDays: number, endOfDay = false): string {
   const d = new Date(Date.now() + offsetDays * DAY);
   d.setHours(endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, 0);
   return d.toISOString();
 }
+/** It began last week, or (`ahead`) begins next week. */
+const RUNNING_SINCE = localMidnight(-7);
 const CAMPAIGN_START = localMidnight(6);
 const CAMPAIGN_END = localMidnight(22, true);
 
@@ -65,10 +69,12 @@ const SCREENS = [
   { id: 's4', name: 'Office', status: 'ONLINE', screenGroupId: null },
 ];
 /** Winter Campaign runs on the Gym, a dated weekday window; Morning Announcements plays always on Lobby and Studio. */
-function schedules(variant: 'agree' | 'differ' = 'agree') {
+type Variant = 'agree' | 'differ' | 'ahead';
+function schedules(variant: Variant = 'agree') {
+  const startTime = variant === 'ahead' ? CAMPAIGN_START : RUNNING_SINCE;
   const rows: Array<Record<string, unknown>> = [
     { id: 'w1', playlistId: 'p1', screenId: 's3', screenGroupId: null, isActive: true, mode: 'replace', priority: 0,
-      startTime: CAMPAIGN_START, endTime: CAMPAIGN_END, daysOfWeek: 'Mon,Tue,Wed,Thu,Fri', timeStart: '08:00', timeEnd: '15:00' },
+      startTime, endTime: CAMPAIGN_END, daysOfWeek: 'Mon,Tue,Wed,Thu,Fri', timeStart: '08:00', timeEnd: '15:00' },
     { id: 'm1', playlistId: 'p2', screenId: 's1', screenGroupId: null, isActive: true, mode: 'replace', priority: 0,
       startTime: new Date(Date.now() - 30 * DAY).toISOString(), endTime: null, daysOfWeek: null, timeStart: null, timeEnd: null },
     { id: 'm2', playlistId: 'p2', screenId: 's2', screenGroupId: null, isActive: true, mode: 'replace', priority: 0,
@@ -77,7 +83,7 @@ function schedules(variant: 'agree' | 'differ' = 'agree') {
   if (variant === 'differ') {
     // A second Winter Campaign rule with other hours: there is no one window to copy.
     rows.push({ id: 'w2', playlistId: 'p1', screenId: 's4', screenGroupId: null, isActive: true, mode: 'replace', priority: 0,
-      startTime: CAMPAIGN_START, endTime: CAMPAIGN_END, daysOfWeek: 'Sat,Sun', timeStart: '10:00', timeEnd: '18:00' });
+      startTime, endTime: CAMPAIGN_END, daysOfWeek: 'Sat,Sun', timeStart: '10:00', timeEnd: '18:00' });
   }
   return rows;
 }
@@ -101,7 +107,7 @@ interface Harness {
 interface Options {
   holdSchedules?: boolean;
   failSchedules?: boolean;
-  variant?: 'agree' | 'differ';
+  variant?: Variant;
   holdPosts?: boolean;
   /** Decide the answer to one POST /schedules. Default: 201. */
   answerPost?: (body: Body, n: number) => { status: number; body: unknown };
@@ -216,7 +222,8 @@ test.describe('Add screens — nothing replaces while the schedules are unknown'
     expect(h.posts).toEqual([]);
     await agree(page);
     await expect.poll(() => h.posts.length).toBe(1);
-    expect(h.posts[0]).toMatchObject({ screenId: 's1', playlistId: 'p1', confirmedDisplacedScheduleIds: ['m1'] });
+    // "Keep both": the other playlist stays, so nothing is named as switched off.
+    expect(h.posts[0]).toMatchObject({ screenId: 's1', playlistId: 'p1', confirmedDisplacedScheduleIds: [] });
   });
 
   test('schedules failed to load: nothing is sent, Retry is offered, and a retry that fails again still sends nothing', async ({ page }) => {
@@ -342,22 +349,27 @@ test.describe('Add screens — no hidden selection', () => {
 test.describe('Add screens — the campaign window comes along', () => {
   test('the dates, days, hours and time zone are shown before submit and every one of them is sent', async ({ page }) => {
     test.setTimeout(120_000);
-    const h = await openWorkspace(page);
+    const h = await openWorkspace(page, { variant: 'ahead' });
     await openDialog(page);
     await screenCard(page, 'Office').click();
+    await screenCard(page, 'Lobby').click();
     const plan = dialog(page).getByTestId('add-screens-window');
     await expect(plan).toContainText(new Date(CAMPAIGN_START).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
     await expect(plan).toContainText(new Date(CAMPAIGN_END).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
     await expect(plan).toContainText(/Mon.*Fri/);
     await expect(plan).toContainText(/8:00/);
     await expect(plan).toContainText(/time zone/i);
+    // Another playlist plays on the Lobby: it goes on until next week, so no question.
     await submitButton(page).click();
-    await expect.poll(() => h.posts.length).toBe(1);
-    const sent = h.posts[0];
-    expect(sent).toMatchObject({ screenId: 's4', daysOfWeek: 'Mon,Tue,Wed,Thu,Fri', timeStart: '08:00', timeEnd: '15:00' });
-    // A start in the future stays in the future, and the campaign still ends.
-    expect(new Date(sent.startTime!).getTime()).toBe(new Date(CAMPAIGN_START).getTime());
-    expect(new Date(sent.endTime!).getTime()).toBe(new Date(CAMPAIGN_END).getTime());
+    await expect.poll(() => h.posts.length).toBe(2);
+    await expect(dialog(page)).toBeHidden();
+    expect(h.posts.map((b) => b.screenId).sort()).toEqual(['s1', 's4']);
+    for (const sent of h.posts) {
+      expect(sent).toMatchObject({ daysOfWeek: 'Mon,Tue,Wed,Thu,Fri', timeStart: '08:00', timeEnd: '15:00', confirmedDisplacedScheduleIds: [] });
+      // A start in the future stays in the future, and the campaign still ends.
+      expect(new Date(sent.startTime!).getTime()).toBe(new Date(CAMPAIGN_START).getTime());
+      expect(new Date(sent.endTime!).getTime()).toBe(new Date(CAMPAIGN_END).getTime());
+    }
   });
 
   test('when the existing rules disagree the operator must choose; nothing is sent until they do', async ({ page }) => {
@@ -378,6 +390,20 @@ test.describe('Add screens — the campaign window comes along', () => {
     await expect.poll(() => h.posts.length).toBe(1);
     expect(h.posts[0]).toMatchObject({ screenId: 's2', daysOfWeek: 'Sat,Sun', timeStart: '10:00', timeEnd: '18:00' });
     expect(new Date(h.posts[0].endTime!).getTime()).toBe(new Date(CAMPAIGN_END).getTime());
+  });
+
+  test('all the time over a playlist that plays all the time: it is replaced, and the request names it', async ({ page }) => {
+    test.setTimeout(120_000);
+    const h = await openWorkspace(page, { variant: 'differ' });
+    await openDialog(page);
+    await screenCard(page, 'Lobby').click();
+    await dialog(page).getByRole('radiogroup').getByRole('radio').last().check(); // always on
+    await submitButton(page).click();
+    const prompt = page.getByRole('dialog', { name: 'Replace on 1 screen?' });
+    await expect(prompt).toContainText('Morning Announcements');
+    await prompt.getByRole('button', { name: 'Replace' }).click();
+    await expect.poll(() => h.posts.length).toBe(1);
+    expect(h.posts[0]).toMatchObject({ screenId: 's1', confirmedDisplacedScheduleIds: ['m1'] });
   });
 });
 
