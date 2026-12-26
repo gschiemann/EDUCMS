@@ -163,7 +163,30 @@ export default function SuperBugsPage() {
             body={activeStatus === 'ALL' ? 'Inbox is clear — nothing has been reported yet.' : `No bugs in ${activeStatus} state.`}
           />
         ) : (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <>
+          {/* A phone gets one card per report, all of it the link; the table needs a wider window. */}
+          <ul className="space-y-3 md:hidden">
+            {bugs.map((b) => (
+              <li key={b.id}>
+                <Link href={`/super/bugs/${b.id}`} className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm active:bg-slate-50">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-slate-800 line-clamp-2">
+                      {b.description?.trim() || <span className="italic text-slate-400">No description</span>}
+                    </span>
+                    <span className="mt-0.5 block truncate font-mono text-[11px] text-slate-500">{b.pathname || '—'}</span>
+                    <span className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <StatusPill status={b.status} />
+                      <ConfidenceBadge confidence={b.aiConfidence} status={b.status} />
+                      <span>{formatRelative(b.createdAt)}</span>
+                      <span className="min-w-0 truncate">{b.reporter.email || b.reporter.tenantSlug || '—'}</span>
+                    </span>
+                  </span>
+                  <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-widest">
                 <tr>
@@ -229,6 +252,7 @@ export default function SuperBugsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>
