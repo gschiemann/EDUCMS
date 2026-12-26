@@ -94,12 +94,10 @@ export function hasDeviceContext(): boolean {
  * (`apps/web/src/lib/api-url.ts`), so a naive `${env}/api/v1/...` yields
  * `/api/v1/api/v1/...`. The player strips the suffix for exactly this reason
  * (`getApiRoot` in app/player/page.tsx); we do the same.
- *
- * Keep the read below spelled exactly `process.env.NEXT_PUBLIC_API_URL`:
- * Next.js bakes in that literal only (see getApiRoot in device-menu.ts).
  */
 export function socialApiRoot(): string {
-  const fromEnv = process.env.NEXT_PUBLIC_API_URL || '';
+  const fromEnv =
+    (typeof process !== 'undefined' && (process as any).env?.NEXT_PUBLIC_API_URL) || '';
   const root = fromEnv || (typeof window !== 'undefined' ? window.location.origin : '');
   return root.replace(/\/api\/v1\/?$/, '').replace(/\/$/, '');
 }

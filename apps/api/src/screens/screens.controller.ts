@@ -101,7 +101,6 @@ import { StripeService } from '../billing/stripe.service';
 // Menu-mgmt-at-scale (2026-05-29) — device-authed GET /screens/:id/menu
 // resolves the screen's location → per-location menu via MenuService.
 import { MenuService } from '../pos/menu.service';
-import { ResolvedMenuCache } from '../pos/resolved-menu-cache';
 import { deviceJwtSecretRing, keyIdOf } from '../security/key-ring';
 import { verifyDeviceJwt } from '../security/device-jwt';
 import { clientIpFromRequest } from '../security/client-ip';
@@ -612,9 +611,6 @@ export class ScreensController {
   private static readonly DEPLOYMENT_EVENT_FANOUT_CAP = 200;
 
   private readonly recentDowngrades = new RecentDowngrades();
-
-  /** Resolved menus for `GET /:id/menu`, 20 s, per tenant (resolved-menu-cache.ts). */
-  private readonly resolvedMenus = new ResolvedMenuCache();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -9686,19 +9682,12 @@ export class ScreensController {
     const catalogTenantId: string =
       screen.tenant?.parentId || locationTenantId;
 
-    // Every screen with a live menu asks each 30 s; the screens of a location
-    // share one resolution for 20 s. Device auth and the screen's own row above
-    // run on every request and are never part of this.
-    const menuOptions = {
+    const resolved = await this.menu.resolveMenuForLocation(locationTenantId, {
       catalogTenantId,
       includeUnavailable: wantUnavailable,
       connectionId: connectionId || undefined,
       providerId: providerId || undefined,
-    };
-    const resolved = await this.resolvedMenus.get(
-      { locationTenantId, ...menuOptions },
-      () => this.menu.resolveMenuForLocation(locationTenantId, menuOptions),
-    );
+    });
 
     // 2026-09-23 (POS-A) — the board's SECTION filter. The screen's menu feed
     // (device-menu.ts) has always sent `?category=` for a menu board / tap list
