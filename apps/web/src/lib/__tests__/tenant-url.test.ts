@@ -1,4 +1,4 @@
-import { canonicalTenantPath, type TenantUrlIdentity } from '../tenant-url';
+import { canonicalTenantPath, pathUnderTenant, readTenantAddress, type TenantUrlIdentity } from '../tenant-url';
 
 /**
  * Who is who in these cases (GET /tenants answers for the TOKEN's tenant;
@@ -166,5 +166,43 @@ describe('canonicalTenantPath — never loops', () => {
     }
     // The table is only meaningful if it actually exercised rewrites.
     expect(rewrites).toBeGreaterThan(10);
+  });
+});
+
+describe('readTenantAddress', () => {
+  const own = { id: 'org-1', slug: 'district' };
+  const school = { id: 'loc-1', slug: 'cedar' };
+  const session = { tenantId: 'org-1', tenantSlug: 'district' };
+  const list = [own, school];
+
+  it.each(['/district/screens', '/org-1/screens', '/', '/panic', '/login?x=1', '/super/customers', '/old-name/screens'])(
+    'has nothing to say about %s', (path) => {
+      expect(readTenantAddress(path, session, own, list)).toEqual({ kind: 'here' });
+    });
+  it.each(['/cedar', '/cedar/screens?x=1', '/loc-1/screens#a'])('names the other organization in %s', (path) => {
+    expect(readTenantAddress(path, session, own, list)).toEqual({ kind: 'other', tenant: school });
+  });
+  it('waits while the list, or the session’s own row, is not known', () => {
+    expect(readTenantAddress('/cedar', session, own, undefined)).toEqual({ kind: 'wait' });
+    expect(readTenantAddress('/cedar', session, undefined, list)).toEqual({ kind: 'wait' });
+    expect(readTenantAddress('/cedar', session, school, list)).toEqual({ kind: 'wait' });
+  });
+  it('needs no answer from anyone on the session’s own address, or with no session', () => {
+    expect(readTenantAddress('/district/a', session, undefined, undefined)).toEqual({ kind: 'here' });
+    expect(readTenantAddress('/cedar', null, own, list)).toEqual({ kind: 'here' });
+  });
+  it('does not let a list from before a rename shield the old label', () => {
+    expect(readTenantAddress('/was', session, own, [{ id: 'org-1', slug: 'was' }, school])).toEqual({ kind: 'here' });
+  });
+});
+
+describe('pathUnderTenant', () => {
+  it('keeps everything after the first segment', () => {
+    expect(pathUnderTenant('/loc-1/a/b?c=1#d', 'cedar')).toBe('/cedar/a/b?c=1#d');
+    expect(pathUnderTenant('/loc-1', 'cedar')).toBe('/cedar');
+  });
+  it('takes the first label that is safe to write', () => {
+    expect(pathUnderTenant('/x/a', undefined, '/evil.test', 'org-1')).toBe('/org-1/a');
+    expect(pathUnderTenant('/x/a', null)).toBe('/x/a');
   });
 });

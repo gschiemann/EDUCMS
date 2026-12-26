@@ -7361,7 +7361,10 @@
     "kindOther": "Otro acceso de soporte"
   },
   "switcher": {
-    "needsAccess": "Requiere aprobación del cliente"
+    "needsAccess": "Requiere aprobación del cliente",
+    "couldNotOpen": "No se pudo abrir esa organización. Sigues en {name}.",
+    "opening": "Abriendo…",
+    "openingNamed": "Abriendo {name}…"
   },
   "bugReporter": {
     "open": "Informar de un problema",

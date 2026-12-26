@@ -4,6 +4,7 @@ import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { EncodeTargetProvider } from '@/hooks/use-encode-target';
 import { CredentialSetupGate } from '@/components/auth/CredentialSetupGate';
 import { TenantUrlCanonicalizer } from '@/components/layout/TenantUrlCanonicalizer';
+import { SessionFollowsAddress } from '@/components/layout/SessionFollowsAddress';
 import { useAppStore } from '@/lib/store';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -20,6 +21,9 @@ import { TermsGate } from '@/components/auth/TermsGate';
 // try to statically prerender authed tenant routes (they're per-
 // session anyway; there's no static value to extract).
 export const dynamic = 'force-dynamic';
+
+/** A plain full-viewport backdrop: nothing on it to read, and nothing to click. */
+const NEUTRAL_BACKDROP = <div className="min-h-screen w-full bg-slate-50" aria-hidden />;
 
 /**
  * SchoolLayout — wraps every /[schoolId]/* page in the DashboardLayout
@@ -84,12 +88,7 @@ export default function SchoolLayout({
     // placeholder is intentionally just a colored full-viewport
     // backdrop — no text, no icons — so the SSR snapshot has zero
     // surface area for any user-data-dependent render to leak in.
-    return (
-      <div
-        className="min-h-screen w-full bg-slate-50"
-        aria-hidden
-      />
-    );
+    return NEUTRAL_BACKDROP;
   }
 
   // FIRST-LOGIN CREDENTIAL SETUP (2026-09-03) — an account provisioned with a
@@ -108,7 +107,8 @@ export default function SchoolLayout({
   }
 
   return (
-    <>
+    // Heading and session name the same organization before anything can be used.
+    <SessionFollowsAddress placeholder={NEUTRAL_BACKDROP}>
       <DashboardLayout>
         <TenantUrlCanonicalizer />
         {/* The fleet's largest panel, for the video grade on every library and
@@ -119,6 +119,6 @@ export default function SchoolLayout({
           S2, 2026-10-24) — asked once, after setup, over the dashboard; never
           while an emergency alert is active. Renders nothing once accepted. */}
       <TermsGate />
-    </>
+    </SessionFollowsAddress>
   );
 }
