@@ -49,7 +49,9 @@ const CHROME_FILES = [
   // report "clean" while scanning a file with nothing in it, and the phone's
   // most-repainted surface would be unwatched.
   path.join(WEB_SRC, 'components', 'layout', 'MobileNavV1.tsx'),
+  path.join(WEB_SRC, 'components', 'layout', 'MobileNavFrame.tsx'), // the bar and sheet MobileNavV1 draws
   path.join(WEB_SRC, 'components', 'layout', 'TopToolbar.tsx'),
+  path.join(WEB_SRC, 'components', 'layout', 'AccountMenu.tsx'), // the avatar menu TopToolbar draws
   path.join(WEB_SRC, 'components', 'layout', 'Sidebar.tsx'),
 ];
 const PROVIDERS_FILE = path.join(WEB_SRC, 'components', 'providers.tsx');

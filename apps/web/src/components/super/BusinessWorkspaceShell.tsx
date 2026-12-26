@@ -60,8 +60,16 @@ export default function BusinessWorkspaceShell({ children }: { children: React.R
     const menu = menuRef.current;
     const current = menu?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!menu || !current) return;
-    const below = current.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom;
-    if (below > 0) menu.scrollTop += below + 8;
+    const show = () => {
+      const below = current.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom;
+      if (below > -8) menu.scrollTop += below + 8;
+    };
+    show();
+    // The account card under the menu can still grow and take room from it.
+    if (typeof ResizeObserver === 'undefined') return;
+    const resized = new ResizeObserver(show);
+    resized.observe(menu);
+    return () => resized.disconnect();
   }, [pathname, mounted]);
 
   const tenant = activeTenant || user?.tenantSlug || user?.tenantId || '';
