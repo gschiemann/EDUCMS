@@ -370,7 +370,8 @@ export default function MobilePanicPage() {
   // id it replaced. If the list cannot be re-read, the sheet would otherwise
   // keep offering the replaced alert and every hold would get another 409. A
   // fresh hold on that entry ends the alert the message named instead.
-  const supersededRef = useRef<{ tenantId: string; replacedId: string; alertId: string; isDrill: boolean } | null>(null);
+  // At any target since 2026-12-26: `scope` is the entry's own.
+  const supersededRef = useRef<{ scope: string; replacedId: string; alertId: string; isDrill: boolean } | null>(null);
   const alertTypeName = (apiType: string | null) => {
     const id = typeIdOf(apiType);
     return id ? typeName(id) : (apiType || t('emergency.active'));
@@ -559,6 +560,7 @@ export default function MobilePanicPage() {
     if (credential?.kind === 'device') return { ok: false, error: t('emergency.panic.endNeedsSignIn') };
     if (!verifiedToken || !verifiedUser?.tenantId) return { ok: false, error: t('emergency.panic.errNoToken') };
     const sup = supersededRef.current;
+    const scope = `${alert.scopeType}:${alert.scopeId}`;
     // The id this entry names for a session of tenant `tenantId`, before any
     // aim. Review round 3 — computed from the SAME tenant the request is sent
     // under: after a 401 the resend may run under a restored session of
@@ -571,8 +573,7 @@ export default function MobilePanicPage() {
     let named: string | undefined;
     const clearWith = (token: string, tenantId: string) => {
       named = namedFor(tenantId);
-      const aimed =
-        sup && alert.scopeType === 'tenant' && alert.scopeId === sup.tenantId && named === sup.replacedId ? sup : null;
+      const aimed = sup && scope === sup.scope && named === sup.replacedId ? sup : null;
       return allClearEmergency({
         // The tenant-wide entry's scopeId IS the tenant to clear.
         schoolId: alert.scopeType === 'tenant' ? alert.scopeId : tenantId,
@@ -604,8 +605,8 @@ export default function MobilePanicPage() {
       // replacing the one aimed at moves the aim on, never back.
       const replacedId = named;
       supersededRef.current =
-        current && replacedId && replacedId !== current.alertId && alert.scopeType === 'tenant'
-          ? { tenantId: alert.scopeId, replacedId, alertId: current.alertId, isDrill: current.isDrill === true }
+        current && replacedId && replacedId !== current.alertId
+          ? { scope, replacedId, alertId: current.alertId, isDrill: current.isDrill === true }
           : null;
       let fresh: ActiveAlert[] | null = null;
       try { if (credential) { fresh = await readActive(credential); setActiveAlerts(fresh); } } catch { /* next poll */ }
@@ -617,7 +618,7 @@ export default function MobilePanicPage() {
         setActiveAlerts((prev) =>
           prev
             ? prev.map((a) =>
-                a.scopeType === 'tenant' && a.scopeId === supNow.tenantId && a.alertId === supNow.replacedId
+                `${a.scopeType}:${a.scopeId}` === supNow.scope && a.alertId === supNow.replacedId
                   ? { ...a, alertId: current.alertId, type: current.type ?? a.type, isDrill: current.isDrill === true }
                   : a,
               )

@@ -18,6 +18,7 @@ import {
   allAlertsAreDrills,
   alertsOfferingSwitch,
   allClearScopeOf,
+  emergencyAllClearBody,
   endableAlerts,
   listsSeveralTenantAlerts,
   raisedAboveLine,
@@ -234,17 +235,21 @@ export function EmergencyOverlay() {
   // If the list cannot be re-read (or the tenant status is stale), the next
   // all-clear would otherwise name the replaced id again and get another 409,
   // forever. A freshly confirmed CLEAR that would name `replacedId` on that
-  // tenant names `current` instead — the alert the message just told the
+  // target names `current` instead — the alert the message just told the
   // operator is active. Another 409 (a third alert) simply moves it on.
+  // At any target since 2026-12-26: `scope` is the one the all-clear was sent to.
   const supersededRef = useRef<{
-    tenantId: string;
+    scope: string;
     replacedId: string;
     current: { alertId: string; isDrill: boolean };
   } | null>(null);
+  const clearScope = (body: Parameters<typeof allClearEmergency>[0]) => {
+    const to = emergencyAllClearBody(body);
+    return `${to.scopeType}:${to.scopeId}`;
+  };
   const aimAtCurrent = (body: Parameters<typeof allClearEmergency>[0]): Parameters<typeof allClearEmergency>[0] => {
     const s = supersededRef.current;
-    const isTenantScope = !body.scopeType || body.scopeType === 'tenant';
-    if (!s || !isTenantScope || body.schoolId !== s.tenantId || body.overrideId !== s.replacedId) return body;
+    if (!s || clearScope(body) !== s.scope || body.overrideId !== s.replacedId) return body;
     // The drill flag follows the alert now live, never the one it replaced.
     const next = { ...body, overrideId: s.current.alertId };
     delete next.isDrill;
@@ -404,7 +409,7 @@ export function EmergencyOverlay() {
           supersededRef.current =
             current && replacedId && replacedId !== current.alertId
               ? {
-                  tenantId: current.scopeId || request.schoolId,
+                  scope: clearScope(request),
                   replacedId,
                   current: { alertId: current.alertId, isDrill: current.isDrill === true },
                 }
@@ -418,10 +423,10 @@ export function EmergencyOverlay() {
             // named in its place, so the list matches the message. The next
             // successful read replaces it.
             const sup = supersededRef.current;
-            if (sup && current) {
+            if (sup && current && target) {
               queryClient.setQueryData<ActiveAlert[]>(['emergency-active', user?.tenantId ?? null], (old) =>
                 old?.map((a) =>
-                  a.scopeType === 'tenant' && a.scopeId === sup.tenantId && a.alertId === sup.replacedId
+                  a.scopeType === target.scopeType && a.scopeId === target.scopeId && a.alertId === sup.replacedId
                     ? { ...a, alertId: current.alertId, type: current.type ?? a.type, isDrill: current.isDrill === true }
                     : a,
                 ),

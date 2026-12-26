@@ -1840,8 +1840,8 @@ export class EmergencyController {
   }
 
   /**
-   * EMG-01 (2026-11-21) — refuse a tenant all-clear that names an alert the
-   * tenant no longer holds, and say which alert it holds instead. Nothing has
+   * EMG-01 (2026-11-21) — refuse an all-clear that names an alert its target
+   * (the tenant; since 2026-12-26 a group or a screen too) no longer holds, and say which alert it holds instead. Nothing has
    * been written when this runs (before the dispatch, or after the batch rolled
    * back), so the newer alert stays on every screen.
    *
@@ -1851,7 +1851,10 @@ export class EmergencyController {
    * ending a lockdown nobody asked to end is the worse failure; the miss goes
    * to Sentry.
    */
-  private async refuseStaleTenantClear(args: {
+  private async refuseStaleClear(args: {
+    /** Whose trail the refusal is on. */
+    tenantId: string;
+    scopeType: 'tenant' | 'group' | 'device';
     scopeId: string;
     expectedAlertId: string;
     current: TenantAlertState | null;
@@ -1863,11 +1866,12 @@ export class EmergencyController {
       args.scopeId,
       args.current,
       args.expectedAlertId,
+      args.scopeType,
     );
     await this.auditRefusal({
       action: CLEAR_REFUSED_ACTION,
-      tenantId: args.scopeId,
-      scopeType: 'tenant',
+      tenantId: args.tenantId,
+      scopeType: args.scopeType,
       scopeId: args.scopeId,
       req: args.req,
       details: {
@@ -2190,7 +2194,9 @@ export class EmergencyController {
       expectedAlertId &&
       tenantAlertChanged(rootState, expectedAlertId)
     ) {
-      await this.refuseStaleTenantClear({
+      await this.refuseStaleClear({
+        tenantId: scopeId,
+        scopeType: 'tenant',
         scopeId,
         expectedAlertId,
         current: rootState,
@@ -2500,7 +2506,9 @@ export class EmergencyController {
           );
         }
         if (clearFanout !== null) await clearFanout.catch(() => undefined);
-        await this.refuseStaleTenantClear({
+        await this.refuseStaleClear({
+          tenantId: scopeId,
+          scopeType: 'tenant',
           scopeId,
           expectedAlertId,
           current,
@@ -2535,6 +2543,9 @@ export class EmergencyController {
       // falls back to the SCOPE: alerts aimed at this same target, plus
       // pre-identity rows on the target's screens — what this branch always
       // cleared, minus any OTHER alert's rows.
+      // 2026-12-26 — a caller that names a REAL id no row carries is not that
+      // caller: its alert is gone, and only entries with no id are matched by
+      // the scope. If a newer identified alert is on there: 409, as above.
       let scopeScreenIds: string[];
       if (scopeType === 'device') {
         // ── Double-sided displays: the device scope means the DISPLAY ─────
@@ -2552,20 +2563,54 @@ export class EmergencyController {
       const inScope = new Set(scopeScreenIds);
 
       const tenantRows = await this.overrideRowsFor(ownedTenantId);
+      const wantedId = namedId ?? overrideId;
       const matchedByAlert = tenantRows.some((r: any) =>
-        entriesOfRow(r).some((e) => e.alertId === overrideId),
+        entriesOfRow(r).some((e) => e.alertId === wantedId),
       );
+      const isAimedHere = (e: OverrideEntry) =>
+        e.scopeType === scopeType &&
+        !!e.scopeId &&
+        (scopeType === 'device' ? inScope.has(e.scopeId) : e.scopeId === scopeId);
       const isTargeted = matchedByAlert
-        ? (_row: any, e: OverrideEntry) => e.alertId === overrideId
+        ? (_row: any, e: OverrideEntry) => e.alertId === wantedId
         : (row: any, e: OverrideEntry) =>
-            (e.scopeType === scopeType &&
-              !!e.scopeId &&
-              (scopeType === 'device' ? inScope.has(e.scopeId) : e.scopeId === scopeId)) ||
+            // 2026-12-26 — a request that names a real alert never ends one
+            // with a different id: only entries with no id are left to match.
+            (isAimedHere(e) && !(namedId && e.alertId)) ||
             (!e.alertId && inScope.has(row.screenId));
       // 2026-10-10 — an explicit drill all-clear never matches a live entry.
       const isCleared = drillIntent
         ? (row: any, e: OverrideEntry) => e.isDrill === true && isTargeted(row, e)
         : isTargeted;
+      // The alert it names is gone, and a newer one is on at the same target:
+      // refused like the tenant path's, before anything is written or sent.
+      if (
+        namedId &&
+        !tenantRows.some((r: any) => entriesOfRow(r).some((e) => isCleared(r, e)))
+      ) {
+        const newer = (tenantRows as any[])
+          .flatMap((r) => entriesOfRow(r))
+          .filter((e) => e.alertId && e.alertId !== namedId && isAimedHere(e) && !isEntryExpired(e))
+          .sort((a, b) => b.triggeredAt.localeCompare(a.triggeredAt))[0];
+        if (newer) {
+          await this.refuseStaleClear({
+            tenantId: ownedTenantId,
+            scopeType: scopeType as 'group' | 'device',
+            scopeId,
+            expectedAlertId: namedId,
+            current: {
+              emergencyStatus: newer.severity,
+              emergencyType: newer.type,
+              emergencyIsDrill: newer.isDrill,
+              emergencyAlertId: newer.alertId,
+              emergencyTriggeredAt: newer.triggeredAt,
+            },
+            drillIntent,
+            stage: 'before-dispatch',
+            req,
+          });
+        }
+      }
       const plan = this.planAllClear(tenantRows, isCleared);
       changedScreenIds = plan.clearedScreenIds;
       // 2026-10-10 — the alert this all-clear ended was a drill iff every

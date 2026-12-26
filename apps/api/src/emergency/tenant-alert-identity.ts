@@ -155,15 +155,16 @@ export function onePerKeptAlert<
   });
 }
 
-/** The current tenant-wide alert, as the 409 body and the audit row describe it. */
+/** The current alert (tenant-wide unless `scopeType` says otherwise), as the 409 body and the audit row describe it. */
 export function describeTenantAlert(
   scopeId: string,
   t: TenantAlertState | null | undefined,
+  scopeType: 'tenant' | 'group' | 'device' = 'tenant',
 ) {
   const at = t?.emergencyTriggeredAt;
   return {
     alertId: t?.emergencyAlertId ?? null,
-    scopeType: 'tenant' as const,
+    scopeType,
     scopeId,
     type: t?.emergencyType ?? null,
     severity: t?.emergencyStatus ?? null,
@@ -186,8 +187,9 @@ export function alertChangedBody(
   scopeId: string,
   current: TenantAlertState | null | undefined,
   requestedAlertId: string,
+  scopeType: 'tenant' | 'group' | 'device' = 'tenant',
 ) {
-  const currentAlert = describeTenantAlert(scopeId, current);
+  const currentAlert = describeTenantAlert(scopeId, current, scopeType);
   const kind = currentAlert.type
     ? `${String(currentAlert.type).toUpperCase()} `
     : '';

@@ -35,7 +35,7 @@ import {
 
 export type AlertChangedBody = ReturnType<typeof alertChangedBody>;
 
-/** The 409 a tenant all-clear for a replaced alert answers with. */
+/** The 409 an all-clear for a replaced alert answers with. */
 export class TenantAlertChangedConflict extends ConflictException {
   constructor(readonly body: AlertChangedBody) {
     super(body);
@@ -55,7 +55,7 @@ export function alertChangedWireBody(
   >;
   const currentAlert = {
     alertId: str(c.alertId),
-    scopeType: 'tenant' as const,
+    scopeType: str(c.scopeType) ?? 'tenant',
     scopeId: str(c.scopeId),
     type: str(c.type),
     severity: str(c.severity),
