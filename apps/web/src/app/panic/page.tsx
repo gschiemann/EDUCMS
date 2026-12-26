@@ -89,6 +89,9 @@ const HOLD_DURATION_MS = 3000;
 // can still act on it. Never a silent drop: the outcome is always shown.
 const PRESS_AUTH_WAIT_MS = 6000;
 
+/** How long the panel says what was ended (see `endedLabel`). */
+const ENDED_NOTE_MS = 8000;
+
 /** For this long after it appears, the set-up step takes no touches (see showSetup). */
 const SETUP_SETTLE_MS = 500;
 
@@ -299,6 +302,14 @@ export default function MobilePanicPage() {
   // group / one-screen alert.
   const [activeAlerts, setActiveAlerts] = useState<ActiveAlert[] | null>(null);
   const [alertsSheetOpen, setAlertsSheetOpen] = useState(false);
+  // 2026-12-25 — the last alert was ended from the sheet, which has closed:
+  // for a few seconds the hint's place says what ended.
+  const [endedLabel, setEndedLabel] = useState<string | null>(null);
+  useEffect(() => {
+    if (!endedLabel) return;
+    const done = setTimeout(() => setEndedLabel(null), ENDED_NOTE_MS);
+    return () => clearTimeout(done);
+  }, [endedLabel]);
   // The alert this page just sent: what the "Broadcasted" screen describes and
   // waits on. A ref copy for the poll, which must not restart when it changes.
   const [sentAlert, setSentAlert] = useState<{ overrideId?: string; target: EmergencyTarget; isDrill?: boolean } | null>(null);
@@ -725,6 +736,7 @@ export default function MobilePanicPage() {
   // an emergency just like a touch user. WCAG 2.1.1.
   const startHold = (typeId: string) => {
     if (phase !== 'idle') return;
+    setEndedLabel(null);
     setHoldingId(typeId);
     setProgress(0);
     const startTime = Date.now();
@@ -1375,6 +1387,11 @@ export default function MobilePanicPage() {
                 {reachWords(target)}
               </span>
             </span>
+          ) : endedLabel && !activeAlerts?.length ? (
+            // Said aloud by the live region already.
+            <span className="font-semibold text-emerald-300 break-words" data-testid="panic-ended">
+              {t('emergency.target.ended', { label: endedLabel })}
+            </span>
           ) : isDrill ? t('emergency.drill.panicHint') : t('emergency.panic.holdHint')}
         </p>
       </div>
@@ -1388,6 +1405,7 @@ export default function MobilePanicPage() {
           disabled={phase === 'triggering'}
           onChange={(next) => {
             setMode(next);
+            setEndedLabel(null);
             announce(next === 'drill' ? t('emergency.drill.announceModeDrill') : t('emergency.drill.announceModeLive'));
           }}
         />
@@ -1607,6 +1625,10 @@ export default function MobilePanicPage() {
           maySwitch={credential?.kind === 'session'}
           endBlocked={credential?.kind === 'device' ? { message: t('emergency.panic.endNeedsSignIn'), signInLabel: t('emergency.panic.signInButton'), onSignIn: goToSignInForm } : undefined}
           onClose={() => setAlertsSheetOpen(false)}
+          onAllEnded={(label) => {
+            setAlertsSheetOpen(false);
+            setEndedLabel(label);
+          }}
           announce={announce}
         />
       )}

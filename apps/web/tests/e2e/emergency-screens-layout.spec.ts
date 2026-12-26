@@ -278,4 +278,23 @@ test.describe('/panic', () => {
     });
   }
 
+  for (const size of [{ width: 390, height: 844 }, SIZES[0]]) {
+    test(`${size.width}x${size.height}: the list closes once the last alert ended, and the panel works at once`, async ({ page }) => {
+      await page.setViewportSize(size);
+      const world = await open(page, { alerts: [LIVE] });
+      await page.getByTestId('panic-active-alerts').click();
+      const end = await box(page.getByTestId('panic-hold-to-end'));
+      await page.mouse.move((end.left + end.right) / 2, (end.top + end.bottom) / 2);
+      await page.mouse.down();
+      await expect.poll(() => world.clears, { timeout: 10_000 }).toEqual(['ovr_1']);
+      // The finger is still down when the list goes, over whatever is behind it.
+      await expect(page.getByTestId('panic-alerts-sheet')).toHaveCount(0, { timeout: 3_000 });
+      await page.mouse.up();
+      await look(page, `panic-${size.width}x${size.height}-ended`);
+      await expect(page.getByTestId('panic-ended')).toHaveText('All-clear sent: Lockdown — all 24 screens');
+      await expect(page.getByTestId('panic-confirm')).toHaveCount(0);
+      await page.getByTestId('emergency-mode-drill').click();
+      await expect(page.getByTestId('emergency-mode-switch')).toHaveAttribute('data-mode', 'drill');
+    });
+  }
 });

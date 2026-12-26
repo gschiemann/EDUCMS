@@ -1011,6 +1011,143 @@ describe('6c — the confirm step names the organisation', () => {
   });
 });
 
+// 2026-12-25 — the list of alerts that are on, and what it does once one ends.
+describe('6d — the active alerts: ended, drawn as what they are, and named', () => {
+  const OWN: ActiveAlert = { ...LIVE_TENANT_ALERT, alertId: 'ovr_own' };
+  const GYM: ActiveAlert = {
+    ...LIVE_TENANT_ALERT, alertId: 'ovr_gym', scopeType: 'group', scopeId: 'g1', targetName: 'Gym', type: 'HOLD', screenCount: 6,
+  };
+  const FROM_ABOVE: ActiveAlert = { ...OWN, alertId: 'ovr_d', type: 'WEATHER', raisedAbove: { tenantId: 'd1', tenantName: 'Lincoln District' } };
+  let defaultActive: ReturnType<typeof fetchActiveAlerts.getMockImplementation>;
+  let listed: ActiveAlert[];
+  beforeEach(() => {
+    defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => listed);
+  });
+  afterEach(() => {
+    if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+  });
+  const banner = () => screen.getByTestId('panic-active-alerts');
+  const sheet = () => screen.queryByTestId('panic-alerts-sheet');
+  const wait = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+    await flush(10);
+  };
+  async function open(alerts: ActiveAlert[], user: Record<string, unknown> = TEACHER) {
+    listed = alerts;
+    onMe = () => res(200, user);
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: user as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    fireEvent.click(banner());
+  }
+  const endByKey = async () => {
+    fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+    await wait(3000);
+  };
+  const ends = (left: ActiveAlert[]) =>
+    allClearEmergency.mockImplementation(async () => {
+      listed = left;
+      return { success: true };
+    });
+
+  describe('ending', () => {
+    it('the last alert ended: the sheet closes, the page says what ended, and the panel is usable at once', async () => {
+      await open([OWN]);
+      ends([]);
+      await endByKey();
+      expect(allClearEmergency).toHaveBeenCalledTimes(1);
+      expect(sheet()).toBeNull();
+      expect(screen.getByTestId('panic-ended')).toHaveTextContent('All-clear sent: Lockdown — all 24 screens');
+      expect(screen.getAllByRole('status').some((el) => el.textContent === 'All-clear sent: Lockdown — all 24 screens')).toBe(true);
+      fireEvent.click(screen.getByTestId('emergency-mode-drill'));
+      expect(screen.getByTestId('emergency-mode-switch')).toHaveAttribute('data-mode', 'drill');
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+    });
+
+    it('the note goes by itself, and a press on a button takes its place', async () => {
+      await open([OWN]);
+      ends([]);
+      await endByKey();
+      fireEvent.keyDown(lockdown(), { key: ' ' });
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+      expect(screen.getByTestId('panic-hold-reach')).toBeInTheDocument();
+      fireEvent.keyUp(lockdown(), { key: ' ' });
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+    });
+
+    it.each([
+      ['another alert of this organisation', GYM],
+      ['an alert raised above', FROM_ABOVE],
+    ])('%s is still on: the sheet stays and lists it', async (_n, left) => {
+      await open([OWN, left]);
+      if (!left.raisedAbove) fireEvent.click(screen.getByTestId('panic-alert-tenant:t1:ovr_own'));
+      ends([left]);
+      await endByKey();
+      expect(allClearEmergency).toHaveBeenCalledTimes(1);
+      expect(sheet()).toHaveTextContent(left.raisedAbove ? 'Raised by Lincoln District' : 'Gym group');
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+    });
+
+    it.each([
+      ['a refusal', async () => ({ success: false, error: 'All clear failed: 403' })],
+      ['a network error', async () => ({ success: false, error: 'Network error' })],
+    ])('%s keeps it open, also when the list then comes back empty', async (_n, answer) => {
+      await open([OWN]);
+      allClearEmergency.mockImplementation(answer);
+      await endByKey();
+      expect(within(sheet()!).getByRole('alert')).toHaveTextContent('NOT sent');
+      listed = [];
+      await wait(5000);
+      expect(sheet()).toBeInTheDocument();
+      expect(screen.queryByTestId('panic-ended')).toBeNull();
+    });
+
+    it('the list cannot be read after the end: it closes only once a read says the alert is gone', async () => {
+      await open([OWN]);
+      allClearEmergency.mockImplementation(async () => {
+        (fetchActiveAlerts as jest.Mock).mockRejectedValue(new Error('offline'));
+        return { success: true };
+      });
+      await endByKey();
+      expect(sheet()).toBeInTheDocument();
+      (fetchActiveAlerts as jest.Mock).mockImplementation(async () => []);
+      await wait(5000);
+      expect(sheet()).toBeNull();
+      expect(screen.getByTestId('panic-ended')).toBeInTheDocument();
+    });
+
+    it('the finger that held it lifts over a trigger button: nothing is armed; the next real click is', async () => {
+      await open([OWN]);
+      ends([]);
+      fireEvent.pointerDown(screen.getByTestId('panic-hold-to-end'), { pointerId: 1 });
+      await wait(3000);
+      expect(sheet()).toBeNull();
+      await wait(2000);
+      fireEvent.pointerUp(lockdown(), { pointerId: 1 });
+      fireEvent.click(lockdown());
+      expect(screen.queryByTestId('panic-confirm')).toBeNull();
+      fireEvent.click(lockdown());
+      expect(screen.getByTestId('panic-confirm')).toBeInTheDocument();
+    });
+
+    it('…and a press right after it is never dropped', async () => {
+      await open([OWN]);
+      ends([]);
+      fireEvent.pointerDown(screen.getByTestId('panic-hold-to-end'), { pointerId: 1 });
+      await wait(3000);
+      const drill = screen.getByTestId('emergency-mode-drill');
+      fireEvent.pointerDown(drill, { pointerId: 2 });
+      fireEvent.click(drill);
+      expect(screen.getByTestId('emergency-mode-switch')).toHaveAttribute('data-mode', 'drill');
+    });
+  });
+});
+
 describe('7 — short screens: the panic-phone row follows the buttons', () => {
   const SHORT = '(max-height: 799px)';
   const DEVICE_STATUS = { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: TEACHER };

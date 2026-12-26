@@ -24,6 +24,40 @@ import { HoldAlternativeConfirm, useHoldAlternative } from '@/components/emergen
 
 const HOLD_TO_END_MS = 3000;
 
+/**
+ * The hold completes with the finger still down. When the sheet closes then,
+ * lifting that finger can click whatever is behind it (Chromium on a phone):
+ * a trigger button, or LIVE | DRILL. That one click is dropped. The next press
+ * of any kind ends this at once, so nothing a person starts is ever ignored.
+ */
+function dropTheReleaseClick() {
+  let timer: ReturnType<typeof setTimeout>;
+  const stop = () => {
+    clearTimeout(timer);
+    window.removeEventListener('click', drop, true);
+    window.removeEventListener('pointerdown', stop, true);
+    window.removeEventListener('keydown', stop, true);
+    window.removeEventListener('pointerup', lifted, true);
+    window.removeEventListener('pointercancel', stop, true);
+  };
+  const drop = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    stop();
+  };
+  // The click follows its release at once.
+  const lifted = () => {
+    clearTimeout(timer);
+    timer = setTimeout(stop, 400);
+  };
+  timer = setTimeout(stop, 10_000);
+  window.addEventListener('click', drop, true);
+  window.addEventListener('pointerdown', stop, true);
+  window.addEventListener('keydown', stop, true);
+  window.addEventListener('pointerup', lifted, true);
+  window.addEventListener('pointercancel', stop, true);
+}
+
 export interface PanicActiveAlertsSheetProps {
   alerts: ActiveAlert[];
   labelOf: (alert: ActiveAlert) => string;
@@ -37,6 +71,8 @@ export interface PanicActiveAlertsSheetProps {
    */
   maySwitch?: boolean;
   onClose: () => void;
+  /** The server confirmed an end from here and no alert is left: close, and say what ended. */
+  onAllEnded: (label: string) => void;
   announce: (text: string) => void;
   /**
    * 2026-11-14 — a panic phone can raise, never release: when set, the alerts
@@ -46,7 +82,7 @@ export interface PanicActiveAlertsSheetProps {
   endBlocked?: { message: string; signInLabel: string; onSignIn: () => void };
 }
 
-export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitch, onClose, announce, endBlocked }: PanicActiveAlertsSheetProps) {
+export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitch, onClose, onAllEnded, announce, endBlocked }: PanicActiveAlertsSheetProps) {
   const t = useTranslations();
   // An alert an organisation above raised is listed, never offered to end.
   const endable = endableAlerts(alerts);
@@ -66,6 +102,9 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  /** The alert the server just confirmed ended, until the list has caught up. */
+  const endedRef = useRef<{ key: string; label: string } | null>(null);
+  const fingerDownRef = useRef(false);
 
   // The list can change under the sheet (another device cleared one). A
   // selection that vanished is dropped; a single remaining alert is THE one.
@@ -88,7 +127,9 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
     setError('');
     setErrorRaiser(null);
     announce(t('emergency.target.ending'));
+    const label = labelOf(alert);
     const result = await onEnd(alert);
+    if (result.ok) endedRef.current = { key: keyOf(alert), label };
     setSending(false);
     if (!result.ok) {
       const msg = result.error || t('emergency.panic.errGeneric');
@@ -97,9 +138,32 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
       announce(t('emergency.target.endFailed', { error: msg }));
       return;
     }
-    announce(t('emergency.target.ended', { label: labelOf(alert) }));
+    announce(t('emergency.target.ended', { label }));
     setSelectedKey(null);
   };
+
+  // 2026-12-25 — ended, and nothing else is on: the sheet is done. Only after
+  // the server's own yes and a list read without that alert; a refusal, an
+  // error, or another alert still on keeps it open.
+  useEffect(() => {
+    const ended = endedRef.current;
+    if (!ended || sending || alerts.some((a) => keyOf(a) === ended.key)) return;
+    endedRef.current = null;
+    if (alerts.length > 0) return;
+    if (fingerDownRef.current) dropTheReleaseClick();
+    onAllEnded(ended.label);
+  });
+
+  // The hold button can be gone before the finger lifts: watch the window.
+  useEffect(() => {
+    const lifted = () => { fingerDownRef.current = false; };
+    window.addEventListener('pointerup', lifted, true);
+    window.addEventListener('pointercancel', lifted, true);
+    return () => {
+      window.removeEventListener('pointerup', lifted, true);
+      window.removeEventListener('pointercancel', lifted, true);
+    };
+  }, []);
 
   // 2026-12-25 — whose screens this all-clear reaches, by name.
   const reachWords = (a: ActiveAlert): React.ReactNode => {
@@ -297,6 +361,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
                 e.preventDefault();
                 try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* old WebView */ }
                 holdAlt.notePress('end');
+                fingerDownRef.current = true;
                 startHold();
               }}
               // The click this release produces is the end of the hold, however
