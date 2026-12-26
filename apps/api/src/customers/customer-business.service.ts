@@ -644,6 +644,7 @@ export class CustomerBusinessService {
   }
 
   async invoiceDocumentById(invoiceId: string) {
+    // ten-ok: resolver on a SUPER_ADMIN-only route; reads the owner's tenantId, and invoiceDocument below reads the invoice by id AND that tenantId
     const found = await this.prisma.client.customerInvoice.findFirst({
       where: { id: invoiceId },
       select: { tenantId: true },
