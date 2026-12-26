@@ -240,7 +240,7 @@ export function AssetInUseBlock({
       aria-modal="true"
       aria-labelledby="asset-in-use-title"
       data-testid="asset-in-use-block"
-      className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4"
+      className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4"
     >
       <div className="flex items-start gap-3">
         <span className="w-9 h-9 rounded-full bg-amber-100 flex items-center justify-center shrink-0">

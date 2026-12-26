@@ -17,7 +17,8 @@ const wordsIn = (locale: 'en' | 'es' | 'zh') => {
   return renderHook(() => useRemovalWords()).result.current;
 };
 
-const ALWAYS = { startTime: '2026-01-01T00:00:00Z', endTime: null, daysOfWeek: null, timeStart: null, timeEnd: null };
+type Times = NonNullable<PlaylistRemoval['places'][number]['when']>;
+const ALWAYS: Times = { startTime: '2026-01-01T00:00:00Z', endTime: null, daysOfWeek: null, timeStart: null, timeEnd: null };
 const MORNING = { ...ALWAYS, timeStart: '06:00', timeEnd: '10:00' };
 const WEEKDAYS = { ...MORNING, daysOfWeek: 'Mon,Tue,Wed,Thu,Fri' };
 const NEW_YEAR = { ...ALWAYS, startTime: new Date(2099, 0, 1, 17, 0).toISOString() };
@@ -35,7 +36,7 @@ const PLAYLIST: PlaylistRemoval = {
   more: 7,
   copies: 1,
 };
-const place = (name: string, when = ALWAYS) => ({ place: name, when });
+const place = (name: string, when: Times = ALWAYS) => ({ place: name, when });
 const FILES: FilesRemoval = {
   playlists: [
     { name: 'P1', schedules: [place('A1', MORNING)], more: 0 },
@@ -130,6 +131,12 @@ it('every sentence is there in all three languages', () => {
     const [a, b, c] = [en, es, zh].map((m) => (m.playlistsPage.words.after as Record<string, string>)[key]);
     expect(new Set([a, b, c].filter((text) => text !== '{text} ({when})')).size).toBeGreaterThan(key === 'when' ? 0 : 2);
   }
+});
+
+it('files: five lines for the schedules and the screens together, the rest is a number', () => {
+  const places = ['A1', 'A2', 'A3', 'A4', 'A5'].map((name) => ({ name, next: 'nothing' as const }));
+  const lines = wordsIn('en').files({ ...FILES, playlists: FILES.playlists.slice(0, 2), morePlaylists: 0, places, more: 7 });
+  expect(lines.slice(2)).toEqual(['A1: nothing else to play', 'A2: nothing else to play', 'A3: nothing else to play', '…and 9 more']);
 });
 
 it('no answer adds nothing, and a long name does not break the line', () => {

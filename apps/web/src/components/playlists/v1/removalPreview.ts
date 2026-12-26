@@ -15,6 +15,8 @@ import { isTimeLimited, type OpsScheduleRef } from './playlistOps';
 import { usePlaylistWords } from './playlistWords';
 
 const WAIT_MS = 2000;
+/** A file dialog names schedules and screens: this many lines for both. */
+const FILE_LINES = 5;
 
 type RuleTimes = Pick<OpsScheduleRef, 'startTime' | 'endTime' | 'daysOfWeek' | 'timeStart' | 'timeEnd'>;
 
@@ -101,13 +103,15 @@ export function useRemovalWords() {
       playlist: (removal: PlaylistRemoval | null): string[] => (removal
         ? [...lines(removal), ...(removal.copies > 0 ? [say('after.copies', { n: removal.copies })] : [])]
         : []),
-      files: (removal: FilesRemoval | null | undefined): string[] => (removal
-        ? [
-            ...removal.playlists.map(emptied),
-            ...(removal.morePlaylists > 0 ? [say('after.emptiedMore', { n: removal.morePlaylists })] : []),
-            ...lines(removal),
-          ]
-        : []),
+      files: (removal: FilesRemoval | null | undefined): string[] => {
+        if (!removal) return [];
+        const gone = [
+          ...removal.playlists.map(emptied),
+          ...(removal.morePlaylists > 0 ? [say('after.emptiedMore', { n: removal.morePlaylists })] : []),
+        ];
+        const places = removal.places.slice(0, Math.max(1, FILE_LINES - gone.length));
+        return [...gone, ...lines({ places, more: removal.more + removal.places.length - places.length })];
+      },
     };
   }, [say, rule, locale]);
 }
