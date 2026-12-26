@@ -3132,7 +3132,7 @@
         "content": "Contenido",
         "picture": "Imagen",
         "value": {
-          "online": "Conectándose",
+          "online": "Conectada",
           "checking": "Comprobando",
           "offlineSince": "Sin respuesta desde hace {ago}",
           "offline": "No se conecta",
