@@ -52,7 +52,8 @@ import { useAppStore } from '@/lib/store';
 import { hasPanicAuthority } from '@/lib/emergency-capability';
 import { firstName as userFirstName } from '@/lib/user-display';
 import { cn } from '@/lib/utils';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { clockTime } from '@/lib/clock-time';
 import { useFleetText } from '@/components/dashboard/district/fleetText';
 
 /**
@@ -180,6 +181,7 @@ function MobileHomeSkeleton() {
 }
 
 function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
+  const locale = useLocale();
   const tx = useTranslations('dashboard');
   const t = useTranslations();
   const user = useAppStore((s) => s.user);
@@ -353,7 +355,8 @@ function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
             color="indigo"
           />
         )}
-        {!isViewer && !isContributor && (
+        {/* POST /playlists allows Editors; only a Viewer is not offered it. */}
+        {!isViewer && (
           <QuickAction
             href={`/${schoolId}/playlists`}
             icon={ListMusic}
@@ -469,7 +472,7 @@ function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-bold text-slate-900 truncate">{pl?.name || t('dashboard.playlistFallback')}</div>
                     <div className="text-[11px] text-slate-500 truncate">
-                      {sch.timeStart && sch.timeEnd ? `${sch.timeStart} – ${sch.timeEnd}` : t('dashboard.allDay')}
+                      {sch.timeStart && sch.timeEnd ? `${clockTime(sch.timeStart, locale)} – ${clockTime(sch.timeEnd, locale)}` : t('dashboard.allDay')}
                     </div>
                   </div>
                   <ChevronRight className="w-4 h-4 text-slate-300" />

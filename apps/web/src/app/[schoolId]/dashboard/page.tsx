@@ -57,6 +57,7 @@ import { usePathname, useParams } from 'next/navigation';
 import { useEffect, useState, useMemo } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
+import { clockTime } from '@/lib/clock-time';
 import { canSeeSettings } from '@/components/settings/shell/registry';
 import { transformedImageUrl } from '@/lib/asset-image';
 import { imageUrlOfPreview, previewOf } from '@/components/screens/v3/screenOps';
@@ -265,6 +266,10 @@ export default function DashboardPage() {
     });
     return rows;
   }, [allGroups, allScreens, attention, t]);
+
+  // "Not in a group" holds the screens that are in no place; it is not one
+  // of the places. An account with no groups at all is still one place.
+  const siteCount = sites.filter((s) => s.id !== '_unassigned').length || (sites.length ? 1 : 0);
 
   // Today's schedule — filter by DOW, sort by start time. Aggregate
   // count is what scales; we only surface the first few rows as a
@@ -892,7 +897,7 @@ export default function DashboardPage() {
         <KpiCard
           href={`${tenantBase}/screens`}
           label={t('dashboard.sites')}
-          bigValue={sites.length.toLocaleString()}
+          bigValue={siteCount.toLocaleString()}
           sub={t('dashboard.sitesSub', { count: sites.reduce((n, site) => n + site.total, 0) })}
           tone="violet"
           Icon={Building2}
@@ -1030,8 +1035,8 @@ export default function DashboardPage() {
                     <div className={`w-1 h-10 rounded-full shrink-0 ${isActive ? 'bg-emerald-500' : 'bg-slate-200'}`} />
                     <ExpectedThumb expected={{ name: pl?.name || sched.name || null, thumbnailUrl: preview.url, thumbnailKind: preview.kind, thumbnailTint: preview.tint, posterUrl: preview.posterUrl, templatePreview: preview.templatePreview, thumbnailFrames: preview.frames }} className={`${thumbDims} border border-slate-300 shrink-0`} rounded="rounded-none" />
                     <div className="w-16 text-[11px] font-mono font-semibold text-slate-500 shrink-0">
-                      {sched.timeStart || t('dashboard.allDay')}
-                      <div className="text-slate-500">{sched.timeEnd || ''}</div>
+                      {sched.timeStart ? clockTime(sched.timeStart, dateLocale) : t('dashboard.allDay')}
+                      <div className="text-slate-500">{sched.timeEnd ? clockTime(sched.timeEnd, dateLocale) : ''}</div>
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-semibold text-slate-800 truncate">
@@ -1081,7 +1086,7 @@ export default function DashboardPage() {
           inbox owns approvals/screens-down under Fleet Command. ─── */}
       {showClassic && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
+        <div className={`space-y-5 ${isViewer ? 'lg:col-span-3' : 'lg:col-span-2'}`}>
           {pendingAssets.length > 0 && (
             <div className="bg-white rounded-2xl border border-amber-200 overflow-hidden">
               <div className="px-5 py-4 border-b border-amber-100 flex items-center justify-between bg-amber-50/50">
@@ -1185,23 +1190,29 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5">
-          <h2 className="text-sm font-bold text-slate-700 mb-3 flex items-center gap-2">
-            <Zap className="w-4 h-4 text-amber-500" /> {t('dashboard.quickActions')}
-          </h2>
-          <div className="space-y-1.5">
-            <QuickLink href={`${tenantBase}/assets`} Icon={Upload} label={t('dashboard.uploadContent')} tone="sky" />
-            <QuickLink href={`${tenantBase}/playlists`} Icon={Plus} label={t('dashboard.newPlaylist')} tone="indigo" />
-            <QuickLink href={`${tenantBase}/templates`} Icon={ListVideo} label={t('dashboard.pickTemplate')} tone="violet" />
-            <QuickLink href={`${tenantBase}/screens`} Icon={MonitorPlay} label={t('dashboard.pairScreen')} tone="emerald" />
-            {/* Admins only: Team is a Settings page, and Editors and Viewers
-                do not have Settings — the link used to lead them to a
-                no-access card. */}
-            {canSeeSettings(userRole) && (
-              <QuickLink href={`${tenantBase}/settings/people?invite=1`} Icon={UsersIcon} label={t('dashboard.inviteTeammate')} tone="slate" />
-            )}
+        {/* A Viewer can do none of these, so is offered none of them. */}
+        {!isViewer && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5">
+            <h2 className="text-sm font-bold text-slate-700 mb-3 flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-500" /> {t('dashboard.quickActions')}
+            </h2>
+            <div className="space-y-1.5">
+              <QuickLink href={`${tenantBase}/assets`} Icon={Upload} label={t('dashboard.uploadContent')} tone="sky" />
+              <QuickLink href={`${tenantBase}/playlists`} Icon={Plus} label={t('dashboard.newPlaylist')} tone="indigo" />
+              <QuickLink href={`${tenantBase}/templates`} Icon={ListVideo} label={t('dashboard.pickTemplate')} tone="violet" />
+              {/* Pairing is for admins only (POST /screens/pair). */}
+              {!isContributor && (
+                <QuickLink href={`${tenantBase}/screens`} Icon={MonitorPlay} label={t('dashboard.pairScreen')} tone="emerald" />
+              )}
+              {/* Admins only: Team is a Settings page, and Editors and Viewers
+                  do not have Settings — the link used to lead them to a
+                  no-access card. */}
+              {canSeeSettings(userRole) && (
+                <QuickLink href={`${tenantBase}/settings/people?invite=1`} Icon={UsersIcon} label={t('dashboard.inviteTeammate')} tone="slate" />
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
       )}
     </div>
