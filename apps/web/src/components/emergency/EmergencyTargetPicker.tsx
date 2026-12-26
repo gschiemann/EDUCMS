@@ -104,9 +104,10 @@ export function EmergencyTargetPicker({
   });
 
   // Focus the sheet (not the input — see the header) so a screen reader lands
-  // in it; Escape closes it.
+  // in it; Escape closes it, and the control that opened it has the focus again.
   useEffect(() => {
     if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
     dialogRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -120,7 +121,10 @@ export function EmergencyTargetPicker({
       }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
+    };
   }, [open]);
 
   const { groups, screens } = useMemo(() => filterTargets(targets, query), [targets, query]);

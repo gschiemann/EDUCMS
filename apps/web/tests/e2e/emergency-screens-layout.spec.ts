@@ -574,6 +574,70 @@ test.describe('the alert view: its controls are on screen', () => {
     return stops;
   };
 
+  // 2026-12-25 — what ended and what did not is said IN the view: a toast lies under it.
+  const PHONE = { width: 375, height: 812 };
+  const STILL_ON = {
+    en: { ended: 'Your alert has ended.', theirs: `Raised by ${DISTRICT.name}. Only they can end it.` },
+    es: { ended: 'Su alerta ha terminado.', theirs: DISTRICT.name },
+    zh: { ended: '您的警报已结束。', theirs: DISTRICT.name },
+  };
+  const endOwnUnderOneFromAbove = async (page: Page, isDrill: boolean) => {
+    const above = tenantAlert({ alertId: 'ovr_d', type: 'WEATHER', isDrill, raisedAbove: { tenantId: DISTRICT.id, tenantName: DISTRICT.name } });
+    const world = await open(page, [tenantAlert({ isDrill }), above]);
+    await page.locator('#all-clear-input').fill('CLEAR');
+    await page.getByTestId('emergency-overlay-terminate').click();
+    await expect.poll(() => world.clears, { timeout: 10_000 }).toEqual(['ovr_1']);
+    return world;
+  };
+  /** Whole, in the window, and nothing drawn over it: its middle and its corners are its own. */
+  const readable = async (page: Page, note: Locator) => {
+    await expect(note).toBeVisible();
+    await page.waitForTimeout(600);
+    const seen = await note.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const own = (x: number, y: number) => el.contains(document.elementFromPoint(x, y));
+      return {
+        inWindow: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+        own: [own(r.left + r.width / 2, r.top + r.height / 2), own(r.left + 14, r.top + 14), own(r.right - 14, r.bottom - 14)],
+        cut: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+      };
+    });
+    expect(seen).toEqual({ inWindow: true, own: [true, true, true], cut: false });
+  };
+  for (const [size, lang] of [[SIZES[0], 'en'], [PHONE, 'en'], [SIZES[0], 'es'], [PHONE, 'es'], [PHONE, 'zh']] as const) {
+    for (const kind of ['live', 'drill'] as const) {
+      test(`own ${kind} ended, one from above still on, ${size.width}x${size.height} ${lang}: the view says so, readably and once`, async ({ page, context, baseURL }) => {
+        if (lang !== 'en') await context.addCookies([{ name: 'venueos_locale', value: lang, url: baseURL! }]);
+        await page.setViewportSize(size);
+        await endOwnUnderOneFromAbove(page, kind === 'drill');
+        const view = page.getByTestId('emergency-overlay');
+        const note = view.getByTestId('emergency-own-ended');
+        await expect(note).toContainText(STILL_ON[lang].ended);
+        await expect(note).toContainText(STILL_ON[lang].theirs);
+        await readable(page, note);
+        await look(page, `own-ended-${kind}-${size.width}-${lang}`);
+        // Said once, by a status region, and by no toast under the view.
+        await expect(page.getByRole('status').filter({ hasText: STILL_ON[lang].ended })).toHaveCount(1);
+        await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+        await note.getByRole('button').click();
+        await expect(note).toHaveCount(0);
+        await expect(view).toBeVisible();
+        expect((await focusAt(page)).inside).toBe(true);
+      });
+    }
+  }
+
+  test('the message that the own alert ended goes away by itself after about 20 seconds', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await endOwnUnderOneFromAbove(page, false);
+    const note = page.getByTestId('emergency-own-ended');
+    await expect(note).toBeVisible();
+    await page.waitForTimeout(16_000);
+    await expect(note).toBeVisible();
+    await expect(note).toHaveCount(0, { timeout: 8_000 });
+    await expect(page.getByTestId('emergency-overlay')).toBeVisible();
+  });
+
   test('Tab and Shift+Tab stay in the alert view, and End still scrolls it', async ({ page }) => {
     await page.setViewportSize(SIZES[0]);
     await open(page, [
@@ -633,6 +697,7 @@ test.describe('the alert view: its controls are on screen', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator(picker)).toHaveCount(0);
     await expect(page.locator(dialog)).toBeVisible();
+    await expect(page.getByTestId('emergency-choose-screens')).toBeFocused();
     await tabRound(page, 2, 'Tab', dialog);
     await page.keyboard.press('Escape');
     await expect(page.locator(dialog)).toHaveCount(0);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useAppStore } from '@/lib/store';
-import { AlertTriangle, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -138,6 +138,25 @@ export function EmergencyOverlay() {
   const [switching, setSwitching] = useState(false);
   // One button per organisation: with nothing here to end, the block below the
   // list has the first raiser's, and the list only another organisation's.
+  // 2026-12-25 — this organisation's own alert has just ended and `ownEnded`,
+  // raised above, is still on the screens. Said in the view itself, which
+  // stays up and covers the toasts; for 20 s, until closed, or until it is no
+  // longer true (that alert left the list, or a new one was sent).
+  const [ownEnded, setOwnEnded] = useState<ActiveAlert | null>(null);
+  const ownEndedStillOn = ownEnded && alerts.find((a) => alertKey(a) === alertKey(ownEnded));
+  const ownEndedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ownEnded) return;
+    ownEndedRef.current?.scrollIntoView?.({ block: 'nearest' });
+    const timer = setTimeout(() => setOwnEnded(null), 20_000);
+    return () => clearTimeout(timer);
+  }, [ownEnded]);
+  // "Sent: …" is not left for a screen reader to find once an alert has ended.
+  const listedCount = useRef(0);
+  useEffect(() => {
+    if (alerts.length < listedCount.current) announceSendAnother('');
+    listedCount.current = alerts.length;
+  }, [alerts.length, announceSendAnother]);
   const switchInList = alertsOfferingSwitch(alerts, onlyRaisedAbove ? alerts[0].raisedAbove?.tenantId : null);
   const switchTo = (raisedAbove: ActiveAlert['raisedAbove'] | null, className?: string) => (
     <SwitchToRaiser
@@ -468,17 +487,9 @@ export function EmergencyOverlay() {
         if (remaining && remaining.length === 0) setEmergencyActive(false);
         // 2026-12-25 — this organisation's own alert ended, and one raised
         // above it is still on the screens. The view stays up for that one
-        // (GET /tenants reports it); say in a toast what ended and what did not.
+        // (GET /tenants reports it) and says what ended and what did not.
         const stillOn = remaining?.find((a) => a.raisedAbove);
-        if (stillOn) {
-          toast.warning(
-            t('emergency.overlay.stillOnAbove', {
-              label: activeAlertLabel(t, typeName(stillOn.type), stillOn, { homeTenantId: user?.tenantId ?? null }),
-              raised: raisedAboveLine(t, stillOn.raisedAbove?.tenantName),
-            }),
-            { duration: 20_000 },
-          );
-        }
+        if (stillOn) setOwnEnded(stillOn);
       } catch (e) {
         console.error("Failed to clear emergency", e);
         setClearError(
@@ -568,6 +579,34 @@ export function EmergencyOverlay() {
                 ? t('emergency.overlay.desc')
                 : t('emergency.overlay.descScoped')}
           </p>
+        </div>
+
+        {/* The status region is always here, so what is put in it is spoken;
+            empty, it takes no room. */}
+        <div
+          ref={ownEndedRef}
+          className={ownEndedStillOn
+            ? `w-full max-w-md flex items-start gap-3 rounded-lg border bg-black/60 py-2 pl-4 pr-1 text-left ${drillOnly ? 'border-indigo-300/80' : 'border-red-300/50'}`
+            : '!m-0'}
+          data-testid={ownEndedStillOn ? 'emergency-own-ended' : undefined}
+        >
+          {ownEndedStillOn && <ShieldCheck className={`w-5 h-5 mt-2.5 shrink-0 ${drillOnly ? DRILL_INK : 'text-red-200'}`} aria-hidden />}
+          <p role="status" className={ownEndedStillOn ? 'flex-1 min-w-0 py-2 text-sm font-semibold text-white break-words' : undefined}>
+            {ownEndedStillOn && t('emergency.overlay.stillOnAbove', {
+              label: labelOf(ownEndedStillOn),
+              raised: raisedAboveLine(t, ownEndedStillOn.raisedAbove?.tenantName),
+            })}
+          </p>
+          {ownEndedStillOn && (
+            <button
+              type="button"
+              onClick={() => { setOwnEnded(null); overlayRef.current?.focus(); }}
+              aria-label={t('emergency.modal.close')}
+              className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-lg text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+            >
+              <X className="w-5 h-5" aria-hidden />
+            </button>
+          )}
         </div>
 
         {/* EVERY live alert, each with its target — "Lockdown — Gym group,
@@ -750,7 +789,10 @@ export function EmergencyOverlay() {
       </div>
       {sendAnotherOpen && (
         <EmergencyTriggerModal
-          announceOutcome={announceSendAnother}
+          announceOutcome={(text) => {
+            setOwnEnded(null);
+            announceSendAnother(text);
+          }}
           onClose={() => {
             setSendAnotherOpen(false);
             void activeQuery.refetch();
