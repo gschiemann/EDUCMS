@@ -13,7 +13,7 @@ const TIERS = [
 ];
 let account: any = null;
 const apiFetch = jest.fn(async (path: string) => {
-  if (path === '/license/current') return { tier: 'ANNUAL', seatLimit: 10, seatsUsed: 3, status: 'ACTIVE', isPilot: false };
+  if (path === '/license/current') return { tier: 'ANNUAL', seatLimit: 10, seatsUsed: 3, status: 'ACTIVE', isPilot: false, monthlyPriceCents: 2000 };
   if (path === '/license/tiers') return TIERS;
   if (path === '/billing/invoices') return { stripeEnabled: true, invoices: [] };
   if (path === '/billing/status') return { stripeEnabled: true };
@@ -27,7 +27,7 @@ jest.mock('@/hooks/use-api', () => {
   return { ...actual, useTenant: () => ({ data: { name: 'Acme' } }) };
 });
 jest.mock('@/components/settings/shell/SettingsPageFrame', () => ({
-  SettingsPageFrame: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SettingsPageFrame: ({ children, context }: { children: React.ReactNode; context?: React.ReactNode }) => <div><aside data-testid="rail">{context}</aside>{children}</div>,
 }));
 jest.mock('next/navigation', () => ({ useParams: () => ({ schoolId: 'acme' }) }));
 jest.mock('@/components/ui/app-dialog', () => ({ appAlert: jest.fn() }));
@@ -78,10 +78,35 @@ it('INVOICE: the renewal, issued and due dates are the calendar days that were e
   }
 });
 
+it('INVOICE: one renewal date everywhere, the price per screen, and no monthly spend or card wording', async () => {
+  account = {
+    billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: '2027-12-25T00:00:00.000Z', invoices: [],
+  };
+  const { container } = renderPage();
+  await screen.findByTestId('offline-billing');
+  await screen.findByText('$20.00');
+  expect(container).toHaveTextContent('$20.00 / screen / month');
+  // The account box, the plan card and the rail say the same thing.
+  expect(screen.getAllByText('Dec 25, 2027')).toHaveLength(3);
+  expect(within(screen.getByTestId('rail')).getByText('Dec 25, 2027')).toBeInTheDocument();
+  expect(container).not.toHaveTextContent(/This month|No billing date|Next invoice|Payment service|Stripe|monthly bill|customer portal/i);
+  expect(container).toHaveTextContent('Questions about your plan or an invoice?');
+});
+
+it('INVOICE without a renewal date: no empty renewal line', async () => {
+  account = { billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: null, invoices: [] };
+  const { container } = renderPage();
+  await screen.findByText('$20.00');
+  await screen.findByTestId('offline-billing');
+  expect(container).not.toHaveTextContent(/Renews|No billing date/);
+});
+
 it('COMP: complimentary, no checkout', async () => {
   account = { billingMode: 'COMP', cardCheckout: false, invoiceBilled: false, comp: true, poNumber: null, renewalDate: null, invoices: [] };
   renderPage();
   expect(await screen.findByText('Complimentary account')).toBeInTheDocument();
+  await screen.findByText('Screens in use');
+  expect(document.body).not.toHaveTextContent(/\$20\.00|free trial|Stripe/i);
   expect(screen.queryByText(/Choose Monthly|Choose Annual/)).toBeNull();
 });
 
@@ -90,4 +115,8 @@ it('CARD: the existing Stripe checkout is still offered', async () => {
   renderPage();
   expect(await screen.findByText('Choose Monthly')).toBeInTheDocument();
   expect(screen.queryByTestId('offline-billing')).toBeNull();
+  expect(await screen.findByText('This month')).toBeInTheDocument();
+  expect(screen.getByText('$60.00', { selector: 'strong' })).toBeInTheDocument();
+  expect(within(screen.getByTestId('rail')).getByText('Payment service')).toBeInTheDocument();
+  expect(screen.getByText(/handled securely by Stripe/)).toBeInTheDocument();
 });

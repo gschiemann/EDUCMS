@@ -5362,6 +5362,7 @@
     "changePlan": "Change plan",
     "plans": "Plans",
     "pricingFooter": "Per-screen pricing — your monthly bill follows the number of screens you have. Checkout and billing management are handled securely by Stripe; a card number never touches VenueOS. Questions?",
+    "offlineFooter": "Questions about your plan or an invoice?",
     "perMonth": "/ month",
     "screensTimesPrice": "· {count, plural, one {# screen} other {# screens}} × {price}",
     "noChargeFreePilot": "No charge — you're on the free trial.",

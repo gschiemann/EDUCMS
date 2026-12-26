@@ -5362,6 +5362,7 @@
     "changePlan": "更改方案",
     "plans": "方案",
     "pricingFooter": "按屏幕计费——你的月账单取决于屏幕数量。结账与账单管理由 Stripe 安全处理；卡号绝不会经过 VenueOS。有疑问？",
+    "offlineFooter": "对你的套餐或发票有疑问？",
     "perMonth": "/月",
     "screensTimesPrice": "· {count, plural, other {# 块屏幕}} × {price}",
     "noChargeFreePilot": "无费用——你正在免费试用。",
