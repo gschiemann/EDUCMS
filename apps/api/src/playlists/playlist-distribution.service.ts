@@ -2,6 +2,7 @@ import {
   Injectable,
   Logger,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   Optional,
@@ -143,6 +144,31 @@ export class PlaylistDistributionService {
       const arr = byTenant.get(s.tenantId as string) ?? [];
       arr.push(s);
       byTenant.set(s.tenantId as string, arr);
+    }
+
+    // A COPY IS A PUBLISHED FILE (2026-12-26). `ensureChildAsset` makes every
+    // copied file PUBLISHED at the location, so a file an Editor uploaded here
+    // that still waits for review, or was rejected, went on another location's
+    // screens with nobody having looked. Refused before anything is written,
+    // with the same code POST /schedules answers (`refuseUnapprovedPlaylist`).
+    if ([...byTenant.keys()].some((t) => t !== parentTenantId)) {
+      const fileIds = [...new Set(source.items.map((i) => i.assetId).filter((v): v is string => !!v))];
+      const blocked = fileIds.length
+        ? await this.prisma.client.asset.findMany({
+            where: { id: { in: fileIds }, tenantId: parentTenantId, status: { not: 'PUBLISHED' } },
+            select: { id: true, originalName: true },
+          })
+        : [];
+      if (blocked.length) {
+        const first = blocked[0].originalName || 'A file';
+        throw new ConflictException({
+          code: 'PLAYLIST_FILES_NOT_APPROVED',
+          message: blocked.length === 1
+            ? `“${first}” in this playlist is not approved yet, so it was not sent to other locations. Approve it under Reviews, then publish.`
+            : `“${first}” and ${blocked.length - 1} more in this playlist are not approved yet, so it was not sent to other locations. Approve them under Reviews, then publish.`,
+          files: blocked.slice(0, 20).map((a) => ({ assetId: a.id, name: a.originalName })),
+        });
+      }
     }
 
     const perLocation: Array<{

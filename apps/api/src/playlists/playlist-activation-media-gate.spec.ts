@@ -72,6 +72,7 @@ const rule = (over: Row): Row => ({
 const V4K = {
   id: 'v4k', tenantId: T1, mimeType: 'video/mp4', fileUrl: `${PUBLIC}${T1}/4k.mp4`, fileSize: 141_000_000,
   fileHash: 'c'.repeat(64), processingMeta: { processedDimensions: { w: 3840, h: 2160 } } as Row | null,
+  status: 'PUBLISHED',
 };
 const RENDITION = { url: `${PUBLIC}${T1}/optimized/renditions/1080.mp4`, sha256: 'a'.repeat(64), size: 40_000_000 };
 
@@ -725,6 +726,28 @@ describe('POST /playlists/:id/publish-to-fleet — copies in each location', () 
 // and an enforce refusal writes nothing. The gate itself is unit-tested in
 // schedules/playback-gate.service.spec.ts; here it is a stub so each DOOR is
 // proven to consult it.
+describe('publishing to other locations never copies a file nobody approved (2026-12-26)', () => {
+  const publish = (h: ReturnType<typeof harness>, screenIds: string[]) =>
+    h.controller.publishToFleet(req as any, 'P', { screenIds });
+
+  it.each(['PENDING_APPROVAL', 'REJECTED'])('a %s file: refused with a sentence, and no copy, playlist or rule is written', async (status) => {
+    const h = harness(makeWorld({ assets: [{ ...V4K, status, originalName: 'patio.mp4' }] }));
+    const before = JSON.stringify([h.w.assets, h.w.playlists, h.w.schedules, h.w.items]);
+    let res: any = null;
+    try { await publish(h, ['c-wall', 'wall']); } catch (e) { res = (e as HttpException).getResponse(); expect((e as HttpException).getStatus()).toBe(409); }
+    expect(res).toMatchObject({ code: 'PLAYLIST_FILES_NOT_APPROVED', files: [{ assetId: 'v4k', name: 'patio.mp4' }] });
+    expect(res.message).toContain('patio.mp4');
+    expect(JSON.stringify([h.w.assets, h.w.playlists, h.w.schedules, h.w.items])).toBe(before);
+  });
+
+  it('approved files copy and play at the location exactly as before', async () => {
+    const h = harness(makeWorld());
+    const res = await publish(h, ['c-wall']);
+    expect(res).toMatchObject({ ok: true, screensScheduled: 1 });
+    expect(h.w.assets.find((a) => a.tenantId === CHILD)).toMatchObject({ status: 'PUBLISHED', fileUrl: V4K.fileUrl });
+  });
+});
+
 describe('the video gate rides every playlist door', () => {
   const W = (screenId: string) => ({
     code: 'VIDEO_MAY_STUTTER', reason: 'capability', assetId: 'v4k', file: 'Promo 4K', screens: [{ id: screenId, name: screenId }], hasLighterCopy: true, message: 'm',
