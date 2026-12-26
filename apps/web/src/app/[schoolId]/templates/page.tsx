@@ -3588,7 +3588,7 @@ export default function TemplatesPage() {
                       data-testid="templates-sort"
                       value={sortMode}
                       onChange={(e) => setSortMode(e.target.value as TemplateSortMode)}
-                      className="min-h-9 shrink-0 rounded-lg border-0 bg-transparent px-1 text-[13px] font-semibold text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                      className="h-9 shrink-0 rounded-lg border-0 bg-transparent px-1 text-[13px] font-semibold text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
                       {SORT_OPTIONS.map((o) => <option key={o.key} value={o.key}>{tTpl(`sort.${o.key}`)}</option>)}
                     </select>

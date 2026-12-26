@@ -76,7 +76,7 @@ export function AutoCelebrateSettings({ gameId }: { gameId: string }) {
                   value={data.cooldownSec}
                   disabled={busy}
                   onChange={(e) => set.mutate({ cooldownSec: Number(e.target.value) })}
-                  className="min-h-[36px] rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
+                  className="h-[36px] rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
                 >
                   {data.cooldownOptions.map((sec) => (
                     <option key={sec} value={sec}>

@@ -133,7 +133,7 @@ export function RulesProfilePicker({
           onChange(e.target.value);
           onShotClockLen(undefined);
         }}
-        className="mt-1.5 block w-full min-h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
+        className="mt-1.5 block w-full h-[44px] rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
       >
         {profiles.map((p) => (
           <option key={p.key} value={p.key}>
@@ -246,7 +246,7 @@ export function GameRulesCard({
               setPick(e.target.value);
               setFailed(false);
             }}
-            className="min-h-[44px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
+            className="h-[44px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
           >
             {!info.key && <option value="">{t('variant.classic')}</option>}
             {profiles.map((p) => (

@@ -8081,7 +8081,7 @@ export function AutoPushCard({
               disabled={set.isPending}
               onChange={(e) => pickHold(Number(e.target.value))}
               data-testid="postgame-hold"
-              className="min-h-[36px] rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
+              className="h-[36px] rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
             >
               {holdOptions.map((m) => (
                 <option key={m} value={m}>

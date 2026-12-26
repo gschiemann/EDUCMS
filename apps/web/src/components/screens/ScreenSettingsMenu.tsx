@@ -645,7 +645,7 @@ function ConsoleSection({ screen, readOnly }: { screen: any; readOnly?: boolean 
             if ((payload ?? '') === currentConsole) return;
             setConsole.mutate({ id: screen.id, consoleProfile: payload });
           }}
-          className="mt-1.5 w-full min-h-[40px] text-[12px] font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2 py-1 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="mt-1.5 w-full h-[40px] text-[12px] font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2 py-1 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <option value="__none__">{t('notSet')}</option>
           {CONSOLE_GROUPS.map((g) => (

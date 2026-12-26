@@ -2590,7 +2590,7 @@ export function SelectedMediaDrawer({
             id="wizard-image-transition"
             value={imageTransition}
             onChange={(e) => { if (isWizardTransition(e.target.value)) onImageTransition!(e.target.value); }}
-            className="min-h-9 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+            className="h-9 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-300"
           >
             {WIZARD_TRANSITIONS.map((k) => <option key={k} value={k}>{tDur(TRANSITION_LABEL_KEY[k])}</option>)}
           </select>

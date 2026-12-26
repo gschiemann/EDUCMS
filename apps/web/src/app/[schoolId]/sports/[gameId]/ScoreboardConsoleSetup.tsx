@@ -149,7 +149,7 @@ export function ScoreboardConsoleSetup({
               value={model}
               onChange={(e) => setModel(e.target.value)}
               data-testid="scoreboard-console-model"
-              className="mt-1 block min-h-[36px] w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
+              className="mt-1 block h-[36px] w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
             >
               <option value="">{t('modelPlaceholder')}</option>
               {offered.map((m) => (
@@ -168,7 +168,7 @@ export function ScoreboardConsoleSetup({
                 value={screenId}
                 onChange={(e) => setScreenId(e.target.value)}
                 data-testid="scoreboard-console-screen"
-                className="mt-1 block min-h-[36px] w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
+                className="mt-1 block h-[36px] w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
               >
                 <option value="">{t('screenPlaceholder')}</option>
                 {data.screens.map((s) => (
