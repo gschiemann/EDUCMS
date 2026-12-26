@@ -66,8 +66,9 @@ suite('the owner link and the first sign-in — real Postgres', () => {
     );
     const owner = await db.user.findFirstOrThrow({ where: { tenantId: out.id } });
     const token = out.starterLink.url.split('/claim-account/')[1];
-    await svc.claim(token);
+    // Made two minutes ago: opening a link in the second it was made waits for the next one.
     await db.userInvite.updateMany({ where: { userId: owner.id }, data: { createdAt: new Date(Date.now() - 120_000) } });
+    await svc.claim(token);
     const tokenIat = Math.floor(Date.now() / 1000) - 60;
     const finish = (email: string) =>
       signedIn.completeSetup({ email, password: 'my-own-password-1' } as any, {

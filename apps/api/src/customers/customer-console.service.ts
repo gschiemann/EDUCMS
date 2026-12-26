@@ -1030,6 +1030,10 @@ export class CustomerConsoleService {
       });
       return u;
     });
+    // Session times are whole seconds, and one from the very second a link was made counts as the
+    // replaced link's (`complete-setup`). Somebody this quick is let in when that second is over.
+    const early = (Math.floor(invite.createdAt.getTime() / 1000) + 1) * 1000 - Date.now();
+    if (early > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(early, 1000)));
     // `skipPolicyGate`: this is an account-CREATION path in exactly the sense LoginOptions
     // documents — the starter account has no password anyone knows and no second factor yet, and
     // this page has no enrollment UI. The session is 1 hour, the API holds it to first-login setup

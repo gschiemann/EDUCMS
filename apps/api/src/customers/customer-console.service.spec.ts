@@ -634,6 +634,18 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
       expect(c.owner()).toMatchObject({ email: 'right@person.example', mustSetupCredentials: false });
     });
 
+    it('somebody who opens the new link in the very second it is made gets a session that can finish', async () => {
+      const c = await openedByTheWrongPerson();
+      const next = await c.replace();
+      let iat = 0;
+      c.auth.login.mockImplementationOnce(async (u: any) => { iat = seconds(); return { access_token: 'tok', user: { id: u.id } }; });
+      const opening = c.svc.claim(next);
+      await jest.advanceTimersByTimeAsync(1_000);
+      await opening;
+      jest.advanceTimersByTime(300_000); // the form takes them five minutes
+      await expect(c.finish({ iat }, 'right@person.example')).resolves.toMatchObject({ success: true });
+    });
+
     it('a session made in the very second of the replacement belongs to the old link', async () => {
       const c = await openedByTheWrongPerson();
       await c.replace(0);
