@@ -169,6 +169,7 @@ import { CustomerAlertEmailsService } from '../notifications/customer-alerts/cus
 // 2026-11-14 — panic phones: a trigger sent with one names it on its audit
 // row. Empty for every other caller (the row is unchanged for a session).
 import { panicDeviceAuditFields } from './panic-device/panic-device.policy';
+import { requestOriginAuditFields } from './request-origin-audit';
 // 2026-11-21 (EMG-01) — the tenant-wide alert carries an id, and the tenant
 // all-clear is a compare-and-set on it. See the module header for the rule.
 import {
@@ -1443,6 +1444,7 @@ export class EmergencyController {
                 originTenantId: scopeId,
                 propagatedFromTenantId: isOriginTenant ? null : scopeId,
                 subtreeTenantCount: affectedTenantIds.length,
+                ...requestOriginAuditFields(req),
                 // Sent with a panic phone: which one, and from where.
                 ...panicDeviceAuditFields(req.user),
               }),
@@ -1582,6 +1584,7 @@ export class EmergencyController {
               affectedScreenIds: affectedIds,
               replacedAlertIds,
               triggeredByTenant: req.user?.tenantId,
+              ...requestOriginAuditFields(req),
               // Sent with a panic phone: which one, and from where.
               ...panicDeviceAuditFields(req.user),
             }),
@@ -1772,10 +1775,7 @@ export class EmergencyController {
             scopeType: 'tenant',
             scopeId: args.scopeId,
             triggeredByTenant: user?.tenantId,
-            // The immediate caller's address as Express resolves it (`req.ip`).
-            // Dashboard and /panic sends come from the operator's browser
-            // since 2026-12-05; a panic phone's arrive through the web server.
-            requestIp: typeof args.req?.ip === 'string' ? args.req.ip : null,
+            ...requestOriginAuditFields(args.req),
             ...panicDeviceAuditFields(user),
           }),
         },
@@ -1865,7 +1865,7 @@ export class EmergencyController {
             scopeType: args.scopeType,
             scopeId: args.scopeId,
             triggeredByTenant: req?.user?.tenantId,
-            requestIp: typeof req?.ip === 'string' ? req.ip : null,
+            ...requestOriginAuditFields(req),
             ...panicDeviceAuditFields(req?.user),
           }),
         },
@@ -2256,6 +2256,7 @@ export class EmergencyController {
                 overrideId,
                 isDrill: clearingDrill,
                 triggeredByTenant: req.user?.tenantId,
+                ...requestOriginAuditFields(req),
                 originTenantId: scopeId,
                 propagatedFromTenantId: tid === scopeId ? null : scopeId,
                 subtreeTenantCount: affectedTenantIds.length,
@@ -2435,6 +2436,7 @@ export class EmergencyController {
               clearedScreenCount: plan.clearedScreenIds.length,
               restoredScreenIds: plan.restoredScreenIds,
               triggeredByTenant: req.user?.tenantId,
+              ...requestOriginAuditFields(req),
             }),
           },
         }),
