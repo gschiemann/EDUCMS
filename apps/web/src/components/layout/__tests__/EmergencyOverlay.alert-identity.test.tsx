@@ -397,6 +397,13 @@ describe('EmergencyOverlay — review round 2', () => {
       expect(await screen.findByText(/a newer alert is now active \(Fire \/ Evacuate\)/)).toBeInTheDocument();
     });
 
+    it('a refusal without a type, and a list that still has the replaced alert: its type is not given to the newer one', async () => {
+      await refusedWithTheList([HOLD], [HOLD], {
+        ...LOCKDOWN_409, currentAlertType: null, currentAlert: { ...LOCKDOWN_409.currentAlert, type: null },
+      });
+      expect(await screen.findByText(/a newer alert is now active/)).not.toHaveTextContent(/Hold/);
+    });
+
     it('two alerts on: the refusal stays while none is picked, and says so when that one is gone', async () => {
       await refusedWithTheList([HOLD, MEDICAL], [LOCKDOWN, MEDICAL], LOCKDOWN_409);
       expect(await screen.findByText(/a newer alert is now active \(Lockdown\)/)).toBeInTheDocument();

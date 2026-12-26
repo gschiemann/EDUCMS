@@ -472,7 +472,8 @@ export function EmergencyOverlay() {
             // from the list just re-read, for the same target.
             if (!result.currentAlertType && target) {
               const now = refreshed?.data?.find(
-                (a) => a.scopeType === target.scopeType && a.scopeId === target.scopeId,
+                (a) =>
+                  a.scopeType === target.scopeType && a.scopeId === target.scopeId && (!current || a.alertId === current.alertId),
               );
               if (now?.type) setClearError((said) => (said && typeof said === 'object' ? { ...said, type: now.type } : said));
             }
