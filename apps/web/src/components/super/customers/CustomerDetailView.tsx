@@ -47,7 +47,6 @@ import {
   statusTone,
   toDateInput,
   type CustomerDetail,
-  type InvoiceStatus,
 } from "@/lib/customer-console";
 
 const INPUT =
@@ -931,10 +930,38 @@ export function InvoicesCard({ c }: { c: CustomerDetail }) {
       setError(errMessage(err, t("detail.genericError")));
     }
   };
-  const setStatus = async (invoiceId: string, status: InvoiceStatus) => {
+  const money = (i: CustomerDetail["invoices"][number]) =>
+    new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: i.currency,
+    }).format(i.amountCents / 100);
+  const setStatus = async (
+    i: CustomerDetail["invoices"][number],
+    status: "PAID" | "PAST_DUE" | "VOID",
+  ) => {
     setError("");
+    const action = t(
+      status === "PAID"
+        ? "detail.markPaid"
+        : status === "VOID"
+          ? "detail.markVoid"
+          : "detail.markPastDue",
+    );
+    const ok = await appConfirm({
+      title: `${action}: ${i.number}`,
+      message: [
+        `${c.name}, ${money(i)}`,
+        t(`detail.invoiceEffect${status}`),
+        // A past-due invoice can still be marked paid; the other two are final here.
+        ...(status === "PAST_DUE" ? [] : [t("detail.invoiceNoUndo")]),
+      ].join("\n"),
+      confirmLabel: action,
+      tone: status === "VOID" ? "danger" : status === "PAST_DUE" ? "warn" : "default",
+      initialFocus: "cancel",
+    });
+    if (!ok) return;
     try {
-      await update.mutateAsync({ invoiceId, status });
+      await update.mutateAsync({ invoiceId: i.id, status });
     } catch (err) {
       setError(errMessage(err, t("detail.genericError")));
     }
@@ -989,10 +1016,7 @@ export function InvoicesCard({ c }: { c: CustomerDetail }) {
                     <InvoiceActions customerId={c.id} invoice={i} />
                   </td>
                   <td className="py-2 pr-3 tabular-nums">
-                    {new Intl.NumberFormat(locale, {
-                      style: "currency",
-                      currency: i.currency,
-                    }).format(i.amountCents / 100)}
+                    {money(i)}
                   </td>
                   <td className="py-2 pr-3">{formatDate(i.sentAt, locale)}</td>
                   <td className="py-2 pr-3">{formatDate(i.dueAt, locale)}</td>
@@ -1016,7 +1040,7 @@ export function InvoicesCard({ c }: { c: CustomerDetail }) {
                         <button
                           type="button"
                           className="text-emerald-700 font-semibold mr-3 min-h-10"
-                          onClick={() => setStatus(i.id, "PAID")}
+                          onClick={() => setStatus(i, "PAID")}
                         >
                           {t("detail.markPaid")}
                         </button>
@@ -1024,7 +1048,7 @@ export function InvoicesCard({ c }: { c: CustomerDetail }) {
                           <button
                             type="button"
                             className="text-amber-700 font-semibold mr-3 min-h-10"
-                            onClick={() => setStatus(i.id, "PAST_DUE")}
+                            onClick={() => setStatus(i, "PAST_DUE")}
                           >
                             {t("detail.markPastDue")}
                           </button>
@@ -1032,7 +1056,7 @@ export function InvoicesCard({ c }: { c: CustomerDetail }) {
                         <button
                           type="button"
                           className="text-slate-500 font-semibold min-h-10"
-                          onClick={() => setStatus(i.id, "VOID")}
+                          onClick={() => setStatus(i, "VOID")}
                         >
                           {t("detail.markVoid")}
                         </button>

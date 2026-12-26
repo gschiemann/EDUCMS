@@ -28,6 +28,19 @@ export function isPlatformAssetWipeEnabled(env: NodeJS.ProcessEnv = process.env)
   return v === '1' || v === 'true';
 }
 
+/** The license columns the owner's older buttons can write. Absent = leave as it is. */
+type LicenseChange = {
+  tier?: string;
+  seatLimit: number;
+  billingMode?: string;
+  status?: string;
+  monthlyPriceCents?: number | null;
+  currentPeriodStart?: string | null;
+  currentPeriodEnd?: string | null;
+  expiresAt?: string | null;
+  notes?: string | null;
+};
+
 /**
  * Owner-only management endpoints. Used by the /super page in the web app
  * for the operator (= you, gschiemann@sbcglobal.net) to apply licenses,
@@ -134,29 +147,51 @@ export class SuperLicenseController {
   }
 
   /** Create OR update the License row for a tenant. Idempotent upsert.
+   *  On an existing row ONLY the fields in the body are written (2026-12-25): a
+   *  request that names a plan and a seat count leaves the paid-until date, the
+   *  price and the notes as they are. An explicit null still clears a field.
    *  Each mutation is wrapped with an immutable AuditLog row inside the same
    *  $transaction (Lane-1 P0 fix — license mutations were previously silent). */
   @Post('tenants/:tenantId/license')
   async upsertLicense(
     @Param('tenantId') tenantId: string,
-    @Body() body: {
-      tier: string;
-      seatLimit: number;
-      billingMode?: string;
-      status?: string;
-      monthlyPriceCents?: number | null;
-      currentPeriodStart?: string | null;
-      currentPeriodEnd?: string | null;
-      expiresAt?: string | null;
-      notes?: string | null;
-    },
+    @Body() body: LicenseChange & { tier: string; seatLimit: number },
     @Req() req: any,
   ) {
-    if (!body.tier || typeof body.seatLimit !== 'number' || body.seatLimit < 1) {
+    if (!body.tier) {
+      throw new HttpException({ code: 'LICENSE_TIER_OR_SEAT_LIMIT_REQUIRED', message: 'tier and seatLimit (>=1) required' }, HttpStatus.BAD_REQUEST);
+    }
+    return this.writeLicense(tenantId, body, { billingMode: 'COMP', status: 'ACTIVE' }, req);
+  }
+
+  /** Convenience: comp N seats, free and with no end date (most common
+   *  SUPER_ADMIN action). The price and the three dates are part of what comp
+   *  means: a past date would keep the license expired whatever the billing
+   *  mode (license.service.ts). The plan and the notes stay unless named. */
+  @Post('tenants/:tenantId/comp')
+  async comp(
+    @Param('tenantId') tenantId: string,
+    @Body() body: { seatLimit: number; tier?: string; notes?: string | null },
+    @Req() req: any,
+  ) {
+    return this.writeLicense(
+      tenantId,
+      {
+        tier: body.tier, seatLimit: body.seatLimit, billingMode: 'COMP', status: 'ACTIVE', monthlyPriceCents: 0,
+        currentPeriodStart: null, currentPeriodEnd: null, expiresAt: null, notes: body.notes,
+      },
+      { tier: 'PILOT', notes: `Comp'd by SUPER_ADMIN at ${new Date().toISOString()}` },
+      req,
+    );
+  }
+
+  /** `defaults` fill a license that does not exist yet; they never touch one that does. */
+  private async writeLicense(tenantId: string, body: LicenseChange, defaults: Record<string, unknown>, req: any) {
+    if (typeof body.seatLimit !== 'number' || !(body.seatLimit >= 1)) {
       throw new HttpException({ code: 'LICENSE_TIER_OR_SEAT_LIMIT_REQUIRED', message: 'tier and seatLimit (>=1) required' }, HttpStatus.BAD_REQUEST);
     }
     // Enum guards. Reject silently-malformed payloads at the boundary.
-    if (!ALLOWED_TIERS.has(body.tier)) {
+    if (body.tier && !ALLOWED_TIERS.has(body.tier)) {
       throw new HttpException({ code: 'LICENSE_TIER_INVALID', message: `tier must be one of: ${[...ALLOWED_TIERS].join(', ')}` }, HttpStatus.BAD_REQUEST);
     }
     if (body.billingMode && !ALLOWED_BILLING_MODES.has(body.billingMode)) {
@@ -171,22 +206,21 @@ export class SuperLicenseController {
     const exists = await this.prisma.client.tenant.findUnique({ where: { id: tenantId }, select: { id: true } });
     if (!exists) throw new HttpException({ code: 'LICENSE_TENANT_NOT_FOUND', message: 'Tenant not found' }, HttpStatus.NOT_FOUND);
 
-    const data: any = {
-      tier: body.tier,
-      seatLimit: body.seatLimit,
-      billingMode: body.billingMode ?? 'COMP',
-      status: body.status ?? 'ACTIVE',
-      monthlyPriceCents: body.monthlyPriceCents ?? null,
-      currentPeriodStart: body.currentPeriodStart ? new Date(body.currentPeriodStart) : null,
-      currentPeriodEnd: body.currentPeriodEnd ? new Date(body.currentPeriodEnd) : null,
-      expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
-      notes: body.notes ?? null,
-    };
+    const data: Record<string, any> = { seatLimit: body.seatLimit };
+    if (body.tier) data.tier = body.tier;
+    if (body.billingMode) data.billingMode = body.billingMode;
+    if (body.status) data.status = body.status;
+    if (body.monthlyPriceCents !== undefined) data.monthlyPriceCents = body.monthlyPriceCents;
+    if (body.notes !== undefined) data.notes = body.notes;
+    for (const field of ['currentPeriodStart', 'currentPeriodEnd', 'expiresAt'] as const) {
+      const value = body[field];
+      if (value !== undefined) data[field] = value ? new Date(value) : null;
+    }
 
     return this.prisma.client.$transaction(async (tx) => {
       const license = await tx.license.upsert({
         where: { tenantId },
-        create: { tenantId, ...data },
+        create: { ...defaults, ...data, tenantId } as any,
         update: data,
       });
       await tx.auditLog.create({
@@ -201,27 +235,6 @@ export class SuperLicenseController {
       });
       return license;
     });
-  }
-
-  /** Convenience: comp N seats indefinitely (most common SUPER_ADMIN action). */
-  @Post('tenants/:tenantId/comp')
-  async comp(
-    @Param('tenantId') tenantId: string,
-    @Body() body: { seatLimit: number; tier?: string; notes?: string | null },
-    @Req() req: any,
-  ) {
-    return this.upsertLicense(
-      tenantId,
-      {
-        tier: body.tier ?? 'PILOT',
-        seatLimit: body.seatLimit,
-        billingMode: 'COMP',
-        status: 'ACTIVE',
-        monthlyPriceCents: 0,
-        notes: body.notes ?? `Comp'd by SUPER_ADMIN at ${new Date().toISOString()}`,
-      },
-      req,
-    );
   }
 
   /** Suspend a license (e.g. payment failure). Players still play; new

@@ -325,6 +325,12 @@ export interface RejectBugRequest {
   duplicateOfBugId?: string;
 }
 
+/** POST /api/v1/bugs/:id/close: staff say it is fixed, with or without an AI analysis. */
+export interface CloseBugRequest {
+  /** What fixed it. Kept on the row's rejectedReason (the closing note of any closed bug). */
+  note: string;
+}
+
 /** POST /api/v1/bugs/:id/iterate — ask AI to rethink with notes. */
 export interface IterateBugRequest {
   /** Admin's hint — "the fix should also handle X". */

@@ -36,6 +36,7 @@ const report = (aiAnalysis: { kind: string; error: string } | null = null): BugD
 });
 
 const mutation = { mutateAsync: jest.fn(), isPending: false };
+const closing = { mutateAsync: jest.fn(async (_: unknown) => undefined), isPending: false };
 jest.mock('next/navigation', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }), useParams: () => ({ id: 'bug-1' }) }));
 jest.mock('@/lib/store', () => ({ useAppStore: (pick: (state: unknown) => unknown) => pick({ user: { role: 'SUPER_ADMIN' } }) }));
 jest.mock('@/hooks/use-bugs', () => ({
@@ -43,6 +44,7 @@ jest.mock('@/hooks/use-bugs', () => ({
   useApproveBug: () => mutation,
   useRejectBug: () => mutation,
   useIterateBug: () => mutation,
+  useCloseBug: () => closing,
 }));
 
 import SuperBugDetailPage from '../page';
@@ -64,6 +66,34 @@ describe('/super/bugs/[id]', () => {
     bug = report();
     render(<SuperBugDetailPage />);
     expect(iterate()).toBeDisabled();
+  });
+
+  it.each([['the analysis failed', { kind: 'unconfigured', error: 'AI not configured' }], ['none came back yet', null]])(
+    'staff can close it as fixed with a note, or reject it, when %s',
+    async (_why, analysis) => {
+      closing.mutateAsync.mockClear();
+      bug = report(analysis);
+      render(<SuperBugDetailPage />);
+      expect(screen.getByRole('button', { name: /reject/i })).toBeEnabled();
+      expect(screen.getByText(/Approve needs an AI analysis/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Close as fixed' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close as fixed' }));
+      expect(screen.getByText('Write a short note first.')).toBeInTheDocument();
+      expect(closing.mutateAsync).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: ' The menu was renamed. ' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Close as fixed' }));
+      await waitFor(() => expect(closing.mutateAsync).toHaveBeenCalledWith({ note: 'The menu was renamed.' }));
+    },
+  );
+
+  it.each(['SHIPPED', 'REJECTED', 'DUPLICATE'] as const)('a report closed as %s shows its note and can be reopened', async (status) => {
+    closing.mutateAsync.mockClear();
+    bug = { ...report(), status, rejectedReason: 'The menu was renamed.' };
+    render(<SuperBugDetailPage />);
+    expect(screen.getByText('The menu was renamed.')).toBeInTheDocument();
+    if (status === 'SHIPPED') expect(screen.getByText('Closed as fixed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+    await waitFor(() => expect(closing.mutateAsync).toHaveBeenCalledWith(null));
   });
 
   it('copies the report for an AI chat without the details of any audit row', async () => {

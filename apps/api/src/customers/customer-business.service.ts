@@ -512,15 +512,23 @@ export class CustomerBusinessService {
     if (status && !(INVOICE_STATUSES as readonly string[]).includes(status))
       throw new BadRequestException('Invalid invoice status.');
     const where: Prisma.CustomerInvoiceWhereInput = {
-      ...(status ? { status } : {}),
-      ...(q
-        ? {
-            OR: [
-              { number: { contains: q, mode: 'insensitive' } },
-              { tenant: { name: { contains: q, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
+      AND: [
+        // "Past due" is also a sent invoice whose due date has passed
+        // (invoiceIsOverdue), which is what the owner's home page counts.
+        status === 'PAST_DUE'
+          ? { OR: [{ status }, { status: 'SENT', dueAt: { lt: new Date() } }] }
+          : status
+            ? { status }
+            : {},
+        q
+          ? {
+              OR: [
+                { number: { contains: q, mode: 'insensitive' } },
+                { tenant: { name: { contains: q, mode: 'insensitive' } } },
+              ],
+            }
+          : {},
+      ],
     };
     const [total, rows] = await Promise.all([
       this.prisma.client.customerInvoice.count({ where }),
@@ -633,6 +641,16 @@ export class CustomerBusinessService {
   ) {
     const { rootTenantId } = await this.license.orgAccount(tenantId);
     return this.downloadPdf(rootTenantId, invoiceId, userId);
+  }
+
+  async invoiceDocumentById(invoiceId: string) {
+    // ten-ok: resolver on a SUPER_ADMIN-only route; reads the owner's tenantId, and invoiceDocument below reads the invoice by id AND that tenantId
+    const found = await this.prisma.client.customerInvoice.findFirst({
+      where: { id: invoiceId },
+      select: { tenantId: true },
+    });
+    if (!found) throw new NotFoundException('Invoice not found.');
+    return this.invoiceDocument(found.tenantId, invoiceId);
   }
 
   async invoiceDocument(id: string, invoiceId: string) {

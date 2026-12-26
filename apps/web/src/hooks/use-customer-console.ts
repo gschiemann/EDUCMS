@@ -236,7 +236,12 @@ export function useBusinessInvoices(
     placeholderData: keepPreviousData,
   });
 }
-export function useInvoiceDocument(customerId: string, invoiceId: string) {
+/** `customerId` may be empty: an invoice also opens by its own address. */
+export function useInvoiceDocument(
+  customerId: string,
+  invoiceId: string,
+  enabled: boolean,
+) {
   return useQuery({
     queryKey: [
       ...customerKeys.detail(customerId),
@@ -245,9 +250,9 @@ export function useInvoiceDocument(customerId: string, invoiceId: string) {
     ],
     queryFn: () =>
       apiFetch<InvoiceDocument>(
-        `/super/customers/${customerId}/invoices/${invoiceId}/document`,
+        `/super/customers/${customerId ? `${customerId}/` : ""}invoices/${invoiceId}/document`,
       ),
-    enabled: !!customerId && !!invoiceId,
+    enabled: enabled && !!invoiceId,
   });
 }
 export function useInvoiceAttachment(customerId: string) {
