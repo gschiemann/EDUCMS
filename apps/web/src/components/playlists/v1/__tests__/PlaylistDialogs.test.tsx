@@ -17,11 +17,11 @@ import { render, screen as rtl, fireEvent, waitFor } from '@testing-library/reac
 // actually fired. `mutation` is re-created per hook call by the factory below,
 // so the spy has to live outside it.
 const createSpy = jest.fn().mockResolvedValue({ id: 'x' });
-const mutation = () => ({ mutateAsync: jest.fn().mockResolvedValue({ id: 'x' }), isPending: false });
+const updateSpy = jest.fn().mockResolvedValue({ id: 'x' });
 
 jest.mock('@/hooks/use-api', () => ({
   useCreateSchedule: () => ({ mutateAsync: createSpy, isPending: false }),
-  useUpdateSchedule: mutation,
+  useUpdateSchedule: () => ({ mutateAsync: updateSpy, isPending: false }),
   // AddScreensDialog renders the wizard's picker, which carries the
   // double-sided "same on both sides / different per side" card and writes the
   // answer to the SCREEN. The dialog calls this unconditionally, so a wholesale
@@ -387,6 +387,74 @@ describe('ScheduleDialog', () => {
       />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('ScheduleDialog — editing a saved schedule', () => {
+  beforeEach(() => { updateSpy.mockClear(); });
+
+  // Mounted closed and opened later, as both hosts do.
+  const dialog = (open: boolean, schedule: OpsScheduleRef | null, applyToIds?: string[]) => (
+    <ScheduleDialog
+      replacementLists={EMPTY_LISTS} open={open} onClose={jest.fn()} playlistId="p1"
+      schedule={schedule} applyToIds={applyToIds} targetCount={2}
+      addTargets={{ screenIds: ['s1', 's2'], groupIds: [] }} onDone={jest.fn()}
+    />
+  );
+  const rule = (id: string, daysOfWeek: string | null, timeStart: string | null, timeEnd: string | null) =>
+    ({ id, playlistId: 'p1', daysOfWeek, timeStart, timeEnd }) as OpsScheduleRef;
+  const pressedDays = () => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    .filter((d) => rtl.queryByRole('button', { name: d, pressed: true }));
+  const save = () => fireEvent.click(rtl.getByRole('button', { name: 'Save schedule' }));
+
+  it('shows the saved days and times, not the defaults of a new window', () => {
+    const { rerender } = render(dialog(false, null));
+    rerender(dialog(true, rule('a', 'Mon,Tue,Wed,Thu,Fri,Sat,Sun', '06:00', '16:40')));
+    expect(rtl.getByRole('button', { name: /Activate immediately/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(pressedDays()).toHaveLength(7);
+    expect(rtl.getByLabelText('Start time', { selector: 'input' })).toHaveValue('6:00 AM');
+    expect(rtl.getByLabelText('End time', { selector: 'input' })).toHaveValue('4:40 PM');
+  });
+
+  it.each([
+    ['every day, 6:00 to 16:40', 'Mon,Tue,Wed,Thu,Fri,Sat,Sun', '06:00', '16:40'],
+    ['some days, overnight', 'Fri,Sat', '22:00', '02:00'],
+    ['times without a day limit', null, '06:00', '16:40'],
+    ['days without times', 'Mon,Wed', null, null],
+    ['a start without an end', null, '16:40', null],
+    ['an end without a start', null, null, '16:40'],
+    ['always on', null, null, null],
+  ])('Save without touching anything stores the same schedule: %s', async (_name, daysOfWeek, timeStart, timeEnd) => {
+    const { rerender } = render(dialog(false, null));
+    rerender(dialog(true, rule('a', daysOfWeek, timeStart, timeEnd), ['a', 'b']));
+    save();
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(2));
+    expect(updateSpy.mock.calls.map((c) => c[0])).toEqual([
+      { id: 'a', daysOfWeek, timeStart, timeEnd },
+      { id: 'b', daysOfWeek, timeStart, timeEnd },
+    ]);
+  });
+
+  it('changing one day keeps the saved times', async () => {
+    const { rerender } = render(dialog(false, null));
+    rerender(dialog(true, rule('a', 'Mon,Tue', '06:00', '16:40')));
+    fireEvent.click(rtl.getByRole('button', { name: 'Tue' }));
+    save();
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith({ id: 'a', daysOfWeek: 'Mon', timeStart: '06:00', timeEnd: '16:40' }));
+  });
+
+  it('each opening starts from the schedule that was clicked, and a new one from the defaults', () => {
+    const { rerender } = render(dialog(true, rule('a', 'Mon', '06:00', '10:00')));
+    rerender(dialog(false, null));
+    rerender(dialog(true, rule('b', 'Sat,Sun', '11:00', '15:30')));
+    expect(pressedDays()).toEqual(['Sat', 'Sun']);
+    rerender(dialog(false, null));
+    rerender(dialog(true, null));
+    expect(rtl.getByRole('button', { name: /Activate immediately/ })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(rtl.getByText('Schedule a window'));
+    expect(pressedDays()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+    expect(rtl.getByLabelText('Start time', { selector: 'input' })).toHaveValue('8:00 AM');
+    expect(rtl.getByLabelText('End time', { selector: 'input' })).toHaveValue('3:00 PM');
   });
 });
 

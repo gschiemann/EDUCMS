@@ -199,6 +199,7 @@ export class SampleDataController {
           providerId: 'custom-webhook',
           displayName: restaurantDisplayName,
           credentials: { webhookSecret: 'sample-' + randomBytes(16).toString('hex') },
+          sample: true,
         });
       } catch (err: any) {
         // The unique([tenantId, providerId]) constraint already holds a
@@ -308,6 +309,7 @@ export class SampleDataController {
           providerId: 'custom-webhook',
           displayName: retailDisplayName,
           credentials: { webhookSecret: 'sample-' + randomBytes(16).toString('hex') },
+          sample: true,
         });
       } catch (err: any) {
         if (String(err?.message || '').includes('Unique')) {

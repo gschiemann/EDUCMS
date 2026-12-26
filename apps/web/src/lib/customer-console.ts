@@ -122,6 +122,8 @@ export interface CustomerDetail {
     monthlyPriceCents: number | null;
     renewalDate: string | null;
     contractRenewalDate: string | null;
+    /** The end of the paid term, null when only a renewal date was typed. Absent on an older API. */
+    expiresAt?: string | null;
     poNumber: string | null;
     notes: string | null;
     suspendedAt: string | null;

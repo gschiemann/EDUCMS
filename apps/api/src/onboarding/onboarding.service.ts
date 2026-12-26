@@ -11,7 +11,8 @@ import { EmailService } from '../email/email.service';
 import { SampleDataService } from '../sample-data/sample-data.service';
 import { StarterBoardService } from './starter-board.service';
 import { AppRole } from '@cms/database';
-import { EULA_VERSION, isReservedTenantSlug, isVertical } from '@cms/api-types';
+import { EULA_VERSION, isReservedTenantSlug, isVertical, slugFromName } from '@cms/api-types';
+import { slugForNewTenant } from '../tenants/tenant-slug';
 import { cardBillingReady, newTrialEndsAt, TRIAL_SCREENS } from '../billing/trial-policy';
 import { assertSupportReach } from '../support-access/support-access.context';
 import { emailOwnershipProofRequired } from '../auth/setup-email-verification';
@@ -42,16 +43,6 @@ export function hashToken(token: string): string {
 
 function generateToken(): string {
   return randomBytes(32).toString('base64url');
-}
-
-function slugify(input: string): string {
-  return input
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-/, '')
-    .replace(/-$/, '')
-    .slice(0, 60);
 }
 
 function validatePassword(password: string): void {
@@ -193,7 +184,8 @@ export class OnboardingService {
     // is the same check for any other caller of this method.
     assertSignupOpen();
     const districtName = (input.districtName || '').trim();
-    const rawSlug = slugify(input.slug || districtName);
+    const typedSlug = (input.slug || '').trim();
+    const rawSlug = typedSlug ? slugFromName(typedSlug) : slugForNewTenant(districtName);
     const email = (input.adminEmail || '').trim().toLowerCase();
     const firstName = (input.firstName || '').trim().slice(0, 80) || null;
     const lastName = (input.lastName || '').trim().slice(0, 80) || null;

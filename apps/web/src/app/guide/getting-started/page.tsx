@@ -244,7 +244,7 @@ function TableOfContents() {
     { n: 1, title: 'Connect your first screen', blurb: 'Pair a supported Android display, media player or Chromebook in a few minutes.', icon: Tv },
     { n: 2, title: 'Upload your content', blurb: 'Drop images, videos, PDFs, or web links into your library.', icon: Upload },
     { n: 3, title: 'Build & publish a playlist', blurb: 'Choose what plays, when, and on which screen.', icon: CalendarDays },
-    { n: 4, title: 'Or skip the slideshow — pick a template', blurb: 'Ready-made layouts, with a gallery for your industry. Same Publish flow, different content.', icon: Layers },
+    { n: 4, title: 'Or skip the slideshow — pick a template', blurb: 'Ready-made layouts, with a gallery for your industry. Same five steps, different content.', icon: Layers },
     { n: 5, title: 'Emergency alerts', blurb: 'Lockdown, weather, fire / evacuation — sent to every connected screen.', icon: Shield },
   ];
   return (
@@ -297,17 +297,18 @@ function Chapter1Pair() {
         <Step n={2} title="Open Screens in your dashboard">
           On your laptop, log in to the VenueOS dashboard and click
           <strong> Screens</strong> in the left sidebar. Click
-          <strong> Pair Screen</strong>.
+          <strong> Pair screen</strong>.
         </Step>
         <Step n={3} title="Enter the code">
           Type the 6-character code from the screen, give the screen a
           friendly name (&ldquo;Lobby&rdquo;, &ldquo;Front Entrance&rdquo;,
-          &ldquo;Main Hall 2&rdquo;), and click <strong>Pair</strong>.
+          &ldquo;Main Hall 2&rdquo;), and click <strong>Pair Screen</strong>.
         </Step>
         <Step n={4} title="That&rsquo;s it">
-          The display flips from the pairing code to a Connected splash.
-          You&rsquo;ll see the screen on your dashboard list with a green
-          ONLINE chip.
+          The display changes from the pairing code to
+          <strong> Screen Paired Successfully</strong> and waits for its first
+          schedule. In your dashboard the screen shows as
+          <strong> Online</strong>.
         </Step>
       </div>
 
@@ -332,10 +333,11 @@ function Chapter1Pair() {
             (`connectPaths.ts` → `${API_URL}/player/apk/latest`), so the
             guide sends the operator to those instead of printing a URL
             that can drift from the one the app actually serves. */}
-        <strong>Want to use the Android player APK instead?</strong> Open your
-        dashboard&rsquo;s <em>Screens → Connect a screen</em> card and pick
-        &ldquo;Android display&rdquo; — it shows a QR code and a download link
-        for the current APK. Sideload
+        <strong>Want to use the Android player APK instead?</strong> On your
+        dashboard&rsquo;s <strong>Screens</strong> page, click
+        <strong> How to connect a screen</strong> and pick
+        &ldquo;Android display or TV box&rdquo; — it shows a QR code and a
+        download link for the current APK. Sideload
         it, open it once, and it pairs the same way — except every future
         update lands automatically with no reinstall.
       </Tip>
@@ -365,17 +367,18 @@ function Chapter2Upload() {
           From the dashboard sidebar, click <strong>Assets</strong>. You&rsquo;ll
           see your media library, organized into folders.
         </Step>
-        <Step n={2} title="Click Upload">
-          The Upload button opens a folder picker. Pick the folder you want
-          (or stay on All Files). You can also create a new folder right
-          there with the <strong>+ New folder</strong> button.
+        <Step n={2} title="Choose Add asset, then Upload files">
+          Click <strong>Add asset</strong> and choose <strong>Upload
+          files</strong>. Pick the folder the files should go in (the top
+          level is an option), then select them. To make a folder first, use
+          the <strong>New Folder</strong> button.
         </Step>
-        <Step n={3} title="Drop your files in">
-          Drag and drop any combination of images, videos, PDFs from your
-          desktop. Each file shows a progress bar; once they hit 100% they
-          appear as tiles in the library. To add a web URL instead, click
-          <strong> Add URL</strong> and paste — we&rsquo;ll fetch a screenshot
-          for the preview.
+        <Step n={3} title="Or drop files in, or add a web address">
+          You can also drag images, videos and PDFs from your desktop onto
+          the page; VenueOS asks which folder to put them in. For a web page,
+          choose <strong>Add asset</strong>, then <strong>Add web
+          URL</strong>, and paste the address — we&rsquo;ll fetch a
+          screenshot for the preview.
         </Step>
         <Step n={4} title="What gets supported">
           Images (JPG, PNG, WebP, GIF, HEIC) up to 25&nbsp;MB; videos
@@ -388,7 +391,7 @@ function Chapter2Upload() {
       <Tip>
         Need approvals? Turn on <strong>Require approval before content goes
         live</strong> under <strong>Settings &rarr; Team &rarr; People</strong>.
-        An Editor&rsquo;s publish then goes to the <strong>Reviews</strong>
+        An Editor&rsquo;s publish then goes to the <strong>Reviews</strong>{' '}
         queue for an Admin to approve; anything an Admin publishes goes
         straight through.
       </Tip>
@@ -410,35 +413,41 @@ function Chapter3Playlists() {
       </p>
 
       <div className="guide-steps">
-        <Step n={1} title="Create the playlist">
+        <Step n={1} title="Name & type">
           Click <strong>Playlists</strong> in the sidebar, then
-          <strong> + New Playlist</strong>. Choose <em>Media Playlist</em>
-          for a slideshow of assets, or <em>From Template</em> to start with
-          a layout from Chapter 4.
+          <strong> New playlist</strong>. Give it a name and choose
+          <strong> Media Playlist</strong> for a slideshow of your files
+          (<strong>From Template</strong> is Chapter 4), then
+          click <strong>Next</strong>.
         </Step>
-        <Step n={2} title="Add content">
-          Click <strong>Add assets</strong>. The picker opens
-          Assets — multi-select what you want and click <strong>Add to
-          Playlist</strong>. Each slide&rsquo;s duration is editable inline.
+        <Step n={2} title="Pick content">
+          Tap each file you want, or click <strong>Upload files</strong> to
+          add new ones. Your choices appear under <strong>Selected
+          media</strong>: drag them into order, top to bottom, and set how
+          many seconds each one shows. Videos play their full length.
         </Step>
-        <Step n={3} title="Drag to reorder">
-          Grab any slide row and drag to reorder. The order on screen
-          matches what you see in the editor, top to bottom.
+        <Step n={3} title="Pick screens">
+          Choose one screen, several, or a whole screen group.
         </Step>
-        <Step n={4} title="Schedule & publish">
-          Click <strong>Schedule to Screen</strong>. Pick the screen (or
-          group), the days of week, and a time window if you want it to
-          play only during certain hours. Two buttons at the bottom:
-          <strong> Save</strong> stages the schedule as a draft;
-          <strong> Publish</strong> sends it live immediately.
+        <Step n={4} title="Publishing">
+          <strong>Activate immediately</strong> plays the playlist around the
+          clock until you stop it. <strong>Schedule a window</strong> plays it
+          only on the days, times and dates you choose.
+        </Step>
+        <Step n={5} title="Review">
+          Check the summary and click <strong>Create Playlist</strong>. The
+          screens you picked get it over their live connection. If you are an
+          Editor, the button reads <strong>Create &amp; Send for
+          Review</strong> and an Admin approves it first.
         </Step>
       </div>
 
       <Tip>
-        Use the <strong>on/off toggle</strong> on the playlist card to
-        flip a saved schedule live without re-opening it. Pre-build next
-        weekend&rsquo;s event rotation on Monday, leave it as a draft, then
-        flip it on Friday morning with one click.
+        Getting ready early? Build next weekend&rsquo;s playlist on Monday
+        with <strong>Schedule a window</strong> and a start date, and it
+        begins by itself. To take a playlist down, open the menu on its card
+        and choose <strong>Stop on every screen</strong>; <strong>Start
+        again</strong> brings it back.
       </Tip>
     </section>
   );
@@ -447,7 +456,7 @@ function Chapter3Playlists() {
 /* ──────────────────────────────────────────────────────────────────
    Chapter 4 — Templates as the "second publish option".
    Not a detour from the playlist flow above — a sibling publish
-   path. Same Schedule / Publish buttons from Chapter 3, just with
+   path. Same five-step New playlist wizard as Chapter 3, just with
    a full-screen layout instead of a discrete slideshow.
    ────────────────────────────────────────────────────────────────── */
 function Chapter4Templates() {
@@ -476,7 +485,7 @@ function Chapter4Templates() {
         Below are three working examples as they actually render on a
         screen{examples.ownIndustry ? ' — the first from your industry’s gallery' : ', from three different industries'}.
         Each covers the whole display; no slideshow, no per-slide
-        durations. Pick the look, change the words, publish.
+        durations. Pick the look, put it on a screen, change the words.
       </p>
 
       <div className="guide-template-row">
@@ -486,31 +495,34 @@ function Chapter4Templates() {
       </div>
 
       <div className="guide-steps">
-        <Step n={1} title="New Playlist → From Template">
-          Click <strong>+ New Playlist</strong> on the Playlists page and
-          choose <em>From Template</em> instead of <em>Media Playlist</em>.
+        <Step n={1} title="New playlist → From Template">
+          Click <strong>New playlist</strong> on the Playlists page, give it a
+          name, choose <strong>From Template</strong> instead of
+          <strong> Media Playlist</strong>, and click <strong>Next</strong>.
         </Step>
-        <Step n={2} title="Pick the look">
-          Browse the gallery and filter by category. Click a template to
-          choose it.
+        <Step n={2} title="Pick a template">
+          Search the list or switch between <strong>My templates</strong> and
+          <strong> Built-in</strong>, then click the one you want.
         </Step>
-        <Step n={3} title="Fill in the content">
-          The template editor shows every field you can change —
-          headline, subtitle, announcement, spotlight, ticker
-          messages, weather location. Save as you go.
+        <Step n={3} title="Pick screens, Publishing, Review">
+          The last three steps are the same as in Chapter 3. The template
+          fills the whole screen instead of cycling slides.
         </Step>
-        <Step n={4} title="Publish — same flow as Chapter 3">
-          Click <strong>Schedule to Screen</strong>, pick the target
-          screen and days/times, and hit Publish. The template takes over
-          the full screen instead of cycling slides.
+        <Step n={4} title="Change the words and pictures">
+          Open the playlist and click <strong>Edit template</strong>. To get a
+          ready-made template right before anyone sees it, start on the
+          <strong> Templates</strong> page instead: open it, click
+          <strong> Use this template</strong>, make your changes, and
+          click <strong>Save to my templates</strong>. Your copy is then under
+          <strong> My templates</strong> in step 2.
         </Step>
       </div>
 
       <Tip>
         Templates and slideshows aren&rsquo;t mutually exclusive —
         schedule a template to the lobby on weekdays, a slideshow of
-        event photos on weekends. Each screen holds as many schedules as
-        you want, with priorities to resolve overlap.
+        event photos on weekends. If a screen already has a playlist at the
+        same time, VenueOS asks before it changes anything.
       </Tip>
     </section>
   );
@@ -532,11 +544,12 @@ function Chapter5Emergency() {
       </p>
 
       <div className="guide-steps">
-        <Step n={1} title="Set your emergency content">
-          From the dashboard, open <strong>Settings &rarr; Emergency</strong>.
-          For each alert type (Lockdown, Fire / Evacuate, Medical, Secure,
-          Shelter, Hold) add an image or video and short text. The
-          Readiness panel on that page tells you exactly what is missing.
+        <Step n={1} title="Turn alerts on">
+          Open <strong>Settings &rarr; Emergency</strong>. Schools and
+          districts start with alerts on. Every other organization starts with
+          them off: an Admin or Super Admin clicks <strong>Turn on emergency
+          alerts</strong>. Every alert type then has a standard message ready;
+          adding your own picture or video for a type is optional.
         </Step>
         <Step n={2} title="Know who can trigger">
           By default, Admins and Super Admins can trigger and clear alerts
@@ -545,23 +558,24 @@ function Chapter5Emergency() {
           &mdash; see the Delegating panic access help article.
         </Step>
         <Step n={3} title="Run a drill first">
-          Click the <strong>Emergency</strong> button in the top bar (or open
-          <code> /panic</code> on your phone) and flip the
-          <strong> LIVE | DRILL</strong> switch to <strong>DRILL</strong>
+          Click <strong>Emergency</strong> at the bottom of the left menu (if
+          it says <strong>Set up alerts</strong>, open that first), or open
+          <code> /panic</code> on your phone. Flip the
+          <strong> LIVE | DRILL</strong> switch to <strong>DRILL</strong>{' '}
           &mdash; it always starts on LIVE. Pick a small target (a test group
-          or one screen), choose an alert type, then type the confirm word
-          or hold the button for 3 seconds. Targeted screens show your drill
-          content with a <strong>&ldquo;THIS IS A DRILL&rdquo;</strong>
-          banner, and the drill is recorded in the Drill log
-          on Settings &rarr; Emergency. End it with the all-clear. A live
-          alert always wins over a drill.
+          or one screen) and an alert type, then type the confirm word in the
+          dashboard, or hold the button for 3 seconds on <code>/panic</code>.
+          Targeted screens show your drill
+          content with a <strong>&ldquo;THIS IS A DRILL&rdquo;</strong>{' '}
+          banner. End it with the all-clear. A live alert always wins over a
+          drill.
         </Step>
-        <Step n={4} title="Verify your safety net">
-          The Readiness panel on Settings &rarr; Emergency shows how many
-          screens have your alert content downloaded and ready. A screen
-          without it will fetch from the network during an alert (still
-          works, but slower), so fix any that are not ready before you
-          need them.
+        <Step n={4} title="Check that everything is working">
+          On Settings &rarr; Emergency, <strong>Is everything working?</strong>{' '}
+          shows your alert messages, delivery to screens, which screens are
+          online, who can send alerts, and when you last practiced. The
+          <strong> Drill log</strong>, on the <strong>Drill</strong> tab of the
+          same page, lists the drills you have run.
         </Step>
       </div>
 

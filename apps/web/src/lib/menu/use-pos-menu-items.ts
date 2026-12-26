@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api-client';
-import { fetchDeviceMenu, MENU_POLL_INTERVAL_MS } from './device-menu';
+import { fetchDeviceMenu, MENU_NO_SOURCE_RETRY_MS, MENU_POLL_INTERVAL_MS } from './device-menu';
 
 /**
  * PosMenuItem — the lowest-common-denominator shape every menu / drink
@@ -47,6 +47,10 @@ export interface PosMenuItem {
  * an 86 reaches the wall without a manual refresh. On any error it KEEPS
  * the last good list (never blanks mid-service); only a FIRST-load
  * failure returns null so the caller falls back to its static items.
+ *
+ * A screen with no menu source behind it (no point-of-sale connection) asks
+ * again after MENU_NO_SOURCE_RETRY_MS; an answer from a source puts it back on
+ * the normal interval.
  */
 export function usePosMenuItems(
   enabled: boolean,
@@ -69,14 +73,17 @@ export function usePosMenuItems(
 
     const tick = async () => {
       controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      let noSource = false;
       const next = await fetchDeviceMenu(
-        { category, signal: controller?.signal, includeUnavailable: opts?.includeUnavailable, connectionId: opts?.connectionId, providerId: opts?.providerId },
+        { category, signal: controller?.signal, includeUnavailable: opts?.includeUnavailable, connectionId: opts?.connectionId, providerId: opts?.providerId, onNoSource: () => { noSource = true; } },
         // Session fallback for the dashboard preview path. `apiFetch`
         // attaches the user JWT + CSRF; device-menu never uses it on a
         // real player (no session there).
         (path, init) => apiFetch<unknown[]>(path, init as Parameters<typeof apiFetch>[1]),
       );
       if (cancelled) return;
+      // A 404 after a menu has loaded is an interruption, not "no source".
+      if (!Array.isArray(next) && hasLoadedRef.current) noSource = false;
       // 2026-09-11 — an EMPTY result is data, a NULL is a failure. This used
       // to gate on `next.length > 0`, so a category whose every item had been
       // removed or sold out looked exactly like a dropped connection and the
@@ -92,7 +99,7 @@ export function usePosMenuItems(
         setItems(null);
       }
       if (!cancelled) {
-        timer = setTimeout(tick, MENU_POLL_INTERVAL_MS);
+        timer = setTimeout(tick, noSource ? MENU_NO_SOURCE_RETRY_MS : MENU_POLL_INTERVAL_MS);
       }
     };
 

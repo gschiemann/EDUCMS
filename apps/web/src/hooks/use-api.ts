@@ -1526,7 +1526,14 @@ export function useUpdateSchedule() {
       }, (e: unknown) => {
         throw withPlaybackGateText(tGate, withPlaybackCopyText(tCopy, e));
       }),
-    onSuccess: () => {
+    onSuccess: (_res, { id, daysOfWeek, timeStart, timeEnd }) => {
+      // The saved window shows at once; the refetch below brings the rest.
+      const saved: Record<string, string | null> = {};
+      if (daysOfWeek !== undefined) saved.daysOfWeek = daysOfWeek || null;
+      if (timeStart !== undefined) saved.timeStart = timeStart || null;
+      if (timeEnd !== undefined) saved.timeEnd = timeEnd || null;
+      qc.setQueryData<any>(['schedules'], (old: any) =>
+        Array.isArray(old) ? old.map((s: any) => (s?.id === id ? { ...s, ...saved } : s)) : old);
       qc.invalidateQueries({ queryKey: ['schedules'] });
       qc.invalidateQueries({ queryKey: ['playlists'] });
     },

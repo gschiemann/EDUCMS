@@ -4755,7 +4755,7 @@ export function TemplatePreviewModal({
               artwork. Here it costs nothing and is exactly where an
               operator deciding between the two variants is looking. */}
           {portraitSibling && (
-            <div className="flex items-center overflow-hidden rounded-full bg-white/10 p-0.5 ring-1 ring-white/20" role="group" aria-label={tTpl('orientation')}>
+            <div className="flex items-center overflow-hidden rounded-full bg-white/10 p-0.5 ring-1 ring-white/20" role="group" aria-label={tTpl('orientation')} onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
                 onClick={() => setShowPortrait(false)}

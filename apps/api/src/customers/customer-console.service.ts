@@ -4,6 +4,7 @@ import { withDbRetry } from '../prisma/with-db-retry';
 import { randomBytes } from 'crypto';
 import { AppRole, Prisma } from '@cms/database';
 import { isReservedTenantSlug, isVertical } from '@cms/api-types';
+import { slugForNewTenant } from '../tenants/tenant-slug';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
 import { LicenseService } from '../license/license.service';
@@ -34,7 +35,6 @@ import {
   parsePaidYear,
   PolicyError,
   renewalDateOf,
-  slugify,
   STARTER_EMAIL_DOMAIN,
   type CustomerRow,
   type ListQuery,
@@ -304,6 +304,8 @@ export class CustomerConsoleService {
             monthlyPriceCents: lic.monthlyPriceCents,
             renewalDate: iso(renewalDateOf(lic)),
             contractRenewalDate: iso(lic.renewalDate),
+            // Set by "Paid – 12 months"; a typed renewal date alone leaves it empty.
+            expiresAt: iso(lic.expiresAt),
             poNumber: lic.poNumber,
             notes: lic.notes,
             suspendedAt: iso(lic.suspendedAt),
@@ -588,11 +590,14 @@ export class CustomerConsoleService {
       }
       if (current.billingMode === 'COMP') return refuse('CUSTOMER_COMPLIMENTARY', 'This customer is complimentary. Change the billing method to Invoice first.');
       const seen = input.currentRenewalDate?.getTime() ?? null;
-      if (seen !== (current.renewalDate?.getTime() ?? null)) {
+      const endMoved = input.currentExpiresAt !== undefined &&
+        (input.currentExpiresAt?.getTime() ?? null) !== (current.expiresAt?.getTime() ?? null);
+      if (endMoved || seen !== (current.renewalDate?.getTime() ?? null)) {
         return refuse('CUSTOMER_TERM_CHANGED', 'The renewal date changed since this page loaded. Check it, then try again.');
       }
 
-      const { start, end } = paidTerm(current.renewalDate ?? null, now);
+      // Only a term that was paid is extended. A renewal date typed by hand has no end date.
+      const { start, end } = paidTerm(current.expiresAt ?? null, now);
       const before = licenseSnapshot(current);
       const lic = await tx.license.update({
         where: { tenantId: id },
@@ -656,10 +661,7 @@ export class CustomerConsoleService {
     } catch (e) {
       asHttp(e);
     }
-    const slug = input.slug ?? slugify(input.name);
-    if (!slug) {
-      throw new HttpException({ code: 'CUSTOMER_SLUG_INVALID', message: 'The account URL needs letters or numbers.' }, HttpStatus.BAD_REQUEST);
-    }
+    const slug = input.slug ?? slugForNewTenant(input.name);
     if (isReservedTenantSlug(slug) || (await this.prisma.client.tenant.findUnique({ where: { slug }, select: { id: true } }))) {
       throw new HttpException({ code: 'CUSTOMER_SLUG_TAKEN', message: 'That account URL is already taken — choose another.', slug }, HttpStatus.CONFLICT);
     }

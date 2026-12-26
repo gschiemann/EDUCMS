@@ -37,6 +37,7 @@ import { addScreensReturnPath, pairThenReturnHref } from '@/lib/pair-return';
 import {
   describeScreenConflicts,
   findScreenConflicts,
+  isAlwaysOnWindow,
   isTimeLimited,
   resolveTargetScreenIds,
   windowsCollide,
@@ -801,21 +802,18 @@ function describeWindow(s: { daysOfWeek?: string | null; timeStart?: string | nu
   return `${d} · ${t}`;
 }
 
+/** The form's day and time fields for a saved window, or the defaults of a new one. */
+function savedWindowFields(saved: OpsScheduleRef | null): { days: string[]; timeStart: string; timeEnd: string } {
+  if (!saved) return { days: DEFAULT_DAYS, timeStart: '08:00', timeEnd: '15:00' };
+  // An empty field is "no limit": every day, from midnight, to the end of the day.
+  return { days: daysOf(saved.daysOfWeek), timeStart: saved.timeStart || '00:00', timeEnd: saved.timeEnd || '23:59' };
+}
+
+const sameDays = (a: string[], b: string[]) => a.length === b.length && a.every((d) => b.includes(d));
+
 /* ── Edit / add a schedule ────────────────────────────────────────── */
 
-export function ScheduleDialog({
-  open,
-  onClose,
-  playlistId,
-  schedule,
-  applyToIds,
-  targetCount,
-  addTargets,
-  existingSchedules = [],
-  replacementLists,
-  playlistName,
-  onDone,
-}: {
+type ScheduleDialogProps = {
   open: boolean;
   onClose: () => void;
   playlistId: string;
@@ -847,24 +845,44 @@ export function ScheduleDialog({
   /** Named in that question. */
   playlistName?: string | null;
   onDone: () => void;
-}) {
+};
+
+/**
+ * The hosts keep this mounted all the time and only switch `open`, so the form
+ * itself mounts when the dialog opens: its fields start from the schedule that
+ * was clicked, and nothing typed last time is left over.
+ */
+export function ScheduleDialog({ open, ...props }: ScheduleDialogProps) {
+  if (!open) return null;
+  return <ScheduleDialogForm key={props.schedule?.id ?? 'new'} {...props} />;
+}
+
+function ScheduleDialogForm({
+  onClose,
+  playlistId,
+  schedule,
+  applyToIds,
+  targetCount,
+  addTargets,
+  existingSchedules = [],
+  replacementLists,
+  playlistName,
+  onDone,
+}: Omit<ScheduleDialogProps, 'open'>) {
   const tDialogs = useTranslations('playlistDialogs');
   const tConflict = useTranslations('playlistConflict');
-  const windowed = !!(schedule?.daysOfWeek || schedule?.timeStart);
-  const [activate, setActivate] = useState(!windowed);
-  const [days, setDays] = useState<string[]>(
-    schedule?.daysOfWeek ? schedule.daysOfWeek.split(',') : DEFAULT_DAYS,
-  );
-  const [timeStart, setTimeStart] = useState(schedule?.timeStart || '08:00');
-  const [timeEnd, setTimeEnd] = useState(schedule?.timeEnd || '15:00');
+  const saved = schedule && !isAlwaysOnWindow(schedule) ? schedule : null;
+  const [opened] = useState(() => savedWindowFields(saved));
+  const [activate, setActivate] = useState(!saved);
+  const [days, setDays] = useState<string[]>(opened.days);
+  const [timeStart, setTimeStart] = useState(opened.timeStart);
+  const [timeEnd, setTimeEnd] = useState(opened.timeEnd);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const createSchedule = useCreateSchedule();
   const updateSchedule = useUpdateSchedule();
-
-  if (!open) return null;
 
   const hasTargets = addTargets.screenIds.length > 0 || addTargets.groupIds.length > 0;
 
@@ -878,11 +896,19 @@ export function ScheduleDialog({
    * Editing ignores the rows it is editing, or a window would always be found
    * colliding with itself.
    */
-  const candidate = activate
+  // Always-on clears the window (null, not undefined, so it really clears); a
+  // windowed rule is what was picked. A field nobody changed keeps the stored
+  // value, so Save on an untouched form stores the schedule it opened with —
+  // also one with no day limit or no start or end time.
+  const win = activate
     ? { daysOfWeek: null, timeStart: null, timeEnd: null }
-    : { daysOfWeek: days.join(','), timeStart, timeEnd };
+    : {
+      daysOfWeek: saved && sameDays(days, opened.days) ? saved.daysOfWeek || null : days.join(','),
+      timeStart: saved && timeStart === opened.timeStart ? saved.timeStart || null : timeStart,
+      timeEnd: saved && timeEnd === opened.timeEnd ? saved.timeEnd || null : timeEnd,
+    };
   const collision = firstCollision(
-    candidate,
+    win,
     existingSchedules,
     schedule ? (applyToIds && applyToIds.length > 0 ? applyToIds : [schedule.id]) : [],
   );
@@ -893,11 +919,6 @@ export function ScheduleDialog({
   const submit = async () => {
     setBusy(true);
     setError(null);
-    // Always-on clears the window; a windowed rule writes exactly what was
-    // picked. Null, not undefined, so clearing a window actually clears it.
-    const win = activate
-      ? { daysOfWeek: null, timeStart: null, timeEnd: null }
-      : { daysOfWeek: days.join(','), timeStart, timeEnd };
     try {
       if (schedule) {
         // Every row behind this card, not just the sample it was built from.

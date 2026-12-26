@@ -1,7 +1,7 @@
 ---
 title: Uploading and organizing assets
 category: Templates
-updated: 2026-10-26
+updated: 2026-12-25
 excerpt: Manage images, videos, and documents with folders, approval workflows, and file-size best practices.
 ---
 
@@ -11,7 +11,7 @@ Assets are the images, videos, and documents that fill your templates and playli
 
 ## Uploading
 
-From **Assets → Upload**, drag-and-drop files or pick them from your computer. Supported formats:
+On **Assets**, click **Add asset → Upload files**, choose a folder and pick files from your computer, or drag files onto the page. Supported formats:
 
 - **Images**: JPG, PNG, WebP, GIF, BMP, ICO and HEIC (iPhone photos) — up to **25 MB** each. HEIC photos are converted to JPEG on upload.
 - **Videos**: MP4, M4V and WebM play as they are. MOV, AVI, MKV, WMV, MPG, 3GP and TS/MTS are accepted too and converted to MP4 after upload. Up to **500 MB** per file.
@@ -22,7 +22,7 @@ Every file is checked by its contents, not its name: a file that is damaged, cut
 
 ## Folders
 
-Organize with folders (**Assets → New folder**). A few common patterns:
+Organize with folders (**Assets → New Folder**). A few common patterns:
 
 - `/Announcements/2026-Spring/`
 - `/Photos/Events/`

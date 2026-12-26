@@ -67,6 +67,15 @@ export interface ActivityRow {
 }
 
 /**
+ * The point-of-sale connection that sample data makes is written under the
+ * account it was made for, but nobody connected anything: the row stays in the
+ * trail and out of the feed (`PosService.createConnection`, `sample`). Tied to
+ * the action on purpose: NOT over `details` alone would also drop every row
+ * whose details are NULL.
+ */
+const SAMPLE_DATA_ROWS = { action: 'POS_CONNECTION_CREATED', details: { contains: '"sample":true' } };
+
+/**
  * Narrow an audit `where` to customer activity.
  *
  * `action` is the caller's own action filter, when it has one: it is honoured
@@ -106,7 +115,7 @@ export function customerActivityWhere(
   return {
     ...rest,
     action: wanted ?? { in: allowed },
-    AND: [actorRule],
+    AND: [actorRule, { NOT: SAMPLE_DATA_ROWS }],
   };
 }
 

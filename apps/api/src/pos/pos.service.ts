@@ -141,6 +141,8 @@ export class PosService {
     providerId: string;
     displayName?: string;
     credentials: Record<string, unknown>;
+    /** Sample data made this, not a person: the audit row says so and the activity feed leaves it out. */
+    sample?: boolean;
   }) {
     const provider = getPosProvider(opts.providerId);
     if (!provider) throw new BadRequestException(`Unknown POS provider: ${opts.providerId}`);
@@ -218,6 +220,7 @@ export class PosService {
       providerId: opts.providerId,
       ...(opts.providerId === 'toast' ? { restaurantCount: parseToastCredentials(creds).restaurants.length } : {}),
       ...(generatedWebhookSecret ? { webhookSecretGenerated: true } : {}),
+      ...(opts.sample ? { sample: true } : {}),
     });
     return generatedWebhookSecret ? { ...created, generatedWebhookSecret } : created;
   }

@@ -1,7 +1,7 @@
 ---
 title: Emergency system overview
 category: Emergency System
-updated: 2026-12-24
+updated: 2026-12-25
 excerpt: How lockdown, weather, and evacuation alerts work, how to run a practice drill, and the safeguards that keep them reliable.
 ---
 
@@ -20,7 +20,9 @@ A triggered alert replaces whatever is showing on the targeted screens with the 
 - **Shelter** — severe weather, hazardous material, or an air-quality event
 - **Hold** — stay put and clear the hallways
 
-You set the media and text for each type in **Settings → Emergency**. Every type works from day one: a type with no content of its own shows VenueOS's standard message for that type — for example **LOCKDOWN** with "Locks, lights, out of sight." Anything you add for a type replaces it, and each type on that page says whether it plays **Your content** or the **Standard message**.
+Schools and districts start with alerts on. Every other organization starts with them off, and an Admin or Super Admin turns them on in **Settings → Emergency** with **Turn on emergency alerts**.
+
+On the same page you can add your own picture or video for each type. Once alerts are on, every type works: a type with no content of its own shows VenueOS's standard message for that type — for example **LOCKDOWN** with "Locks, lights, out of sight." Anything you add for a type replaces it, and each type on that page says whether it plays **Your content** or the **Standard message**.
 
 When you trigger an alert, the **Send to** line chooses where it goes:
 
@@ -34,7 +36,7 @@ To put a message on top of what screens are already showing — "All staff repor
 
 Two paths, both for people with emergency authority:
 
-1. **The Emergency button** in the top bar of the dashboard. Pick the alert type, type the confirm word shown (for example `LOCKDOWN`), and send.
+1. **The Emergency button** at the bottom of the left menu in the dashboard (at the top right on a phone). If the menu says **Set up alerts** instead, open that first. Pick the alert type, type the confirm word shown (for example `LOCKDOWN`), and send.
 2. **The mobile panic page** at `/panic`, which requires a **3-second hold** on the button to prevent accidental taps.
 
 Admins and Super Admins can trigger alerts. Anyone else needs the per-person emergency capability — see [delegating panic access](/help/panic-delegation).
@@ -106,7 +108,7 @@ See [delegating panic access](/help/panic-delegation) for the correct way to let
 
 Run a **drill** at the start of each term or season, and again after any change to alert content or screens:
 
-1. Open **Settings → Emergency** and check the Readiness panel shows every screen ready.
+1. Open **Settings → Emergency** and check **Is everything working?**: your alert messages, delivery to screens, and which screens are online.
 2. Open the Emergency button, flip the switch to **DRILL**, and pick a small target — a test screen group or a single screen — so you don't alarm the whole building.
 3. Confirm the screens show the drill content with the **"THIS IS A DRILL"** banner, and that the Drill log records it.
 4. End the drill with the all-clear and confirm the screens return to normal.
