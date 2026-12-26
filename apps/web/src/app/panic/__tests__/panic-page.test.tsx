@@ -1120,7 +1120,8 @@ describe('6c — what happened to the alert this page sent (2026-12-26)', () => 
     });
     await flush();
     await poll();
-    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+    expect(document.body).not.toHaveTextContent(/all clear/i);
+    expect(document.body).toHaveTextContent(/Lockdown.*Live alert on now/);
     expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
   });
 

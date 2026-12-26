@@ -261,6 +261,14 @@ export function EmergencyOverlay() {
   // the operator confirm again for the alert that is actually live.
   const alertChangedMessage = (apiType: string | null | undefined) =>
     t('emergency.overlay.alertChanged', { type: typeName(apiType ?? null) });
+  // The alert that message is about. Once another one takes its place, the
+  // message moves on with it, also with nothing typed (2026-12-26).
+  const changedTo = useRef<{ text: string; key: string } | null>(null);
+  const sayAlertChanged = (apiType: string | null | undefined, key: string) => {
+    const text = alertChangedMessage(apiType);
+    changedTo.current = { text, key };
+    setClearError(text);
+  };
   const clearScope = (body: Parameters<typeof allClearEmergency>[0]) => {
     const to = emergencyAllClearBody(body);
     return `${to.scopeType}:${to.scopeId}`;
@@ -290,7 +298,14 @@ export function EmergencyOverlay() {
   useEffect(() => {
     const prev = lastWouldEnd.current;
     lastWouldEnd.current = wouldEnd && wouldEndKey ? { key: wouldEndKey, scope: wouldEnd.scope } : null;
-    if (confirmKey === '' || (prev?.key ?? null) === wouldEndKey) return;
+    if ((prev?.key ?? null) === wouldEndKey) return;
+    if (confirmKey === '') {
+      const said = changedTo.current;
+      if (!said || said.text !== clearError || said.key === wouldEndKey) return;
+      if (wouldEnd && wouldEndKey && prev?.scope === wouldEnd.scope) sayAlertChanged(wouldEnd.type, wouldEndKey);
+      else setClearError(null);
+      return;
+    }
     if (selected && alertKey(selected) === selectedKey) {
       // Their own choice needs no message. Typed before any choice, it was
       // typed for no other alert and stays.
@@ -300,11 +315,8 @@ export function EmergencyOverlay() {
     setConfirmKey('');
     // An all-clear on its way answers for itself.
     if (isPending) return;
-    setClearError(
-      wouldEnd && (!prev || prev.scope === wouldEnd.scope)
-        ? alertChangedMessage(wouldEnd.type)
-        : t('emergency.overlay.selectionChanged'),
-    );
+    if (wouldEnd && wouldEndKey && (!prev || prev.scope === wouldEnd.scope)) sayAlertChanged(wouldEnd.type, wouldEndKey);
+    else setClearError(t('emergency.overlay.selectionChanged'));
     // The rest is read only when the alert to end moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wouldEndKey]);
@@ -413,8 +425,9 @@ export function EmergencyOverlay() {
         if (result && result.success !== true && result.code === 'ALERT_CHANGED') {
           setConfirmKey('');
           setSelectedKey(null);
-          setClearError(alertChangedMessage(result.currentAlertType));
           const current = result.currentAlert ?? null;
+          if (current) sayAlertChanged(result.currentAlertType, `${clearScope(request)}|${current.alertId}`);
+          else setClearError(alertChangedMessage(result.currentAlertType));
           // Keyed on what this CLEAR named before any aim, so a third alert
           // replacing the one aimed at moves the aim on, never back.
           const replacedId = base.overrideId;

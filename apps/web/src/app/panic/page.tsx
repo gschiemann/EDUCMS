@@ -415,9 +415,15 @@ export default function MobilePanicPage() {
   /** The pending return to the panel after "All Clear". */
   const allClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /** Take "All Clear" off the screen before its time, whatever put it there. */
+  /** "All Clear" was taken back early: the next list says what is on. */
+  const allClearTakenBack = useRef(false);
+  /** Take "All Clear" back before its time, on the screen and in the words announced. */
   const dropAllClear = () => {
-    if (allClearTimer.current) clearTimeout(allClearTimer.current);
+    if (allClearTimer.current) {
+      clearTimeout(allClearTimer.current);
+      allClearTakenBack.current = true;
+      setAnnouncement('');
+    }
     allClearTimer.current = null;
     setJustCleared(false);
   };
@@ -436,11 +442,12 @@ export default function MobilePanicPage() {
     // Newer than the last 409: each entry names its own alert again.
     supersededRef.current = null;
     setActiveAlerts(alerts);
-    if (alerts.length > 0 && allClearTimer.current) {
-      dropAllClear();
+    if (alerts.length > 0) dropAllClear();
+    if (alerts.length > 0 && allClearTakenBack.current) {
       const on = alerts.find((a) => firedRef.current && isSameAlert(a, firedRef.current)) ?? alerts[0];
       announce(`${alertLabelRef.current(on)}. ${t(on.isDrill === true ? 'emergency.panic.drillOnNow' : 'emergency.panic.liveOnNow')}.`);
     }
+    allClearTakenBack.current = false;
     return alerts;
   };
 
