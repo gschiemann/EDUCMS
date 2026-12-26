@@ -110,6 +110,43 @@ function scheduleCard(): HTMLElement {
   return el;
 }
 
+// First customer rehearsal (2026-12-25): one playlist can be booked for two
+// dates, and a card that says only "Every day · 11:00 AM–2:00 PM" hides which.
+describe('a schedule for chosen dates has a card of its own', () => {
+  const at = (day: number, end = false) =>
+    new Date(new Date().getFullYear() + 1, 0, day, end ? 23 : 0, end ? 59 : 0, end ? 59 : 0).toISOString();
+  const rule = (id: string, over: Record<string, unknown>) => ({
+    ...schedulesWith(0)[0], id, timeStart: '11:00', timeEnd: '14:00', ...over,
+  });
+  const cards = () => rtl.getAllByTestId('schedule-window');
+
+  it('the same hours on two dates are two cards, each with its own date', async () => {
+    SCHEDULES = [
+      rule('a', { startTime: at(9), endTime: at(9, true) }),
+      rule('b', { startTime: at(16), endTime: at(16, true) }),
+      rule('daily', { screenId: 's2' }),
+    ];
+    await openScheduleTab();
+    expect(cards()).toHaveLength(3);
+    expect(cards()[0]).toHaveTextContent(/Only on \w{3}, Jan 9/);
+    expect(cards()[1]).toHaveTextContent(/Only on \w{3}, Jan 16/);
+    expect(cards()[2]).toHaveTextContent(/Since/i);
+  });
+
+  it('one date on two screens is one card; when each went live does not split it', async () => {
+    SCHEDULES = [
+      rule('a', { startTime: at(9), endTime: at(9, true) }),
+      rule('b', { screenId: 's2', startTime: at(9), endTime: at(9, true) }),
+      rule('c', { screenId: 's3', startTime: '2026-09-16T00:00:00Z' }),
+      rule('d', { screenId: 's4', startTime: '2026-10-02T09:30:00Z' }),
+    ];
+    await openScheduleTab();
+    expect(cards()).toHaveLength(2);
+    expect(cards()[0]).toHaveTextContent('2 screens');
+    expect(cards()[1]).toHaveTextContent('2 screens');
+  });
+});
+
 describe('the Schedule card tells the truth about how much is running', () => {
   it('ALL ten running → green, not dimmed, and no paused pill', async () => {
     SCHEDULES = schedulesWith(0);

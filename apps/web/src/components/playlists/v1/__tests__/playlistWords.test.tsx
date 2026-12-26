@@ -87,6 +87,16 @@ describe('in English nothing changed', () => {
     expect(words({ startTime: at(1), endTime: at(20, 23, 59) }, now)).toBe('Until Sat, Jun 20 · Always');
   });
 
+  it('the dates alone, null when a rule has none', () => {
+    const { dates } = wordsIn('en');
+    const now = NOW.getTime();
+    const at = (day: number, h = 0, m = 0) => new Date(2026, 5, day, h, m).toISOString();
+    expect(dates({ startTime: at(13), endTime: at(13, 23, 59) }, now)).toBe('Only on Sat, Jun 13');
+    expect(dates({ startTime: at(1), endTime: at(20, 23, 59) }, now)).toBe('Until Sat, Jun 20');
+    expect(dates({ startTime: at(1), endTime: null }, now)).toBeNull();
+    expect(dates({}, now)).toBeNull();
+  });
+
   it('the dialogs say the same with and without the catalogue', () => {
     const { say } = wordsIn('en');
     const reaches = [{ screens: 0, groups: 0, locations: 0 }, { screens: 1, groups: 0, locations: 0 }, { screens: 4, groups: 0, locations: 3 }];

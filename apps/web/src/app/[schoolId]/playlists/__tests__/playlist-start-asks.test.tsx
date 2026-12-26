@@ -124,6 +124,35 @@ describe('starting a playlist from its card', () => {
     expect(setScreenActive).not.toHaveBeenCalled();
   });
 
+  // First customer rehearsal (2026-12-25).
+  it.each([
+    ['until tomorrow: "Keep both"', { endTime: 1 }, true],
+    ['booked for next week: no question', { startTime: 7, endTime: 8 }, false],
+  ])('a special over the daily menus leaves their schedules as they are, %s', async (_name, days, asked) => {
+    const dates = Object.fromEntries(Object.entries(days).map(([k, d]) => [k, new Date(Date.now() + d * 86400000).toISOString()]));
+    SCHEDULES = [
+      rule({ id: 'mine', playlistId: 'p1', isActive: false, timeStart: '10:00', timeEnd: '22:00', ...dates }),
+      rule({ id: 'lunch', playlistId: 'p2', isActive: true, timeStart: '11:00', timeEnd: '14:00' }),
+      rule({ id: 'dinner', playlistId: 'p2', isActive: true, timeStart: '17:00', timeEnd: '21:00' }),
+    ];
+    appChoose.mockResolvedValue('confirm');
+    await start();
+    await waitFor(() => expect(setActive).toHaveBeenCalledWith({ id: 'p1', active: true }));
+    if (asked) expect(appChoose.mock.calls[0][0].message).toContain('“Lobby Loop” keeps playing on Cafeteria as before.');
+    else expect(appChoose).not.toHaveBeenCalled();
+    for (const untouched of [setScreenActive, updateSchedule, toggleSchedule]) expect(untouched).not.toHaveBeenCalled();
+  });
+
+  it('...and "Replace everything" switches it off on that screen', async () => {
+    SCHEDULES = [
+      rule({ id: 'mine', playlistId: 'p1', isActive: false, timeStart: '10:00', timeEnd: '12:00' }),
+      rule({ id: 'lunch', playlistId: 'p2', isActive: true, timeStart: '11:00', timeEnd: '14:00' }),
+    ];
+    appChoose.mockResolvedValue('alternate');
+    await start();
+    await waitFor(() => expect(setScreenActive).toHaveBeenCalledWith({ playlistId: 'p2', screenId: 's1', active: false }));
+  });
+
   it('a screen nothing else plays on starts without a question', async () => {
     SCHEDULES = [rule({ id: 'mine', playlistId: 'p1', isActive: false })];
     await start();

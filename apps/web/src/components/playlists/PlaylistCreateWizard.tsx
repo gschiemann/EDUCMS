@@ -168,11 +168,10 @@ import { appConfirm, appAlert } from '@/components/ui/app-dialog';
 // question as the Add-screens dialog, the publish sheet and the on/off toggle
 // rather than growing a fourth hand-rolled copy of it.
 import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
-import { describeScreenConflicts, findScreenConflicts, isTimeLimited } from '@/components/playlists/v1/playlistOps';
+import { describeScreenConflicts, findScreenConflicts, type OpsScheduleRef } from '@/components/playlists/v1/playlistOps';
 import { askScreenConflicts } from '@/components/playlists/v1/conflictPrompt';
 import {
   allKnown,
-  confirmedIdsFor,
   conflictsFromRefusal,
   knownFromQuery,
   predictDisplaced,
@@ -193,11 +192,11 @@ import { isTouchTemplate } from '@/lib/template-relevance';
 // popup is tiny and unstyleable and its native time input has no menu at all.
 import { TimeField } from '@/components/ui/time-field';
 import { DateField } from '@/components/ui/date-field';
-import { toLocalIsoDate } from '@/lib/date-time-entry';
+import { scheduleDates, toLocalIsoDate } from '@/lib/date-time-entry';
 import {
   computeBlastRadius,
+  noDayBetweenWarning,
   reachWarnings,
-  isReachBlocked,
   type BlastRadius,
   type ReachWarning,
 } from '@/lib/blast-radius';
@@ -269,14 +268,7 @@ interface Props {
    * there" and replace in silence.
    */
   playlists: Known<Array<{ id: string; name?: string | null }>>;
-  allSchedules: Known<Array<{
-    id: string; playlistId: string;
-    screenId?: string | null; screenGroupId?: string | null; isActive?: boolean | null;
-    daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null;
-    // 2026-10-24 (U15) — the fallback tier (always-on at a negative priority)
-    // is never a conflict, and only replace-mode always-on rules are kept.
-    priority?: number | null; mode?: string | null;
-  }>>;
+  allSchedules: Known<OpsScheduleRef[]>;
 }
 
 /**
@@ -507,6 +499,7 @@ function StepIndicator({
 
 export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds, playlists, allSchedules }: Props) {
   const tx = useTranslations('playlistsPage.create');
+  const locale = useLocale();
   // Hide the mobile tab bar while the wizard is open so its footer
   // (Back / Next / Create — bottom row) isn't occluded by the tab bar.
   // Gate on `open` since this component stays mounted across open/close.
@@ -579,7 +572,9 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   const [schedEndDate, setSchedEndDate] = useState<string>('');
   const [schedTimeStart, setSchedTimeStart] = useState<string>('08:00');
   const [schedTimeEnd, setSchedTimeEnd] = useState<string>('15:00');
-  const [schedDays, setSchedDays] = useState<string[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+  // Every day: with Monday to Friday the weekend went empty without a word, and
+  // a special for a Saturday could never play.
+  const [schedDays, setSchedDays] = useState<string[]>([...DAYS]);
 
   // Submit lifecycle
   const [creating, setCreating] = useState(false);
@@ -698,7 +693,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     setSchedEndDate('');
     setSchedTimeStart('08:00');
     setSchedTimeEnd('15:00');
-    setSchedDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+    setSchedDays([...DAYS]);
     setCreating(false);
     // Trigger enter animation on next frame.
     setEnterAnim(false);
@@ -912,12 +907,17 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   const reach = reachWarnings(blastRadius, {
     windowed: !effectiveActivate,
     days: schedDays,
+    startDate: schedStartDate,
+    endDate: schedEndDate,
     alwaysLabel: tx('activateImmediately'),
+    locale,
   });
   // P7 (live-test finding): a windowed schedule with no days picked runs
-  // zero days. Review used to render "No days picked" beside a confident
-  // "Create Playlist". Now it blocks.
-  const reachBlocked = isReachBlocked(reach);
+  // zero days, and so does one whose dates hold none of the days picked.
+  // Review used to render "No days picked" beside a confident "Create
+  // Playlist". Now it blocks.
+  const blockedBy = reach.find((w) => w.blocking);
+  const reachBlocked = !!blockedBy;
   // The last button's words; the publishing step names that button.
   const finishLabel = fleetPublish ? tx('createPublish')
     : willSubmitForReview ? tx('createSendForReview')
@@ -1135,23 +1135,16 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     setCreating(true);
     let savedForRecovery: Parameters<Props['onCreated']>[0] | null = null;
 
-    // The rule's dates and window, decided once: the conflict question below
-    // and the schedules written later must describe the SAME rule.
-    const computeStartTime = (): string => {
-      if (!schedStartDate) return new Date().toISOString();
-      const tod = activateImmediately ? '00:00' : schedTimeStart || '00:00';
-      return new Date(`${schedStartDate}T${tod}:00`).toISOString();
-    };
-    const computeEndTime = (): string | undefined => {
-      if (!schedEndDate) return undefined;
-      const tod = activateImmediately ? '23:59' : schedTimeEnd || '23:59';
-      return new Date(`${schedEndDate}T${tod}:59`).toISOString();
-    };
-    const ruleStartTime = computeStartTime();
-    const ruleEndTime = computeEndTime();
-    const ruleWindow = activateImmediately
-      ? {}
-      : { daysOfWeek: schedDays.join(','), timeStart: schedTimeStart, timeEnd: schedTimeEnd };
+    // The rule, its dates and its window, decided once: the conflict question
+    // below and the schedules written later must describe the SAME rule.
+    // "Activate immediately" is from now without an end, whatever was picked in
+    // the window's fields before.
+    const rule = activateImmediately
+      ? scheduleDates('', '')
+      : {
+          ...scheduleDates(schedStartDate, schedEndDate),
+          daysOfWeek: schedDays.join(','), timeStart: schedTimeStart, timeEnd: schedTimeEnd,
+        };
     // Screens covered by a picked group publish via the GROUP schedule, so
     // don't ALSO emit a per-screen row for them (avoids double-scheduling).
     const coveredScreenIds = new Set<string>();
@@ -1172,12 +1165,11 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     // The rule is time-aware (Greg, 2026-09-16: "breakfast, lunch, dinner with
     // different schedules but they cant be on at the same time"): a dinner
     // playlist beside a breakfast one is silent; an overlap asks. And since
-    // launch QA U15: a TIME-LIMITED playlist (a window, an end date or a later
-    // start) landing on a screen that plays an ALWAYS-ON one asks "Keep both"
-    // (the default — the always-on one fills the other hours) or "Replace
-    // everything".
+    // launch QA U15: when the playlist already there has time left outside this
+    // one's hours or dates (an always-on loop, the daily menus under a special
+    // for one day), it asks "Keep both" (the default) or "Replace everything".
     let replaceAlwaysOn = false;
-    /** The active rules the operator was shown and agreed to switch off. */
+    /** The active rules the operator agreed to switch off. */
     let confirmedDisplaced: string[] = [];
     const ask = async (...args: Parameters<typeof askScreenConflicts>) => {
       setAskingConflict(true);
@@ -1223,32 +1215,33 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       }
       const conflicts = findScreenConflicts({
         targetScreenIds: [...coveredScreenIds, ...Array.from(selectedScreenIds)],
-        windows: [ruleWindow],
-        limited: isTimeLimited({ ...ruleWindow, startTime: ruleStartTime, endTime: ruleEndTime ?? null }),
+        windows: [rule],
         excludePlaylistId: NEW_PLAYLIST_ID,
-        playlists: known.data.playlists as never,
-        schedules: known.data.schedules as never,
+        playlists: known.data.playlists,
+        schedules: known.data.schedules,
         screens: (screens || []) as never,
         groups: (screenGroups || []) as never,
       });
-      confirmedDisplaced = confirmedIdsFor(conflicts, predictDisplaced({
-        targets: [
-          ...Array.from(selectedGroupIds).map((screenGroupId) => ({ screenGroupId })),
-          ...Array.from(selectedScreenIds).filter((id) => !coveredScreenIds.has(id)).map((screenId) => ({ screenId })),
-        ],
-        window: { daysOfWeek: null, timeStart: null, timeEnd: null, ...ruleWindow },
-        schedules: known.data.schedules as never,
-        screens: (screens || []) as never,
-        groups: (screenGroups || []) as never,
-      }));
       const answer = await ask(
         describeScreenConflicts(conflicts, name.trim() || 'this playlist', 'add-screens', { t: tConflict }),
-        // An Editor's publish is a draft; its approval always keeps the
-        // always-on playlist, so "Replace everything" is not offered there.
+        // An Editor's publish is a draft; its approval always keeps what has
+        // time left, so "Replace everything" is not offered there.
         { cancelLabel: tConflict('cancel'), allowReplaceEverything: !willSubmitForReview },
       );
       if (!answer.proceed) { setCreating(false); return; }
       replaceAlwaysOn = answer.replaceAlwaysOn;
+      confirmedDisplaced = predictDisplaced({
+        targets: [
+          ...Array.from(selectedGroupIds).map((screenGroupId) => ({ screenGroupId })),
+          ...Array.from(selectedScreenIds).filter((id) => !coveredScreenIds.has(id)).map((screenId) => ({ screenId })),
+        ],
+        window: rule,
+        playlistId: NEW_PLAYLIST_ID,
+        replaceEverything: replaceAlwaysOn,
+        schedules: known.data.schedules,
+        screens: (screens || []) as never,
+        groups: (screenGroups || []) as never,
+      });
     }
 
     try {
@@ -1411,11 +1404,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
       } else if (selectedScreenIds.size > 0 || selectedGroupIds.size > 0) {
         const base = {
           playlistId,
-          startTime: ruleStartTime,
-          endTime: ruleEndTime,
-          daysOfWeek: !activateImmediately ? schedDays.join(',') : undefined,
-          timeStart: !activateImmediately ? schedTimeStart : undefined,
-          timeEnd: !activateImmediately ? schedTimeEnd : undefined,
+          ...rule,
           priority: 0,
           mode: 'replace' as const,
           // A windowed schedule is still ACTIVE — startTime/endTime + the
@@ -1425,7 +1414,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
           // publish-review gate regardless of this flag.
           isActive: true,
           // Launch QA U15 — only when the operator chose "Replace everything";
-          // the default keeps an always-on playlist as the fallback.
+          // the default keeps a playlist that has time of its own left.
           ...(replaceAlwaysOn ? { replaceAlwaysOn: true } : {}),
         };
         const groupSchedules = Array.from(selectedGroupIds).map((screenGroupId) => ({ ...base, screenGroupId }));
@@ -2040,7 +2029,9 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
                 type="button"
                 onClick={handleCreate}
                 disabled={creating || reachBlocked || fleetTemplateBlocked}
-                title={reachBlocked ? tx('pickAtLeastOneDayOr') : undefined}
+                title={!blockedBy ? undefined : blockedBy.kind === 'no-days'
+                  ? tx('pickAtLeastOneDayOr')
+                  : tReach(blockedBy.words.key, blockedBy.words.values)}
                 className="inline-flex items-center px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 disabled:cursor-not-allowed rounded-lg shadow-sm transition-colors"
               >
                 {creating && !askingConflict ? (
@@ -3533,6 +3524,7 @@ export function ScheduleWindowFields({
   className?: string;
 }) {
   const tx = useTranslations('playlistsPage.create');
+  const tReach = useTranslations('playlistsPage.reach');
   const a = SCHED_ACCENT[accent];
   // LOCAL today, not `toISOString().slice(0,10)` — that is the UTC date, so
   // after ~5pm Pacific the floor jumped to tomorrow and the operator could not
@@ -3553,6 +3545,9 @@ export function ScheduleWindowFields({
       month: 'short',
       day: 'numeric',
     });
+  // Days are picked and dates are picked, and none of those days lies between
+  // them. The hosts block their button with the same words.
+  const never = noDayBetweenWarning(days, startDate, endDate, locale);
 
   return (
     <div className={className}>
@@ -3714,6 +3709,12 @@ export function ScheduleWindowFields({
         <p className="text-[10px] text-slate-400 mt-1">
           {tx('leaveTheDatesBlankToStart')}
         </p>
+      )}
+      {never && (
+        <div role="alert" className="flex items-start rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 mt-2">
+          <span className="text-amber-600 font-bold mr-1.5 leading-none text-sm" aria-hidden>!</span>
+          <p className="text-[11px] text-amber-800 leading-snug">{tReach(never.words.key, never.words.values)}</p>
+        </div>
       )}
     </div>
   );

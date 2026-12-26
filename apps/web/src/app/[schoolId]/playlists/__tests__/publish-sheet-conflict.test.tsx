@@ -18,6 +18,7 @@
  *   p2 "Kings Portrait" — ACTIVE on Cafeteria (s3) and on Gym Ribbon (s9).
  * Publishing p1 to Cafeteria must warn about p2 on Cafeteria ONLY; its Gym
  * Ribbon rule is not ours to touch.
+ *   p2's daily LUNCH on Lobby South (s2) is there for the dated specials.
  */
 
 import * as React from 'react';
@@ -40,6 +41,7 @@ const PLAYLISTS = [
 const SCHEDULES = [
   { id: 'sc-p2-hit', playlistId: 'p2', screenId: 's3', screenGroupId: null, isActive: true },
   { id: 'sc-p2-keep', playlistId: 'p2', screenId: 's9', screenGroupId: null, isActive: true },
+  { id: 'sc-p2-lunch', playlistId: 'p2', screenId: 's2', screenGroupId: null, isActive: true, timeStart: '11:00', timeEnd: '14:00' },
 ];
 
 const query = (data: unknown) => () => ({ data, isLoading: false, isError: false, refetch: jest.fn() });
@@ -207,6 +209,55 @@ describe('Publish to Screens — a scheduled publish onto an always-on playlist'
     await publishScheduledTo('Cafeteria');
     await waitFor(() => expect(appChooseMock).toHaveBeenCalled());
     expect(createScheduleSpy).not.toHaveBeenCalled();
+  });
+});
+
+// First customer rehearsal (2026-12-25): a special for one future day switched
+// the daily menus off at once and for good.
+describe('Publish to Screens — a special for one day over a daily menu', () => {
+  const day = new Date(new Date().getFullYear() + 1, 0, 9);
+  const fill = (id: string, value: string) => {
+    const input = document.getElementById(id) as HTMLInputElement;
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+  };
+  async function publishSpecial(on: Date = day) {
+    const sheet = await openPublishSheet();
+    fireEvent.click(sheet.getByRole('button', { name: 'Scheduled' }));
+    for (const id of ['swf-date-start', 'swf-date-end']) fill(id, `${on.getMonth() + 1}/${on.getDate()}/${on.getFullYear()}`);
+    return sheet;
+  }
+
+  it('for a later day: no question, whole-day dates, and it is not listed as switched off', async () => {
+    await publishTo(await publishSpecial(), 'Lobby South');
+    await waitFor(() => expect(createScheduleSpy).toHaveBeenCalled());
+    expect(appChooseMock).not.toHaveBeenCalled();
+    expect(appConfirmMock).not.toHaveBeenCalled();
+    expect(createScheduleSpy.mock.calls[0][0]).toMatchObject({
+      screenId: 's2', confirmedDisplacedScheduleIds: [], daysOfWeek: 'Mon,Tue,Wed,Thu,Fri,Sat,Sun',
+      startTime: day.toISOString(), endTime: new Date(day.getFullYear(), 0, 9, 23, 59, 59).toISOString(),
+    });
+  });
+
+  it('for today: asks to keep it, and "Replace everything" lists it', async () => {
+    appChooseMock.mockResolvedValue('alternate');
+    await publishTo(await publishSpecial(new Date()), 'Lobby South');
+    await waitFor(() => expect(createScheduleSpy).toHaveBeenCalled());
+    const arg = appChooseMock.mock.calls[0][0] as { title: string; message: string };
+    expect(arg.title).toBe('Keep “Kings Portrait” playing the rest of the time?');
+    expect(arg.message).toContain('“Kings Portrait” keeps playing on Lobby South as before.');
+    expect(createScheduleSpy.mock.calls[0][0]).toMatchObject({ replaceAlwaysOn: true, confirmedDisplacedScheduleIds: ['sc-p2-lunch'] });
+  });
+
+  it('back on "Always" the dates left in the fields do not count: it plays from now', async () => {
+    const sheet = await publishSpecial();
+    fireEvent.click(sheet.getByRole('button', { name: /^Always/ }));
+    await publishTo(sheet, 'Lobby North');
+    await waitFor(() => expect(createScheduleSpy).toHaveBeenCalled());
+    const body = createScheduleSpy.mock.calls[0][0] as { startTime: string; endTime?: string; daysOfWeek?: string };
+    expect(Math.abs(new Date(body.startTime).getTime() - Date.now())).toBeLessThan(60_000);
+    expect(body.endTime).toBeUndefined();
+    expect(body.daysOfWeek).toBeUndefined();
   });
 });
 

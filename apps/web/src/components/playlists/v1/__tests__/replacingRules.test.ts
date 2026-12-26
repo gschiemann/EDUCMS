@@ -7,7 +7,6 @@ import {
   ALWAYS_ON,
   allKnown,
   campaignWindowChoice,
-  confirmedIdsFor,
   conflictsFromRefusal,
   displacementRefusal,
   isReplacingCreate,
@@ -118,17 +117,48 @@ describe('predictDisplaced — the server rule, mirrored', () => {
     S({ id: 'evening', screenId: 's1', daysOfWeek: 'Mon', timeStart: '18:00', timeEnd: '22:00' }),
   ];
 
-  it('a screen target stands down only that screen\'s overlapping active pins (not its group\'s rule, not paused, not the fallback tier)', () => {
-    const ids = predictDisplaced({ targets: [{ screenId: 's1' }], window: { daysOfWeek: 'Mon', timeStart: '08:00', timeEnd: '12:00' }, schedules, screens, groups });
-    expect(ids).toEqual(['pin1']);
+  const predict = (over: Partial<Parameters<typeof predictDisplaced>[0]>) => predictDisplaced({
+    targets: [{ screenId: 's1' }], window: {}, playlistId: 'mine', replaceEverything: false, nowMs: NOW,
+    schedules, screens, groups, ...over,
+  });
+
+  it('a screen target stands down only that screen\'s active pins (not its group\'s rule, not paused, not the fallback tier)', () => {
+    expect(predict({})).toEqual(['pin1', 'evening']);
+    expect(predict({ targets: [{ screenId: 's2' }] })).toEqual(['pin2']);
   });
   it('a group target stands down the group\'s rule and every member\'s pin', () => {
-    const ids = predictDisplaced({ targets: [{ screenGroupId: 'g' }], window: { daysOfWeek: null, timeStart: null, timeEnd: null }, schedules, screens, groups });
-    expect(ids.sort()).toEqual(['grp', 'pin2']);
+    expect(predict({ targets: [{ screenGroupId: 'g' }] }).sort()).toEqual(['grp', 'pin2']);
   });
-  it('confirmed ids are everything shown plus everything predicted, once each', () => {
-    expect(confirmedIdsFor([{ playlistId: 'o', playlistName: 'O', scheduleIds: ['a', 'b'], screenNames: [], fallbackScheduleIds: [], fallbackScreenNames: [] }], ['b', 'c']))
-      .toEqual(['a', 'b', 'c']);
+  it('what the operator was told keeps playing is never in the list, until the answer is "Replace everything"', () => {
+    // pin1 plays all the time: it becomes the fallback under a morning window.
+    const morning = { daysOfWeek: 'Mon', timeStart: '08:00', timeEnd: '12:00' };
+    expect(predict({ window: morning })).toEqual([]);
+    expect(predict({ window: morning, replaceEverything: true })).toEqual(['pin1']);
+  });
+  it('the report (2026-12-25): a special for one Saturday lists none of the daily menus', () => {
+    const daily = [
+      S({ id: 'lunch', screenId: 's1', startTime: at(-30), timeStart: '11:00', timeEnd: '14:00' }),
+      S({ id: 'dinner', screenId: 's1', startTime: at(-30), timeStart: '17:00', timeEnd: '21:00' }),
+    ];
+    const special = { startTime: at(7), endTime: at(8) };
+    expect(predict({ window: special, schedules: daily })).toEqual([]);
+    // Not after "Replace everything" either: the screen would be dark until then.
+    expect(predict({ window: special, schedules: daily, replaceEverything: true })).toEqual([]);
+    // One for today: only the answer "Replace everything" switches them off.
+    const today = { endTime: at(1) };
+    expect(predict({ window: today, schedules: daily })).toEqual([]);
+    expect(predict({ window: today, schedules: daily, replaceEverything: true })).toEqual(['lunch', 'dinner']);
+    // Without its dates it would be on every day, and there both menus end.
+    expect(predict({ window: {}, schedules: daily })).toEqual(['lunch', 'dinner']);
+  });
+  it('the playlist\'s own rule for the same time goes with it; its booking for a later date stays', () => {
+    const own = [
+      S({ id: 'running', playlistId: 'mine', screenId: 's1', startTime: at(-30) }),
+      S({ id: 'booked', playlistId: 'mine', screenId: 's1', startTime: at(7), endTime: at(8) }),
+    ];
+    expect(predict({ window: { timeStart: '08:00', timeEnd: '12:00' }, schedules: own })).toEqual(['running']);
+    // Booked for a later date itself, it leaves the rule that plays it today.
+    expect(predict({ window: { startTime: at(3), endTime: at(4) }, schedules: own })).toEqual([]);
   });
 });
 
@@ -147,7 +177,7 @@ describe('the server refusal and the request guard', () => {
       [{ id: 'd1', playlistId: 'p9', playlistName: 'Lunch', screenId: 's1' }, { id: 'd2', playlistId: 'p9', playlistName: 'Lunch', screenGroupId: 'g' }],
       [{ id: 's1', name: 'Lobby' }], [{ id: 'g', name: 'Hall' }],
     );
-    expect(c).toEqual([{ playlistId: 'p9', playlistName: 'Lunch', scheduleIds: ['d1', 'd2'], screenNames: ['Lobby', 'Hall'], fallbackScheduleIds: [], fallbackScreenNames: [] }]);
+    expect(c).toEqual([{ playlistId: 'p9', playlistName: 'Lunch', scheduleIds: ['d1', 'd2'], screenNames: ['Lobby', 'Hall'], fallbackScheduleIds: [], fallbackScreenNames: [], demoteScheduleIds: [] }]);
   });
   it('a create is replacing unless it appends or is a draft', () => {
     expect(isReplacingCreate({})).toBe(true);

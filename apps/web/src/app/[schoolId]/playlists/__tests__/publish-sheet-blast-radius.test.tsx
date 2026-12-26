@@ -9,6 +9,8 @@
  *   A. ticking a whole group reports the resolved reach + the real names
  *   B. a windowed schedule with zero days DISABLES both Publish and Save,
  *      and says why (live-test finding P7)
+ *   C. so do dates that hold none of the days picked (first customer
+ *      rehearsal, 2026-12-25: a Saturday special on Monday to Friday)
  *
  * The unsaved-changes guard (confirmDiscardChanges + beforeunload) is left
  * exactly as-is by this wave; `appConfirm` stays mocked to "yes" here so the
@@ -120,9 +122,9 @@ describe('Publish to Screens sheet — blast radius', () => {
     const sheet = await openPublishSheet();
     fireEvent.click(sheet.getByText('Lobby Wall (Entire Group)'));
 
-    // Switch to a day/time window, then clear every day.
+    // Switch to a day/time window: every day is picked. Then clear them all.
     fireEvent.click(sheet.getByRole('button', { name: 'Scheduled' }));
-    for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) {
+    for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) {
       fireEvent.click(sheet.getByRole('button', { name: d, pressed: true }));
     }
 
@@ -136,5 +138,36 @@ describe('Publish to Screens sheet — blast radius', () => {
     expect(sheet.queryByRole('alert')).not.toBeInTheDocument();
     expect(sheet.getByRole('button', { name: /^Publish$/ })).not.toBeDisabled();
     expect(sheet.getByRole('button', { name: /^Save$/ })).not.toBeDisabled();
+  });
+
+  it('C. a Saturday on weekdays only blocks both, naming the day once where it is picked and once at the buttons', async () => {
+    const sheet = await openPublishSheet();
+    fireEvent.click(sheet.getByText('Lobby Wall (Entire Group)'));
+    fireEvent.click(sheet.getByRole('button', { name: 'Scheduled' }));
+    for (const d of ['Sat', 'Sun']) fireEvent.click(sheet.getByRole('button', { name: d, pressed: true }));
+    const saturday = new Date(new Date().getFullYear() + 1, 0, 1);
+    while (saturday.getDay() !== 6) saturday.setDate(saturday.getDate() + 1);
+    for (const id of ['swf-date-start', 'swf-date-end']) {
+      const input = document.getElementById(id) as HTMLInputElement;
+      fireEvent.change(input, { target: { value: `1/${saturday.getDate()}/${saturday.getFullYear()}` } });
+      fireEvent.blur(input);
+    }
+
+    const words = /This will not appear on any screen: Sat, Jan \d+, \d{4} is not one of the days picked/;
+    for (const alert of sheet.getAllByRole('alert')) expect(alert).toHaveTextContent(words);
+    expect(sheet.getAllByText(words)).toHaveLength(2);
+    expect(sheet.getByRole('button', { name: /^Publish$/ })).toBeDisabled();
+    expect(sheet.getByRole('button', { name: /^Save$/ })).toBeDisabled();
+
+    // "Always" plays at once and has no dates: nothing left to block.
+    fireEvent.click(sheet.getByRole('button', { name: /^Always/ }));
+    expect(sheet.queryByRole('alert')).not.toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: /^Publish$/ })).not.toBeDisabled();
+    fireEvent.click(sheet.getByRole('button', { name: 'Scheduled' }));
+    expect(sheet.getByRole('button', { name: /^Publish$/ })).toBeDisabled();
+
+    fireEvent.click(sheet.getByRole('button', { name: 'Sat' }));
+    expect(sheet.queryByRole('alert')).not.toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: /^Publish$/ })).not.toBeDisabled();
   });
 });

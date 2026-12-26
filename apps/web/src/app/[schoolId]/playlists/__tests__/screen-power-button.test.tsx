@@ -17,9 +17,13 @@
  * ON THAT SCREEN ONLY. The older doors toggle the competitor's whole rule, which
  * for a group rule takes it off every screen in the group — far more than
  * "Replace on 1 screen" says.
+ *
+ * THE ORDER (2026-12-26): ours on first, then theirs off. The other way round a
+ * refused start (waiting for review, a file still being prepared) left the
+ * screen with nothing on it.
  */
 import * as React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const NOW = Date.now();
@@ -72,10 +76,11 @@ jest.mock('@/store/ui-store', () => ({
 }));
 const appConfirmMock = jest.fn().mockResolvedValue(true);
 const appChooseMock = jest.fn().mockResolvedValue('confirm');
+const appAlertMock = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/components/ui/app-dialog', () => ({
   appConfirm: (...a: unknown[]) => appConfirmMock(...a),
   appChoose: (...a: unknown[]) => appChooseMock(...a),
-  appAlert: jest.fn().mockResolvedValue(undefined),
+  appAlert: (...a: unknown[]) => appAlertMock(...a),
 }));
 jest.mock('next/dynamic', () => () => {
   const Stub = () => <div data-testid="classic-editor">editor</div>;
@@ -106,6 +111,7 @@ beforeEach(() => {
   appConfirmMock.mockResolvedValue(true);
   appChooseMock.mockClear();
   appChooseMock.mockResolvedValue('confirm');
+  appAlertMock.mockClear();
 });
 
 describe('a screen on the playlist through a GROUP rule', () => {
@@ -172,7 +178,7 @@ describe('switching ONE screen on — the fifth door', () => {
     expect(setActiveSpy).not.toHaveBeenCalled();
   });
 
-  it('agreeing stands the other playlist down ON THAT SCREEN ONLY, then switches this one on', async () => {
+  it('agreeing switches this one on, then stands the other playlist down ON THAT SCREEN ONLY', async () => {
     // The other playlist is on the screen through ITS group rule. Toggling that
     // rule — what the older doors do — would blank it on the whole group.
     SCHEDULES = [
@@ -183,9 +189,31 @@ describe('switching ONE screen on — the fifth door', () => {
     fireEvent.click(within(rowFor('GUQ55')).getByRole('button', { name: 'Play this playlist on GUQ55' }));
     await waitFor(() => expect(setActiveSpy).toHaveBeenCalledTimes(2));
     expect(setActiveSpy.mock.calls.map((c) => c[0])).toEqual([
-      { playlistId: 'p2', screenId: 's2', active: false },   // them, off — this screen only
-      { playlistId: 'p1', screenId: 's2', active: true },    // then us, on
+      { playlistId: 'p1', screenId: 's2', active: true },    // us, on
+      { playlistId: 'p2', screenId: 's2', active: false },   // then them, off — this screen only
     ]);
+  });
+
+  it('a start that is refused leaves the other playlist on', async () => {
+    setActiveSpy.mockRejectedValueOnce(new Error('Waiting for review'));
+    SCHEDULES = [pausedOwn, { id: 'theirs', playlistId: 'p2', screenId: 's3', screenGroupId: null, isActive: true, startTime: start }];
+    open();
+    fireEvent.click(within(rowFor('L55VEC')).getByRole('button', { name: 'Play this playlist on L55VEC' }));
+    await waitFor(() => expect(appAlertMock).toHaveBeenCalled());
+    expect(setActiveSpy).toHaveBeenCalledTimes(1);
+    expect(setActiveSpy).toHaveBeenCalledWith({ playlistId: 'p1', screenId: 's3', active: true });
+    expect(toggleScheduleSpy).not.toHaveBeenCalled();
+  });
+
+  it('a start held for its playback copy leaves the other playlist on: the publish takes over when it is ready', async () => {
+    setActiveSpy.mockResolvedValueOnce({ heldForPlaybackCopy: 1 });
+    SCHEDULES = [pausedOwn, { id: 'theirs', playlistId: 'p2', screenId: 's3', screenGroupId: null, isActive: true, startTime: start }];
+    open();
+    fireEvent.click(within(rowFor('L55VEC')).getByRole('button', { name: 'Play this playlist on L55VEC' }));
+    await waitFor(() => expect(setActiveSpy).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(setActiveSpy).toHaveBeenCalledTimes(1);
+    expect(toggleScheduleSpy).not.toHaveBeenCalled();
   });
 
   it('a playlist in a DIFFERENT window is not a conflict — breakfast and dinner share a screen', async () => {
@@ -197,6 +225,68 @@ describe('switching ONE screen on — the fifth door', () => {
     fireEvent.click(within(rowFor('L55VEC')).getByRole('button', { name: 'Play this playlist on L55VEC' }));
     await waitFor(() => expect(setActiveSpy).toHaveBeenCalledWith({ playlistId: 'p1', screenId: 's3', active: true }));
     expect(appConfirmMock).not.toHaveBeenCalled();
+  });
+});
+
+// First customer rehearsal (2026-12-25): what has time of its own left beside
+// this one is not touched, and only an always-on loop becomes the fallback.
+describe('switching ONE screen on — a special for chosen dates over daily menus', () => {
+  const at = (days: number) => new Date(NOW + days * 86400_000).toISOString();
+  /** It began yesterday and ends tomorrow; `later` is booked for next week. */
+  const special = {
+    id: 'mine', playlistId: 'p1', screenId: 's3', screenGroupId: null, isActive: false,
+    startTime: start, endTime: at(1), timeStart: '10:00', timeEnd: '22:00',
+  };
+  const later = { ...special, startTime: at(7), endTime: at(8) };
+  const theirs = (id: string, over: Record<string, unknown>) =>
+    ({ id, playlistId: 'p2', screenId: 's3', screenGroupId: null, isActive: true, startTime: start, ...over });
+  const switchOn = async () => {
+    open();
+    fireEvent.click(within(rowFor('L55VEC')).getByRole('button', { name: 'Play this playlist on L55VEC' }));
+    await waitFor(() => expect(setActiveSpy).toHaveBeenCalledWith({ playlistId: 'p1', screenId: 's3', active: true }));
+    await act(async () => { await Promise.resolve(); });
+  };
+
+  it('Lunch and Dinner keep their schedules: neither switched off nor changed', async () => {
+    SCHEDULES = [special, theirs('lunch', { timeStart: '11:00', timeEnd: '14:00' }), theirs('dinner', { timeStart: '17:00', timeEnd: '21:00' })];
+    await switchOn();
+    const arg = appChooseMock.mock.calls[0][0] as { title: string; message: string };
+    expect(arg.title).toBe('Keep “Kings Portrait” playing the rest of the time?');
+    expect(arg.message).toContain('“Kings Portrait” keeps playing on L55VEC as before.');
+    expect(setActiveSpy).toHaveBeenCalledTimes(1);
+    expect(toggleScheduleSpy).not.toHaveBeenCalled();
+    expect(updateScheduleSpy).not.toHaveBeenCalled();
+  });
+
+  it('of a loop and a daily menu only the loop becomes the fallback', async () => {
+    SCHEDULES = [special, theirs('loop', {}), theirs('lunch', { timeStart: '11:00', timeEnd: '14:00' })];
+    await switchOn();
+    expect(updateScheduleSpy.mock.calls.map((c) => c[0])).toEqual([{ id: 'loop', priority: -1 }]);
+    expect(setActiveSpy).toHaveBeenCalledTimes(1);
+    expect(toggleScheduleSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one booked for next week, over a loop and daily menus', () => [later, theirs('loop', {}), theirs('lunch', { timeStart: '11:00', timeEnd: '14:00' })]],
+    ['one of today, beside a playlist booked for other dates', () => [special, theirs('jan', { startTime: at(20), endTime: at(21), timeStart: '11:00', timeEnd: '14:00' })]],
+  ])('nothing to decide, nothing asked, nothing else touched: %s', async (_name, schedules) => {
+    SCHEDULES = schedules();
+    await switchOn();
+    expect(toggleScheduleSpy).not.toHaveBeenCalled();
+    expect(updateScheduleSpy).not.toHaveBeenCalled();
+    expect(appChooseMock).not.toHaveBeenCalled();
+    expect(appConfirmMock).not.toHaveBeenCalled();
+    expect(setActiveSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('one rule goes and one stays: only the one that goes is switched off, not the playlist on that screen', async () => {
+    SCHEDULES = [
+      { ...special, startTime: start, endTime: null, timeStart: '11:00', timeEnd: '14:00' },
+      theirs('same-hours', { timeStart: '11:00', timeEnd: '14:00' }), theirs('dinner', { timeStart: '17:00', timeEnd: '21:00' }),
+    ];
+    await switchOn();
+    expect(toggleScheduleSpy.mock.calls.map((c) => c[0])).toEqual(['same-hours']);
+    expect(setActiveSpy).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -230,8 +320,8 @@ describe('switching ONE screen on — a windowed playlist over an always-on one 
     fireEvent.click(within(rowFor('L55VEC')).getByRole('button', { name: 'Play this playlist on L55VEC' }));
     await waitFor(() => expect(setActiveSpy).toHaveBeenCalledTimes(2));
     expect(setActiveSpy.mock.calls.map((c) => c[0])).toEqual([
-      { playlistId: 'p2', screenId: 's3', active: false },
       { playlistId: 'p1', screenId: 's3', active: true },
+      { playlistId: 'p2', screenId: 's3', active: false },
     ]);
     expect(updateScheduleSpy).not.toHaveBeenCalled();
   });

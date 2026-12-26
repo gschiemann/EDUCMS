@@ -17,18 +17,20 @@
  *
  * 3. `predictDisplaced` — the server's own displacement rule
  *    (apps/api/src/schedules/schedule-displacement.ts): a screen target stands
- *    down that screen's active pins whose window overlaps; a group target also
- *    the group's rules and every member's pins. Used to fill
- *    `confirmedDisplacedScheduleIds` with everything the operator was shown.
+ *    down that screen's active pins, a group target also the group's rules and
+ *    every member's pins; which of them is decided by the shared rule, hours and
+ *    dates (`shouldDisplace`, @cms/api-types). It fills
+ *    `confirmedDisplacedScheduleIds`: exactly what is switched off, never a rule
+ *    the operator was told keeps playing.
  *
  * 4. `displacementRefusal` — reads the server's 409
  *    `SCHEDULE_DISPLACEMENT_UNCONFIRMED` answer, so a caller can ask again
  *    with the server's list instead of failing or retrying blindly.
  */
 
+import { shouldDisplace, type RuleFields } from '@cms/api-types';
 import {
   isFallbackTierRule,
-  windowsCollide,
   type OpsGroupRef,
   type OpsScheduleRef,
   type OpsScreenRef,
@@ -174,18 +176,27 @@ export interface RuleTarget { screenId?: string; screenGroupId?: string }
 /**
  * Every ACTIVE rule the server would switch off for these targets, the same
  * way `displaceCompetingActiveSchedules` decides it. Includes this playlist's
- * own overlapping pins (a group rule supersedes a member's pin of the same
- * playlist; nothing changes on the glass). Excludes the fallback tier.
+ * own rules for the same time (a group rule supersedes a member's pin of the
+ * same playlist; nothing changes on the glass). Never the fallback tier, and
+ * never a rule that has time of its own left, unless the answer was "Replace
+ * everything".
  */
 export function predictDisplaced(input: {
   targets: RuleTarget[];
-  window: Pick<CampaignWindow, 'daysOfWeek' | 'timeStart' | 'timeEnd'>;
+  /** The rule going live, hours and dates. A missing start means now, a missing end never. */
+  window: RuleFields;
+  /** The playlist going live: it needs no second rule of its own for the same time. */
+  playlistId: string;
+  /** The operator's answer to the question. */
+  replaceEverything: boolean;
   schedules: OpsScheduleRef[];
   screens: OpsScreenRef[];
   groups: OpsGroupRef[];
+  nowMs?: number;
 }): string[] {
+  const nowMs = input.nowMs ?? Date.now();
   const out = new Set<string>();
-  const live = input.schedules.filter((s) => s.isActive && !isFallbackTierRule(s));
+  const live = input.schedules.filter((s) => s.isActive);
   for (const t of input.targets) {
     const screenIds = new Set<string>();
     if (t.screenId) screenIds.add(t.screenId);
@@ -195,15 +206,11 @@ export function predictDisplaced(input: {
     }
     for (const s of live) {
       const hit = (s.screenId && screenIds.has(s.screenId)) || (t.screenGroupId && s.screenGroupId === t.screenGroupId);
-      if (hit && windowsCollide(input.window, s)) out.add(s.id);
+      const samePlaylist = s.playlistId === input.playlistId;
+      if (hit && shouldDisplace(s, input.window, { nowMs, replaceEverything: input.replaceEverything, samePlaylist })) out.add(s.id);
     }
   }
   return [...out];
-}
-
-/** The ids to send: everything shown in the conflict prompt plus the server-rule prediction. */
-export function confirmedIdsFor(conflicts: ScreenConflict[], predicted: string[]): string[] {
-  return [...new Set([...conflicts.flatMap((c) => c.scheduleIds), ...predicted])];
 }
 
 /* ── 4. the server's refusal ─────────────────────────────────────────── */
@@ -241,6 +248,7 @@ export function conflictsFromRefusal(
       screenNames: [],
       fallbackScheduleIds: [],
       fallbackScreenNames: [],
+      demoteScheduleIds: [],
     };
     c.scheduleIds.push(d.id);
     const name = d.screenId

@@ -127,7 +127,7 @@ it('preserves local group scheduling and schedule windows', async () => {
   fireEvent.click(screen.getByRole('button', { name: /^Next/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Create Playlist' }));
   await waitFor(() => expect(onCreated).toHaveBeenCalled());
-  expect(createSchedule).toHaveBeenCalledWith(expect.objectContaining({ screenGroupId: 'hq-group', daysOfWeek: 'Mon,Tue,Wed,Thu,Fri', timeStart: '08:00' }));
+  expect(createSchedule).toHaveBeenCalledWith(expect.objectContaining({ screenGroupId: 'hq-group', daysOfWeek: 'Mon,Tue,Wed,Thu,Fri,Sat,Sun', timeStart: '08:00' }));
   expect(publish).not.toHaveBeenCalled();
 });
 

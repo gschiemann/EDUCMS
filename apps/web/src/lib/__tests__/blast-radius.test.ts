@@ -1,6 +1,7 @@
 import {
   computeBlastRadius,
   blastRadiusLine,
+  noDayBetweenWarning,
   reachWarnings,
   isReachBlocked,
 } from '../blast-radius';
@@ -198,6 +199,13 @@ describe('computeBlastRadius', () => {
 });
 
 describe('reachWarnings — P7, the zero-day schedule', () => {
+  /** The first Saturday of a January still ahead, and the Sunday after it. */
+  const [SAT, SUN] = (() => {
+    const d = new Date(new Date().getFullYear() + 1, 0, 1);
+    while (d.getDay() !== 6) d.setDate(d.getDate() + 1);
+    const iso = (day: number) => `${d.getFullYear()}-01-${String(day).padStart(2, '0')}`;
+    return [iso(d.getDate()), iso(d.getDate() + 1)];
+  })();
   const reach = computeBlastRadius({
     screens: SCREENS,
     groups: GROUPS,
@@ -223,6 +231,29 @@ describe('reachWarnings — P7, the zero-day schedule', () => {
   it('never blocks an always-on publish, days or not', () => {
     expect(reachWarnings(reach, { windowed: false, days: [] })).toEqual([]);
     expect(isReachBlocked(reachWarnings(reach))).toBe(false);
+  });
+
+  // First customer rehearsal (2026-12-25): a special for one Saturday went out
+  // on the default Monday to Friday. Published, listed, and never on a screen.
+  it('BLOCKS dates that hold none of the days picked, naming them with their weekday', () => {
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+    const w = reachWarnings(reach, { windowed: true, days: weekdays, startDate: SAT, endDate: SAT, locale: 'en-US' });
+    expect(w.map((x) => x.kind)).toEqual(['no-day-between']);
+    expect(isReachBlocked(w)).toBe(true);
+    expect(w[0].words).toEqual({ key: 'dayNotPicked', values: { date: expect.stringMatching(/^Sat, Jan \d+, \d{4}$/) } });
+    expect(w[0].message).toMatch(/^This will not appear on any screen: Sat, Jan \d+, \d{4} is not one of the days picked\./);
+
+    const range = noDayBetweenWarning(weekdays, SAT, SUN, 'en-US')!;
+    expect(range.words).toEqual({ key: 'noDayBetween', values: { from: expect.stringMatching(/^Sat, /), to: expect.stringMatching(/^Sun, /) } });
+  });
+
+  it('...in the reader\'s language', () => {
+    expect(noDayBetweenWarning(['Mon'], SAT, SAT, 'es')!.words.values).toEqual({ date: expect.stringMatching(/^sáb/) });
+  });
+
+  it('...and says nothing when one of the days lies between them, or the publish is always on', () => {
+    expect(reachWarnings(reach, { windowed: true, days: ['Mon', 'Sat'], startDate: SAT, endDate: SUN })).toEqual([]);
+    expect(reachWarnings(reach, { windowed: false, days: ['Mon'], startDate: SAT, endDate: SAT })).toEqual([]);
   });
 
   it('reports every problem at once, blocking one first', () => {

@@ -31,6 +31,10 @@
  * `Delivered` for a server-side copy, no `Ready` without readiness telemetry.
  */
 
+import {
+  isAlwaysOn, isFallbackRule, isOnByDate, isTimeLimited, ruleOutcome, windowsCollide, FALLBACK_PRIORITY,
+  type RuleFields, type RuleOutcome, type RuleQuestion,
+} from '@cms/api-types';
 import { isWindowOpen, type WindowFields } from '@/app/player/scheduleWindow';
 import enMessages from '@/i18n/messages/en.json';
 import { deriveRenderTrustGrade, RENDER_STALE_AFTER_MS } from '@/components/screens/renderTrust';
@@ -1265,104 +1269,67 @@ export function resolveTargetScreenIds(
 export interface ScreenConflict {
   playlistId: string;
   playlistName: string;
-  /** That playlist's ACTIVE rules which land on screens we want. Only these. */
+  /**
+   * That playlist's ACTIVE rules, on screens we want, that are switched off by
+   * ours or by the answer "Replace everything". Only these: a rule that stays
+   * whatever is answered (ours begins later) leaves nothing to decide.
+   */
   scheduleIds: string[];
   /** The overlapping screens, named, in the order encountered. */
   screenNames: string[];
   /**
-   * 2026-10-24 (launch QA U15) — the subset of `scheduleIds` that play ALL
-   * the time, when the incoming publish is time-limited (`limited: true`).
-   * The server KEEPS these as the fallback outside the incoming hours instead
-   * of switching them off (schedule-displacement.ts `keepAlwaysOnAsFallback`),
-   * unless the operator picks "Replace everything". Empty otherwise.
+   * The subset of `scheduleIds` that is KEPT unless the operator answers
+   * "Replace everything": ours goes first while it is on, they play the rest of
+   * their own time (`ruleOutcome`: `base` or `kept`). The others are switched off.
    */
   fallbackScheduleIds: string[];
-  /** The screens those always-on rules reach, named. */
+  /** The screens the kept rules reach, named. */
   fallbackScreenNames: string[];
+  /**
+   * The kept rules that play all the time, without an end (`base`): these become
+   * the fallback, priority -1. The other kept ones stay exactly as they are.
+   */
+  demoteScheduleIds: string[];
+  /** The screens a rule is switched off on, named. */
+  replacedScreenNames?: string[];
+  /** Nothing that is switched off has begun yet: it is booked, not playing. */
+  replacedIsBooked?: boolean;
 }
 
-/* ── window overlap ───────────────────────────────────────────────────
-   Moved here from PlaylistDialogs (2026-09-16) so the conflict rule can use
-   it. It was written for "two schedules on ONE playlist must not overlap";
-   the question across playlists is identical, and a second copy of a
-   day/time intersection is exactly the kind of near-duplicate that drifts. */
+/* ── which rule plays when ────────────────────────────────────────────
+   The rule itself lives in @cms/api-types (schedule-rules.ts): the server
+   decides with the same functions what a publish switches off, so the question
+   asked here can never promise something else. The names below are the ones
+   this app has always used for them. */
 
-const ALL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-const toMin = (hhmm: string | null | undefined, fallback: number) => {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || '');
-  return m ? Number(m[1]) * 60 + Number(m[2]) : fallback;
+export {
+  windowsCollide,
+  isTimeLimited,
+  isAlwaysOn as isAlwaysOnWindow,
+  isFallbackRule as isFallbackTierRule,
+  FALLBACK_PRIORITY as FALLBACK_TIER_PRIORITY,
 };
 
-const daysOf = (d: string | null | undefined) =>
-  !d ? ALL_DAYS : d.split(',').map((x) => x.trim()).filter(Boolean);
+const STRENGTH: Record<RuleOutcome, number> = { apart: 0, kept: 1, base: 2, replaced: 3 };
 
 /**
- * Do two windows land on the same day at the same time?
- *
- * An empty daysOfWeek means EVERY day and an empty time means ALL day — so
- * "Always" collides with everything, which is the case worth getting right:
- * treating a missing field as "no constraint" rather than "no overlap" is what
- * would let a second always-on rule slip in beside the first.
- *
- * Touching edges do not collide: 08:00–12:00 and 12:00–17:00 are back to back.
+ * What a rule that is already there has to expect from ALL the rules that go
+ * live together: the strongest answer counts. An added ("append") rule plays
+ * along and takes nothing away.
  */
-export function windowsCollide(
-  a: { daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null },
-  b: { daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null },
-): boolean {
-  const da = daysOf(a.daysOfWeek);
-  const db = daysOf(b.daysOfWeek);
-  if (!da.some((d) => db.includes(d))) return false;
-  const as = toMin(a.timeStart, 0), ae = toMin(a.timeEnd, 24 * 60);
-  const bs = toMin(b.timeStart, 0), be = toMin(b.timeEnd, 24 * 60);
-  return as < be && bs < ae;
-}
-
-/** True when a window places no restriction at all — on 24/7. */
-export function isAlwaysOnWindow(w: { daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null }): boolean {
-  return !w.daysOfWeek && !w.timeStart && !w.timeEnd;
-}
-
-/**
- * The fallback tier — always-on at a NEGATIVE priority (2026-10-24). Mirrors
- * `isFallbackRule` in apps/api/src/schedules/schedule-window-overlap.ts. The
- * server never stands such a rule down (it is the base playlist that fills
- * the hours nothing else covers), so it is never listed as a conflict either.
- */
-export function isFallbackTierRule(r: { priority?: number | null; daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null }): boolean {
-  return (r.priority ?? 0) < 0 && isAlwaysOnWindow(r);
-}
-
-/** The fallback tier's priority — the server's FALLBACK_PRIORITY. */
-export const FALLBACK_TIER_PRIORITY = -1;
-
-/** A minute of slack on "starts later" — same as the server's START_SLACK_MS. */
-const START_SLACK_MS = 60_000;
-
-/**
- * Does a publish cover only PART of the time? (2026-10-24, launch QA U15)
- *
- * A byte-for-byte port of `isTimeLimited` in
- * apps/api/src/schedules/schedule-window-overlap.ts — a day/time window, an
- * end date, or a start still ahead. The conflict prompt promises "the other
- * playlist keeps playing outside these hours" exactly when the server will
- * keep it, so the two must never disagree.
- */
-export function isTimeLimited(
-  rule: { daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null; startTime?: string | Date | null; endTime?: string | Date | null },
-  nowMs: number = Date.now(),
-): boolean {
-  if (!isAlwaysOnWindow(rule)) return true;
-  if (rule.endTime != null && rule.endTime !== '') return true;
-  if (rule.startTime == null || rule.startTime === '') return false;
-  const start = new Date(rule.startTime).getTime();
-  return Number.isFinite(start) && start > nowMs + START_SLACK_MS;
+export function strongestOutcome(existing: RuleFields, incoming: RuleFields[], opts: RuleQuestion = {}): RuleOutcome {
+  let strongest: RuleOutcome = 'apart';
+  for (const rule of incoming) {
+    if (rule.mode === 'append') continue;
+    const outcome = ruleOutcome(existing, rule, opts);
+    if (STRENGTH[outcome] > STRENGTH[strongest]) strongest = outcome;
+  }
+  return strongest;
 }
 
 /**
  * Which other playlists are currently playing on the screens we are about to
- * take? Pure: no clock, no React, no network.
+ * take? Pure: no React, no network, no clock beyond the default `nowMs`.
  *
  * `targetScreenIds` is the RESOLVED screen set (groups already expanded) that
  * the caller is about to occupy — resolveTargetScreenIds() produces it from a
@@ -1371,8 +1338,8 @@ export function isTimeLimited(
 export function findScreenConflicts(input: {
   targetScreenIds: Iterable<string>;
   /**
-   * The windows about to become active on those screens. THE RULE, in Greg's
-   * words (2026-09-16):
+   * The rules about to go live on those screens, hours AND dates. THE RULE, in
+   * Greg's words (2026-09-16):
    *
    *   "you cant have a screen active in two playlist at the same time unless
    *    its scheduled...example, i could have a playlist for breakfast, another
@@ -1383,44 +1350,39 @@ export function findScreenConflicts(input: {
    * TIME is. Breakfast 06:00–10:00 and lunch 11:00–14:00 on one screen are a
    * deliberate, correct setup and must pass in silence; warning about them
    * would be the same false-positive failure as the May "take 1", arrived at
-   * from the other direction.
+   * from the other direction. A special for one day takes that day and leaves
+   * the daily menus every other one (2026-12-26): without its dates here the
+   * question would say they are replaced.
    *
-   * An omitted/empty window means ALWAYS, and `windowsCollide` makes always
-   * collide with everything — which is the case that matters, because two
-   * always-on playlists really cannot share a screen.
+   * An omitted/empty window means ALWAYS, and always collides with everything —
+   * which is the case that matters, because two always-on playlists really
+   * cannot share a screen. A missing start means now, a missing end never.
    *
    * Several windows because turning a PLAYLIST on activates every rule it
    * owns, and those can carry different windows. Empty array ⇒ treated as one
    * always-on window, since something is going live either way.
    */
-  windows?: Array<{ daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null }>;
+  windows?: RuleFields[];
   /** The playlist doing the taking — never conflicts with itself. */
   excludePlaylistId: string;
-  /**
-   * 2026-10-24 (launch QA U15) — the incoming publish covers only part of the
-   * time (`isTimeLimited`). Then an always-on competitor is KEPT as the
-   * fallback outside those hours, and is reported in `fallbackScheduleIds`
-   * rather than as a plain replacement. Omitted = false (the old behaviour).
-   */
-  limited?: boolean;
   playlists: OpsPlaylistRef[];
   /** EVERY playlist's schedules, not just this one's. */
   schedules: OpsScheduleRef[];
   screens: OpsScreenRef[];
   groups: OpsGroupRef[];
+  nowMs?: number;
 }): ScreenConflict[] {
   const { excludePlaylistId, playlists, schedules, screens, groups } = input;
   const mine = new Set(input.targetScreenIds);
   if (mine.size === 0) return [];
-  const incoming = input.windows?.length ? input.windows : [{}];
+  const incoming: RuleFields[] = input.windows?.length ? input.windows : [{}];
+  const nowMs = input.nowMs ?? Date.now();
 
   const screenById = new Map(screens.map((s) => [s.id, s]));
   const groupById = new Map(groups.map((g) => [g.id, g]));
   // Only ACTIVE rules can be playing on anything. A paused or draft rule is a
   // plan, not an occupant, and warning about one would be a false positive.
-  // The fallback tier is never stood down by the server, so it is not an
-  // occupant to warn about either (2026-10-24).
-  const live = schedules.filter((s) => s.isActive && !isFallbackTierRule(s));
+  const live = schedules.filter((s) => s.isActive);
 
   const out: ScreenConflict[] = [];
   for (const other of playlists) {
@@ -1432,11 +1394,19 @@ export function findScreenConflicts(input: {
     const names = new Set<string>();
     const fallbackScheduleIds: string[] = [];
     const fallbackNames = new Set<string>();
+    const demoteScheduleIds: string[] = [];
+    const replacedNames = new Set<string>();
+    let replacedIsBooked = true;
     for (const sched of otherLive) {
-      // Different hours on the same screen is the SUPPORTED setup, not a
-      // clash. Skip before resolving screens — a rule that can never be on at
-      // the same moment as ours is simply not our business.
-      if (!incoming.some((w) => windowsCollide(w, sched))) continue;
+      // Different hours or dates on the same screen is the SUPPORTED setup, not
+      // a clash. Skip before resolving screens — a rule that is never on at the
+      // same moment as ours (or is the fallback under it) is not our business.
+      const outcome = strongestOutcome(sched, incoming, { nowMs });
+      if (outcome === 'apart') continue;
+      // Ours begins later, and nothing is switched off before that, not even by
+      // "Replace everything" (the screen would be dark until then): no question.
+      if (outcome !== 'replaced'
+        && strongestOutcome(sched, incoming, { nowMs, replaceEverything: true }) !== 'replaced') continue;
       // Resolve this ONE rule's effective screens, the same way the server
       // does. The embedded `screen`/`screenGroup` are fallbacks for a payload
       // that did not join the live lists.
@@ -1460,12 +1430,14 @@ export function findScreenConflicts(input: {
       if (hits.length === 0) continue;
       scheduleIds.push(sched.id);
       for (const h of hits) names.add(h.name);
-      // Kept, not replaced: an always-on, replace-mode rule under a
-      // time-limited publish (the server's `keepsAsFallback`).
-      if (input.limited && isAlwaysOnWindow(sched) && (sched.mode ?? 'replace') !== 'append') {
-        fallbackScheduleIds.push(sched.id);
-        for (const h of hits) fallbackNames.add(h.name);
+      if (outcome === 'replaced') {
+        for (const h of hits) replacedNames.add(h.name);
+        if (isOnByDate(sched, nowMs)) replacedIsBooked = false;
+        continue;
       }
+      fallbackScheduleIds.push(sched.id);
+      for (const h of hits) fallbackNames.add(h.name);
+      if (outcome === 'base') demoteScheduleIds.push(sched.id);
     }
 
     if (scheduleIds.length > 0) {
@@ -1476,6 +1448,9 @@ export function findScreenConflicts(input: {
         screenNames: Array.from(names),
         fallbackScheduleIds,
         fallbackScreenNames: Array.from(fallbackNames),
+        demoteScheduleIds,
+        replacedScreenNames: Array.from(replacedNames),
+        replacedIsBooked: replacedNames.size > 0 && replacedIsBooked,
       });
     }
   }
@@ -1495,8 +1470,8 @@ export interface ConflictPrompt {
   confirmLabel: string;
   screenCount: number;
   /**
-   * 2026-10-24 (launch QA U15) — present when an always-on playlist is KEPT
-   * as the fallback outside the incoming hours. The prompt then has three
+   * 2026-10-24 (launch QA U15) — present when a playlist is KEPT for the time
+   * it has left outside the incoming hours and dates. The prompt then has three
    * answers: `confirmLabel` ("Keep both", the default), this one ("Replace
    * everything" — the caller sends `replaceAlwaysOn: true`), and Cancel.
    */
@@ -1529,11 +1504,12 @@ function englishConflict(key: string, values?: Record<string, string | number>):
  * turning a playlist on ("Switching X on"), versus adding screens to one
  * ("Adding these screens").
  *
- * 2026-10-24 (launch QA U15): when the publish is time-limited and a
- * competitor plays ALL the time (`fallbackScheduleIds`), that competitor is
- * KEPT for the other hours — the prompt says so, and offers "Replace
- * everything" as the explicit alternative. Copy is read through `opts.t`
- * (en/es/zh, `playlistConflict.*`); the English it produces is unchanged.
+ * 2026-10-24 (launch QA U15): when a competitor has time left outside ours
+ * (`fallbackScheduleIds`) it is KEPT — the prompt says so, and offers "Replace
+ * everything" as the explicit alternative. "Never blank" is said only of a
+ * competitor that plays all the time (`demoteScheduleIds`): a daily lunch menu
+ * that is kept fills its own hours, not the whole day. Copy is read through
+ * `opts.t` (en/es/zh, `playlistConflict.*`).
  */
 export function describeScreenConflicts(
   conflicts: ScreenConflict[],
@@ -1551,18 +1527,21 @@ export function describeScreenConflicts(
 
   const kept = conflicts.filter((c) => (c.fallbackScheduleIds ?? []).length > 0);
   if (kept.length > 0) {
-    // What is REPLACED alongside: a competitor's windowed rules that overlap
-    // the incoming hours (its always-on rules are the ones kept).
+    // What is REPLACED alongside: rules with no time of their own left outside
+    // the incoming hours and dates.
     const replaced = conflicts.filter((c) =>
       c.scheduleIds.some((id) => !(c.fallbackScheduleIds ?? []).includes(id)),
     );
     const keptNames = (c: ScreenConflict) =>
       c.fallbackScreenNames?.length ? c.fallbackScreenNames : c.screenNames;
+    const fillsTheRest = kept.every((c) =>
+      c.fallbackScheduleIds.every((id) => (c.demoteScheduleIds ?? []).includes(id)),
+    );
     const paragraphs: string[] = [];
     if (kept.length === 1) {
       const names = keptNames(kept[0]);
       paragraphs.push(
-        t(names.length === 1 ? 'keepOneScreen' : 'keepManyScreens', {
+        t(!fillsTheRest ? 'keepAsBefore' : names.length === 1 ? 'keepOneScreen' : 'keepManyScreens', {
           name: playlistName,
           other: kept[0].playlistName,
           screens: names.join(', '),
@@ -1570,7 +1549,7 @@ export function describeScreenConflicts(
       );
     } else {
       paragraphs.push(
-        t('keepMany', {
+        t(fillsTheRest ? 'keepMany' : 'keepManyAsBefore', {
           name: playlistName,
           list: kept
             .map((c) => t('listItem', { other: c.playlistName, screens: keptNames(c).join(', ') }))
@@ -1579,7 +1558,8 @@ export function describeScreenConflicts(
       );
     }
     for (const c of replaced) {
-      paragraphs.push(t('alsoReplaces', { other: c.playlistName, screens: c.screenNames.join(', ') }));
+      const names = c.replacedScreenNames?.length ? c.replacedScreenNames : c.screenNames;
+      paragraphs.push(t('alsoReplaces', { other: c.playlistName, screens: names.join(', ') }));
     }
     if (kept.length === 1) {
       const names = keptNames(kept[0]);
@@ -1602,9 +1582,13 @@ export function describeScreenConflicts(
     };
   }
 
+  // Two specials for one date: the older one is booked, not "currently playing".
+  const [oneScreen, manyScreens] = conflicts[0].replacedIsBooked
+    ? ['replaceBookedOneScreen', 'replaceBookedManyScreens']
+    : ['replaceOneScreen', 'replaceManyScreens'];
   const message =
     conflicts.length === 1
-      ? t(conflicts[0].screenNames.length === 1 ? 'replaceOneScreen' : 'replaceManyScreens', {
+      ? t(conflicts[0].screenNames.length === 1 ? oneScreen : manyScreens, {
           other: conflicts[0].playlistName,
           screens: conflicts[0].screenNames.join(', '),
           lead,

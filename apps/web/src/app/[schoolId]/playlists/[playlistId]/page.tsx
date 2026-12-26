@@ -33,12 +33,10 @@ import {
   PlaylistWorkspace, resolveWorkspaceTab, type WorkspaceTab,
 } from '@/components/playlists/v1/PlaylistWorkspace';
 import { AddScreensDialog } from '@/components/playlists/v1/PlaylistDialogs';
-import { askScreenConflicts } from '@/components/playlists/v1/conflictPrompt';
 import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
-import { startPlaylist } from '@/components/playlists/v1/startPlaylist';
+import { startPlaylist, startPlaylistOnScreen, type StandDownOps } from '@/components/playlists/v1/startPlaylist';
 import {
-  buildPlaylistRow, deriveDeliveryFromScreens, derivePlaybackCopyStates, describeScreenConflicts, findScreenConflicts,
-  isTimeLimited, pauseEverywhereCopy, resolveTargetScreenIds, FALLBACK_TIER_PRIORITY,
+  buildPlaylistRow, deriveDeliveryFromScreens, derivePlaybackCopyStates, pauseEverywhereCopy, resolveTargetScreenIds,
   summarizeDelivery, summarizeDeliveryPayload, overlayCurrentScreenHealth, DELIVERY_UNAVAILABLE, PUSH_GRACE_MS,
   type OpsGroupRef, type OpsPlaylistRef, type OpsScheduleRef, type OpsScreenRef,
 } from '@/components/playlists/v1/playlistOps';
@@ -287,6 +285,18 @@ export default function PlaylistWorkspacePage() {
     });
   }, [targetScreens, mySchedules, groups, screens, playbackByScreen, tx]);
 
+  /** How another playlist gives way when this one is switched on, here or on one screen. */
+  const standDownOps = useMemo<StandDownOps>(() => ({
+    setScreenActive: setScreenActive.mutateAsync,
+    updateSchedule: updateSchedule.mutateAsync,
+    toggleSchedule: toggleSchedule.mutateAsync,
+  }), [setScreenActive.mutateAsync, updateSchedule.mutateAsync, toggleSchedule.mutateAsync]);
+  const tellStandDownFailed = useCallback((other: string, err: unknown) => appAlert({
+    title: t('playlistsPage.startOtherStillOnTitle', { other }),
+    message: (err as { message?: string } | null)?.message || t('playlistsPage.refreshTryAgain'),
+    tone: 'warn',
+  }), [t]);
+
   /**
    * The power button on a screen row (2026-09-19).
    *
@@ -299,11 +309,10 @@ export default function PlaylistWorkspacePage() {
    * Switching a screen ON is a FIFTH door onto "one screen, two playlists" —
    * the four that already ask (add screens, publish, new playlist, turn a
    * playlist on) would be pointless if this one did not. Same rule, same
-   * prompt, same time-awareness. What differs is how the other playlist is
-   * stood down: on THIS SCREEN ONLY, through the same playlist-scoped door.
-   * The older doors toggle the competitor's whole rule, which for a group rule
-   * blanks it on every screen in the group — more than "Replace on 1 screen"
-   * ever promised.
+   * prompt, same time-awareness (startPlaylistOnScreen). What differs is how the
+   * other playlist is stood down: on THIS SCREEN ONLY. The older doors toggle
+   * the competitor's whole rule, which for a group rule blanks it on every
+   * screen in the group — more than "Replace on 1 screen" ever promised.
    *
    * Declared down here, below the data it closes over and above the early
    * return, because a hook that lands under a return is a crash, not a lint.
@@ -337,52 +346,20 @@ export default function PlaylistWorkspacePage() {
           });
           return;
         }
-        const screen = screens.find((sc) => sc.id === screenId);
-        const reaches = mySchedules.filter(
-          (sc) => sc.screenId === screenId
-            || (!!sc.screenGroupId && sc.screenGroupId === (screen as any)?.screenGroupId),
-        );
-        const conflicts = findScreenConflicts({
-          targetScreenIds: [screenId],
-          windows: reaches.map((sc) => ({ daysOfWeek: sc.daysOfWeek, timeStart: sc.timeStart, timeEnd: sc.timeEnd })),
-          // Launch QA U15 — when every rule of this playlist on that screen
-          // covers only part of the time, an always-on playlist there is kept
-          // as the fallback for the other hours rather than switched off.
-          limited: reaches.length > 0 && reaches.every((sc) => isTimeLimited(sc)),
-          excludePlaylistId: playlistId,
-          playlists: playlists as any,
-          schedules,
-          screens,
-          groups,
+        await startPlaylistOnScreen({
+          lists: known.data,
+          screenId,
+          playlistId,
+          playlistName: row?.name ?? '',
+          t: (key, values) => t(`playlistConflict.${key}`, values as never),
+          cancelLabel: t('playlistConflict.cancel'),
+          start: () => setScreenActive.mutateAsync({ playlistId, screenId, active: true }),
+          ops: standDownOps,
+          onStandDownError: tellStandDownFailed,
         });
-        const prompt = describeScreenConflicts(conflicts, playlist?.name || 'this playlist', 'switch-on', {
-          t: (key: string, values?: Record<string, string | number>) => t(`playlistConflict.${key}`, values as never),
-        });
-        const answer = await askScreenConflicts(prompt, { cancelLabel: t('playlistConflict.cancel') });
-        if (!answer.proceed) return;
-        for (const c of conflicts) {
-          const kept = answer.replaceAlwaysOn ? [] : (c.fallbackScheduleIds ?? []);
-          if (kept.length === 0) {
-            await setScreenActive.mutateAsync({ playlistId: c.playlistId, screenId, active: false });
-            continue;
-          }
-          // "Keep both": the always-on playlist stays on this screen for the
-          // other hours. This playlist's rule here is a per-screen pin after
-          // the switch below, which already outranks any GROUP rule — so a
-          // group rule is left exactly as it is and its other screens keep
-          // what they show. A pin of the always-on one is demoted to the
-          // fallback tier (it rides after this one, effective-schedule.ts key
-          // 0, and only fills the gaps); a pin of an overlapping WINDOWED rule
-          // of the same playlist is switched off here, as it always was.
-          for (const id of c.scheduleIds) {
-            const rule = schedules.find((sc) => sc.id === id);
-            if (!rule || rule.screenId !== screenId) continue;
-            if (kept.includes(id)) await updateSchedule.mutateAsync({ id, priority: FALLBACK_TIER_PRIORITY });
-            else await toggleSchedule.mutateAsync(id);
-          }
-        }
+        return;
       }
-      await setScreenActive.mutateAsync({ playlistId, screenId, active: next });
+      await setScreenActive.mutateAsync({ playlistId, screenId, active: false });
     } catch (err: any) {
       await appAlert({
         title: next ? tx('couldntStartItOn', { screenName }) : tx('couldntStopItOn', { screenName }),
@@ -390,7 +367,7 @@ export default function PlaylistWorkspacePage() {
         tone: 'danger',
       });
     }
-  }, [setScreenActive, updateSchedule, toggleSchedule, playlistId, playlist, playlists, schedules, screens, groups, mySchedules, playbackByScreen, t, screensKnown, groupsKnown, schedulesKnown, playlistsKnown, tx]);
+  }, [setScreenActive, standDownOps, tellStandDownFailed, playlistId, row?.name, playbackByScreen, t, screensKnown, groupsKnown, schedulesKnown, playlistsKnown, tx]);
 
   /**
    * Which delivery source is answering?
@@ -477,16 +454,8 @@ export default function PlaylistWorkspacePage() {
         t: (key, values) => t(`playlistConflict.${key}`, values as never),
         cancelLabel: t('playlistConflict.cancel'),
         start: () => setPlaylistActive.mutateAsync({ id: row.id, active: true }),
-        ops: {
-          setScreenActive: setScreenActive.mutateAsync,
-          updateSchedule: updateSchedule.mutateAsync,
-          toggleSchedule: toggleSchedule.mutateAsync,
-        },
-        onStandDownError: (other, err) => appAlert({
-          title: t('playlistsPage.startOtherStillOnTitle', { other }),
-          message: (err as { message?: string } | null)?.message || t('playlistsPage.refreshTryAgain'),
-          tone: 'warn',
-        }),
+        ops: standDownOps,
+        onStandDownError: tellStandDownFailed,
       });
     } catch (err: any) {
       await appAlert({
@@ -495,7 +464,7 @@ export default function PlaylistWorkspacePage() {
         tone: 'danger',
       });
     }
-  }, [row, setPlaylistActive, setScreenActive, updateSchedule, toggleSchedule, screensKnown, groupsKnown, schedulesKnown, playlistsKnown, t, tx]);
+  }, [row, setPlaylistActive, standDownOps, tellStandDownFailed, screensKnown, groupsKnown, schedulesKnown, playlistsKnown, t, tx]);
 
   const handleRefreshScreen = useCallback(async (screenId: string) => {
     setRefreshingScreenId(screenId);

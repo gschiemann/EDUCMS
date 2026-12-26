@@ -24,6 +24,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { RuleFields } from '@cms/api-types';
 import { useLocale, useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
 import { createPortal } from 'react-dom';
@@ -33,12 +34,13 @@ import { publicationOptimizationNotice } from '@/components/playlists/publish-me
 import { useCreateSchedule, useUpdateSchedule, useSetScreenFaceMode, type ScheduleCreateBody } from '@/hooks/use-api';
 import { askScreenConflicts } from './conflictPrompt';
 import { askAgain as askAgainFromServer, confirmReplacement, type ReplacementLists } from './confirmReplacement';
+import { noDayBetweenWarning } from '@/lib/blast-radius';
+import { scheduleDates, toLocalIsoDate } from '@/lib/date-time-entry';
 import { addScreensReturnPath, pairThenReturnHref } from '@/lib/pair-return';
 import {
   describeScreenConflicts,
   findScreenConflicts,
   isAlwaysOnWindow,
-  isTimeLimited,
   resolveTargetScreenIds,
   windowsCollide,
   type OpsGroupRef,
@@ -50,7 +52,6 @@ import { usePlaylistWords } from './playlistWords';
 import {
   allKnown,
   campaignWindowChoice,
-  confirmedIdsFor,
   conflictsFromRefusal,
   predictDisplaced,
   sendReplacingRules,
@@ -60,8 +61,6 @@ import {
   type Known,
   type RuleTarget,
 } from './replacingRules';
-
-const DEFAULT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
 /* ── shared shell ─────────────────────────────────────────────────────
    Portaled to document.body for the reason the wizard documents: an
@@ -441,10 +440,8 @@ function AddScreensBody({
     // displaceCompetingActiveSchedules); the client's job is to tell the
     // truth first, from lists that really arrived, and to send the ids the
     // operator agreed to — the server refuses anything beyond them.
-    const startIso = window_.startTime ?? new Date().toISOString();
     const conflicts = findScreenConflicts({
       windows: [window_],
-      limited: isTimeLimited({ ...window_, startTime: startIso }),
       targetScreenIds: batch.flatMap((tg) => tg.screenIds),
       excludePlaylistId: playlistId,
       playlists: ready.playlists,
@@ -456,9 +453,10 @@ function AddScreensBody({
     // Refusing leaves the picks intact so the operator can deselect the
     // screens they did not mean to take, rather than starting over.
     if (!answer.proceed) { setPhase('idle'); return; }
-    const confirmed = confirmedIdsFor(conflicts, predictDisplaced({
-      targets: batch, window: window_, schedules: ready.schedules, screens: ready.screens, groups: ready.groups,
-    }));
+    const confirmed = predictDisplaced({
+      targets: batch, window: window_, playlistId, replaceEverything: answer.replaceAlwaysOn,
+      schedules: ready.schedules, screens: ready.screens, groups: ready.groups,
+    });
 
     const next = new Map(results);
     const fields = windowRequestFields(window_);
@@ -782,23 +780,36 @@ const daysOf = (d: string | null | undefined) =>
  */
 export { windowsCollide };
 
-/** The first existing window a candidate collides with, or null. */
+/** The part of a rule's dates still ahead; empty when it is over. */
+const ahead = (r: RuleFields, nowMs: number) => ({
+  from: Math.max(nowMs, r.startTime ? new Date(r.startTime).getTime() : 0),
+  to: r.endTime ? new Date(r.endTime).getTime() : Infinity,
+});
+
+/**
+ * The first rule of this playlist a new or changed one shares a moment with, or
+ * null. One playlist may be booked for two dates: the hours have to collide AND
+ * the dates to overlap. A missing start is now, a missing end never.
+ */
 export function firstCollision(
-  candidate: { daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null },
+  candidate: RuleFields,
   existing: OpsScheduleRef[],
   ignoreIds: string[] = [],
+  nowMs: number = Date.now(),
 ): OpsScheduleRef | null {
   const skip = new Set(ignoreIds);
+  const mine = ahead(candidate, nowMs);
   for (const s of existing) {
-    if (skip.has(s.id)) continue;
-    if (windowsCollide(candidate, s)) return s;
+    if (skip.has(s.id) || !windowsCollide(candidate, s)) continue;
+    const theirs = ahead(s, nowMs);
+    if (mine.from < theirs.to && theirs.from < mine.to) return s;
   }
   return null;
 }
 
 /** The form's day and time fields for a saved window, or the defaults of a new one. */
 function savedWindowFields(saved: OpsScheduleRef | null): { days: string[]; timeStart: string; timeEnd: string } {
-  if (!saved) return { days: DEFAULT_DAYS, timeStart: '08:00', timeEnd: '15:00' };
+  if (!saved) return { days: ALL_DAYS, timeStart: '08:00', timeEnd: '15:00' };
   // An empty field is "no limit": every day, from midnight, to the end of the day.
   return { days: daysOf(saved.daysOfWeek), timeStart: saved.timeStart || '00:00', timeEnd: saved.timeEnd || '23:59' };
 }
@@ -865,13 +876,9 @@ function ScheduleDialogForm({
 }: Omit<ScheduleDialogProps, 'open'>) {
   const tDialogs = useTranslations('playlistDialogs');
   const tConflict = useTranslations('playlistConflict');
-  const { day, say } = usePlaylistWords();
-  /** The window a new one collides with, named in the block below. */
-  const describeWindow = (s: { daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null }): string => {
-    const d = !s.daysOfWeek || daysOf(s.daysOfWeek).length === 7 ? say('everyDay') : daysOf(s.daysOfWeek).map(day).join(', ');
-    const hours = s.timeStart && s.timeEnd ? `${s.timeStart}–${s.timeEnd}` : tDialogs('allDayInline');
-    return `${d} · ${hours}`;
-  };
+  const tReach = useTranslations('playlistsPage.reach');
+  const locale = useLocale();
+  const { rule: ruleWords } = usePlaylistWords();
   const saved = schedule && !isAlwaysOnWindow(schedule) ? schedule : null;
   const [opened] = useState(() => savedWindowFields(saved));
   const [activate, setActivate] = useState(!saved);
@@ -908,14 +915,27 @@ function ScheduleDialogForm({
       timeStart: saved && timeStart === opened.timeStart ? saved.timeStart || null : timeStart,
       timeEnd: saved && timeEnd === opened.timeEnd ? saved.timeEnd || null : timeEnd,
     };
+  // A new rule runs between the dates picked here. One that is changed keeps
+  // its own: a save changes days and hours, not dates.
+  const picked = () => (activate ? scheduleDates('', '') : scheduleDates(startDate, endDate));
   const collision = firstCollision(
-    win,
+    { ...win, ...(schedule ? { startTime: schedule.startTime, endTime: schedule.endTime } : picked()) },
     existingSchedules,
     schedule ? (applyToIds && applyToIds.length > 0 ? applyToIds : [schedule.id]) : [],
   );
   const collisionText = collision
-    ? tDialogs('overlaps', { window: describeWindow(collision) })
+    ? tDialogs('overlaps', { window: ruleWords(collision) })
     : null;
+  // None of the days picked lies between the dates: it could never play. For a
+  // new rule the fields below say so; the dates of a saved one are not in them.
+  const isoOf = (at: OpsScheduleRef['endTime']) => (at ? toLocalIsoDate(new Date(at)) : '');
+  const isOver = !!schedule?.endTime && new Date(schedule.endTime).getTime() <= Date.now();
+  const never = activate || isOver ? null : noDayBetweenWarning(
+    days,
+    schedule ? isoOf(schedule.startTime) : startDate,
+    schedule ? isoOf(schedule.endTime) : endDate,
+    locale,
+  );
 
   const submit = async () => {
     setBusy(true);
@@ -928,8 +948,7 @@ function ScheduleDialogForm({
       } else {
         const base = {
           playlistId,
-          startTime: startDate ? new Date(`${startDate}T00:00:00`).toISOString() : new Date().toISOString(),
-          endTime: endDate ? new Date(`${endDate}T23:59:59`).toISOString() : undefined,
+          ...picked(),
           priority: 0,
           mode: 'replace' as const,
           isActive: true,
@@ -945,7 +964,7 @@ function ScheduleDialogForm({
         const answer = await confirmReplacement({
           lists: replacementLists,
           targets,
-          window: { ...base, endTime: base.endTime ?? null },
+          window: base,
           excludePlaylistId: playlistId,
           playlistName: name,
           t: tConflict,
@@ -1018,7 +1037,7 @@ function ScheduleDialogForm({
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={busy || (!schedule && !hasTargets) || (!activate && days.length === 0) || !!collision}
+            disabled={busy || (!schedule && !hasTargets) || (!activate && days.length === 0) || !!never || !!collision}
             className="px-4 py-2 text-sm font-bold rounded-lg text-white inline-flex items-center gap-2 disabled:opacity-50"
             style={{ background: 'var(--brand-primary, #3515E8)' }}
           >
@@ -1037,6 +1056,11 @@ function ScheduleDialogForm({
           {!activate && days.length === 0 && (
             <p role="alert" className="mb-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
               {tDialogs('schedulePickDay')}
+            </p>
+          )}
+          {schedule && never && (
+            <p role="alert" className="mb-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              {tReach(never.words.key, never.words.values)}
             </p>
           )}
           {collisionText && (

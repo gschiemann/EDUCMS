@@ -86,11 +86,8 @@ export function usePlaylistWords() {
           : timeEnd ? say('window.until', values) : values.days;
       return w.extra > 0 ? say('window.more', { window: head, n: w.extra }) : head;
     };
-    /**
-     * One rule in full: its dates, its days and its hours ("Only on Sat, Jan 2
-     * · Every day · 11:00 AM–2:00 PM"). A start that has passed is left out.
-     */
-    const rule = (r: Omit<OpsScheduleRef, 'id' | 'playlistId'>, nowMs: number = Date.now()): string => {
+    /** The dates of a rule ("Only on Sat, Jan 2"), null when it has none. A start that has passed is left out. */
+    const dates = (r: Pick<OpsScheduleRef, 'startTime' | 'endTime'>, nowMs: number = Date.now()): string | null => {
       const at = (v: string | Date | null | undefined) => (v ? new Date(v).getTime() : NaN);
       const date = (ms: number) =>
         new Date(ms).toLocaleDateString(en ? 'en-US' : lang, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -98,13 +95,17 @@ export function usePlaylistWords() {
       const end = at(r.endTime);
       const from = start > nowMs + 60_000 ? date(start) : null;
       const to = Number.isFinite(end) ? date(end) : null;
-      const dates = from && to
+      return from && to
         ? (from === to ? say('dates.only', { date: from }) : say('dates.span', { from, to }))
         : from ? say('dates.from', { date: from })
           : to ? say('dates.until', { date: to }) : null;
+    };
+    /** One rule in full: its dates, its days and its hours ("Only on Sat, Jan 2 · Every day · 11:00 AM–2:00 PM"). */
+    const rule = (r: Omit<OpsScheduleRef, 'id' | 'playlistId'>, nowMs: number = Date.now()): string => {
       const one = [r as OpsScheduleRef];
       const hours = schedule({ scheduleSummary: describeWindows(one), scheduleWords: windowWords(one) });
-      return dates ? `${dates} · ${hours}` : hours;
+      const when = dates(r, nowMs);
+      return when ? `${when} · ${hours}` : hours;
     };
     /** The status pill (`statusLabel`); a label with no translation is shown as it came. */
     const status = (label: string): string => {
@@ -129,6 +130,6 @@ export function usePlaylistWords() {
         m ? translate(m.key, { ...m.values, names, named: w.length }) : text ?? null;
       return { label: line(d.messages?.label, d.label) ?? '', sub: line(d.messages?.sub, d.sub), detail: line(d.messages?.detail, d.detail) };
     };
-    return { say, day, days, clock, ago, exact, reach, schedule, rule, status, delivery };
+    return { say, day, days, clock, ago, exact, reach, schedule, dates, rule, status, delivery };
   }, [translate, locale]);
 }
