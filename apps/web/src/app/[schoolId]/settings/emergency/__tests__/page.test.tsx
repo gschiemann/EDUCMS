@@ -165,20 +165,22 @@ describe('Ready in two steps', () => {
 
   it('a drill is practised from the Emergency page — this page only links there', () => {
     renderPage();
-    expect(screen.getByTestId('emergency-practice-link')).toHaveAttribute('href', '/panic?schoolId=springfield');
+    expect(screen.getByTestId('emergency-practice-link')).toHaveAttribute('href', expect.stringMatching(/^\/panic\?schoolId=springfield(&|$)/));
   });
 
-  it('the practice link asks the Emergency page for DRILL once, and keeps the plain address', () => {
+  it('the practice link asks the Emergency page for DRILL once: the address alone does not', () => {
     window.sessionStorage.clear();
     renderPage();
-    expect(takePracticeOpen()).toBe(false);
+    const follow = () => window.history.replaceState(null, '', screen.getByTestId('emergency-practice-link').getAttribute('href')!);
+    follow();
+    expect(takePracticeOpen()).toBe('refused');
     // Nothing navigates in this test: the click is stopped after the page has heard it.
     const link = screen.getByTestId('emergency-practice-link');
     link.addEventListener('click', (e) => e.preventDefault());
     fireEvent.click(link);
-    expect(link).toHaveAttribute('href', '/panic?schoolId=springfield');
-    expect(takePracticeOpen()).toBe(true);
-    expect(takePracticeOpen()).toBe(false);
+    follow();
+    expect(takePracticeOpen()).toBe('open');
+    expect(takePracticeOpen()).toBe('none');
   });
 
   it('never claims an alert type with no content "sends nothing"', () => {

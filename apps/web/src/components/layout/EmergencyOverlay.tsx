@@ -117,7 +117,7 @@ export function EmergencyOverlay() {
   // read it (the API applies the trigger's own authorization); everyone else
   // sees the lock and who to ask.
   const mayClear = canSendAllClear(user);
-  const { data: tenant } = useTenantStatus();
+  const { data: tenant, dataUpdatedAt: tenantReadAt } = useTenantStatus();
   const activeQuery = useQuery({
     queryKey: ['emergency-active', user?.tenantId ?? null],
     queryFn: () => fetchActiveAlerts(token),
@@ -178,9 +178,15 @@ export function EmergencyOverlay() {
   // drill (with the list unavailable, when the tenant-wide alert is one).
   // One live alert among drills keeps the red live chrome: the real thing
   // always wins the screen.
-  const drillOnly = activeQuery.data
-    ? allAlertsAreDrills(alerts)
-    : (tenant as { emergencyIsDrill?: boolean } | undefined)?.emergencyIsDrill === true;
+  // 2026-12-26 — and never when the newest answer says live: a live alert that
+  // GET /tenants reports after this list was read is not called a drill.
+  const tenantIsDrill = (tenant as { emergencyIsDrill?: boolean } | undefined)?.emergencyIsDrill === true;
+  const liveSinceTheList =
+    tenantReadAt > activeQuery.dataUpdatedAt &&
+    !!tenant?.emergencyStatus &&
+    tenant.emergencyStatus !== 'INACTIVE' &&
+    !tenantIsDrill;
+  const drillOnly = activeQuery.data ? allAlertsAreDrills(alerts) && !liveSinceTheList : tenantIsDrill;
   // 2026-10-24 (launch QA U16) — publish THIS answer, unchanged, so the rest
   // of the dashboard (the phone strip and pill, the Sidebar pill, the
   // dashboard card), which runs no query of its own, says DRILL exactly when
@@ -255,21 +261,30 @@ export function EmergencyOverlay() {
   const selectedIdentity = selected ? alertKey(selected) : null;
   const selectedScope = selected ? `${selected.scopeType}:${selected.scopeId}` : null;
   const lastSelectedRef = useRef<{ key: string; scope: string | null } | null>(null);
+  // 2026-12-26 — "no longer the selected one" includes "none is selected now":
+  // the typed CLEAR goes then, not later when another alert is selected. With
+  // nothing selected before, it was typed for the alert GET /tenants names (the
+  // list was not there yet), and stays only for that one.
   useEffect(() => {
     const prev = lastSelectedRef.current;
     lastSelectedRef.current = selectedIdentity !== null ? { key: selectedIdentity, scope: selectedScope } : null;
-    const movedUnderTypedClear =
-      prev !== null &&
-      selectedIdentity !== null &&
-      prev.key !== selectedIdentity &&
-      selectedIdentity !== selectedKey &&
-      confirmKey !== '';
-    if (movedUnderTypedClear) {
-      setConfirmKey('');
-      setClearError(
-        prev.scope === selectedScope ? alertChangedMessage(selected?.type) : t('emergency.overlay.selectionChanged'),
-      );
+    if (confirmKey === '' || prev?.key === selectedIdentity) return;
+    if (selectedIdentity !== null && selectedIdentity === selectedKey) {
+      // Their own choice needs no message. Typed before any choice, it was
+      // typed for no other alert and stays.
+      if (prev) setConfirmKey('');
+      return;
     }
+    const describedBefore = (tenant as { emergencyAlertId?: string | null } | undefined)?.emergencyAlertId;
+    if (!prev && (!selected || (describedBefore && selected.alertId === describedBefore))) return;
+    setConfirmKey('');
+    // An all-clear on its way answers for itself.
+    if (isPending) return;
+    setClearError(
+      selected && (!prev || prev.scope === selectedScope)
+        ? alertChangedMessage(selected.type)
+        : t('emergency.overlay.selectionChanged'),
+    );
     // `selected` / `selectedKey` / `confirmKey` are read only when the identity moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedIdentity]);
@@ -440,6 +455,12 @@ export function EmergencyOverlay() {
             );
           }
           if (token) await activeQuery.refetch().catch(() => null);
+          return;
+        }
+        // 2026-12-26 — the server could not tell whose alert it is, and
+        // cleared nothing. A second try is judged afresh.
+        if (result && result.success !== true && result.code === 'ALERT_RAISER_UNKNOWN') {
+          setClearError(t('emergency.overlay.clearFailed', { error: t('emergency.target.raiserUnknown') }));
           return;
         }
         // LIFE-SAFETY: the action reports failure in its RESULT. It used to

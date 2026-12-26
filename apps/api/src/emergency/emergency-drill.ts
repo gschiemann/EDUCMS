@@ -45,6 +45,9 @@ import { entriesOfRow, isEntryExpired } from './alert-stack';
 
 /** Audit actions — separate from the live ones so drills report separately. */
 export const DRILL_TRIGGER_ACTION = 'TRIGGER_EMERGENCY_DRILL';
+/** Refused before anything was sent: a drill, and a live alert. */
+export const DRILL_REFUSED_ACTION = 'TRIGGER_EMERGENCY_DRILL_REFUSED';
+export const TRIGGER_REFUSED_ACTION = 'TRIGGER_EMERGENCY_REFUSED';
 export const DRILL_CLEAR_ACTION = 'CLEAR_EMERGENCY_DRILL';
 /**
  * A drill that a LIVE alert somewhere in the organisation ended. One row per

@@ -74,7 +74,7 @@ import { SHORT_LANDSCAPE_QUERY } from '@/hooks/use-short-landscape';
 import { SHORT_PANIC_SCREEN_QUERY } from '@/hooks/use-short-panic-screen';
 import { useUIStore } from '@/store/ui-store';
 import type { ActiveAlert } from '@/lib/emergency-target';
-import { PRACTICE_HANDOFF_MS, askForPracticeOpen } from '@/lib/emergency-target';
+import { PRACTICE_HANDOFF_MS, askForPracticeOpen, newPracticeKey, practiceHref } from '@/lib/emergency-target';
 import { __resetSessionRefreshState } from '@/lib/session-client';
 import { isSignInFormAsked } from '@/lib/panic-auth';
 
@@ -1012,6 +1012,118 @@ describe('6c — the confirm step names the organisation', () => {
 });
 
 // 2026-12-25 — the list of alerts that are on, and what it does once one ends.
+describe('6c — what happened to the alert this page sent (2026-12-26)', () => {
+  const SENT: ActiveAlert = { ...LIVE_TENANT_ALERT, alertId: 'ovr_sent', type: 'LOCKDOWN' };
+  const GYM: ActiveAlert = { ...SENT, alertId: 'ovr_gym', scopeType: 'group', scopeId: 'g1', targetName: 'Gym', type: 'HOLD', screenCount: 6 };
+  let defaultActive: ReturnType<typeof fetchActiveAlerts.getMockImplementation>;
+  let read: () => Promise<ActiveAlert[]>;
+  beforeEach(() => {
+    defaultActive = fetchActiveAlerts.getMockImplementation();
+    read = async () => [];
+    (fetchActiveAlerts as jest.Mock).mockImplementation(() => read());
+  });
+  afterEach(() => {
+    if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+  });
+  const poll = async () => {
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+    });
+    await flush();
+  };
+  async function send() {
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_sent' });
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    read = async () => [SENT];
+    await hold(lockdown());
+    await flush();
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  }
+
+  it.each([
+    ['a drill', { ...SENT, alertId: 'ovr_new', type: 'EVACUATE', isDrill: true }, 'Drill on now', true],
+    ['a live alert of another type', { ...SENT, alertId: 'ovr_new', type: 'EVACUATE', isDrill: false }, 'Live alert on now', false],
+  ])('another alert took its place, %s: shown as what it is, never "All Clear"', async (_n, now, words, drill) => {
+    await send();
+    read = async () => [now];
+    await poll();
+    expect(document.body).not.toHaveTextContent(/all clear/i);
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent('Evacuate');
+    expect(title).toHaveTextContent(words);
+    expect(screen.queryByText(/Broadcasted/i)).toBeNull();
+    expect(screen.getByTestId('panic-sent-replaced')).toHaveTextContent('The alert you sent was replaced by this one.');
+    expect(!!screen.queryByTestId('panic-drill-badge')).toBe(drill);
+    // Announced once, and it is this one's end that is waited for.
+    read = async () => [];
+    await poll();
+    expect(screen.getByText(/^All Clear$/i)).toBeInTheDocument();
+    expect(document.body).toHaveTextContent(/evacuate/i);
+  });
+
+  it('a read that could not finish says nothing: no "All Clear", the page stays', async () => {
+    await send();
+    read = async () => { throw new Error('/emergency/active: what is on above is unknown'); };
+    await poll();
+    expect(document.body).not.toHaveTextContent(/all clear/i);
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+    read = async () => [];
+    await poll();
+    expect(screen.getByText(/^All Clear$/i)).toBeInTheDocument();
+  });
+
+  it('it ended while another alert is on: says that, back to the panel, never "All Clear"', async () => {
+    await send();
+    read = async () => [GYM];
+    await poll();
+    expect(document.body).not.toHaveTextContent(/all clear/i);
+    expect(lockdown()).toBeInTheDocument();
+    expect(screen.getByTestId('panic-own-ended')).toHaveTextContent('The alert you sent has ended. Still on: Hold — Gym group, 6 screens');
+    await poll();
+    await poll();
+    expect(screen.queryByTestId('panic-own-ended')).toBeNull();
+  });
+
+  it('the server could not confirm who raised an alert: plain words, and it stays listed', async () => {
+    read = async () => [SENT];
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    allClearEmergency.mockResolvedValue({ success: false, error: 'All clear failed: 503', code: 'ALERT_RAISER_UNKNOWN' });
+    fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await flush(10);
+    expect(screen.getByTestId('panic-alerts-sheet')).toHaveTextContent('Could not confirm who raised this alert. Try again.');
+  });
+
+  it('an end that throws instead of answering: says it was not sent, and the control works again', async () => {
+    read = async () => [SENT];
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    allClearEmergency.mockRejectedValue(new Error('Failed to fetch'));
+    fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await flush(10);
+    expect(screen.getByTestId('panic-alerts-sheet')).toHaveTextContent('All-clear was NOT sent');
+    expect(screen.getByTestId('panic-hold-to-end')).toBeEnabled();
+  });
+});
+
 describe('6d — the active alerts: ended, drawn as what they are, and named', () => {
   const OWN: ActiveAlert = { ...LIVE_TENANT_ALERT, alertId: 'ovr_own' };
   const GYM: ActiveAlert = {
@@ -2433,6 +2545,13 @@ describe('12 — a refused alert says why it was refused', () => {
 });
 
 describe('2026-12-25 — "Practice with a drill" opens this page in DRILL, once', () => {
+  /** What following the practice link does: the request, and the address that carries it. */
+  const followPracticeLink = (now?: number) => {
+    const key = newPracticeKey();
+    askForPracticeOpen(key, now);
+    window.history.replaceState(null, '', practiceHref('lincoln', key));
+  };
+  afterEach(() => window.history.replaceState(null, '', '/'));
   const modeOnPage = () => screen.getByTestId('emergency-mode-switch').getAttribute('data-mode');
 
   it('nobody asked for practice: the page opens in LIVE', async () => {
@@ -2444,7 +2563,7 @@ describe('2026-12-25 — "Practice with a drill" opens this page in DRILL, once'
 
   it('right after the practice link the page is in DRILL; the next time it opens it is in LIVE', async () => {
     onRefresh = () => refreshed('restored.jwt');
-    askForPracticeOpen();
+    followPracticeLink();
     const first = render(<MobilePanicPage />);
     await flush();
     expect(modeOnPage()).toBe('drill');
@@ -2458,16 +2577,29 @@ describe('2026-12-25 — "Practice with a drill" opens this page in DRILL, once'
 
   it('a practice request more than a minute old is ignored: the page opens in LIVE', async () => {
     onRefresh = () => refreshed('restored.jwt');
-    askForPracticeOpen(Date.now() - PRACTICE_HANDOFF_MS - 1);
+    followPracticeLink(Date.now() - PRACTICE_HANDOFF_MS - 1);
     render(<MobilePanicPage />);
     await flush();
     expect(modeOnPage()).toBe('live');
+    expect(screen.getByTestId('panic-practice-refused')).toHaveTextContent('This page is LIVE');
+    // Gone as soon as the person has chosen.
+    fireEvent.click(screen.getByTestId('emergency-mode-drill'));
+    expect(screen.queryByTestId('panic-practice-refused')).toBeNull();
+  });
+
+  it('a request left behind by an earlier press of the link never turns a plain visit into a drill', async () => {
+    onRefresh = () => refreshed('restored.jwt');
+    askForPracticeOpen(newPracticeKey());
+    render(<MobilePanicPage />);
+    await flush();
+    expect(modeOnPage()).toBe('live');
+    expect(screen.queryByTestId('panic-practice-refused')).toBeNull();
   });
 
   it('a drill sent from a practice visit goes out as a drill, and the page is back in LIVE after it', async () => {
     onRefresh = () => refreshed('restored.jwt');
     broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_practice' });
-    askForPracticeOpen();
+    followPracticeLink();
     render(<MobilePanicPage />);
     await flush();
     await hold(screen.getByRole('button', { name: /^Start Lockdown drill/i }));

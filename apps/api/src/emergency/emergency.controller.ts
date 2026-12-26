@@ -14,6 +14,7 @@ import {
   NotFoundException,
   ConflictException,
   GoneException,
+  HttpException,
   Optional,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -133,10 +134,12 @@ import { SCREEN_ONLINE_GRACE_MS } from '../telemetry/online-grace';
 // LIVE path below stays byte-for-byte what it was.
 import {
   DRILL_BLOCKED_CODE,
+  DRILL_REFUSED_ACTION,
   DRILL_BLOCKED_MESSAGE,
   DRILL_CLEAR_ACTION,
   DRILL_ENDED_BY_LIVE_ACTION,
   DRILL_TRIGGER_ACTION,
+  TRIGGER_REFUSED_ACTION,
   drillTextBlob,
   liveAlertsBlockingDrill,
   pickScreenDrillContent,
@@ -180,6 +183,7 @@ import {
   isRecordNotFound,
   isTenantAlertActive,
   namedAlertId,
+  ALERT_ID_RESERVED_CODE,
   onePerKeptAlert,
   tenantAlertChanged,
   tenantClearGuard,
@@ -194,7 +198,9 @@ import {
 // 2026-12-25 — an alert raised by an organisation above the caller is theirs to end.
 import {
   ALERT_RAISED_ABOVE_CODE,
+  ALERT_RAISER_UNKNOWN_CODE,
   AlertRaisedAbove,
+  AlertRaiserUnknown,
   AlertRaisedAboveFilter,
   nearestAlertAbove,
   organisationsAbove,
@@ -236,6 +242,9 @@ export class EmergencyController {
    * clearEmergency). A field, not a variable: tests shorten it.
    */
   protected districtPreReadBudgetMs = 1500;
+
+  /** How long a refusal waits for its own audit row before it answers anyway. */
+  protected refusalAuditBudgetMs = 1500;
 
   constructor(
     private readonly redisService: RedisService,
@@ -440,9 +449,15 @@ export class EmergencyController {
    * override row their screens hold, shown or covered. Which screens the
    * drill would have overlapped is irrelevant. Checked BEFORE the fast-path
    * dispatch and before any write, so a refused drill reaches no screen and
-   * leaves no row. The live path never calls this.
+   * leaves no row but its audit row. The live path never calls this.
    */
-  private async refuseDrillOverLiveAlert(args: { tenantId: string }): Promise<void> {
+  private async refuseDrillOverLiveAlert(args: {
+    tenantId: string;
+    scopeType: string;
+    scopeId: string;
+    type: unknown;
+    req: any;
+  }): Promise<void> {
     const organisationIds = await collectOrganisationTenantIds(
       this.prisma.client.tenant as any,
       args.tenantId,
@@ -454,6 +469,19 @@ export class EmergencyController {
     const overrideRows = await this.overrideRowsFor({ in: organisationIds });
     const blocking = liveAlertsBlockingDrill({ tenants: tenantRows as any[], overrideRows });
     if (blocking.length > 0) {
+      await this.auditRefusal({
+        action: DRILL_REFUSED_ACTION,
+        tenantId: args.tenantId,
+        scopeType: args.scopeType,
+        scopeId: args.scopeId,
+        req: args.req,
+        details: {
+          reason: DRILL_BLOCKED_CODE,
+          isDrill: true,
+          type: args.type,
+          blockingCount: blocking.length,
+        },
+      });
       throw new ConflictException({
         code: DRILL_BLOCKED_CODE,
         message: DRILL_BLOCKED_MESSAGE,
@@ -1020,6 +1048,43 @@ export class EmergencyController {
   }
 
   /**
+   * `resolveScopeTenant` for a trigger or an all-clear, with an audit row when
+   * it refuses. The row goes on the caller's OWN organisation: the target is
+   * one they have no say in (or that does not exist).
+   */
+  private async resolveScopeOrAuditRefusal(
+    action: string,
+    scopeType: string,
+    scopeId: string,
+    req: any,
+    details: Record<string, unknown>,
+  ): Promise<string> {
+    try {
+      return await this.resolveScopeTenant(scopeType, scopeId, req.user);
+    } catch (e) {
+      // Anything else is a failure, not a refusal.
+      if (e instanceof HttpException) {
+        const answer = e.getResponse() as { code?: unknown } | string;
+        await this.auditRefusal({
+          action,
+          tenantId: this.callerTenantIdOf(req.user),
+          scopeType,
+          scopeId,
+          req,
+          details: {
+            reason: 'SCOPE_REFUSED',
+            status: e.getStatus(),
+            code: typeof answer === 'object' ? answer.code : undefined,
+            message: e.message.slice(0, 300),
+            ...details,
+          },
+        });
+      }
+      throw e;
+    }
+  }
+
+  /**
    * @deprecated Use resolveScopeTenant for all write endpoints.
    * Kept only for the read-path (resolveAuditTenantId is now a thin
    * wrapper that trusts the already-verified owningTenantId passed by
@@ -1071,7 +1136,37 @@ export class EmergencyController {
 
     // SECURITY: verify the caller owns the target scope before any mutation.
     // Throws 400 (unknown scopeType), 404 (scope not found), or 403 (cross-tenant).
-    const ownedTenantId = await this.resolveScopeTenant(scopeType, scopeId, req.user);
+    const drillAsked = overridePayload?.isDrill === true;
+    const ownedTenantId = await this.resolveScopeOrAuditRefusal(
+      drillAsked ? DRILL_REFUSED_ACTION : TRIGGER_REFUSED_ACTION,
+      scopeType,
+      scopeId,
+      req,
+      { isDrill: drillAsked, type: overridePayload?.type },
+    );
+
+    // An alert may not carry an id that an all-clear reads as "no id given":
+    // such an alert could never be named when it is ended. Both sides ask
+    // `namedAlertId`. No client sends one; a trigger without an id gets one below.
+    if (overridePayload?.overrideId && !namedAlertId(overridePayload.overrideId)) {
+      const message = 'This alert was not sent: its id is reserved for ending alerts. Send it again without an id.';
+      await this.auditRefusal({
+        action: drillAsked ? DRILL_REFUSED_ACTION : TRIGGER_REFUSED_ACTION,
+        tenantId: ownedTenantId,
+        scopeType,
+        scopeId,
+        req,
+        details: {
+          reason: ALERT_ID_RESERVED_CODE,
+          status: 400,
+          message,
+          isDrill: drillAsked,
+          type: overridePayload.type,
+          requestedAlertId: String(overridePayload.overrideId).slice(0, 200),
+        },
+      });
+      throw new BadRequestException({ code: ALERT_ID_RESERVED_CODE, message });
+    }
 
     // SECURITY (Lane-1 re-audit P0): verify the override's playlistId belongs
     // to the scope's tenant — same shape as the panic-settings fix in
@@ -1170,7 +1265,15 @@ export class EmergencyController {
       // A drill never goes out while a live alert is active ANYWHERE in the
       // organisation ("live alerts always win"). Checked BEFORE the fast-path
       // dispatch below so a refused drill reaches no screen.
-      if (isDrill) await this.refuseDrillOverLiveAlert({ tenantId: scopeId });
+      if (isDrill) {
+        await this.refuseDrillOverLiveAlert({
+          tenantId: scopeId,
+          scopeType,
+          scopeId,
+          type: overridePayload.type,
+          req,
+        });
+      }
 
       // Channels are known the instant the subtree is resolved — dispatch
       // now, in parallel with everything below. Cache invalidation rides
@@ -1486,7 +1589,15 @@ export class EmergencyController {
       // Drills (2026-10-10): refused BEFORE the fast-path dispatch while a
       // live alert is active anywhere in the organisation, so a refused drill
       // reaches no screen; the live path keeps its dispatch-first order.
-      if (isDrill) await this.refuseDrillOverLiveAlert({ tenantId: ownedTenantId });
+      if (isDrill) {
+        await this.refuseDrillOverLiveAlert({
+          tenantId: ownedTenantId,
+          scopeType,
+          scopeId,
+          type: overridePayload.type,
+          req,
+        });
+      }
       bumpTenantEmergencyEpoch({ redis: this.redisService }, ownedTenantId);
       fanout = this.dispatchEmergencyFanout(
         [`${scopeType}:${scopeId}`],
@@ -1753,59 +1864,96 @@ export class EmergencyController {
       args.current,
       args.expectedAlertId,
     );
-    const user = args.req?.user;
-    try {
-      await this.prisma.client.auditLog.create({
-        data: {
-          action: CLEAR_REFUSED_ACTION,
-          targetType: 'tenant',
-          targetId: args.scopeId,
-          tenantId: args.scopeId,
-          userId: user?.id,
-          details: JSON.stringify({
-            reason: body.code,
-            requestedAlertId: args.expectedAlertId,
-            currentAlertId: body.currentAlert.alertId,
-            currentType: body.currentAlert.type,
-            currentSeverity: body.currentAlert.severity,
-            currentIsDrill: body.currentAlert.isDrill,
-            currentTriggeredAt: body.currentAlert.triggeredAt,
-            drillIntent: args.drillIntent,
-            stage: args.stage,
-            scopeType: 'tenant',
-            scopeId: args.scopeId,
-            triggeredByTenant: user?.tenantId,
-            ...requestOriginAuditFields(args.req),
-            ...panicDeviceAuditFields(user),
-          }),
-        },
-      });
-    } catch (e) {
-      Sentry.withScope((s) => {
-        s.setTag('emergency.action', 'all-clear.refused.audit');
-        s.setUser({ id: user?.id });
-        s.setExtra('tenantId', args.scopeId);
-        s.setExtra('requestedAlertId', args.expectedAlertId);
-        Sentry.captureException(e);
-      });
-      console.warn(
-        `[Emergency] audit row for a refused all-clear could not be written: ${e}`,
-      );
-    }
+    await this.auditRefusal({
+      action: CLEAR_REFUSED_ACTION,
+      tenantId: args.scopeId,
+      scopeType: 'tenant',
+      scopeId: args.scopeId,
+      req: args.req,
+      details: {
+        reason: body.code,
+        requestedAlertId: args.expectedAlertId,
+        currentAlertId: body.currentAlert.alertId,
+        currentType: body.currentAlert.type,
+        currentSeverity: body.currentAlert.severity,
+        currentIsDrill: body.currentAlert.isDrill,
+        currentTriggeredAt: body.currentAlert.triggeredAt,
+        drillIntent: args.drillIntent,
+        stage: args.stage,
+      },
+    });
     // A dedicated type so the method-scoped filter below puts `currentAlert`
     // on the wire (the global filter keeps only `{ error, code, message }`).
     throw new TenantAlertChangedConflict(body);
   }
 
   /**
+   * The audit row of a refused all-clear or trigger: who, from where, for
+   * which target, drill or live, and why. It never changes the refusal and
+   * never holds it back for longer than `refusalAuditBudgetMs`: a write that
+   * fails, or has not landed by then, is logged.
+   */
+  private async auditRefusal(args: {
+    action: string;
+    /** Whose trail it is on. Null = the caller belongs to no organisation. */
+    tenantId: string | null;
+    scopeType: string;
+    scopeId: string;
+    req: any;
+    details: Record<string, unknown>;
+  }): Promise<void> {
+    const user = args.req?.user;
+    // Names from the request, which may be of any length.
+    const scopeType = String(args.scopeType).slice(0, 40);
+    const scopeId = String(args.scopeId).slice(0, 200);
+    try {
+      if (!args.tenantId) throw new Error('the caller has no organisation');
+      await withTimeout(
+        Promise.resolve(
+          this.prisma.client.auditLog.create({
+            data: {
+              action: args.action,
+              targetType: scopeType,
+              targetId: scopeId,
+              tenantId: args.tenantId,
+              userId: user?.id,
+              details: JSON.stringify({
+                ...args.details,
+                scopeType,
+                scopeId,
+                triggeredByTenant: user?.tenantId,
+                ...requestOriginAuditFields(args.req),
+                ...panicDeviceAuditFields(user),
+              }),
+            },
+          }),
+        ),
+        this.refusalAuditBudgetMs,
+      );
+    } catch (e) {
+      Sentry.withScope((s) => {
+        s.setTag('emergency.action', 'refused.audit');
+        s.setUser({ id: user?.id });
+        s.setExtra('refusedAction', args.action);
+        s.setExtra('tenantId', args.tenantId);
+        s.setExtra('scope', `${scopeType}:${scopeId}`);
+        Sentry.captureException(e);
+      });
+      console.warn(
+        `[Emergency] audit row ${args.action} could not be written: ${String(e)}`,
+      );
+    }
+  }
+
+  /**
    * The organisations above the CALLER's own, nearest first, with the alert
    * each holds (alert-raised-above.ts). The caller's organisation comes from
-   * the session, never from the request. Bounded, and empty when it cannot be
-   * read: the all-clear then goes ahead as it always did.
+   * the session, never from the request. Bounded. Null when it cannot be read,
+   * which is never the same answer as "nothing above".
    */
   private async organisationsAboveCaller(
     user: any,
-  ): Promise<OrganisationAbove[]> {
+  ): Promise<OrganisationAbove[] | null> {
     const callerTenantId = this.callerTenantIdOf(user);
     if (!callerTenantId) return [];
     try {
@@ -1821,9 +1969,9 @@ export class EmergencyController {
       );
     } catch (e) {
       console.warn(
-        `[Emergency] the organisations above ${callerTenantId} could not be read; the all-clear goes ahead: ${String(e)}`,
+        `[Emergency] the organisations above ${callerTenantId} could not be read; the all-clear is refused: ${String(e)}`,
       );
-      return [];
+      return null;
     }
   }
 
@@ -1842,46 +1990,26 @@ export class EmergencyController {
     drillIntent: boolean;
     req: any;
   }): Promise<never> {
-    const { raiser, req } = args;
+    const { raiser } = args;
     const raisedByName = raiser.name ?? null;
-    try {
-      await this.prisma.client.auditLog.create({
-        data: {
-          action: CLEAR_REFUSED_ACTION,
-          targetType: args.scopeType,
-          targetId: args.scopeId,
-          tenantId: args.ownedTenantId,
-          userId: req?.user?.id,
-          details: JSON.stringify({
-            reason: ALERT_RAISED_ABOVE_CODE,
-            requestedAlertId: args.overrideId,
-            alertId: raiser.emergencyAlertId ?? null,
-            type: raiser.emergencyType ?? null,
-            severity: raiser.emergencyStatus ?? null,
-            isDrill: raiser.emergencyIsDrill === true,
-            raisedByTenantId: raiser.id,
-            raisedByName,
-            drillIntent: args.drillIntent,
-            scopeType: args.scopeType,
-            scopeId: args.scopeId,
-            triggeredByTenant: req?.user?.tenantId,
-            ...requestOriginAuditFields(req),
-            ...panicDeviceAuditFields(req?.user),
-          }),
-        },
-      });
-    } catch (e) {
-      Sentry.withScope((s) => {
-        s.setTag('emergency.action', 'all-clear.refused.audit');
-        s.setUser({ id: req?.user?.id });
-        s.setExtra('tenantId', args.ownedTenantId);
-        s.setExtra('requestedAlertId', args.overrideId);
-        Sentry.captureException(e);
-      });
-      console.warn(
-        `[Emergency] audit row for a refused all-clear could not be written: ${String(e)}`,
-      );
-    }
+    await this.auditRefusal({
+      action: CLEAR_REFUSED_ACTION,
+      tenantId: args.ownedTenantId,
+      scopeType: args.scopeType,
+      scopeId: args.scopeId,
+      req: args.req,
+      details: {
+        reason: ALERT_RAISED_ABOVE_CODE,
+        requestedAlertId: args.overrideId,
+        alertId: raiser.emergencyAlertId ?? null,
+        type: raiser.emergencyType ?? null,
+        severity: raiser.emergencyStatus ?? null,
+        isDrill: raiser.emergencyIsDrill === true,
+        raisedByTenantId: raiser.id,
+        raisedByName,
+        drillIntent: args.drillIntent,
+      },
+    });
     throw new AlertRaisedAbove(raisedByName, raiser.id);
   }
 
@@ -1903,7 +2031,13 @@ export class EmergencyController {
     const clearedBy = req.user?.id || 'admin_system';
 
     // SECURITY: verify the caller owns the target scope before any mutation.
-    const ownedTenantId = await this.resolveScopeTenant(scopeType, scopeId, req.user);
+    const ownedTenantId = await this.resolveScopeOrAuditRefusal(
+      CLEAR_REFUSED_ACTION,
+      scopeType,
+      scopeId,
+      req,
+      { requestedAlertId: overrideId, isDrill: body.isDrill === true },
+    );
 
     // ALL_CLEAR is classified as SENSITIVE on the player. The player
     // DROPS any SENSITIVE event missing a `signature` field — so if we
@@ -1954,7 +2088,7 @@ export class EmergencyController {
     // id it is given, so only a request that names one can reach such an alert
     // (its per-screen rows); tenant scope is judged by what the row holds too.
     const namedId = alertIdentityDisabled() ? null : namedAlertId(overrideId);
-    const aboveRead: Promise<OrganisationAbove[]> =
+    const aboveRead: Promise<OrganisationAbove[] | null> =
       alertIdentityDisabled() || (scopeType !== 'tenant' && !namedId)
         ? Promise.resolve([])
         : this.organisationsAboveCaller(req.user);
@@ -1974,11 +2108,13 @@ export class EmergencyController {
     // an "End Drill" too — before the dispatch, so a refused all-clear pushes
     // nothing to any screen.
     let rootState: TenantAlertState | null = null;
+    let rootUnread = false;
     if (scopeType === 'tenant') {
       try {
         rootState = (await this.prisma.client.tenant.findUnique({
           where: { id: scopeId },
           select: {
+            parentId: true,
             emergencyStatus: true,
             emergencyIsDrill: true,
             emergencyType: true,
@@ -1993,9 +2129,10 @@ export class EmergencyController {
         }
       } catch {
         // A read that fails reads as "live" (the wider clear) and as "the
-        // alert is unknown" (no refusal here) — the compare-and-set on the
+        // alert is unknown" (no 409 here) — the compare-and-set on the
         // write below still keeps a newer alert from being ended.
         rootState = null;
+        rootUnread = !identityOff;
         if (!drillIntent) clearingDrill = false;
       }
     }
@@ -2003,7 +2140,34 @@ export class EmergencyController {
     // ending it here would end nothing on the glass. First, because the 409
     // below tells the operator to end the current alert, and this one they
     // cannot.
-    const above = await aboveRead;
+    // Its own row, just read, says nothing is above it: known without the walk.
+    const nothingAbove =
+      !!rootState &&
+      scopeId === this.callerTenantIdOf(req.user) &&
+      parentIdOf(rootState) === null;
+    const above = nothingAbove ? [] : await aboveRead;
+    // Not read: this may be the alert of an organisation above, and the signed
+    // push below would release it. In doubt the alert stays. The same when one
+    // is on above and this organisation's own row could not be read.
+    if (
+      !above ||
+      (rootUnread && nearestAlertAbove(above) && !raiserAbove(above, namedId))
+    ) {
+      await this.auditRefusal({
+        action: CLEAR_REFUSED_ACTION,
+        tenantId: ownedTenantId,
+        scopeType,
+        scopeId,
+        req,
+        details: {
+          reason: ALERT_RAISER_UNKNOWN_CODE,
+          requestedAlertId: overrideId,
+          isDrill: clearingDrill,
+          drillIntent,
+        },
+      });
+      throw new AlertRaiserUnknown();
+    }
     const raiser =
       (isTenantAlertActive(rootState)
         ? raiserAbove(above, rootState?.emergencyAlertId)
@@ -3491,13 +3655,18 @@ export class EmergencyController {
     const tenants = new Map<string, any>((tenantRows as any[]).map((t) => [t.id, t]));
     // 2026-12-25 — the alerts of the organisations above, which these screens
     // show too. One read per level, none for an organisation with no parent.
-    // A failed read lists what this route always listed.
+    // A failed read lists what this route always listed, and says that what
+    // is on above is unknown (`aboveUnknown`): never the same as "none".
+    let aboveUnknown = false;
     const above = alertIdentityDisabled()
       ? []
       : await organisationsAbove(
           this.prisma.client.tenant,
           parentIdOf(tenants.get(rootId)),
-        ).catch(() => [] as OrganisationAbove[]);
+        ).catch(() => {
+          aboveUnknown = true;
+          return [] as OrganisationAbove[];
+        });
     const screenName = new Map<string, string>((screenRows as any[]).map((s) => [s.id, s.name]));
     const paintProof = new Map<string, PaintProofRow>((screenRows as any[]).map((s) => [s.id, s]));
     const isActive = (t: any) => !!t?.emergencyStatus && t.emergencyStatus !== 'INACTIVE';
@@ -3730,7 +3899,10 @@ export class EmergencyController {
       })
       .sort((x, y) => String(y.triggeredAt).localeCompare(String(x.triggeredAt)));
 
-    return { alerts: [...alerts, ...scopedAlerts] };
+    return {
+      alerts: [...alerts, ...scopedAlerts],
+      ...(aboveUnknown ? { aboveUnknown: true } : {}),
+    };
   }
 
   // SDW-01: an unpaired screen keeps this read; with no tenant it answers

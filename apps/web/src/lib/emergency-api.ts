@@ -31,11 +31,20 @@ export function fetchEmergencyTargets(token: string | null | undefined): Promise
   return readJson<EmergencyTargets>('/emergency/targets', token);
 }
 
-/** GET /emergency/active — every live alert with its target. */
+/**
+ * GET /emergency/active — every live alert with its target.
+ *
+ * 2026-12-26 — `aboveUnknown`: the server could not read what the
+ * organisations above have on, so an alert may be missing. That is a FAILED
+ * read, never a shorter or an empty list: every caller keeps what it last knew
+ * and asks again on its own schedule, and "nothing is on" is only ever said
+ * from a list the server finished.
+ */
 export async function fetchActiveAlerts(
   token: string | null | undefined,
   timeoutMs = READ_TIMEOUT_MS,
 ): Promise<ActiveAlert[]> {
-  const data = await readJson<{ alerts?: ActiveAlert[] }>('/emergency/active', token, timeoutMs);
+  const data = await readJson<{ alerts?: ActiveAlert[]; aboveUnknown?: boolean }>('/emergency/active', token, timeoutMs);
+  if (data?.aboveUnknown === true) throw new Error('/emergency/active: what is on above is unknown');
   return Array.isArray(data?.alerts) ? data.alerts : [];
 }

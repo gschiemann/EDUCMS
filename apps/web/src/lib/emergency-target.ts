@@ -30,35 +30,59 @@ export const DEFAULT_EMERGENCY_MODE: EmergencyMode = 'live';
  * DRILL, ONCE. Before this the link opened the page in LIVE and trusted the
  * person to flip the switch: a first practice could send a real alert.
  *
- * The request is not the mode and is not kept: it is a time stamp in THIS
- * tab's session storage, taken (and removed) by the first trigger page that
- * opens within PRACTICE_HANDOFF_MS. It is never in the address, so a bookmark
- * or a shared link of the trigger page always opens in LIVE, and it cannot
- * wait in a tab and turn a later, real press into a drill. Blocked storage, a
- * new tab or a late arrival all end the same way: the page opens in LIVE.
+ * The request belongs to ONE navigation (2026-12-26). Pressing the link keeps a
+ * random value in THIS tab's session storage, and the link's address carries
+ * the same value; the trigger page opens in DRILL only when both agree, within
+ * PRACTICE_HANDOFF_MS, and takes both away. An address alone (a bookmark, a
+ * shared link) has nothing to agree with, and a request left in the tab by an
+ * interrupted or new-tab navigation is dropped by the next visit, whose address
+ * does not carry it: it can never turn a later, real press into a drill.
+ * Anything else ends the same way: the page opens in LIVE, and says so to a
+ * person whose address asked for practice (`refused`).
  */
 const PRACTICE_REQUEST_KEY = 'venueos.panic.practice';
+const PRACTICE_PARAM = 'practice';
 export const PRACTICE_HANDOFF_MS = 60_000;
 
-export function askForPracticeOpen(now: number = Date.now()): void {
+export function newPracticeKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The trigger page's address, carrying one practice request (none: the plain address). */
+export function practiceHref(schoolId: string, key: string): string {
+  return `/panic?schoolId=${encodeURIComponent(schoolId)}${key ? `&${PRACTICE_PARAM}=${key}` : ''}`;
+}
+
+export function askForPracticeOpen(key: string, now: number = Date.now()): void {
   try {
-    window.sessionStorage.setItem(PRACTICE_REQUEST_KEY, String(now));
+    window.sessionStorage.setItem(PRACTICE_REQUEST_KEY, `${key}.${now}`);
   } catch {
     /* no storage: the page opens in LIVE, as it always did */
   }
 }
 
-/** True once, for a request made in the last minute. Always removes the request. */
-export function takePracticeOpen(now: number = Date.now()): boolean {
+/**
+ * `open` once, for the navigation this tab's request was made for. `none`: the
+ * address asks for nothing. `refused`: it does, and the tab does not agree.
+ * Always takes the request away, from the tab and from the address.
+ */
+export function takePracticeOpen(now: number = Date.now()): 'open' | 'refused' | 'none' {
+  let kept: string | null = null;
   try {
-    const raw = window.sessionStorage.getItem(PRACTICE_REQUEST_KEY);
-    if (raw === null) return false;
+    kept = window.sessionStorage.getItem(PRACTICE_REQUEST_KEY);
     window.sessionStorage.removeItem(PRACTICE_REQUEST_KEY);
-    const asked = Number(raw);
-    return raw.trim() !== '' && Number.isFinite(asked) && asked <= now && now - asked <= PRACTICE_HANDOFF_MS;
   } catch {
-    return false;
+    /* no storage: nothing can agree */
   }
+  const url = new URL(window.location.href);
+  const carried = url.searchParams.get(PRACTICE_PARAM);
+  if (carried === null) return 'none';
+  url.searchParams.delete(PRACTICE_PARAM);
+  // The router's own state stays with the entry, so Back works as before.
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  const [key, at] = (kept ?? '').split('.');
+  const asked = Number(at);
+  return key && key === carried && asked <= now && now - asked <= PRACTICE_HANDOFF_MS ? 'open' : 'refused';
 }
 
 /** Who an alert goes to. `tenant` = All screens, the default. */
@@ -396,6 +420,21 @@ export function allAlertsAreDrills(alerts: readonly ActiveAlert[]): boolean {
   return alerts.length > 0 && alerts.every((a) => a.isDrill === true);
 }
 
+/**
+ * Does GET /tenants say an alert is on for this organisation's screens?
+ * `null`: the server could not read all of it (`emergencyStateUnknown`) and
+ * what it did read is calm. That is not "no": keep what was last known.
+ */
+export function tenantAlertOn(tenant: {
+  emergencyStatus?: string | null;
+  emergencyScopedAlertActive?: boolean;
+  emergencyStateUnknown?: boolean;
+}): boolean | null {
+  if (tenant.emergencyStatus && tenant.emergencyStatus !== 'INACTIVE') return true;
+  if (tenant.emergencyScopedAlertActive === true) return true;
+  return tenant.emergencyStateUnknown === true ? null : false;
+}
+
 /** The panic/modal type id ("lockdown") for an API incident type ("LOCKDOWN"), or null. */
 export function typeIdOf(apiType: string | null | undefined): string | null {
   const v = String(apiType ?? '').trim().toLowerCase();
@@ -403,18 +442,16 @@ export function typeIdOf(apiType: string | null | undefined): string | null {
 }
 
 /**
- * Is `alert` the one a trigger just created? Scoped alerts match by id; the
- * tenant-wide alert by being the tenant-wide entry for the same tenant. Since
- * EMG-01 (2026-11-21) that entry carries the alert's id too, but it is null
- * for an alert raised before then, and matching by scope keeps showing the
- * sender the alert now on that tenant's screens — the safe direction here
- * (this only decides what the sender sees, never what is cleared).
+ * Is `alert` the one a trigger just created? By id whenever both have one: an
+ * alert that replaced it at the same place is another alert (2026-12-26). The
+ * tenant-wide entry of an alert raised before EMG-01 has no id, and is matched
+ * by its place. This only decides what the sender sees, never what is cleared.
  */
 export function isSameAlert(
   alert: ActiveAlert,
   fired: { overrideId?: string | null; target: EmergencyTarget },
 ): boolean {
-  if (isAllScreens(fired.target)) {
+  if (isAllScreens(fired.target) && !(alert.alertId && fired.overrideId)) {
     return alert.scopeType === 'tenant' && alert.scopeId === fired.target.scopeId;
   }
   return !!fired.overrideId && alert.alertId === fired.overrideId;

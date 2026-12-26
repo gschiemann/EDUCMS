@@ -42,11 +42,13 @@ const FROM_ABOVE = tenantAlert({ raisedAbove: { tenantId: DISTRICT.id, tenantNam
 interface World {
   alerts: Record<string, unknown>[];
   clears: string[];
+  /** The server cannot read the organisations above. */
+  aboveUnknown?: boolean;
 }
 
 async function setUp(
   page: Page,
-  opts: { alerts?: Record<string, unknown>[]; tenant?: Record<string, unknown>; person?: Record<string, unknown>; colour?: string } = {},
+  opts: { alerts?: Record<string, unknown>[]; tenant?: Record<string, unknown>; person?: Record<string, unknown>; colour?: string; bodies?: Record<string, unknown> } = {},
 ): Promise<World> {
   const world: World = { alerts: opts.alerts ?? [], clears: [] };
   const person = { ...PERSON, ...opts.person };
@@ -84,11 +86,12 @@ async function setUp(
         ...SCHOOL, vertical: 'K12', panicLockdownPlaylistId: 'layout-lockdown',
         emergencyStatus: on ? 'CRITICAL' : 'INACTIVE', emergencyAlertId: on ? world.alerts[0].alertId : null,
         emergencyIsDrill: drill, emergencyScopedAlertActive: false, ...opts.tenant,
+        ...(world.aboveUnknown ? { emergencyStateUnknown: true } : {}),
       },
       '/tenants/accessible': { current: person.tenantId, tenants: [SCHOOL, DISTRICT] },
       '/tenants/children': { districtId: DISTRICT.id, children: [] },
       '/branding/me': { displayName: SCHOOL.name, ...(opts.colour ? { palette: { primary: opts.colour } } : {}) }, '/branding/context': {},
-      '/emergency/active': { alerts: world.alerts },
+      '/emergency/active': { alerts: world.alerts, ...(world.aboveUnknown ? { aboveUnknown: true } : {}) },
       '/emergency/targets': {
         tenantId: person.tenantId, tenantName: person.tenantName, allScreensCount: 24,
         groups: [{ id: 'g-gym', name: 'Gym', tenantId: person.tenantId, tenantName: person.tenantName, screenCount: 6 }], screens: [],
@@ -99,7 +102,7 @@ async function setUp(
       '/audit': { items: [], total: 0 },
       '/assets/storage-summary': { totalBytes: 0, totalFiles: 0, images: { bytes: 0, files: 0 }, videos: { bytes: 0, files: 0 }, other: { bytes: 0, files: 0 } },
     };
-    return json(bodies[path] ?? []);
+    return json(opts.bodies?.[path] ?? bodies[path] ?? []);
   });
   return world;
 }
@@ -627,6 +630,20 @@ test.describe('the alert view: its controls are on screen', () => {
     }
   }
 
+  test('a read of what is on above that failed never takes the view down; one that succeeds does', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(SIZES[0]);
+    const world = await open(page, [FROM_ABOVE]);
+    const answered = () => page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/api/v1/tenants'), { timeout: 45_000 });
+    world.aboveUnknown = true;
+    world.alerts = [];
+    await answered();
+    await page.waitForTimeout(1_000);
+    await expect(page.getByTestId('emergency-overlay')).toBeVisible();
+    world.aboveUnknown = false;
+    await expect(page.getByTestId('emergency-overlay')).toHaveCount(0, { timeout: 45_000 });
+  });
+
   test('the message that the own alert ended goes away by itself after about 20 seconds', async ({ page }) => {
     await page.setViewportSize(SIZES[0]);
     await endOwnUnderOneFromAbove(page, false);
@@ -869,4 +886,53 @@ test.describe('/panic', () => {
       await expect(page.getByTestId('emergency-mode-switch')).toHaveAttribute('data-mode', 'drill');
     });
   }
+});
+
+test.describe('"Practice with a drill" opens one page in DRILL, for the person who pressed it', () => {
+  const mode = (page: Page) => page.getByTestId('emergency-mode-switch');
+  const settings = async (page: Page) => {
+    await setUp(page, {
+      tenant: { emergencyEnabled: true, emergencyEnabledEffective: true },
+      // What Settings → Emergency reads besides (its own spec looks at that page).
+      bodies: {
+        '/emergency/readiness': {
+          verdict: 'READY', score: 100, computedAt: new Date().toISOString(),
+          items: [{ key: 'delivery', status: 'ok', label: 'Delivery chain', detail: 'All responded.', fixHint: '' }],
+        },
+        '/tenants/me/location-based-emergency': { enabled: false },
+        ...Object.fromEntries(['lockdown', 'weather', 'evacuate', 'hold', 'secure', 'medical'].map((k) => [`/panic-content/${k}`, { items: [] }])),
+      },
+    });
+    await page.goto(`/${SCHOOL.slug}/settings/emergency`);
+    const link = page.getByTestId('emergency-practice-link');
+    await expect(link).toHaveAttribute('href', /practice=/);
+    return link;
+  };
+
+  test('pressed: DRILL, with a plain address; the page opened again is LIVE', async ({ page }) => {
+    await (await settings(page)).click();
+    await expect(mode(page)).toHaveAttribute('data-mode', 'drill');
+    await expect(page).toHaveURL(/\/panic\?schoolId=[^&]+$/);
+    await page.reload();
+    await expect(mode(page)).toHaveAttribute('data-mode', 'live');
+    await expect(page.getByTestId('panic-practice-refused')).toHaveCount(0);
+  });
+
+  test('the address alone: LIVE, and it says so', async ({ page }) => {
+    const href = (await (await settings(page)).getAttribute('href'))!;
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(href);
+    await expect(page.getByTestId('panic-practice-refused')).toBeVisible();
+    await expect(mode(page)).toHaveAttribute('data-mode', 'live');
+    await look(page, 'practice-refused-375');
+  });
+
+  test('pressed, and the page never came: a later plain visit in that tab is LIVE', async ({ page }) => {
+    const link = await settings(page);
+    await link.evaluate((el) => el.addEventListener('click', (e) => e.preventDefault()));
+    await link.click();
+    await page.goto('/panic');
+    await expect(mode(page)).toHaveAttribute('data-mode', 'live');
+    await expect(page.getByTestId('panic-practice-refused')).toHaveCount(0);
+  });
 });

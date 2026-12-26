@@ -128,9 +128,16 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitc
     setErrorRaiser(null);
     announce(t('emergency.target.ending'));
     const label = labelOf(alert);
-    const result = await onEnd(alert);
-    if (result.ok) endedRef.current = { key: keyOf(alert), label };
-    setSending(false);
+    let result: Awaited<ReturnType<typeof onEnd>>;
+    try {
+      result = await onEnd(alert);
+      if (result.ok) endedRef.current = { key: keyOf(alert), label };
+    } catch {
+      // No answer is not a yes: the alert counts as still on.
+      result = { ok: false, error: t('emergency.target.endNoAnswer') };
+    } finally {
+      setSending(false);
+    }
     if (!result.ok) {
       const msg = result.error || t('emergency.panic.errGeneric');
       setError(msg);

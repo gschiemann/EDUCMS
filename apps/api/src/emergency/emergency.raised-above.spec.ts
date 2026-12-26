@@ -31,6 +31,7 @@ import { CLEAR_REFUSED_ACTION } from './tenant-alert-identity';
 import {
   DISTRICT,
   EVERY_SCREEN,
+  GYM,
   OTHER,
   SCHOOL,
   SCHOOL_IDS,
@@ -184,6 +185,130 @@ describe('a school ends an alert its district raised', () => {
   });
 });
 
+/** Reading the row of `id` fails (or never answers) until the returned function is called. */
+function failReadsOf(w: World, id: string, how: 'throws' | 'hangs' = 'throws') {
+  const real = w.client.tenant.findUnique.getMockImplementation()!;
+  w.client.tenant.findUnique.mockImplementation(async (a: any) => {
+    if (a.where.id !== id) return real(a);
+    if (how === 'hangs') return new Promise(() => undefined);
+    throw new Error('pooler stall');
+  });
+  return () => w.client.tenant.findUnique.mockImplementation(real);
+}
+
+describe('whose alert it is cannot be read: in doubt the alert stays (2026-12-26)', () => {
+  const refused = async (w: World, id: string, scope: any, who: any = schoolAdmin) => {
+    const published = w.published.length;
+    const audits = w.auditLogs.length;
+    const rows = [...w.overrides.values()].map((r) => ({ ...r }));
+    const tenant = { ...w.tenants.get(SCHOOL)! };
+    w.client.$transaction.mockClear();
+    let e: any = null;
+    try {
+      await w.emergency.clearEmergency(id, scope, who);
+    } catch (x) {
+      e = x;
+    }
+    expect(e?.getStatus?.()).toBe(503);
+    expect(e.getResponse()).toMatchObject({ code: 'ALERT_RAISER_UNKNOWN' });
+    expect(e.getResponse().message).toMatch(/nothing was cleared.*Try again/);
+    expect(w.published).toHaveLength(published);
+    expect(w.client.$transaction).not.toHaveBeenCalled();
+    expect([...w.overrides.values()]).toEqual(rows);
+    expect(w.tenants.get(SCHOOL)).toEqual(tenant);
+    return w.auditLogs.slice(audits);
+  };
+
+  it.each([
+    ['throws', DISTRICT],
+    ['hangs', DISTRICT],
+    ['throws', SCHOOL],
+  ] as const)('the read %s (%s): refused before anything is sent, audited, and the next try is judged', async (how, which) => {
+    const w = makeWorld();
+    (w.emergency as any).districtPreReadBudgetMs = 30;
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    const heal = failReadsOf(w, which, how);
+    const added = await refused(w, raised.overrideId, clear('tenant', SCHOOL));
+    expect(localTenantEmergencyEpoch(SCHOOL)?.active).toBe(true);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ action: CLEAR_REFUSED_ACTION, tenantId: SCHOOL, targetType: 'tenant', targetId: SCHOOL, userId: schoolAdmin.user.id });
+    expect(JSON.parse(added[0].details)).toMatchObject({ reason: 'ALERT_RAISER_UNKNOWN', requestedAlertId: raised.overrideId });
+    heal();
+    expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
+    expect((await refusal(w.emergency.clearEmergency(raised.overrideId, clear('tenant', SCHOOL), schoolAdmin))).code).toBe(CODE);
+  });
+
+  it('its own alert too: not provable without that read, and ended by the next try', async () => {
+    const w = makeWorld();
+    const own: any = await w.emergency.triggerEmergency(body(SCHOOL, 'hold'), schoolAdmin);
+    const heal = failReadsOf(w, DISTRICT);
+    await refused(w, own.overrideId, clear('tenant', SCHOOL));
+    heal();
+    await w.emergency.clearEmergency(own.overrideId, clear('tenant', SCHOOL), schoolAdmin);
+    expect(await emergencyMap(w)).toEqual(only([]));
+  });
+
+  it('one screen as the target, naming the alert: the same', async () => {
+    const w = makeWorld();
+    w.tenants.get(SCHOOL)!.locationBasedEmergencyEnabled = true;
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    failReadsOf(w, DISTRICT);
+    await refused(w, raised.overrideId, clear('device', 'lobby'));
+  });
+
+  /** The all-clear's own read of the target row fails; everything else answers. */
+  const failRootState = (w: World) => {
+    const real = w.client.tenant.findUnique.getMockImplementation()!;
+    w.client.tenant.findUnique.mockImplementation(async (a: any) => {
+      if (a.select?.emergencyAlertId && !a.select?.name) throw new Error('pooler stall');
+      return real(a);
+    });
+  };
+
+  it('its own row cannot be read while an alert is on above: refused when the request does not name that alert', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    failRootState(w);
+    await refused(w, 'clear_3f1b2c4d', clear('tenant', SCHOOL));
+  });
+
+  it('its own row cannot be read and nothing is on above: ends as before', async () => {
+    const w = makeWorld();
+    const own: any = await w.emergency.triggerEmergency(body(SCHOOL, 'hold'), schoolAdmin);
+    failRootState(w);
+    await expect(
+      w.emergency.clearEmergency(own.overrideId, clear('tenant', SCHOOL), schoolAdmin),
+    ).resolves.toMatchObject({ success: true });
+  });
+
+  it('an organisation whose own row says nothing is above it never waits for, or depends on, the walk', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    (w.emergency as any).organisationsAboveCaller = async () => null;
+    await expect(
+      w.emergency.clearEmergency(raised.overrideId, clear('tenant', DISTRICT), districtAdmin),
+    ).resolves.toMatchObject({ success: true });
+  });
+
+  it('an audit row that fails, or never answers, changes nothing about the refusal', async () => {
+    const w = makeWorld();
+    (w.emergency as any).refusalAuditBudgetMs = 30;
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    failReadsOf(w, DISTRICT);
+    w.client.auditLog.create.mockRejectedValueOnce(new Error('db down'));
+    expect(await refused(w, raised.overrideId, clear('tenant', SCHOOL))).toEqual([]);
+    w.client.auditLog.create.mockImplementationOnce(() => new Promise(() => undefined));
+    expect(await refused(w, raised.overrideId, clear('tenant', SCHOOL))).toEqual([]);
+  });
+
+  it('an organisation with nothing above it ends its alert as before', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    await w.emergency.clearEmergency(raised.overrideId, clear('tenant', DISTRICT), districtAdmin);
+    expect(await emergencyMap(w)).toEqual(only([]));
+  });
+});
+
 describe('what ends as before', () => {
   it('the district ends its own alert everywhere', async () => {
     const w = makeWorld();
@@ -246,21 +371,14 @@ describe('what ends as before', () => {
     expect((await w.manifest('office')).emergencyType).toBe('WEATHER');
   });
 
-  it('when the organisations above cannot be read, the all-clear goes ahead as before, and the glass and the list keep the district’s alert', async () => {
+  it('EMERGENCY_ALERT_IDENTITY_DISABLED: a failed read above refuses nothing either', async () => {
     const w = makeWorld();
     const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
-    const real = w.client.tenant.findUnique.getMockImplementation()!;
-    w.client.tenant.findUnique.mockImplementation(async (a: any) => {
-      if (a.where.id === DISTRICT) throw new Error('pooler stall');
-      return real(a);
-    });
+    failReadsOf(w, DISTRICT);
+    process.env.EMERGENCY_ALERT_IDENTITY_DISABLED = '1';
     await expect(
       w.emergency.clearEmergency(raised.overrideId, clear('tenant', SCHOOL), schoolAdmin),
     ).resolves.toMatchObject({ success: true });
-    w.client.tenant.findUnique.mockImplementation(real);
-    for (const id of DISTRICT_SCREENS) invalidateTenantState(id);
-    expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
-    expect((await listFor(w, schoolAdmin))[0]).toMatchObject({ raisedAbove: { tenantId: DISTRICT, tenantName: 'district name' } });
   });
 
   it('EMERGENCY_ALERT_IDENTITY_DISABLED turns the refusal and the marking off', async () => {
@@ -324,6 +442,103 @@ describe('GET /emergency/active for a school under a district alert', () => {
  * school's own all-clear leaves the school's row calm, so while the district's
  * alert was still on the school's screens the school's dashboard looked normal.
  */
+describe('GET /emergency/active when the organisations above cannot be read', () => {
+  it('lists what it could read and says the rest is unknown; nothing extra once it can', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(body(DISTRICT, 'evacuate'), districtAdmin);
+    w.tenants.set('late', tenantRow('late', DISTRICT));
+    const lateAdmin = { user: { id: 'u-late', role: 'SCHOOL_ADMIN', tenantId: 'late' } };
+    const heal = failReadsOf(w, DISTRICT);
+    expect(await w.emergency.activeAlerts(lateAdmin)).toEqual({ alerts: [], aboveUnknown: true });
+    heal();
+    const known: any = await w.emergency.activeAlerts(lateAdmin);
+    expect(known).not.toHaveProperty('aboveUnknown');
+    expect(known.alerts).toHaveLength(1);
+  });
+});
+
+describe('a refused scope leaves an audit row on the caller’s own organisation', () => {
+  const attempt = async (w: World, p: () => Promise<unknown>, status: number) => {
+    const audits = w.auditLogs.length;
+    const published = w.published.length;
+    await expect(p()).rejects.toMatchObject({ status });
+    expect(w.published).toHaveLength(published);
+    return w.auditLogs.slice(audits);
+  };
+
+  it.each([
+    ['the district', 'tenant', DISTRICT, 403],
+    ['a screen that does not exist', 'device', 'no-such-screen', 404],
+    ['a screen of another organisation', 'device', 'other-1', 403],
+  ] as const)('an all-clear for %s', async (_n, scopeType, scopeId, status) => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    const added = await attempt(
+      w,
+      () => w.emergency.clearEmergency(raised.overrideId, { ...clear(scopeType, scopeId), isDrill: true }, schoolAdmin),
+      status,
+    );
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ action: CLEAR_REFUSED_ACTION, tenantId: SCHOOL, userId: schoolAdmin.user.id, targetType: scopeType, targetId: scopeId });
+    expect(JSON.parse(added[0].details)).toMatchObject({ reason: 'SCOPE_REFUSED', status, isDrill: true, requestedAlertId: raised.overrideId });
+    expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
+  });
+
+  it.each([
+    ['a drill', true, 'TRIGGER_EMERGENCY_DRILL_REFUSED'],
+    ['a live alert', false, 'TRIGGER_EMERGENCY_REFUSED'],
+  ])('%s for the district, by a school', async (_n, isDrill, action) => {
+    const w = makeWorld();
+    const added = await attempt(w, () => w.emergency.triggerEmergency(body(DISTRICT, 'lockdown', isDrill), schoolAdmin), 403);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ action, tenantId: SCHOOL, userId: schoolAdmin.user.id, targetType: 'tenant', targetId: DISTRICT });
+    expect(JSON.parse(added[0].details)).toMatchObject({ reason: 'SCOPE_REFUSED', status: 403, isDrill });
+  });
+
+  it('the refusal stands when that row cannot be written, and a very long target is cut', async () => {
+    const w = makeWorld();
+    w.client.auditLog.create.mockRejectedValueOnce(new Error('db down'));
+    expect(await attempt(w, () => w.emergency.clearEmergency('ovr_x', clear('tenant', DISTRICT), schoolAdmin), 403)).toEqual([]);
+    const [row] = await attempt(w, () => w.emergency.clearEmergency('ovr_x', clear('tenant', 'x'.repeat(5000)), schoolAdmin), 403);
+    expect(row.targetId).toHaveLength(200);
+  });
+});
+
+describe('an alert is never sent with an id an all-clear reads as "no id given"', () => {
+  const targets = [['tenant', SCHOOL], ['group', GYM], ['device', 'gym-1']] as const;
+  const ids = ['clear_3f0e9a52-6d1c-4b7e-9a55-0c2f6c1d8e11', 'global_clear', ' clear_x '];
+  const send = (scopeType: string, scopeId: string, overrideId: string, isDrill: boolean) =>
+    ({ scopeType, scopeId, overridePayload: { type: 'lockdown', severity: 'CRITICAL', overrideId, ...(isDrill ? { isDrill } : {}) } }) as any;
+
+  it.each(
+    targets.flatMap(([t, id]) => ids.flatMap((o) => [false, true].map((d) => [t, o, d ? 'drill' : 'live', id] as const))),
+  )('%s, %j, %s: refused 400; no push, no override row, one audit row', async (scopeType, overrideId, mode, scopeId) => {
+    const w = makeWorld();
+    const isDrill = mode === 'drill';
+    await expect(w.emergency.triggerEmergency(send(scopeType, scopeId, overrideId, isDrill), schoolAdmin)).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'ALERT_ID_RESERVED', message: expect.stringContaining('not sent') },
+    });
+    expect(w.published).toEqual([]);
+    expect(w.client.screenEmergencyOverride.upsert).not.toHaveBeenCalled();
+    expect(w.tenants.get(SCHOOL)!.emergencyStatus).toBe('INACTIVE');
+    expect(await emergencyMap(w)).toEqual(only([]));
+    expect(w.auditLogs).toHaveLength(1);
+    expect(w.auditLogs[0]).toMatchObject({
+      action: isDrill ? 'TRIGGER_EMERGENCY_DRILL_REFUSED' : 'TRIGGER_EMERGENCY_REFUSED',
+      tenantId: SCHOOL, userId: schoolAdmin.user.id, targetType: scopeType, targetId: scopeId,
+    });
+    expect(JSON.parse(w.auditLogs[0].details)).toMatchObject({ reason: 'ALERT_ID_RESERVED', status: 400, isDrill, requestedAlertId: overrideId });
+  });
+
+  it.each(targets)('%s: an ordinary id still works', async (scopeType, scopeId) => {
+    const w = makeWorld();
+    const res: any = await w.emergency.triggerEmergency(send(scopeType, scopeId, 'ovr_ordinary', false), schoolAdmin);
+    expect(res).toMatchObject({ success: true, overrideId: 'ovr_ordinary' });
+    expect((await emergencyMap(w))['gym-1']).toBe(true);
+  });
+});
+
 describe('GET /tenants — the dashboard is told of an alert from above for as long as the screens show it', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { TenantsController } = require('../tenants/tenants.controller');
@@ -389,14 +604,19 @@ describe('GET /tenants — the dashboard is told of an alert from above for as l
     expect((await infoFor(w, siblingAdmin)).emergencyStatus).toBe('INACTIVE');
   });
 
-  it('when the organisations above cannot be read it answers from its own row, never an error', async () => {
+  it('when the organisations above cannot be read it says so: "unknown", never "nothing is on", and never an error', async () => {
     const w = makeWorld();
-    const real = w.client.tenant.findUnique.getMockImplementation()!;
-    w.client.tenant.findUnique.mockImplementation(async (a: any) => {
-      if (a.where.id === DISTRICT) throw new Error('pooler stall');
-      return real(a);
-    });
-    expect((await infoFor(w, schoolAdmin)).emergencyStatus).toBe('INACTIVE');
+    const heal = failReadsOf(w, DISTRICT);
+    expect(await infoFor(w, schoolAdmin)).toMatchObject({ emergencyStatus: 'INACTIVE', emergencyStateUnknown: true });
+    heal();
+    expect(await infoFor(w, schoolAdmin)).not.toHaveProperty('emergencyStateUnknown');
+    expect(await infoFor(w, districtAdmin)).not.toHaveProperty('emergencyStateUnknown');
+  });
+
+  it('when the one-screen and group alerts cannot be read it says so too', async () => {
+    const w = makeWorld();
+    w.client.screenEmergencyOverride.findMany.mockRejectedValueOnce(new Error('pooler stall'));
+    expect(await infoFor(w, schoolAdmin)).toMatchObject({ emergencyScopedAlertActive: false, emergencyStateUnknown: true });
   });
 
   it('EMERGENCY_ALERT_IDENTITY_DISABLED: its own row only, like the alert list', async () => {

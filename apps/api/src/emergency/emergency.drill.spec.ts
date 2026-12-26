@@ -386,9 +386,20 @@ describe('4. a drill is refused while a live alert is active ANYWHERE in the org
       expect(e.getResponse()).toMatchObject({ code: DRILL_BLOCKED_CODE });
       expect(String(e.getResponse().message)).toMatch(/live emergency alert is active/i);
     }
-    // a refused drill reaches no screen and writes nothing
+    // a refused drill reaches no screen; each try leaves one audit row and nothing else
     expect(w.published.length).toBe(publishedBefore);
-    expect(w.auditLogs.length).toBe(auditBefore);
+    const added = w.auditLogs.slice(auditBefore);
+    expect(added).toHaveLength(2);
+    for (const row of added) {
+      expect(row).toMatchObject({
+        action: 'TRIGGER_EMERGENCY_DRILL_REFUSED',
+        userId: who.user.id,
+        targetType: body.scopeType,
+        targetId: body.scopeId,
+      });
+      expect(row.tenantId).toBeTruthy();
+      expect(JSON.parse(row.details)).toMatchObject({ reason: DRILL_BLOCKED_CODE, isDrill: true, type: body.overridePayload.type });
+    }
   };
 
   it('tenant live → tenant drill refused', async () => {
