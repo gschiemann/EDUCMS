@@ -5,6 +5,21 @@ import { RbacGuard } from '../auth/rbac.guard';
 import { DenyDevicePrincipalGuard } from '../auth/deny-device-principal.guard';
 import { LICENSE_TIERS, getLicenseTier, recommendedTiersForVertical } from '@cms/api-types';
 
+/**
+ * The price was set by hand on the license that pays for this tenant: billed by invoice / purchase
+ * order / complimentary, or priced without a card subscription. A card customer pays the tier price.
+ */
+function hasOwnPrice(lic: Record<string, any> | null | undefined): boolean {
+  if (!lic) return false;
+  if ((lic.billingMode ?? 'CARD') !== 'CARD') return lic.monthlyPriceCents != null || lic.packagePriceCents != null;
+  return !lic.stripeSubscriptionId && lic.monthlyPriceCents > 0;
+}
+
+/** Per screen per month; null when the contract is one fixed package price. */
+function ownPriceCents(lic: Record<string, any> | null | undefined): number | null {
+  return lic?.packagePriceCents != null ? null : lic?.monthlyPriceCents ?? null;
+}
+
 /** Tenant-facing license endpoint — current tier, seats used, expiry. */
 @Controller('api/v1/license')
 @UseGuards(JwtAuthGuard, RbacGuard)
@@ -35,7 +50,9 @@ export class LicenseController {
     return {
       ...summary,
       tierName: tierDef?.name || summary.tier,
-      monthlyPriceCents: aiPrice ?? tierDef?.monthlyPriceCents ?? summary.monthlyPriceCents,
+      monthlyPriceCents: hasOwnPrice(account?.governing)
+        ? ownPriceCents(account?.governing)
+        : aiPrice ?? tierDef?.monthlyPriceCents ?? summary.monthlyPriceCents,
       aiIncluded,
     };
   }
