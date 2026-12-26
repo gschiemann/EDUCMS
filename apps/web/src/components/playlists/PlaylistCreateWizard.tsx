@@ -2033,7 +2033,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
                 title={!blockedBy ? undefined : blockedBy.kind === 'no-days'
                   ? tx('pickAtLeastOneDayOr')
                   : tReach(blockedBy.words.key, blockedBy.words.values)}
-                className="inline-flex items-center px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 disabled:cursor-not-allowed rounded-lg shadow-sm transition-colors"
+                className="inline-flex items-center px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-colors"
               >
                 {creating && !askingConflict ? (
                   <>
