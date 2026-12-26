@@ -8232,7 +8232,7 @@
         },
         "billing": {
           "name": "账单",
-          "description": "发票、采购订单、升级和取消。"
+          "description": "发票、采购订单和续订。"
         },
         "itSecurity": {
           "name": "IT 与安全",

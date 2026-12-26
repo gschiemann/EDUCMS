@@ -1,7 +1,7 @@
 ---
 title: Resumen de seguridad para equipos de TI
 category: IT & Security
-updated: 2026-10-22
+updated: 2026-12-25
 excerpt: Dónde se aloja VenueOS, cómo funcionan el inicio de sesión y los permisos, cómo se protegen los datos y las pantallas, y a dónde enviar preguntas de seguridad.
 ---
 
@@ -18,7 +18,7 @@ VenueOS es un servicio en la nube de señalización digital y alertas de emergen
 | Base de datos y archivos | Cuentas, configuración y contenido subido | Supabase sobre Amazon Web Services, Estados Unidos |
 | Reproductor | Reproduce el contenido en cada pantalla | App de Android en la pantalla o reproductor multimedia, o un navegador web |
 
-Todos los datos de clientes se guardan en **Estados Unidos**. Cada uno de nuestros proveedores de alojamiento publica sus propios informes de auditoría de seguridad independientes. Los pagos con tarjeta se hacen en páginas alojadas por Stripe, así que los números de tarjeta nunca llegan a VenueOS.
+Todos los datos de clientes se guardan en **Estados Unidos**. Cada uno de nuestros proveedores de alojamiento publica sus propios informes de auditoría de seguridad independientes. VenueOS se paga por factura: no aceptamos pagos con tarjeta ni guardamos números de tarjeta.
 
 Todos los proveedores que procesan datos de clientes, y cuándo lo hacen, están en el [Anexo B de nuestra Adenda de Procesamiento de Datos](/dpa#subprocessors).
 

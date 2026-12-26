@@ -1,7 +1,7 @@
 ---
 title: Emergency broadcasts and staff SOS
 category: Emergency System
-updated: 2026-12-24
+updated: 2026-12-25
 excerpt: Put an urgent message over whatever your screens are showing — text, or pictures, video and sound — and learn who can send and end it, what screens show and what the audit log records.
 ---
 
@@ -97,7 +97,7 @@ A full alert (Lockdown, Evacuate and the rest) ends differently: type **CLEAR** 
 
 ## Always live — practice with a drill
 
-The Broadcast page has no **LIVE | DRILL** switch: every broadcast is real, and screens never mark it as a drill, so don't use it for practice. To rehearse, start a drill from the **Emergency** button in the top bar or from `/panic`: flip the switch to **DRILL** (it starts on **LIVE** every time it opens), and screens show your drill content under a "THIS IS A DRILL" banner.
+The Broadcast page has no **LIVE | DRILL** switch: every broadcast is real, and screens never mark it as a drill, so don't use it for practice. To rehearse, start a drill from the **Emergency** button at the bottom of the left menu or from `/panic`: flip the switch to **DRILL** (it starts on **LIVE** every time it opens), and screens show your drill content under a "THIS IS A DRILL" banner.
 
 ## Who can send
 

@@ -1,7 +1,7 @@
 ---
 title: How to pair a new screen
 category: Screens
-updated: 2026-12-24
+updated: 2026-12-25
 excerpt: Turn a supported Android display, media player or LED controller, or a Chromebook or PC browser, into a VenueOS display in a few minutes.
 ---
 
@@ -32,10 +32,10 @@ A browser screen plays the same content and receives the same alerts while its p
 
 The code is shown **on the screen**, and you enter it **in the dashboard**:
 
-1. **Start the player on the display.** On an Android display or a VenueOS media player, install and open the player app (the **Screens → Connect a screen** card has a download link and QR code). On a Chromebook or PC, open `https://venue-os.app/player` in the browser. Either way the screen shows a 6-character pairing code.
-2. **Pair it in the dashboard.** Go to **Screens** and click **Pair Screen**, then type the code from the screen.
-3. Give the screen a name (for example "Front Entrance TV") and, optionally, a screen group, then click **Pair**.
-4. The display flips from the pairing code to a Connected splash, and its card in the dashboard goes **Online** within a few seconds.
+1. **Start the player on the display.** On an Android display or a VenueOS media player, install and open the player app (on the **Screens** page, **How to connect a screen** has a download link and QR code). On a Chromebook or PC, open `https://venue-os.app/player` in the browser. Either way the screen shows a 6-character pairing code.
+2. **Pair it in the dashboard.** Go to **Screens** and click **Pair screen**, then type the code from the screen.
+3. Give the screen a name (for example "Front Entrance TV") and, optionally, a screen group, then click **Pair Screen**.
+4. The display changes from the pairing code to **Screen Paired Successfully** and waits for a schedule, and the dashboard shows it as **Online** within a few seconds.
 
 ## What gets sent back
 
@@ -65,10 +65,12 @@ A screen needs to reach **three separate hosts** over port 443. Allow all three,
 | **VenueOS API** | `api-production-39a1.up.railway.app` (`https://` **and** `wss://`) | Pairing, schedules, content updates, the live connection that delivers emergency alerts |
 | **Uploaded media** | `*.supabase.co` (`https://`) | Every image and video in your playlists |
 
+Also allow `fonts.googleapis.com` and `fonts.gstatic.com` (`https://`). They are used for the fonts of some boards; a screen that cannot reach them shows a standard font.
+
 Notes for IT:
 
 - The API host is a different address from the dashboard. A filter that allows the dashboard but blocks the API leaves the screen on "Connecting…". Blocking `wss://` on it only slows alerts down (the screen falls back to polling), but it should be allowed.
-- Your account's exact API address is also shown to administrators under **Settings → Advanced → API keys & webhooks → About this workspace → API address**.
+- Your account's exact API address is also shown to administrators under **Settings → Support & API → API keys & webhooks → About this workspace → API address**.
 - No inbound ports need opening; screens only make outbound connections.
 - If you use content from other sources (RSS feeds, weather, web pages), allow those hosts too.
 - The same list is in [the kiosk hardening guide](/help/kiosk-hardening).
@@ -77,5 +79,5 @@ Notes for IT:
 
 - **Code doesn't work**: Read the code that is on the screen right now and enter that one — the code can change when the player restarts or registers again.
 - **Treat a visible code like a key**: a pairing code does not expire on a timer; it stays valid until the screen is paired. Pair a new screen soon after you switch it on, and do not leave an unpaired screen showing its code in a public place.
-- **Screen shows "Unpaired" or sits on "Connecting…"**: a firewall or content filter is almost always blocking one of the hosts listed under [Network requirements for IT](#network-requirements-for-it). Allowing only `venue-os.app` is not enough.
+- **Screen shows "Unpaired" or sits on "Connecting…"**: a firewall or content filter is almost always blocking one of the hosts listed under **Network requirements for IT** above (the full list is in [Network and firewall requirements](/help/network-requirements)). Allowing only `venue-os.app` is not enough.
 - **Screen is blank**: No schedule applies right now. Publish a playlist to the screen from the **Playlists** page, or check that playlist's days and times.

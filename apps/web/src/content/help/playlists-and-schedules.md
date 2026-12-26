@@ -1,7 +1,7 @@
 ---
 title: Playlists, schedules, and what plays where
 category: Screens
-updated: 2026-12-24
+updated: 2026-12-25
 excerpt: Build a playlist, publish it to screens or groups, schedule it for certain days and times, and see what happens when two playlists want the same screen.
 ---
 
@@ -13,10 +13,10 @@ Everything lives on the **Playlists** page in the sidebar. There is no separate 
 
 ## Create a playlist
 
-Click **New Playlist**. The wizard has five short steps:
+Click **New playlist**. The wizard has five short steps:
 
 1. **Name & type** — give it a name (for example "Lobby morning loop") and choose whether it plays your media or a template.
-2. **Pick content** — choose files from your Media Library, or upload new ones. Set how long each image or page shows, in **seconds** (use **Set All** to give every slide the same time). Videos and audio always play their full length, then the playlist moves on.
+2. **Pick content** — choose files from your Media Library, or upload new ones. Set how long each image or page shows, in **seconds** (use **Set all** to give every slide the same time). Videos and audio always play their full length, then the playlist moves on.
 3. **Pick screens** — choose screens or whole screen groups. For a video wall or boards side by side, turn on **Keep screens in sync** so every screen changes slides at the same instant.
 4. **Publishing** — **Activate immediately** plays it around the clock until you stop it. **Schedule a window** plays it only on the days, times and dates you pick (use **Weekdays**, **Weekends** or **Every day** for quick choices).
 5. **Review** — check everything, then create it.
