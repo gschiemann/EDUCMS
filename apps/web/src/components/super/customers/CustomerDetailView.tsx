@@ -279,23 +279,21 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
   const [openedAt] = useState(() => Date.now());
   if (!lic || lic.stripeManaged || lic.billingMode === "COMP") return null;
 
-  // Paying extends the renewal date; only a paid term has an end date, and pairing stops at that one.
+  // Only a paid term has an end date. While it runs, paying adds a year to it; otherwise the year starts today.
   const renewal = lic.contractRenewalDate;
   const end = lic.expiresAt === undefined ? renewal : lic.expiresAt;
-  const isAhead = (d: string | null) => !!d && new Date(d).getTime() > openedAt;
+  const running = !!end && new Date(end).getTime() > openedAt;
   // The invoice just settled drops out of the list; never send one that is no longer open.
   const invoice = openInvoices.find((i) => i.id === invoiceId) ?? null;
-  const action = end ? t("detail.renewYear") : t("detail.paidYear");
+  const action = running ? t("detail.renewYear") : t("detail.paidYear");
 
   const submit = async () => {
     setError("");
     const ok = await appConfirm({
       title: `${action}: ${c.name}`,
       message:
-        (isAhead(renewal)
-          ? t("detail.paidYearConfirmExtend", {
-              date: formatDate(renewal, locale),
-            })
+        (running
+          ? t("detail.paidYearConfirmExtend", { date: formatDate(end, locale) })
           : t("detail.paidYearConfirmStart")) +
         (invoice
           ? ` ${t("detail.paidYearConfirmInvoice", { number: invoice.number })}`
@@ -306,6 +304,7 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
     try {
       await pay.mutateAsync({
         currentRenewalDate: renewal,
+        currentExpiresAt: lic.expiresAt,
         invoiceId: invoice?.id ?? null,
       });
     } catch (err) {
@@ -327,7 +326,7 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
                     date: formatDate(renewal, locale),
                   })
                 : t("detail.paidYearNone")
-              : isAhead(end)
+              : running
                 ? t("detail.paidThrough", { date: formatDate(end, locale) })
                 : t("detail.paidEnded", { date: formatDate(end, locale) })}
           </p>

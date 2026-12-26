@@ -182,7 +182,7 @@ describe('customer page', () => {
     wrap(<CustomerView c={DETAIL} />);
     expect(screen.getByText('Not paid yet.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Paid – 12 months' }));
-    await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: null, invoiceId: 'i1' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: null, currentExpiresAt: null, invoiceId: 'i1' }));
     expect(appConfirm).toHaveBeenCalled();
   });
 
@@ -193,7 +193,8 @@ describe('customer page', () => {
     const view = render(ui('2098-03-01T00:00:00.000Z'));
     expect(screen.getByText('Paid through Mar 1, 2098.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Renew 12 months' }));
-    await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: '2098-03-01T00:00:00.000Z', invoiceId: null }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: '2098-03-01T00:00:00.000Z', currentExpiresAt: '2098-03-01T00:00:00.000Z', invoiceId: null }));
+    expect(appConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'This adds 12 months after Mar 1, 2098.' }));
     view.rerender(ui('2099-03-01T00:00:00.000Z'));
     expect(screen.getByLabelText('Renewal date')).toHaveValue('2099-03-01');
   });
@@ -204,15 +205,17 @@ describe('customer page', () => {
     expect(screen.getByText('Renewal date Mar 1, 2098. Not marked paid yet.')).toBeInTheDocument();
     expect(screen.queryByText(/Paid through|new screens cannot be paired/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Paid – 12 months' }));
-    await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: d, invoiceId: null }));
-    // The server adds the year to the renewal date, and the confirm says so.
-    expect(appConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('This adds 12 months after Mar 1, 2098.') }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: d, currentExpiresAt: null, invoiceId: null }));
+    // Nothing was paid before, so the 12 months start today, and the confirm says so.
+    expect(appConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'This turns the account on for 12 months, starting today.' }));
   });
 
-  it('a paid term that is over says it ended; a past renewal date that was never paid does not', () => {
+  it('a paid term that is over says it ended and starts again today; a past renewal date that was never paid did not end', async () => {
     const d = '2020-03-01T00:00:00.000Z';
     wrap(<CustomerView c={{ ...DETAIL, license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: d } }} />);
     expect(screen.getByText(/^Ended Mar 1, 2020\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Paid – 12 months' }));
+    await waitFor(() => expect(appConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('This turns the account on for 12 months, starting today.') })));
     cleanup();
     wrap(<CustomerView c={{ ...DETAIL, license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: null } }} />);
     expect(screen.queryByText(/^Ended/)).toBeNull();
