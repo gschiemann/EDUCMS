@@ -71,7 +71,7 @@ export class AccountSetupLinkController {
     // ten-ok: the link's own account, in the link's own tenant
     const user = await this.prisma.client.user.findFirst({
       where: { id: link.userId, tenantId: link.tenantId, deletedAt: null } as any,
-      select: { email: true, firstName: true, mustSetupCredentials: true, tenant: { select: { name: true } } } as any,
+      select: { email: true, firstName: true, mustSetupCredentials: true, setupPasswordOnly: true, tenant: { select: { name: true } } } as any,
     });
     if (!user || !(user as any).mustSetupCredentials) throw USED();
     return {
@@ -79,6 +79,8 @@ export class AccountSetupLinkController {
       firstName: ((user as any).firstName as string | null) ?? null,
       organization: ((user as any).tenant?.name as string | undefined) ?? null,
       expiresAt: link.expiresAt.toISOString(),
+      // What the next page asks for: a password only, or an email and a password.
+      passwordOnly: (user as any).setupPasswordOnly === true,
     };
   }
 

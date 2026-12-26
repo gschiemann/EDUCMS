@@ -9,8 +9,9 @@
  * by the API (@RequireRoles(SUPER_ADMIN) on the controller).
  */
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useBusinessHydrated } from "@/hooks/use-customer-console";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import {
   AlertCircle,
@@ -59,44 +60,36 @@ function filtersFromAddress(
   };
 }
 
-export default function CustomersPage() {
+function CustomersRoster() {
   const t = useTranslations("customerConsole");
   const locale = useLocale();
   const tb = useTranslations("businessConsole");
   const user = useAppStore((s) => s.user);
   const mounted = useBusinessHydrated();
 
+  // The address names the list's filters: a tile on the overview links here
+  // with one, and the menu's "Customers" link asks for everyone. The router's
+  // own view of the address is read (not `window.location`, which still shows
+  // the page the person came from while an in-app link renders this one).
+  const query = useSearchParams()?.toString() ?? "";
   // SUPPORT ACCESS (2026-10-11): api-client sends a super admin here with
   // ?accessEnded=1 when the organisation they were working in is no longer
-  // reachable. Read after mount — no useSearchParams Suspense boundary.
+  // reachable.
   const accessEnded =
-    mounted &&
-    new URLSearchParams(window.location.search).get("accessEnded") === "1";
+    mounted && new URLSearchParams(query).get("accessEnded") === "1";
   const [filters, setFilters] = useState<ListFilters>(() => ({
     ...DEFAULT_FILTERS,
-    ...filtersFromAddress(
-      typeof window === "undefined" ? "" : window.location.search,
-    ),
+    ...filtersFromAddress(query),
   }));
-  // An in-app link (a tile on the overview) renders this page BEFORE the
-  // browser's address changes, so the read above can still see the page the
-  // person came from: the list then showed every customer under an address
-  // that named a filter. The address is right once the page has mounted, so
-  // it is read again here, and the list waits for that read: one request.
-  const [addressRead, setAddressRead] = useState(false);
-  useEffect(() => {
-    const asked = filtersFromAddress(window.location.search);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setFilters((f) =>
-      f.status === asked.status &&
-      f.seats === asked.seats &&
-      f.renewal === asked.renewal
-        ? f
-        : { ...f, ...asked, page: 1 },
-    );
-    setAddressRead(true);
-  }, []);
   const [search, setSearch] = useState("");
+  // A link to this page while it is open changes only the address: the list
+  // starts again from what the new address asks for.
+  const [shownQuery, setShownQuery] = useState(query);
+  if (shownQuery !== query) {
+    setShownQuery(query);
+    setSearch("");
+    setFilters({ ...DEFAULT_FILTERS, ...filtersFromAddress(query) });
+  }
   // Debounce the search box so typing is one request, not one per keystroke.
   useEffect(() => {
     const id = window.setTimeout(
@@ -108,7 +101,7 @@ export default function CustomersPage() {
   }, [search]);
 
   const isOwner = mounted && user?.role === "SUPER_ADMIN";
-  const list = useCustomerList(filters, isOwner && addressRead);
+  const list = useCustomerList(filters, isOwner);
   const set = (patch: Partial<ListFilters>) =>
     setFilters((f) => ({ ...f, ...patch, page: patch.page ?? 1 }));
   const filtered = useMemo(
@@ -464,5 +457,14 @@ export default function CustomersPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function CustomersPage() {
+  // `useSearchParams` needs a Suspense boundary above it.
+  return (
+    <Suspense fallback={null}>
+      <CustomersRoster />
+    </Suspense>
   );
 }

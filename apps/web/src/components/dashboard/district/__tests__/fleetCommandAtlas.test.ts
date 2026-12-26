@@ -115,9 +115,9 @@ describe('atlasRowLines — LOCATION on top, screen underneath', () => {
   it('a location-level row falls back to its own detail sentence', () => {
     expect(atlasRowLines(row({
       kind: 'emergency',
-      headline: 'RIOT Sacramento can’t display an emergency alert',
-      detail: 'No alert content wired.',
-    }), t)).toEqual({ title: 'RIOT Sacramento', sub: 'No alert content wired.', age: undefined });
+      headline: 'RIOT Sacramento: no screen was online at the last alert check',
+      detail: 'Alert messages are ready.',
+    }), t)).toEqual({ title: 'RIOT Sacramento', sub: 'Alert messages are ready.', age: undefined });
   });
 
   it('an aggregate row leads with its own "+N more" headline', () => {

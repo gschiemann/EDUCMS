@@ -225,7 +225,7 @@ export class LicenseService {
       const governing = org.governing;
       if (governing.status !== 'ACTIVE') throw new HttpException({ code: 'LICENSE_INACTIVE', message: 'The corporate license is not active.' }, 402);
       const expiry = governing.expiresAt ?? governing.currentPeriodEnd;
-      if (expiry && new Date(expiry) < new Date()) throw new HttpException({ code: 'LICENSE_EXPIRED', message: 'The corporate license has expired.' }, 402);
+      if (expiry && new Date(expiry) < new Date()) throw new HttpException({ code: 'LICENSE_EXPIRED', message: 'The corporate license has expired.', expiresAt: new Date(expiry).toISOString() }, 402);
       const tree = await customerTree(client, org.rootTenantId);
       const { used } = await poolUsage(client, tree);
       assertPoolCapacity(tree, used, governing.seatLimit, tenantId);
@@ -261,7 +261,8 @@ export class LicenseService {
           code: 'LICENSE_EXPIRED',
           message: `Your ${eff.tier} license expired on ${eff.expiresAt.toISOString().slice(0, 10)}. Renew to claim more screens.`,
           tier: eff.tier,
-          expiresAt: eff.expiresAt,
+          // A string: the exception filter passes only primitives to the client.
+          expiresAt: eff.expiresAt.toISOString(),
         },
         HttpStatus.PAYMENT_REQUIRED,
       );

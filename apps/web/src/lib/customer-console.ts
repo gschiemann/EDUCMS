@@ -4,6 +4,8 @@
  * apps/api/src/customers/customer-console.policy.ts for the rules these mirror.
  */
 
+import { calendarDayInput, formatCalendarDay } from "./calendar-day";
+
 export type BillingMode = "CARD" | "INVOICE" | "PURCHASE_ORDER" | "COMP";
 export type CustomerStatus =
   | "active"
@@ -249,25 +251,16 @@ export function parseDollarsToCents(input: string): number | null | "invalid" {
   return Math.round(Number.parseFloat(t) * 100);
 }
 
+/** A date on the owner's console: the same day the customer reads (see calendar-day.ts). */
 export function formatDate(
   iso: string | null | undefined,
   locale = "en-US",
 ): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? "—"
-    : d.toLocaleDateString(locale, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        timeZone: "UTC",
-      });
+  return formatCalendarDay(iso, locale);
 }
 
 /** A date <input> value ("YYYY-MM-DD") from an ISO string, and back. */
-export const toDateInput = (iso: string | null | undefined) =>
-  iso ? iso.slice(0, 10) : "";
+export const toDateInput = calendarDayInput;
 export const fromDateInput = (v: string) => (v ? `${v}T00:00:00.000Z` : null);
 
 /** Contracted monthly amount: a fixed package, or contracted licenses × per-screen price. */

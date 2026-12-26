@@ -19,7 +19,7 @@
 // real Pi/kiosk doesn't have (it holds a DEVICE token with no role) →
 // 403 → DEMO_ITEMS on every actual wall. Now it reads the device-authed
 // `GET /screens/:id/menu` (location-resolved server-side) when running
-// on a player, and falls back to the session `/pos/items` only for the
+// on a player, and the session `/pos/menu` (same resolution) in the
 // dashboard preview. It also re-renders on a poll instead of the old
 // one-shot useEffect, so a price change / 86 reaches the wall live.
 import { usePosMenuItems } from '@/lib/menu/use-pos-menu-items';
@@ -151,7 +151,11 @@ export function MenuBoardWidget({
     columns[i % colCount].push(it);
   });
 
-  if (items.length === 0) {
+  // A connected source that answers "nothing here" is a real, empty menu: the
+  // board keeps its background, title and rules and shows no rows. Only a board
+  // with neither a source nor typed items is an unconfigured slot.
+  const sourceAnswered = !!c.posSync && Array.isArray(posItems);
+  if (items.length === 0 && !sourceAnswered) {
     return (
       <WidgetEmptyState
         eyebrow="MENU"
