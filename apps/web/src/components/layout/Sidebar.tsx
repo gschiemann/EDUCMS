@@ -361,7 +361,7 @@ export function Sidebar() {
         aria-hidden={drawerHidden || undefined}
         inert={drawerHidden}
       >
-        <div className="min-h-[73px] flex items-start px-5 pt-4 pb-3 justify-between gap-2">
+        <div className="shrink-0 min-h-[73px] flex items-start px-5 pt-4 pb-3 justify-between gap-2">
           {/* A div, not an h1: every page has its own h1, and the brand name
               made two on each (2026-12-04). Same classes, same look. */}
           <div data-testid="sidebar-brand" className="text-xl font-extrabold tracking-tight text-slate-800 flex items-start gap-3 min-w-0 flex-1">
@@ -438,7 +438,10 @@ export function Sidebar() {
           </button>
         </div>
 
-        <nav className="flex-1 py-6 px-4 space-y-1 overflow-y-auto">
+        {/* 2026-12-25 — the page links are the only part that gives way: when
+            the menu is taller than the window they scroll, and the Emergency
+            button and the name card below stay whole and in place. */}
+        <nav className="min-h-0 pt-6 px-4 space-y-1 overflow-y-auto">
           {/* a11y wave (2026-08-24) — text-slate-400 on white is 2.63:1,
               below WCAG AA's 4.5:1 floor for normal/bold text this size
               (confirmed via axe-core, apps/web/scripts/a11y-audit.ts).
@@ -553,6 +556,7 @@ export function Sidebar() {
             );
           })
           )}
+        </nav>
 
           {/* Emergency trigger — sits right under the last nav item
               (Audit Log for admins, Settings otherwise), matching the
@@ -583,7 +587,7 @@ export function Sidebar() {
               mirrors the API's @RequireRoles + @AllowPanicBypass);
               `mounted` keeps SSR and the first paint identical. */}
           {mounted && hasPanicAuthority(user) && (
-            <div className="pt-3 mt-3 border-t border-slate-100 px-4" data-testid="sidebar-emergency">
+            <div className="shrink-0 mx-4 pt-3 mt-3 mb-4 border-t border-slate-100 px-4" data-testid="sidebar-emergency">
               {isEmergencyActive ? (
                 // DRILL (launch QA U16): indigo "Drill in progress", never the
                 // red live pill. Wording only.
@@ -630,9 +634,8 @@ export function Sidebar() {
               )}
             </div>
           )}
-        </nav>
 
-        <div className="px-4 pb-5 space-y-2">
+        <div className="shrink-0 mt-auto px-4 pb-5 space-y-2">
           {/* User info + Logout */}
           <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-100">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white text-[10px] font-bold shrink-0 shadow-sm" style={{ background: 'linear-gradient(135deg, var(--brand-primary, #4f46e5), color-mix(in srgb, var(--brand-primary, #4f46e5) 60%, #8b5cf6))' }} suppressHydrationWarning>
