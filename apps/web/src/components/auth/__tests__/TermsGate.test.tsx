@@ -101,6 +101,32 @@ it('a cached session that does not know, on a server that has nothing on file: a
 });
 
 // NEVER A LOCKOUT — the web and the API deploy separately.
+it('first sign-in: the session learns "never accepted" from someone else while the question is open — still asked', async () => {
+  seed({});
+  let answer: (me: unknown) => void = () => {};
+  fetchMock.mockImplementation(() => new Promise((resolve) => {
+    answer = (me) => resolve({ ok: true, status: 200, json: async () => me });
+  }));
+  await act(async () => { render(<TermsGate />); });
+  // ProfileHydrator's own GET /users/me is back first.
+  seed({ termsAcceptedVersion: null });
+  await act(async () => { answer({ termsAcceptedVersion: null, termsCurrentVersion: EULA_VERSION }); });
+  expect(await screen.findByTestId('terms-gate')).toBeTruthy();
+});
+
+it('the answer for someone who has left is not shown to the next person', async () => {
+  seed({});
+  let answer: (me: unknown) => void = () => {};
+  fetchMock.mockImplementationOnce(() => new Promise((resolve) => {
+    answer = (me) => resolve({ ok: true, status: 200, json: async () => me });
+  }));
+  await act(async () => { render(<TermsGate />); });
+  seed({ id: 'u2', termsAcceptedVersion: EULA_VERSION });
+  await act(async () => { answer({ termsAcceptedVersion: null, termsCurrentVersion: EULA_VERSION }); });
+  expect(screen.queryByTestId('terms-gate')).toBeNull();
+  expect((useAppStore.getState().user as any).termsAcceptedVersion).toBe(EULA_VERSION);
+});
+
 it('an API that does not keep the record yet (no termsCurrentVersion) is never asked — no prompt over the dashboard', async () => {
   seed({});
   route({ '/users/me': () => ({ ok: true, body: { id: 'u1', email: 'pat@school.example' } }) });

@@ -122,13 +122,18 @@ export function TermsGate() {
     }
     if (resolvedFor.current === userId) return;
     resolvedFor.current = userId;
-    let cancelled = false;
+    // Only another ACCOUNT ends a decision that is still on its way, never the
+    // session learning the same thing. On a customer's first sign-in
+    // ProfileHydrator fills `known` in ("never accepted") while the question
+    // below is still open; an effect cleanup then threw the answer away and
+    // nobody was asked until the next full page load (2026-12-26).
+    const gone = () => useAppStore.getState().user?.id !== userId;
     (async () => {
       try {
         // 2. Ticked on the sign-in form a moment ago: record it, ask nothing.
         if (parkedServerTermsAcceptance(userId)) {
           const recorded = await recordOnServer('sign-in');
-          if (cancelled) return;
+          if (gone()) return;
           if (recorded === 'ok') { markAccepted(); return; }
           if (recorded === 'unsupported') { setPhase('silent'); return; }
         }
@@ -141,19 +146,18 @@ export function TermsGate() {
             headers: { Authorization: `Bearer ${useAppStore.getState().token ?? ''}` },
           });
           const me = res.ok ? await res.json().catch(() => null) : null;
-          if (cancelled) return;
+          if (gone()) return;
           if (!me || me.termsCurrentVersion !== EULA_VERSION) { setPhase('silent'); return; }
           if (me.termsAcceptedVersion === EULA_VERSION) { markAccepted(); return; }
           const cur = useAppStore.getState().user;
           if (cur) setUser({ ...cur, termsAcceptedVersion: me.termsAcceptedVersion ?? null });
         }
-        if (!cancelled) setPhase('prompt');
+        if (!gone()) setPhase('prompt');
       } catch {
         // Unreadable: never a lockout — stay silent and ask on a later visit.
-        if (!cancelled) setPhase('silent');
+        if (!gone()) setPhase('silent');
       }
     })();
-    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- decided once per account
   }, [userId, known]);
 
