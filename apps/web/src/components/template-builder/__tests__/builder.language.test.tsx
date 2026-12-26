@@ -15,6 +15,8 @@ import { TemplateUsagePill } from '@/components/templates/TemplateUsagePill';
 import {
   BACKGROUND_OPTIONS, DEFAULT_INTAKE_ANSWERS, PALETTE_PRESETS, PURPOSE_OPTIONS, THEME_OPTIONS, WIDGET_OPTIONS,
 } from '@/components/templates/ai-intake-contract';
+import { AppDialogHost } from '@/components/ui/app-dialog';
+import { MakeItLive } from '../MakeItLive';
 import { SuggestionsPanel } from '../SuggestionsPanel';
 import { LAYOUT_PRESETS } from '../VariantPicker';
 import { BUILDER_SHORTCUTS } from '../builder-shortcuts';
@@ -117,4 +119,18 @@ describe('in Spanish', () => {
     expect(screen.getByText('Titular:')).toBeInTheDocument();
     expect(screen.getByText(es.briefStrip.looksRightGenerate)).toBeInTheDocument();
   });
+});
+
+it('Make it live: the button and both answers of its question are in the page language', async () => {
+  __setTestLocale('es', es);
+  const zone = { id: 'z1', name: 'x', widgetType: 'TEXT', x: 0, y: 0, width: 40, height: 20, zIndex: 1, sortOrder: 0, defaultConfig: { content: 'TODAY: TUESDAY' } } as Zone;
+  useBuilderStore.getState().init({
+    id: 'tpl-1', isSystem: false, zones: [zone], isTouchEnabled: false, idleResetMs: 60000, scenes: [],
+    meta: { name: 'x', description: 'Imported from design upload on 2026-09-15', screenWidth: 1920, screenHeight: 1080, bgColor: '', bgGradient: '', bgImage: '' },
+  });
+  render(<><MakeItLive zone={zone} /><AppDialogHost /></>);
+  fireEvent.click(screen.getByRole('button', { name: 'Hazlo en vivo' }));
+  fireEvent.click(screen.getAllByRole('button', { name: /Reloj/ })[0]);
+  expect(await screen.findByRole('button', { name: 'Convertir en reloj' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Dejarlo como está' })).toBeInTheDocument();
 });

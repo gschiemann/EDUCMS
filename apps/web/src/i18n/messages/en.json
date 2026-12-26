@@ -12920,7 +12920,8 @@
       "COUNTDOWN": "“{matched}” counts down. A countdown does the counting itself.",
       "WEATHER": "“{matched}” is weather. The live one refreshes itself every 15 minutes.",
       "CALENDAR": "“{matched}” reads like an events list. The live one reads your calendar feed."
-    }
+    },
+    "keepAsIs": "Keep it as it is"
   },
   "templateUsage": {
     "thisLayoutHasNoContentYet": "This layout has no content yet — a screen running it would show nothing.",

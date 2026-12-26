@@ -115,7 +115,7 @@ export function MakeItLive({ zone }: { zone: Zone }) {
           ` ${tx('undoBack')}`,
         tone: 'warn',
         confirmLabel: tx(`confirm.${w.type}`),
-        cancelLabel: 'Keep it as it is',
+        cancelLabel: tx('keepAsIs'),
       });
       if (!ok) return;
       setZoneWidget(zone.id, w.type);

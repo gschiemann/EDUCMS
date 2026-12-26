@@ -4183,7 +4183,7 @@
       "couldntUploadPlan": "无法上传平面图",
       "makeSureTheFileIsA": "请确认文件为 PNG / JPG / WEBP 且小于 25 MB。",
       "noFloorPlansYet": "还没有平面图",
-      "uploadAPngJpgOrWebp": "上传建筑平面图的 PNG、JPG 或 WEBP。之后您可以为每块已配对的屏幕放置图钉，让紧急面板知道每块屏幕的实际位置。",
+      "uploadAPngJpgOrWebp": "上传建筑平面图的 PNG、JPG 或 WEBP。之后你可以为每块已配对的屏幕放置图钉，让紧急面板知道每块屏幕的实际位置。",
       "uploadYourFirstFloorPlan": "上传第一张平面图",
       "open": "打开 {name}",
       "placed2": "已放置 {placedCount}",
@@ -4708,7 +4708,7 @@
       "searchResults": "搜索结果",
       "recentFiles": "最近文件",
       "files": "文件",
-      "addCreditToYourAiProvider": "请为你的 AI 提供商账户充值后重试。",
+      "addCreditToYourAiProvider": "请为你的 AI 服务商账户充值后重试。",
       "more": " 及另外 {count} 个"
     },
     "menu": {
@@ -5212,7 +5212,7 @@
       "forAVideoWallOrSide": "适用于拼接墙或并排看板——播放此列表的所有屏幕会在同一瞬间切换幻灯片。",
       "back": "返回",
       "cancel": "取消",
-      "next": "下一页",
+      "next": "下一步",
       "pickAtLeastOneDayOr": "请至少选择一天，或改用“立即启用”。",
       "sending": "正在发送…",
       "creating": "正在创建…",
@@ -5441,7 +5441,7 @@
         "outcome": "{n, plural, other {以下 # 个}}未删除："
       },
       "status": {
-        "active": "播放中",
+        "active": "生效中",
         "paused": "已暂停",
         "scheduled": "已排期",
         "ended": "已结束",
@@ -6514,7 +6514,7 @@
       "hourlyLimit": "本小时的 AI 使用次数已达上限。请几分钟后再试。"
     },
     "error": {
-      "outOfCredit": "你的 AI 提供商余额不足。请向提供商充值后重试。",
+      "outOfCredit": "你的 AI 服务商余额不足。请向服务商充值后重试。",
       "cap": "本月包含的 AI 用量已用完。请在“设置 → 连接 → AI”中添加你自己的 AI 密钥以继续使用，或等待下月重置。",
       "failures": "过去一小时内失败的 AI 请求过多。请等待一小时；如认为有误，请联系支持团队。",
       "menuSections": "请选择更少的菜单分类后重试。",
@@ -12764,7 +12764,7 @@
     "addVideos": "{count, plural, =0 {添加视频} other {添加 # 个视频}}"
   },
   "builderSelection": {
-    "rotation": "屏幕旋转",
+    "rotation": "旋转",
     "rotateLeft90": "向左旋转 90°",
     "rotate": "旋转",
     "rotationInDegrees": "旋转角度",
@@ -12839,15 +12839,15 @@
     "testAgain": "再次测试",
     "venueosPlaysThisFeedTheBoard": "VenueOS 会播放此信号源。屏幕报告正在播放后，看板才会显示 LIVE。",
     "weCouldNotReachThisStream": "无法访问此信号流。看板将显示 SOURCE OFFLINE。",
-    "playbackStaysOnTheProvidersLicensed": "播放始终在供应商的授权设备上进行。看板显示EXTERNAL LICENSED DEVICE——绝不显示 LIVE。",
-    "recordedButOurAdapterForThis": "已记录，但我们针对此供应商的适配器尚未完成——暂时无法驱动屏幕。",
+    "playbackStaysOnTheProvidersLicensed": "播放始终在提供商的授权设备上进行。看板显示EXTERNAL LICENSED DEVICE——绝不显示 LIVE。",
+    "recordedButOurAdapterForThis": "已记录，但我们针对此提供商的适配器尚未完成——暂时无法驱动屏幕。",
     "connectASource": "连接来源",
     "connectAMediaSource": "连接媒体来源",
     "close": "关闭",
     "change": "更改",
     "nameItOptionalEGCardio": "命名（可选）——例如“{name} · 有氧区”",
     "yourOwnFeedOrOneYou": "你自己的信号源，或你持有书面授权可播放的信号源。我们会检查网址能否播放——但无法判断你是否获得授权，这一点由你负责。",
-    "apiKeyFromYourProviderAccount": "供应商账户的 API 密钥",
+    "apiKeyFromYourProviderAccount": "提供商账户的 API 密钥",
     "commercialAccountLicenseNumber": "商业账户 / 许可证编号",
     "thisLocationHoldsACurrentCommercial": "此地点持有该内容的有效商业许可。",
     "checkingTheSource": "正在检查来源…",
@@ -12856,7 +12856,7 @@
     "programVideo": "节目视频",
     "untilASourceIsConnectedThe": "连接来源之前，看板会显示 SOURCE NOT CONFIGURED。这是有意为之——它绝不会假装在直播。",
     "businessMusic": "商用音乐",
-    "optionalTrackAndProviderDetailsAppear": "可选。只有音乐适配器上报后才会显示曲目和供应商信息——看板不会编造正在播放的内容。"
+    "optionalTrackAndProviderDetailsAppear": "可选。只有音乐适配器上报后才会显示曲目和提供商信息——看板不会编造正在播放的内容。"
   },
   "builderZone": {
     "couldntUploadThatImage": "无法上传该图片",
@@ -12870,7 +12870,7 @@
     "tapAction": "点击操作：{actionType}"
   },
   "builderLive": {
-    "makeItLive": "这是导入的内容，看起来会过时。",
+    "makeItLive": "改为实时",
     "dismissThisTip": "关闭此提示",
     "swapThisZoneForAWidget": "将此区域换成会自动更新的组件。位置和大小保持不变。",
     "suggestedForWhatThisSays": "根据内容推荐",
@@ -12920,7 +12920,8 @@
       "COUNTDOWN": "“{matched}”是在倒数。倒计时组件会自动计算。",
       "WEATHER": "“{matched}”是天气。实时组件每 15 分钟自动更新。",
       "CALENDAR": "“{matched}”看起来像活动列表。实时组件会读取你的日历源。"
-    }
+    },
+    "keepAsIs": "保持原样"
   },
   "templateUsage": {
     "thisLayoutHasNoContentYet": "此布局还没有内容——使用它的屏幕将什么都不显示。",
@@ -12944,7 +12945,7 @@
     }
   },
   "concierge": {
-    "iAddedOurWebsiteScanIt": "我添加了我们的网站（{url}）。请扫描并使用你找到的内容——品牌颜色、徽标以及实际的产品/服务——然后告诉我你找到了什么，并据此调整看板。",
+    "iAddedOurWebsiteScanIt": "我添加了我们的网站（{url}）。请扫描并使用你找到的内容——品牌颜色、标志以及实际的产品/服务——然后告诉我你找到了什么，并据此调整看板。",
     "iUploadedALookILike": "我上传了一个喜欢的风格——请使用它的风格、配色和氛围。告诉我你看到了什么，并体现在看板中。",
     "tellMeABitAboutThe": "先简单介绍一下这块屏幕，然后我就可以生成了。",
     "theme": "风格：{theme}",
@@ -12987,7 +12988,7 @@
     "err": {
       "scrape": "无法读取该网站。请检查网址，或直接描述你想要的风格。",
       "vision": "暂时无法读取该图片。请换一张，或用文字描述风格。",
-      "outOfCredit": "你的 AI 供应商额度已用完。请在供应商处充值后重试。",
+      "outOfCredit": "你的 AI 服务商额度已用完。请在服务商处充值后重试。",
       "failures": "过去一小时内 AI 请求失败次数过多。请等待一小时；如认为有误，请联系支持。",
       "timeout": "这次 AI 用时比平常长。请再次点击“生成”——下一次几乎总能成功。",
       "notConfigured": "此站点未启用 AI。请让管理员在“设置 → 连接 → AI”中添加 API 密钥。",
@@ -13090,7 +13091,7 @@
     "element": {
       "headline": "标题",
       "subtext": "副文本",
-      "logo": "徽标",
+      "logo": "标志",
       "image": "照片",
       "clock": "时钟",
       "date": "日期",
@@ -13140,15 +13141,15 @@
   "aiWrite": {
     "addAiToYourPlanOr": "将 AI 加入你的方案——或使用你自己的 AI 密钥",
     "addAi": "添加 AI",
-    "addYourAiProviderKeyTo": "添加你的 AI 供应商密钥以用 AI 生成文案",
+    "addYourAiProviderKeyTo": "添加你的 AI 服务商密钥以用 AI 生成文案",
     "setUpAi": "设置 AI",
     "ai": "AI",
     "typeSomeContextForTheAi": "请为 AI 输入一些背景——内容是关于什么的？",
-    "yourAiProviderIsOutOf": "你的 AI 提供商余额不足。请向提供商充值后重试。",
+    "yourAiProviderIsOutOf": "你的 AI 服务商余额不足。请向服务商充值后重试。",
     "tooManyFailedAiRequestsIn": "过去一小时内失败的 AI 请求过多。请等待一小时；如认为有误，请联系支持团队。",
-    "aiIsNotConfiguredForThis": "此部署尚未配置 AI。请让管理员在“设置 → 连接 → AI”中添加供应商密钥，然后重试。",
+    "aiIsNotConfiguredForThis": "此部署尚未配置 AI。请让管理员在“设置 → 连接 → AI”中添加服务商密钥，然后重试。",
     "aiRequestFailedTryRephrasingYour": "AI 请求失败。请换个说法描述背景。",
-    "unlimitedYourProvider": "不限量（你的供应商）",
+    "unlimitedYourProvider": "不限量（你的服务商）",
     "ofThisMonthsIncludedAiUsed": "本月包含的 AI 已使用 {pct}%",
     "close": "关闭",
     "whatsThisAbout": "内容是关于什么的？",
@@ -13160,7 +13161,7 @@
     "pickOneClickToUse": "选择一个——点击即可使用",
     "thisMonthsIncludedAiIsUsed": "本月包含的 AI 已用完",
     "yourPlanIncludesAiForEvery": "你的方案为每个运行的屏幕包含 AI 额度，由所有地点共享。",
-    "connectYourOwnAnthropicOpenaiOr": "在“设置”中连接你自己的 Anthropic、OpenAI 或 Google 密钥即可继续——费用直接付给供应商，这里不设限制。",
+    "connectYourOwnAnthropicOpenaiOr": "在“设置”中连接你自己的 Anthropic、OpenAI 或 Google 密钥即可继续——费用直接付给服务商，这里不设限制。",
     "openSettings": "打开设置",
     "gotIt": "知道了",
     "itResets": "将于 {date} 重置。",
@@ -13185,16 +13186,16 @@
     "generateACustomImageWithAi": "用 AI 生成自定义图片",
     "generateWithAi": "用 AI 生成",
     "describeTheImageYouWantWhat": "请描述你想要的图片——应显示什么？",
-    "yourAiProviderIsOutOf": "你的 AI 供应商额度已用完。请充值后重试。",
+    "yourAiProviderIsOutOf": "你的 AI 服务商额度已用完。请充值后重试。",
     "youveHitTheHourlyAiImage": "已达到每小时 AI 图片上限。请稍后再试。",
     "thisMonthsIncludedAiIsUsed": "本月包含的 AI 已用完。请在“设置 → 连接 → AI”中添加你自己的 AI 密钥以继续。",
-    "aiIsNotConfiguredAskYour": "尚未配置 AI。请让管理员在“设置 → 连接 → AI”中添加供应商密钥。",
+    "aiIsNotConfiguredAskYour": "尚未配置 AI。请让管理员在“设置 → 连接 → AI”中添加服务商密钥。",
     "imageGenerationFailedTryRephrasingYour": "图片生成失败。请换个说法描述。",
     "generateAnImageWithAi": "用 AI 生成图片",
     "describeItWellCreateACustom": "描述一下——我们会创建符合品牌风格的专属图片，并保存到你的素材库。",
     "close": "关闭",
     "imageGenerationNeedsOpenaiOrGoogle": "生成图片需要 OpenAI 或 Google",
-    "yourCurrentAiProviderCanWrite": "你当前的 AI 供应商可以撰写文案，但不能生成图片。请在“设置 → 连接 → AI”中添加 OpenAI 或 Google 密钥，再回来生成。",
+    "yourCurrentAiProviderCanWrite": "你当前的 AI 服务商可以撰写文案，但不能生成图片。请在“设置 → 连接 → AI”中添加 OpenAI 或 Google 密钥，再回来生成。",
     "openAiSettings": "打开 AI 设置",
     "whatShouldTheImageShow": "图片应显示什么？",
     "beSpecificAboutSubjectMoodAnd": "请具体说明主题、氛围和颜色。我们会自动融入你的品牌名称和配色。",
@@ -13274,9 +13275,9 @@
   },
   "aiErrors": {
     "noEdit": "我无法将其转换为编辑——请说明要更改什么（例如“把标题放大”）。",
-    "outOfCredit": "你的 AI 供应商额度已用完。",
+    "outOfCredit": "你的 AI 服务商额度已用完。",
     "failures": "本小时 AI 请求失败次数过多。请稍后再试。",
-    "notEnabled": "未启用 AI——请让管理员添加供应商密钥。",
+    "notEnabled": "未启用 AI——请让管理员添加服务商密钥。",
     "hourly": "已达到本小时的 AI 上限。请稍后再试。",
     "unreachable": "无法连接 AI。请检查网络连接。",
     "unreachableRetry": "无法连接 AI。请重试。",
@@ -13425,7 +13426,7 @@
     "messageSeparator": "消息分隔符",
     "initials": "首字母缩写",
     "schoolNameOptional": "学校名称（可选）",
-    "logoImageOptional": "徽标图片（可选）",
+    "logoImageOptional": "标志图片（可选）",
     "taglineOptional": "标语（可选）",
     "homeOfTheEagles": "雄鹰之家",
     "establishedOptional": "成立年份（可选）",
@@ -13439,7 +13440,7 @@
     "showWholeImage": "显示完整图片",
     "fillFrameCrop": "填满画框（裁剪）",
     "cornerRadiusPx": "圆角半径（px）",
-    "schoolLogo": "学校徽标",
+    "schoolLogo": "学校标志",
     "video": "视频",
     "showWholeVideo": "显示完整视频",
     "autoplay": "自动播放",

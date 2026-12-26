@@ -3219,7 +3219,7 @@
       "videoAppDrops": "{n} fotogramas perdidos por la app",
       "videoStallsReported": "{n} detenciones registradas",
       "videoLoops": "{n} repeticiones",
-      "nativeVideoName": "Vídeo nativo",
+      "nativeVideoName": "Video nativo",
       "syncLockedChip": "sincr. ±{ms} ms",
       "syncDivergedChip": "≠ contenido",
       "syncLockingChip": "sincr.…"
@@ -3998,8 +3998,8 @@
       "buildMissed": "No tomó la última actualización web; Resincronizar la aplica ahora",
       "buildUpdating": "La versión web más reciente se instala sola en el próximo momento tranquilo",
       "buildCurrent": "Versión actual",
-      "livePush": "conexión en directo",
-      "pollingOnly": "solo consultas periódicas (canal en directo sin respuesta)",
+      "livePush": "conexión en vivo",
+      "pollingOnly": "solo consultas periódicas (canal en vivo sin respuesta)",
       "ago": "hace {unit, select, second {{count, plural, one {# segundo} other {# segundos}}} minute {{count, plural, one {# minuto} other {# minutos}}} hour {{count, plural, one {# hora} other {# horas}}} day {{count, plural, one {# día} other {# días}}} other {un momento}}",
       "justNow": "ahora mismo",
       "cachedContent": "Contenido: {count, plural, one {# archivo} other {# archivos}} ({size})",
@@ -4130,7 +4130,7 @@
       "theRestDidNot": "El resto no se movió.",
       "addScreensTo": "Agregar pantallas a {name}",
       "closeDialog": "Cerrar el diálogo",
-      "addScreensTo2": "Agregar pantallas a “{name}”",
+      "addScreensTo2": "Agregar pantallas a «{name}»",
       "pickFromScreensNotInA": "Elige pantallas sin grupo o de otro grupo. Se mueven aquí; nada más cambia.",
       "findAScreenByName": "Buscar una pantalla por nombre",
       "noScreenMatchesThatName": "Ninguna pantalla coincide con ese nombre.",
@@ -4155,8 +4155,8 @@
       "alert": "Mostrando una alerta de emergencia",
       "alertUnconfirmed": "La pantalla mantiene una alerta que no ha podido volver a confirmar con el servidor.",
       "alertOnGlass": "La alerta está en la pantalla.",
-      "videoStuck": "Vídeo detenido",
-      "videoStuckDetail": "El vídeo actual dejó de avanzar; el reproductor lo está reiniciando solo.",
+      "videoStuck": "Video detenido",
+      "videoStuckDetail": "El video actual dejó de avanzar; el reproductor lo está reiniciando solo.",
       "paused": "En pausa desde la pantalla",
       "pausedDetail": "Alguien pausó la reproducción en la propia pantalla. Se reanuda desde la pantalla.",
       "notYet": "Aún no muestra lo programado",
@@ -4183,7 +4183,7 @@
       "couldntUploadPlan": "No se pudo subir el plano",
       "makeSureTheFileIsA": "Comprueba que el archivo sea PNG, JPG o WEBP de menos de 25 MB.",
       "noFloorPlansYet": "Aún no hay planos",
-      "uploadAPngJpgOrWebp": "Sube un PNG, JPG o WEBP del plano de tu edificio. Después podrás colocar un pin por cada pantalla emparejada, para que el panel de emergencias sepa dónde está cada una.",
+      "uploadAPngJpgOrWebp": "Sube un PNG, JPG o WEBP del plano de tu edificio. Después podrás colocar un pin por cada pantalla vinculada, para que el panel de emergencias sepa dónde está cada una.",
       "uploadYourFirstFloorPlan": "Sube tu primer plano",
       "open": "Abrir {name}",
       "placed2": "{placedCount} colocadas",
@@ -4204,7 +4204,7 @@
     "locationModal": {
       "setScreenLocation": "Definir la ubicación de la pantalla",
       "close": "Cerrar",
-      "whereIs": "¿Dónde está “{screenName}”?",
+      "whereIs": "¿Dónde está «{screenName}»?",
       "closeDialog": "Cerrar el diálogo",
       "startTypingTheBuildingAddressPick": "Escribe la dirección del edificio. Elige una sugerencia para tener las coordenadas exactas: el pin de la pantalla aparece enseguida en el mapa.",
       "eG150ChardonAveChardon": "p. ej., 150 Chardon Ave, Chardon, OH",
@@ -4220,7 +4220,7 @@
       "searchPoweredBy": "Búsqueda con tecnología de"
     },
     "setupSection": {
-      "queuedThisScreenHasNoLive": "En cola: esta pantalla no tiene conexión en directo ahora mismo, así que no lo verá hasta que se reconecte.",
+      "queuedThisScreenHasNoLive": "En cola: esta pantalla no tiene conexión en vivo ahora mismo, así que no lo verá hasta que se reconecte.",
       "sentToThePanelAtThe": "Enviado al panel. En la pantalla, usa las flechas del mando para llegar a un elemento, OK para abrirlo y Atrás para cerrar la lista.",
       "noAnswerInSTryAgain": "Sin respuesta en {n} s. Inténtalo de nuevo.",
       "couldNotReachTheServer": "No se pudo conectar con el servidor.",
@@ -4245,7 +4245,7 @@
       "showingContent": " · mostrando contenido {verifiedAgo}",
       "thisScreenIsShowingAnEmergency": "Esta pantalla muestra una alerta de emergencia que NO ha podido volver a confirmar con el servidor durante más de 2 minutos (fallo de red o de credencial durante la alerta). Mantener la alerta es lo correcto, pero el fin de alerta no puede llegarle hasta que se reconecte. Si la emergencia terminó, despeja esta pantalla en persona o restablece su conexión.",
       "showingAlertLostServerContact": "Mostrando alerta — sin contacto con el servidor",
-      "videoStuckFixingItself": "Vídeo detenido — se está corrigiendo solo",
+      "videoStuckFixingItself": "Video detenido — se está corrigiendo solo",
       "showingContent2": "Mostrando contenido ✓",
       "checked": " · comprobado {verifiedAgo}",
       "screenOnNothingScheduledYet": "Pantalla encendida · aún no hay nada programado",
@@ -4279,7 +4279,7 @@
       "noEmergencyReport": "sin informe de emergencia",
       "browser": "Navegador",
       "ipAddress": "Dirección IP",
-      "pushChannel": "Canal en directo",
+      "pushChannel": "Canal en vivo",
       "liveInstantCommands": "Activo (comandos al instante)",
       "downPollingOnly": "Caído: solo consultas periódicas",
       "unknown": "Desconocido",
@@ -4311,7 +4311,7 @@
       "refresh": "Actualizar",
       "rj45": "Salida RJ45",
       "rated247": "Apto para 24/7",
-      "olderCss": "Usa CSS antiguo: sin la forma corta “inset” ni “gap” en flex.",
+      "olderCss": "Usa CSS antiguo: sin la forma corta «inset» ni «gap» en flex.",
       "cacheLine": "{count} archivos · {size}",
       "cacheNone": "sin informar",
       "alertAssets": "{count} archivos de emergencia",
@@ -4766,7 +4766,7 @@
       "cancel": "Cancelar",
       "allFilesRoot": "Todos los archivos (raíz)",
       "noFoldersYetCloseAndCreate": "Aún no hay carpetas. Cierra y crea una en la barra lateral.",
-      "noFoldersMatch": "Ninguna carpeta coincide con “{query}”.",
+      "noFoldersMatch": "Ninguna carpeta coincide con «{query}».",
       "selectedAllFilesRoot": "Elegida: Todos los archivos (raíz)",
       "selected": "Elegida: {name}",
       "newFolderIn": "Nueva carpeta en {folder}"
@@ -5197,7 +5197,7 @@
       "discard": "Descartar",
       "keepEditing": "Seguir editando",
       "folder": "Carpeta",
-      "activateImmediately": "“Activar de inmediato”",
+      "activateImmediately": "«Activar de inmediato»",
       "untitled": "Sin título",
       "sentForReview": "Enviada para revisión",
       "yourPlaylistWasCreatedAndSent": "Tu lista se creó y se envió a un administrador para que la revise y la publique. Te avisaremos cuando se apruebe.",
@@ -5213,7 +5213,7 @@
       "back": "Atrás",
       "cancel": "Cancelar",
       "next": "Siguiente",
-      "pickAtLeastOneDayOr": "Elige al menos un día o cambia a “Activar de inmediato”.",
+      "pickAtLeastOneDayOr": "Elige al menos un día o cambia a «Activar de inmediato».",
       "sending": "Enviando…",
       "creating": "Creando…",
       "createPublish": "Crear y publicar",
@@ -5230,7 +5230,7 @@
       "useALayoutWithLiveWidgets": "Usa un diseño con widgets en vivo (reloj, clima, menús, horarios…).",
       "all": "Todas",
       "images": "Imágenes",
-      "videos": "Vídeos",
+      "videos": "Videos",
       "urls": "URL",
       "pickTheMediaToPlay": "Elige los medios que se reproducirán",
       "tapAnyTileToAddIt": "Toca cualquier miniatura para agregarla. Luego podrás cambiar el orden, el tiempo de cada diapositiva y agregar más en el editor.",
@@ -5282,7 +5282,7 @@
       "playingOnBothSides": "Se reproduce en ambas caras",
       "playThisOnBothSides": "Reproducir esto en ambas caras",
       "bothSidesShowThisPlaylistSide": "Ambas caras muestran esta lista. Los ajustes de las caras se gestionan en esta ubicación.",
-      "bothSidesShowThisSwitchTo": "Ambas caras muestran esto. Cambia a “Distinto en cada cara” para dar a la parte trasera su propio contenido.",
+      "bothSidesShowThisSwitchTo": "Ambas caras muestran esto. Cambia a «Distinto en cada cara» para dar a la parte trasera su propio contenido.",
       "side": "Cara {label}",
       "neitherSideIsInThisPlaylist": "Ninguna de las caras está aún en esta lista.",
       "theSideYouDidntPickKeeps": "La cara que no elegiste conserva lo que ya tenía programado.",
@@ -5297,7 +5297,7 @@
       "searchIndividualScreens": "Buscar pantallas…",
       "individualScreens": "Pantallas individuales",
       "noScreensPairedYet": "Aún no hay pantallas vinculadas",
-      "pairAScreenFirstFromThe": "Empareja primero una pantalla en la página Pantallas, u omite este paso y asígnala después.",
+      "pairAScreenFirstFromThe": "Vincula primero una pantalla en la página Pantallas, u omite este paso y asígnala después.",
       "skipAssignLater": "Omitir y asignar después",
       "noScreensMatchTheSearch": "Ninguna pantalla coincide con la búsqueda",
       "screens2": "Pantallas de {name}",
@@ -5413,14 +5413,14 @@
         "reported": "Reproducción informada"
       },
       "pause": {
-        "title": "¿Pausar “{name}” en todas partes?",
+        "title": "¿Pausar «{name}» en todas partes?",
         "message": "No se reproducirá hasta que la inicies de nuevo.",
         "messageScreens": "No se reproducirá en {screens, plural, one {# pantalla} other {# pantallas}} hasta que la inicies de nuevo.",
         "messageLocations": "No se reproducirá en {screens, plural, one {# pantalla} other {# pantallas}} de {locations} ubicaciones hasta que la inicies de nuevo.",
         "confirm": "Pausar en todas partes"
       },
       "remove": {
-        "title": "¿Eliminar “{name}”?",
+        "title": "¿Eliminar «{name}»?",
         "confirm": "Eliminar lista",
         "screens": "Se quitará de {screens, plural, one {# pantalla} other {# pantallas}}. No se puede deshacer.",
         "others": "Se quitará de {others, plural, one {# otra ubicación} other {# otras ubicaciones}}. No se puede deshacer.",
@@ -5604,7 +5604,7 @@
       "couldntSaveBeforePublishing": "No se pudo guardar antes de publicar",
       "yourPlaylistEditsFailedToSave": "Los cambios de la lista no se guardaron, así que no la publicamos. Vuelve a abrir el editor, haz clic en Guardar y publica de nuevo.",
       "someSchedulesMayNotHaveBeen": "Puede que algunos horarios no se hayan creado. Revisa la pestaña Horario y publica de nuevo los que falten.",
-      "always247": "“Siempre (24/7)”",
+      "always247": "«Siempre (24/7)»",
       "allFiles": "Todos los archivos",
       "xTemplate": "Plantilla de {screenWidth}x{screenHeight}",
       "slides": "{count, plural, one {# diapositiva} other {# diapositivas}} · {totalDur}",
@@ -11249,7 +11249,7 @@
     "reviewTinyTitle": "Muy pequeño: {name}",
     "reviewTinyBody": "Este elemento es diminuto; quizá se encogió por accidente. Tócalo para revisarlo o dale un tamaño razonable.",
     "reviewOverlapTitle": "Textos encimados: {name}",
-    "reviewOverlapBody": "“{name}” y “{other}” están uno encima del otro: el texto será difícil de leer. Separa uno."
+    "reviewOverlapBody": "«{name}» y «{other}» están uno encima del otro: el texto será difícil de leer. Separa uno."
   },
   "pairPhone": {
     "title": "Vincular una pantalla",
@@ -12114,7 +12114,7 @@
       "offline": "{count, plural, one {# pantalla} other {# pantallas}} sin conexión",
       "allAt": "Todas en {name}.",
       "across": "En {count} {place}.",
-      "gaps": "{count} {place} {count, plural, one {tiene} other {tienen}} faltas en la configuración de emergencia",
+      "gaps": "{count} {place} {count, plural, one {tiene} other {tienen}} pendientes en la configuración de emergencia",
       "gapsOne": "Algunas pantallas de {name} no tienen conexión y podrían perderse una alerta.",
       "gapsMany": "Algunas pantallas no tienen conexión y podrían perderse una alerta.",
       "waiting": "{count, plural, one {# envío espera} other {# envíos esperan}} tu revisión",
@@ -12131,7 +12131,7 @@
       "find": "Buscar una ubicación…",
       "clearFilter": "Quitar el filtro",
       "noMatch": "Ninguna {place} coincide.",
-      "noMatchFor": "Ninguna {place} coincide con “{query}”.",
+      "noMatchFor": "Ninguna {place} coincide con «{query}».",
       "othersHealthy": "Otras {count} {place} están en buen estado",
       "office": "Oficina central",
       "noScreens": "sin pantallas",
@@ -12163,9 +12163,9 @@
       "all": "Todas",
       "offline2": "Sin conexión",
       "noLocationsMatch": "Ninguna ubicación coincide",
-      "in": " en “{statusFilter}”",
+      "in": " en «{statusFilter}»",
       "down": "{off} sin conexión",
-      "noScreensPairedYet": "Aún no hay pantallas emparejadas.",
+      "noScreensPairedYet": "Aún no hay pantallas vinculadas.",
       "manageThisLocation": "Administrar esta ubicación",
       "otherState": "Otros"
     }
@@ -12244,7 +12244,7 @@
     "checking": "Comprobando qué tableros usan estos precios…",
     "noItems": "Aún no hay artículos",
     "notOnScreen": "{count, plural, one {Tu artículo aún no está} other {Tus # artículos aún no están}} en ninguna pantalla",
-    "needBoard": "Los precios llegan a una pantalla mediante un <b>tablero de menú</b>: una plantilla de comida rápida, bar o menú con “Controlado por tu POS” activado. Aún no tienes ninguno, así que nada usa estos precios.",
+    "needBoard": "Los precios llegan a una pantalla mediante un <b>tablero de menú</b>: una plantilla de comida rápida, bar o menú con «Controlado por tu POS» activado. Aún no tienes ninguno, así que nada usa estos precios.",
     "noRows": "Los tableros reconocen tus artículos <b>por el nombre</b>, y {boards, plural, one {tu tablero de menú no tiene} other {ninguno de tus # tableros de menú tiene}} una fila llamada {names}. Abre un tablero y pulsa <b>Usar mi lista de precios</b>: cambia los nombres de las filas por ti.",
     "anyOfThese": "ninguno de estos",
     "openBoard": "Abrir un tablero de menú",
@@ -12258,7 +12258,7 @@
     "bulk": {
       "allLocations": "todas las ubicaciones",
       "setPriceAcross": "Fijar el precio en {scopeText}",
-      "enterTheNewPriceForThis": "Escribe el precio nuevo de “{itemName}”. Sustituye el de {scopeText}.",
+      "enterTheNewPriceForThis": "Escribe el precio nuevo de «{itemName}». Sustituye el de {scopeText}.",
       "applyToAll": "Aplicar a todas",
       "setOnePriceAcross": "Fijar un mismo precio en {scopeText}",
       "setAll": "Ajustar todos",
@@ -12350,7 +12350,7 @@
     "searchBoards": "Buscar tableros",
     "startAnotherWay": "Empezar de otra forma",
     "showingAGeneralSelectionSetYour": "Mostrando una selección general. Indica tu sector en Ajustes para ver tableros hechos para él.",
-    "noReadyMadeBoardMatches": "Ningún tablero listo para usar coincide con “{query}”.",
+    "noReadyMadeBoardMatches": "Ningún tablero listo para usar coincide con «{query}».",
     "noReadyMadeBoardIsBuilt": "Aún no hay un tablero listo para una pantalla {toLowerCase}.",
     "clearTheSearchOrStartOne": "Borra la búsqueda o empieza de una de estas formas.",
     "youCanStillBuildOneStart": "Aún puedes crear uno: empieza en blanco o describe lo que quieres y haremos un borrador.",
@@ -12586,26 +12586,26 @@
     "yourBoardIsStillEmptyPick": "Tu tablero aún está vacío: elige cualquier widget y se coloca en el área en blanco.",
     "whatHappensWhenYouClickA": "Qué pasa al hacer clic en un widget",
     "addToBoard": "Agregar al tablero",
-    "replace": "Reemplazar “{selectedName}”",
+    "replace": "Reemplazar «{selectedName}»",
     "styles": "Estilos de {typeFilter}",
     "results": "Resultados",
     "allWidgets": "Todos los widgets",
     "startHere": "Empieza aquí",
     "mostUsed": "Más usados",
     "theHandfulMostBoardsActuallyStart": "Los pocos con los que empieza la mayoría de los tableros.",
-    "restyle": "Cambiar el estilo de “{selectedName}”",
+    "restyle": "Cambiar el estilo de «{selectedName}»",
     "theseSwapThisWidgetsLookThey": "Cambian el aspecto de este widget. Lo reemplazan; no agregan otro.",
     "seeAll": "Ver todos",
-    "nothingMatches": "Nada coincide con “{search}”.",
+    "nothingMatches": "Nada coincide con «{search}».",
     "nothingMatchesThoseFilters": "Nada coincide con esos filtros.",
     "yourLibraryStillHasPlentyIn": "Tu biblioteca tiene mucho más; solo esta combinación no dio resultados.",
     "showAllWidgets": "Mostrar todos los widgets",
-    "replaceWith": "Reemplazar “{zoneName}” por {name}",
+    "replaceWith": "Reemplazar «{zoneName}» por {name}",
     "addToYourEmptyBoard": "Agregar {name} a tu tablero vacío",
     "add": "Agregar {name}",
     "replaces": "REEMPLAZA",
     "active": "ACTIVO",
-    "applyLayout": "¿Aplicar el diseño “{label}”?",
+    "applyLayout": "¿Aplicar el diseño «{label}»?",
     "applyLayout2": "Aplicar diseño",
     "quickLayouts": "Diseños rápidos",
     "categoryName": {
@@ -12845,7 +12845,7 @@
     "connectAMediaSource": "Conectar una fuente de medios",
     "close": "Cerrar",
     "change": "Cambiar",
-    "nameItOptionalEGCardio": "Ponle un nombre (opcional), p. ej. “{name} · Zona de cardio”",
+    "nameItOptionalEGCardio": "Ponle un nombre (opcional), p. ej. «{name} · Zona de cardio»",
     "yourOwnFeedOrOneYou": "Tu propia señal, o una que tengas licencia escrita para mostrar. Comprobamos que la URL funcione, pero eso no nos dice si tienes licencia; esa parte te toca a ti.",
     "apiKeyFromYourProviderAccount": "Clave de API de tu cuenta del proveedor",
     "commercialAccountLicenseNumber": "Número de cuenta comercial o licencia",
@@ -12870,7 +12870,7 @@
     "tapAction": "Acción al tocar: {actionType}"
   },
   "builderLive": {
-    "makeItLive": "Esto vino de una importación y parece que se va a desactualizar.",
+    "makeItLive": "Hazlo en vivo",
     "dismissThisTip": "Cerrar esta sugerencia",
     "swapThisZoneForAWidget": "Cambia esta zona por un widget que se actualiza solo. Se queda en el mismo lugar y del mismo tamaño.",
     "suggestedForWhatThisSays": "Sugerido por lo que dice",
@@ -12878,7 +12878,7 @@
     "browseAllWidgetsInstead": "Ver todos los widgets",
     "importHint": "Esto vino de una importación y parece que se va a desactualizar. <b>Hazlo en vivo</b> y se mantendrá al día solo.",
     "replacesThis": "Reemplaza el widget que está aquí ({widget}).",
-    "losesText": "Se descarta su texto “{text}”.",
+    "losesText": "Se descarta su texto «{text}».",
     "losesSettings": "Se descartan sus ajustes.",
     "undoBack": "Deshacer lo devuelve a como estaba.",
     "name": {
@@ -12914,13 +12914,14 @@
       "CALENDAR": "Próximos eventos, leídos del calendario que pegues."
     },
     "because": {
-      "CLOCK": "“{matched}” se desactualiza. Un reloj, nunca.",
-      "LUNCH_MENU": "“{matched}” parece un menú. El menú en vivo destaca lo de hoy por ti.",
-      "BELL_SCHEDULE": "“{matched}” parece un horario de clases. El horario en vivo marca el período en curso.",
-      "COUNTDOWN": "“{matched}” cuenta los días. Una cuenta regresiva lo hace sola.",
-      "WEATHER": "“{matched}” es el clima. El widget en vivo se actualiza cada 15 minutos.",
-      "CALENDAR": "“{matched}” parece una lista de eventos. El widget en vivo lee tu calendario."
-    }
+      "CLOCK": "«{matched}» se desactualiza. Un reloj, nunca.",
+      "LUNCH_MENU": "«{matched}» parece un menú. El menú en vivo destaca lo de hoy por ti.",
+      "BELL_SCHEDULE": "«{matched}» parece un horario de clases. El horario en vivo marca el período en curso.",
+      "COUNTDOWN": "«{matched}» cuenta los días. Una cuenta regresiva lo hace sola.",
+      "WEATHER": "«{matched}» es el clima. El widget en vivo se actualiza cada 15 minutos.",
+      "CALENDAR": "«{matched}» parece una lista de eventos. El widget en vivo lee tu calendario."
+    },
+    "keepAsIs": "Dejarlo como está"
   },
   "templateUsage": {
     "thisLayoutHasNoContentYet": "Este diseño aún no tiene contenido: una pantalla que lo use no mostraría nada.",
@@ -12959,14 +12960,14 @@
     "image": "Imagen",
     "menuItems": "Menú · {r, plural, one {# artículo} other {# artículos}}",
     "removeReference": "Quitar referencia",
-    "typeYourReplyEGHappy": "Escribe tu respuesta… (p. ej. “tablero de happy hour para mi bar”)",
+    "typeYourReplyEGHappy": "Escribe tu respuesta… (p. ej. «tablero de happy hour para mi bar»)",
     "send": "Enviar",
     "tellMeAboutTheScreenFirst": "Primero cuéntame sobre la pantalla",
     "generating": "Generando…",
     "generate2TappableBoards": "Generar 2 tableros táctiles",
     "generate2TouchBoards": "Generar 2 tableros táctiles",
     "generate2Boards": "Generar 2 tableros",
-    "greeting": "¡Hola! Cuéntame qué pantalla quieres hacer, por ejemplo “tablero de happy hour para mi bar” o “pared de bienvenida para el vestíbulo de nuestra clínica”, y la diseñaré contigo. ¿Tienes un sitio web o una foto de un estilo que te gusta? Compártelo y lo seguiré.",
+    "greeting": "¡Hola! Cuéntame qué pantalla quieres hacer, por ejemplo «tablero de happy hour para mi bar» o «pared de bienvenida para el vestíbulo de nuestra clínica», y la diseñaré contigo. ¿Tienes un sitio web o una foto de un estilo que te gusta? Compártelo y lo seguiré.",
     "nColorPalette": "Paleta de {count} colores",
     "elements": "{count, plural, one {# elemento} other {# elementos}}",
     "purposeName": {
@@ -12987,7 +12988,7 @@
     "err": {
       "scrape": "No se pudo leer ese sitio web. Revisa la URL o simplemente descríbeme el estilo.",
       "vision": "No se pudo leer esa imagen por ahora. Prueba con otra o describe el estilo con palabras.",
-      "outOfCredit": "Tu proveedor de IA no tiene crédito. Agrega crédito con tu proveedor e inténtalo de nuevo.",
+      "outOfCredit": "Tu proveedor de IA se quedó sin saldo. Agrega saldo con tu proveedor e inténtalo de nuevo.",
       "failures": "Demasiadas solicitudes de IA fallidas en la última hora. Espera una hora o contacta a soporte si crees que es un error.",
       "timeout": "La IA tardó más de lo normal esta vez. Toca Generar de nuevo; casi siempre funciona al siguiente intento.",
       "notConfigured": "La IA no está activada en este sitio. Pide a tu administrador que agregue una clave de API en Ajustes → Conexiones → IA.",
@@ -13004,7 +13005,7 @@
     "useMyBrandColors": "Usar los colores de mi marca",
     "pickAPalette": "Elegir una paleta",
     "letAiChoose": "Que elija la IA",
-    "whatShouldItSayEG": "¿Qué debe decir? P. ej. “Bienvenidos a Riverside Cafe: ya servimos brunch”",
+    "whatShouldItSayEG": "¿Qué debe decir? P. ej. «Bienvenidos a Riverside Cafe: ya servimos brunch»",
     "try": "Prueba con:",
     "whatsThisScreenFor": "¿Para qué es esta pantalla?",
     "pickTheKindOfBoardOr": "Elige el tipo de tablero, o sáltate este paso y que decida la IA.",
@@ -13081,7 +13082,7 @@
     "purposeHint": {
       "welcome": "Recibe a las visitas con un gran titular",
       "menu": "Artículos con precio en filas claras",
-      "promo": "Una oferta con fuerza y un llamado a la acción",
+      "promo": "Una oferta con fuerza y una llamada a la acción",
       "event": "Crea expectativa por una fecha próxima",
       "announcement": "Un mensaje claro, al centro",
       "feature": "Foto de un lado, texto del otro",
@@ -13099,7 +13100,7 @@
       "menu": "Menú / precios",
       "ticker": "Cinta de texto",
       "qr": "Código QR",
-      "cta": "Botón / llamado a la acción"
+      "cta": "Botón / llamada a la acción"
     }
   },
   "briefStrip": {
@@ -13113,11 +13114,11 @@
     "field": {
       "headline": {
         "label": "Titular",
-        "example": "p. ej. “Noche de viernes”"
+        "example": "p. ej. «Noche de viernes»"
       },
       "occasion": {
         "label": "Ocasión",
-        "example": "p. ej. “promoción de aniversario”"
+        "example": "p. ej. «promoción de aniversario»"
       },
       "items": {
         "label": "Artículos",
@@ -13125,15 +13126,15 @@
       },
       "dateTime": {
         "label": "Cuándo",
-        "example": "p. ej. “Viernes de 4 a 6 p. m.”"
+        "example": "p. ej. «Viernes de 4 a 6 p. m.»"
       },
       "tone": {
         "label": "Tono",
-        "example": "p. ej. “atrevido”"
+        "example": "p. ej. «atrevido»"
       },
       "callToAction": {
-        "label": "Llamado a la acción",
-        "example": "p. ej. “Pide ahora”"
+        "label": "Llamada a la acción",
+        "example": "p. ej. «Pide ahora»"
       }
     }
   },
@@ -13185,7 +13186,7 @@
     "generateACustomImageWithAi": "Genera una imagen personalizada con IA",
     "generateWithAi": "Generar con IA",
     "describeTheImageYouWantWhat": "Describe la imagen que quieres: ¿qué debe mostrar?",
-    "yourAiProviderIsOutOf": "Tu proveedor de IA no tiene crédito. Agrega crédito e inténtalo de nuevo.",
+    "yourAiProviderIsOutOf": "Tu proveedor de IA se quedó sin saldo. Agrega saldo e inténtalo de nuevo.",
     "youveHitTheHourlyAiImage": "Llegaste al límite de imágenes con IA por hora. Inténtalo más tarde.",
     "thisMonthsIncludedAiIsUsed": "Ya se usó la IA incluida este mes. Agrega tu propia clave de IA en Ajustes → Conexiones → IA para continuar.",
     "aiIsNotConfiguredAskYour": "La IA no está configurada. Pide a tu administrador que agregue una clave de proveedor en Ajustes → Conexiones → IA.",
@@ -13273,8 +13274,8 @@
     }
   },
   "aiErrors": {
-    "noEdit": "No pude convertir eso en una edición: prueba a nombrar el cambio (p. ej. “haz el título más grande”).",
-    "outOfCredit": "Tu proveedor de IA no tiene crédito.",
+    "noEdit": "No pude convertir eso en una edición: prueba a nombrar el cambio (p. ej. «haz el título más grande»).",
+    "outOfCredit": "Tu proveedor de IA se quedó sin saldo.",
     "failures": "Demasiadas solicitudes de IA fallidas en esta hora. Inténtalo más tarde.",
     "notEnabled": "La IA no está activada: pide a tu administrador que agregue una clave de proveedor.",
     "hourly": "Llegaste al límite de IA de esta hora. Inténtalo pronto.",
@@ -13340,7 +13341,7 @@
     "postWithPayload": "POST (con datos)",
     "get": "GET",
     "notificationBody": "Texto de la notificación",
-    "whatAdminsShouldSeeEG": "Lo que verán los administradores, p. ej. “Una visita necesita ayuda en el quiosco del vestíbulo”",
+    "whatAdminsShouldSeeEG": "Lo que verán los administradores, p. ej. «Una visita necesita ayuda en el quiosco del vestíbulo»",
     "left": "Izquierda",
     "centerX": "Centro X",
     "right": "Derecha",
@@ -13457,7 +13458,7 @@
     "fillScreenNoCrop": "Llenar la pantalla (sin recortar)",
     "fitBars": "Ajustar (con barras)",
     "fillCrop": "Rellenar (recortar)",
-    "videos": "Vídeos",
+    "videos": "Videos",
     "mutedRequiredForAutoplay": "Sin sonido (necesario para la reproducción automática)",
     "webPageUrl": "URL de la página web",
     "httpsExampleCom": "https://ejemplo.com",
@@ -13485,7 +13486,7 @@
     "searchIcons": "Buscar iconos",
     "noIconsMatch": "Ningún icono coincide.",
     "multiHint": "Usa los botones de alineación de abajo para distribuir la selección. Las flechas mueven todo a la vez (mantén <key></key> para pasos de 10×).",
-    "wallClockNote": "La hora se guarda tal cual (sin zona horaria), así que la cuenta termina cuando el reloj de la PANTALLA llega a esa fecha y hora. Si pones “12 de mayo, 3 p. m.”, la pantalla cuenta hasta las 3 p. m. en su propia zona horaria ({zone}). Las cuentas de un solo número muestran días del calendario (4 de mayo → 12 de mayo = 8); las de varias unidades (días, horas, minutos, segundos) muestran el tiempo exacto restante.",
+    "wallClockNote": "La hora se guarda tal cual (sin zona horaria), así que la cuenta termina cuando el reloj de la PANTALLA llega a esa fecha y hora. Si pones «12 de mayo, 3 p. m.», la pantalla cuenta hasta las 3 p. m. en su propia zona horaria ({zone}). Las cuentas de un solo número muestran días del calendario (4 de mayo → 12 de mayo = 8); las de varias unidades (días, horas, minutos, segundos) muestran el tiempo exacto restante.",
     "zoneFromBrowser": "detectada en el navegador"
   },
   "appLibrary": {
@@ -13562,7 +13563,7 @@
     "suggestedForYou": "Sugerencias para ti",
     "dismissSuggestions": "Cerrar las sugerencias",
     "weFoundThisOnYourSite": "Encontramos esto en tu sitio: {name}",
-    "tellUsWhatYouDoE": "Cuéntanos a qué te dedicas (p. ej. “cafetería en Austin”)",
+    "tellUsWhatYouDoE": "Cuéntanos a qué te dedicas (p. ej. «cafetería en Austin»)",
     "noMatchesYetTryBrowsingThe": "Aún no hay coincidencias; prueba a explorar la cuadrícula de abajo.",
     "describeYourBusinessToGetApp": "Describe tu negocio para recibir sugerencias de aplicaciones",
     "getAppSuggestions": "Ver aplicaciones sugeridas"
