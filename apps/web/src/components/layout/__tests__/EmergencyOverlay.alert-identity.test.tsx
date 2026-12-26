@@ -36,9 +36,11 @@ jest.mock('@/lib/emergency-api', () => ({
 const SCHOOL_ORG = { id: 't1', name: 'Lincoln High', slug: 'lincoln-high', parentId: 'd1' };
 const DISTRICT_ORG = { id: 'd1', name: 'Lincoln District', slug: 'lincoln-district', parentId: null };
 let mockAccessible: () => { data?: { current: string; tenants: Record<string, unknown>[] } };
+/** When GET /tenants last answered, for the newest-answer rule. */
+let mockTenantAt = 0;
 let mockTenant: Record<string, unknown> = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false };
 jest.mock('@/hooks/use-api', () => ({
-  useTenantStatus: () => ({ data: mockTenant }),
+  useTenantStatus: () => ({ data: mockTenant, dataUpdatedAt: mockTenantAt }),
   useAccessibleTenants: () => mockAccessible(),
 }));
 const switchToTenant = jest.fn();
@@ -101,6 +103,7 @@ beforeEach(() => {
   mockSwitch = { switchingId: null, error: null };
   mockAccessible = () => ({ data: { current: 't1', tenants: [SCHOOL_ORG] } });
   mockTenant = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false };
+  mockTenantAt = 0;
   useUIStore.setState({
     token: 'tok',
     user: { id: 'u1', email: 'a@b.test', role: 'SCHOOL_ADMIN', tenantId: 't1' } as never,
@@ -639,6 +642,33 @@ describe('EmergencyOverlay — an alert raised by an organisation above (2026-12
     });
   });
 });
+describe('EmergencyOverlay — the newest answer decides DRILL or live (2026-12-26)', () => {
+  const DRILL = { ...HOLD, isDrill: true };
+  const isDrill = () => screen.getByTestId('emergency-overlay').getAttribute('data-drill');
+
+  it('the list says drill, then GET /tenants says a live alert is on: never drawn as a drill', async () => {
+    fetchActiveAlerts.mockResolvedValue([DRILL]);
+    mockTenantAt = Date.now() + 60_000;
+    await renderOverlay();
+    await screen.findByTestId('emergency-active-alerts');
+    expect(isDrill()).toBe('false');
+    expect(useUIStore.getState().emergencyDrillOnly).toBe(false);
+  });
+
+  it.each([
+    ['GET /tenants is the older answer', -60_000, { emergencyStatus: 'CRITICAL', emergencyIsDrill: false }],
+    ['both say drill', 60_000, { emergencyStatus: 'CRITICAL', emergencyIsDrill: true }],
+    ['a one-group drill: GET /tenants has no alert of its own to describe', 60_000, { emergencyStatus: 'INACTIVE', emergencyScopedAlertActive: true }],
+  ])('%s: still a drill', async (_n, ahead, tenant) => {
+    fetchActiveAlerts.mockResolvedValue([DRILL]);
+    mockTenant = tenant;
+    mockTenantAt = Date.now() + ahead;
+    await renderOverlay();
+    await screen.findByTestId('emergency-active-alerts');
+    expect(isDrill()).toBe('true');
+  });
+});
+
 describe('EmergencyOverlay — the server could not confirm who raised the alert (2026-12-26)', () => {
   it('says so in plain words, and the view stays', async () => {
     fetchActiveAlerts.mockResolvedValue([HOLD]);

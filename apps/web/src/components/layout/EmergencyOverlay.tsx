@@ -117,7 +117,7 @@ export function EmergencyOverlay() {
   // read it (the API applies the trigger's own authorization); everyone else
   // sees the lock and who to ask.
   const mayClear = canSendAllClear(user);
-  const { data: tenant } = useTenantStatus();
+  const { data: tenant, dataUpdatedAt: tenantReadAt } = useTenantStatus();
   const activeQuery = useQuery({
     queryKey: ['emergency-active', user?.tenantId ?? null],
     queryFn: () => fetchActiveAlerts(token),
@@ -178,9 +178,15 @@ export function EmergencyOverlay() {
   // drill (with the list unavailable, when the tenant-wide alert is one).
   // One live alert among drills keeps the red live chrome: the real thing
   // always wins the screen.
-  const drillOnly = activeQuery.data
-    ? allAlertsAreDrills(alerts)
-    : (tenant as { emergencyIsDrill?: boolean } | undefined)?.emergencyIsDrill === true;
+  // 2026-12-26 — and never when the newest answer says live: a live alert that
+  // GET /tenants reports after this list was read is not called a drill.
+  const tenantIsDrill = (tenant as { emergencyIsDrill?: boolean } | undefined)?.emergencyIsDrill === true;
+  const liveSinceTheList =
+    tenantReadAt > activeQuery.dataUpdatedAt &&
+    !!tenant?.emergencyStatus &&
+    tenant.emergencyStatus !== 'INACTIVE' &&
+    !tenantIsDrill;
+  const drillOnly = activeQuery.data ? allAlertsAreDrills(alerts) && !liveSinceTheList : tenantIsDrill;
   // 2026-10-24 (launch QA U16) — publish THIS answer, unchanged, so the rest
   // of the dashboard (the phone strip and pill, the Sidebar pill, the
   // dashboard card), which runs no query of its own, says DRILL exactly when
