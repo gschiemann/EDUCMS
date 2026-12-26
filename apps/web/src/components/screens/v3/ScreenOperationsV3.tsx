@@ -1048,7 +1048,11 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                               {g.attention > 0
                                 ? <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden />
                                 : <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden />}
-                              {g.summary}
+                              {g.attention > 0
+                                ? t('screensOps.groupNeedsAttention', { count: g.attention })
+                                : g.rows.every((r) => r.status.key === 'current')
+                                  ? t('screensOps.groupAllCurrent')
+                                  : t('screensOps.groupNoAction')}
                             </span>
                             <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-500 shrink-0 tabular-nums">
                               <span className={`w-2 h-2 rounded-full ${g.online === g.rows.length ? 'bg-emerald-500' : g.online === 0 ? 'bg-slate-400' : 'bg-amber-500'}`} aria-hidden />

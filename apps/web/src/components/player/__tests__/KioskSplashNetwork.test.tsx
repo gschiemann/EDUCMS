@@ -5,6 +5,9 @@
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 import { KioskSplash, type SplashNetwork } from '../KioskSplash';
+import { __setTestLocale } from '../../../../test-mocks/next-intl';
+import es from '@/i18n/messages/es.json';
+import zh from '@/i18n/messages/zh.json';
 
 const net = (over: Partial<SplashNetwork>): SplashNetwork => ({ status: 'online', card: true, parkFocus: true, ...over });
 const chip = () => document.querySelector('[data-edu-network-chip]');
@@ -141,5 +144,23 @@ describe('KioskSplash — the canvas dimension strip', () => {
     window.history.replaceState(null, '', '/player?debug=1');
     render(<KioskSplash mode="registering" />);
     expect(strip()).not.toBeNull();
+  });
+});
+
+describe('KioskSplash — the network card in the screen’s own language', () => {
+  afterEach(() => __setTestLocale('en'));
+
+  it.each([
+    ['es', es, 'offline', 'Sin conexión de red'],
+    ['es', es, 'unreachable', 'Hay conexión, pero no se puede llegar a VenueOS'],
+    ['zh', zh, 'offline', '没有网络连接'],
+    ['zh', zh, 'unreachable', '已连接网络，但无法访问 VenueOS'],
+  ] as const)('%s: no English line is left on the card', (locale, messages, status, title) => {
+    __setTestLocale(locale, messages);
+    render(<KioskSplash mode="registering" network={net({ status, onOpenSettings: () => {} })} />);
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: messages.playerSplash.netCardOpen })).toBeInTheDocument();
+    const words = Array.from(card()!.querySelectorAll('h2, p, button')).map((el) => el.textContent).join(' ');
+    expect(words).not.toMatch(/\b(this|network|connected|open|the)\b/i);
   });
 });

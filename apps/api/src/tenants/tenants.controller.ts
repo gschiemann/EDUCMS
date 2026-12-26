@@ -1,4 +1,4 @@
-import { Controller, Get, Put, Post, Patch, Delete, Body, Param, UseGuards, Request, HttpException, HttpStatus, Optional } from '@nestjs/common';
+import { Controller, Get, Put, Post, Patch, Delete, Body, Param, UseGuards, Request, HttpException, HttpStatus, Optional, UseFilters } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -32,6 +32,8 @@ import { collectDescendantTenantIds } from '../emergency/tenant-hierarchy';
 import { initializeEmergencyLocations } from './emergency-defaults';
 import { SupportAccessService } from '../support-access/support-access.service';
 import { buildAutoUpdateReport } from '../player-ota/auto-update-report';
+import { TenantArchiveHasScreens, TenantArchiveHasScreensFilter } from './archive-has-screens';
+import { customerTree, poolUsage } from '../license/license-pool';
 import { assertSupportReach, currentSupportAccessFrame } from '../support-access/support-access.context';
 
 /** Transaction attempts for a rename that loses a race for its new URL. */
@@ -856,6 +858,15 @@ export class TenantsController {
     if (archived && target.emergencyStatus && !this.CALM_EMERGENCY.includes(target.emergencyStatus)) {
       throw new HttpException({ code: 'TENANT_ARCHIVE_ACTIVE_EMERGENCY', message: 'Cannot archive a tenant with an active emergency. Clear the alert first.' }, HttpStatus.CONFLICT);
     }
+    // The screens of an archived location stop receiving alerts (every alert
+    // path skips archived locations), so a location is not archived while a
+    // screen is paired in it or anywhere below it. "Paired" is the licence
+    // seat count's own rule and tree. No role overrides this.
+    if (archived) {
+      const { used } = await poolUsage(this.prisma.client, await customerTree(this.prisma.client, target.id));
+      const count = [...used.values()].reduce((n, c) => n + c, 0);
+      if (count > 0) throw new TenantArchiveHasScreens(count);
+    }
     // Audit + flip atomically. Audit is scoped to the PARENT when present so it
     // survives independent of the (now-hidden) child.
     await this.prisma.client.$transaction(async (tx) => {
@@ -916,6 +927,7 @@ export class TenantsController {
   // DISTRICT_ADMIN allowed 2026-08-30 (direct children only — enforced in
   // setArchived). The UI affordance lives on the settings locations card.
   @Post(':id/archive')
+  @UseFilters(TenantArchiveHasScreensFilter)
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN)
   async archiveTenant(@Request() req: any, @Param('id') id: string) {
     return this.setArchived(req.user, id, true);
@@ -928,7 +940,7 @@ export class TenantsController {
   }
 
   // Bulk archive — SUPER_ADMIN cleanup of a reviewed id list. Per-id failures
-  // (emergency / current / not-found) are collected, never aborting the batch.
+  // (emergency / paired screens / current / not-found) are collected, never aborting the batch.
   @Post('archive-bulk')
   @RequireRoles(AppRole.SUPER_ADMIN)
   async archiveBulk(@Request() req: any, @Body() body: { ids?: string[] }) {

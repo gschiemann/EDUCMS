@@ -126,6 +126,7 @@ const K12_ONLY_CATEGORIES = new Set(['Clever']);
  */
 export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: string } = {}) {
   const th = useTranslations('helpDrawer');
+  const categoryName = useCategoryName();
   const [open, setOpen] = useState(false);
   // Hide the mobile tab bar while the help drawer (full-height sheet) is up.
   useOverlayLock(open);
@@ -240,14 +241,14 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
   // the generic playlist tile.
   const QUICK_ACTIONS: { icon: typeof MonitorPlay; label: string; slug: string; tint: string }[] = isSports
     ? [
-        { icon: MonitorPlay, label: 'Pair a screen',   slug: 'pair-a-screen',           tint: '#6366f1' },
-        { icon: ListVideo,   label: 'Run a game day',  slug: 'sports-getting-started', tint: '#10b981' },
-        { icon: ShieldAlert, label: 'Emergency setup', slug: 'emergency-system',        tint: '#e11d48' },
+        { icon: MonitorPlay, label: th('actPair'),   slug: 'pair-a-screen',           tint: '#6366f1' },
+        { icon: ListVideo,   label: th('actGameDay'),  slug: 'sports-getting-started', tint: '#10b981' },
+        { icon: ShieldAlert, label: th('actEmergency'), slug: 'emergency-system',        tint: '#e11d48' },
       ]
     : [
-        { icon: MonitorPlay, label: 'Pair a screen',    slug: 'pair-a-screen',           tint: '#6366f1' },
-        { icon: ListVideo,   label: 'Build a playlist', slug: 'playlists-and-schedules', tint: '#0ea5e9' },
-        { icon: ShieldAlert, label: 'Emergency setup',  slug: 'emergency-system',        tint: '#e11d48' },
+        { icon: MonitorPlay, label: th('actPair'),    slug: 'pair-a-screen',           tint: '#6366f1' },
+        { icon: ListVideo,   label: th('actPlaylist'), slug: 'playlists-and-schedules', tint: '#0ea5e9' },
+        { icon: ShieldAlert, label: th('actEmergency'),  slug: 'emergency-system',        tint: '#e11d48' },
       ];
 
   // Popular articles — vertical-aware. Sports tenants see the
@@ -307,8 +308,8 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
   const headerTitle = active
     ? active.title
     : activeCategory
-    ? activeCategory
-    : 'Help Center';
+    ? categoryName(activeCategory)
+    : th('title');
 
   const onBack = active
     ? () => setActiveSlug(null)
@@ -326,8 +327,8 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
         // room for it); the panel below is fixed to the viewport either way,
         // so another surface can still open Help on a phone.
         className={`w-9 h-9 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 ${triggerClassName} items-center justify-center text-slate-600 hover:text-indigo-600 transition-all shadow-sm`}
-        title="Help and documentation"
-        aria-label="Open help"
+        title={th('openHint')}
+        aria-label={th('open')}
       >
         <HelpCircle className="w-[18px] h-[18px]" strokeWidth={2} />
       </button>
@@ -337,7 +338,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
           ref={panelRef}
           role="dialog"
           aria-modal="false"
-          aria-label="Help Center"
+          aria-label={th('title')}
           tabIndex={-1}
           className="rounded-2xl border border-slate-200 shadow-[0_24px_60px_rgba(15,23,42,0.18)] focus:outline-none"
           style={{
@@ -363,7 +364,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
                 <button
                   onClick={onBack}
                   className="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 shrink-0"
-                  aria-label="Back"
+                  aria-label={th('back')}
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -373,7 +374,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
             <button
               onClick={() => setOpen(false)}
               className="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 shrink-0"
-              aria-label="Close help"
+              aria-label={th('close')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -406,7 +407,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
                   <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                   <input
                     type="search"
-                    placeholder="Search “pair a screen”, “emergency”…"
+                    placeholder={th('search')}
                     autoComplete="off"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
@@ -420,7 +421,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
                 {isSearching ? (
                   filtered.length === 0 ? (
                     <p className="text-sm text-slate-500 px-5 py-10 text-center">
-                      No articles match &ldquo;{q}&rdquo;.
+                      {th('noMatch', { query: q })}
                     </p>
                   ) : (
                     <ul className="px-3 py-3 space-y-1">
@@ -456,11 +457,11 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
-                          {isSports ? 'VenueOS Sports Guide' : 'Getting Started Guide'}
+                          {isSports ? th('guideSports') : th('guide')}
                         </div>
                         <p className="text-sm font-semibold text-slate-900 leading-snug truncate">
                           {isSports
-                            ? 'Set up + run your first game day'
+                            ? th('guideSportsLine')
                             : th('setUpInOneSitting', { vertical })}
                         </p>
                       </div>
@@ -469,7 +470,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
 
                     {/* Quick actions — 3 big icon tiles, one tap each */}
                     <section>
-                      <SectionLabel>Quick actions</SectionLabel>
+                      <SectionLabel>{th('quickActions')}</SectionLabel>
                       <div className="grid grid-cols-3 gap-2">
                         {QUICK_ACTIONS.map(({ icon: Icon, label, slug, tint }) => (
                           <button
@@ -496,7 +497,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
                     {/* Popular articles — 4 compact rows */}
                     {popular.length > 0 && (
                       <section>
-                        <SectionLabel>Popular</SectionLabel>
+                        <SectionLabel>{th('popular')}</SectionLabel>
                         <ul className="space-y-1.5">
                           {popular.map((a) => (
                             <li key={a.slug}>
@@ -520,7 +521,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
                     {/* Categories — pill chips */}
                     {categories.length > 0 && (
                       <section>
-                        <SectionLabel>Browse by topic</SectionLabel>
+                        <SectionLabel>{th('topics')}</SectionLabel>
                         <div className="grid grid-cols-2 gap-2">
                           {categories.map(([cat, n]) => {
                             const Icon = CATEGORY_ICONS[cat] ?? Cog;
@@ -533,7 +534,7 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
                               >
                                 <Icon className="w-4 h-4 text-slate-500 group-hover:text-slate-700 shrink-0" strokeWidth={2} />
                                 <span className="text-[12px] font-semibold text-slate-700 group-hover:text-slate-900 truncate flex-1">
-                                  {cat}
+                                  {categoryName(cat)}
                                 </span>
                                 <span className="text-[10px] font-medium text-slate-400 shrink-0">{n}</span>
                               </button>
@@ -556,13 +557,13 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
                   target="_blank"
                   className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1.5"
                 >
-                  Full help center <ExternalLink className="w-3 h-3" />
+                  {th('full')} <ExternalLink className="w-3 h-3" />
                 </Link>
                 <a
                   href="mailto:support@venue-os.app"
                   className="text-xs font-semibold text-slate-700 hover:text-slate-900 inline-flex items-center gap-1.5"
                 >
-                  <Mail className="w-3.5 h-3.5" /> Contact support
+                  <Mail className="w-3.5 h-3.5" /> {th('contact')}
                 </a>
               </footer>
             </>
@@ -571,6 +572,26 @@ export function HelpDrawer({ triggerClassName = 'flex' }: { triggerClassName?: s
       )}
     </>
   );
+}
+
+/** Articles name their topic in English (it is also the grouping key); show it translated. */
+const CATEGORY_KEYS: Record<string, string> = {
+  'AI Studio': 'aiStudio',
+  Billing: 'billing',
+  Clever: 'clever',
+  'Emergency System': 'emergencySystem',
+  'Getting Started': 'gettingStarted',
+  'IT & Security': 'itSecurity',
+  Integrations: 'integrations',
+  SSO: 'sso',
+  Screens: 'screens',
+  Sports: 'sports',
+  Templates: 'templates',
+  Other: 'other',
+};
+function useCategoryName() {
+  const t = useTranslations('helpDrawer.category');
+  return (category: string | undefined) => (category && CATEGORY_KEYS[category] ? t(CATEGORY_KEYS[category]) : category);
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -611,10 +632,12 @@ function CategoryList({ articles, onPick }: { articles: HelpArticle[]; onPick: (
 }
 
 function ArticleBody({ article }: { article: HelpArticle }) {
+  const th = useTranslations('helpDrawer');
+  const categoryName = useCategoryName();
   return (
     <div className="flex-1 overflow-y-auto px-5 py-5" style={{ background: '#ffffff' }}>
       <div className="text-[10px] font-bold tracking-wider uppercase text-indigo-600 mb-1">
-        {article.category}
+        {categoryName(article.category)}
       </div>
       {article.excerpt && (
         <p className="text-sm text-slate-600 mb-5 leading-relaxed">{article.excerpt}</p>
@@ -626,7 +649,7 @@ function ArticleBody({ article }: { article: HelpArticle }) {
           target="_blank"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
         >
-          Open in full help center <ExternalLink className="w-3 h-3" />
+          {th('openFull')} <ExternalLink className="w-3 h-3" />
         </Link>
       </div>
     </div>

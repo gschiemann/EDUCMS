@@ -12,10 +12,13 @@ import {
   buildLocationPanel,
   groupInbox,
   parseCityState,
-  INBOX_GROUP_LABEL,
   type ExceptionRow,
   type LocationRow,
 } from '../fleetCommand';
+import { createTestTranslator } from '../../../../../test-mocks/next-intl';
+import en from '@/i18n/messages/en.json';
+
+const t = createTestTranslator('fleetCommand');
 
 function row(over: Partial<ExceptionRow> = {}): ExceptionRow {
   return {
@@ -65,7 +68,7 @@ describe('groupInbox — the mock’s collapsible categories', () => {
       row({ kind: 'content-behind', screenId: 'b', screenName: 'G43' }),
       row({ kind: 'content-behind', screenId: 'c', screenName: 'G17' }),
       row({ kind: 'not-painting', screenId: 'd', screenName: 'G02' }),
-    ]);
+    ], t);
     expect(groups.map((g) => g.kind)).toEqual(['not-painting', 'content-behind', 'push-stale']);
     expect(groups.map((g) => g.count)).toEqual([1, 2, 1]);
     // Category headings are the operator's words, never the wire's.
@@ -75,34 +78,34 @@ describe('groupInbox — the mock’s collapsible categories', () => {
   });
 
   it('never labels a category with the wire word for render proof', () => {
-    expect(Object.values(INBOX_GROUP_LABEL).join(' ')).not.toMatch(/paint/i);
+    expect(Object.values(en.fleetCommand.group).join(' ')).not.toMatch(/paint/i);
   });
 
   it('a capped category still reports its real total, and says what it hid', () => {
     const rows = Array.from({ length: 5 }, (_, i) =>
       row({ kind: 'offline', screenId: `s${i}`, screenName: `G${i}` }));
-    const [g] = groupInbox(rows, 2);
+    const [g] = groupInbox(rows, t, 2);
     expect(g.rows).toHaveLength(2);
     expect(g.count).toBe(5);
     expect(g.hidden).toBe(3);
   });
 
   it('an empty inbox produces no groups at all — never seven empty headings', () => {
-    expect(groupInbox([])).toEqual([]);
+    expect(groupInbox([], t)).toEqual([]);
   });
 
   it('preserves within-category order (the derivation already ranked it)', () => {
     const groups = groupInbox([
       row({ kind: 'offline', screenId: 'old', screenName: 'Oldest', age: '3h' }),
       row({ kind: 'offline', screenId: 'new', screenName: 'Newest', age: '2m' }),
-    ]);
+    ], t);
     expect(groups[0].rows.map((r) => r.screenName)).toEqual(['Oldest', 'Newest']);
   });
 });
 
 describe('atlasRowLines — LOCATION on top, screen underneath', () => {
   it('a screen row leads with the location and names the screen below it', () => {
-    expect(atlasRowLines(row({ screenId: 'x', screenName: 'G43', age: '18m' }))).toEqual({
+    expect(atlasRowLines(row({ screenId: 'x', screenName: 'G43', age: '18m' }), t)).toEqual({
       title: 'RIOT Sacramento',
       sub: 'G43 · Behind on content',
       age: '18m',
@@ -114,13 +117,13 @@ describe('atlasRowLines — LOCATION on top, screen underneath', () => {
       kind: 'emergency',
       headline: 'RIOT Sacramento can’t display an emergency alert',
       detail: 'No alert content wired.',
-    }))).toEqual({ title: 'RIOT Sacramento', sub: 'No alert content wired.', age: undefined });
+    }), t)).toEqual({ title: 'RIOT Sacramento', sub: 'No alert content wired.', age: undefined });
   });
 
   it('an aggregate row leads with its own "+N more" headline', () => {
     expect(atlasRowLines(row({
       aggregate: true, count: 2, headline: '+2 more at RIOT Sacramento', detail: 'Also behind on content.',
-    })).title).toBe('+2 more at RIOT Sacramento');
+    }), t).title).toBe('+2 more at RIOT Sacramento');
   });
 });
 
@@ -128,24 +131,24 @@ describe('buildLocationPanel — the selected-location numbers', () => {
   // 2026-10-12: straight off the row's gradeMapScreen counts — never
   // "online minus behind", which called unconfirmed screens current.
   it('prints the row graded counts, never online-minus-behind', () => {
-    const p = buildLocationPanel(loc({ screensTotal: 3, screensOnline: 3, contentBehind: 1, screensPlaying: 2 }), 'warn');
+    const p = buildLocationPanel(loc({ screensTotal: 3, screensOnline: 3, contentBehind: 1, screensPlaying: 2 }), 'warn', t);
     expect(p.screensCurrent).toBe(2);
     expect(p.screensBehind).toBe(1);
     expect(p.statusLabel).toBe('Needs a look');
   });
 
   it('grades push off the location’s own stale count', () => {
-    expect(buildLocationPanel(loc(), 'ok').push).toBe('live');
-    expect(buildLocationPanel(loc({ pushStale: 1 }), 'warn').push).toBe('slow');
+    expect(buildLocationPanel(loc(), 'ok', t).push).toBe('live');
+    expect(buildLocationPanel(loc({ pushStale: 1 }), 'warn', t).push).toBe('slow');
   });
 
   it('a location with nothing online cannot grade push at all', () => {
-    expect(buildLocationPanel(loc({ screensOnline: 0, screensOffline: 3 }), 'bad').push).toBe('unknown');
+    expect(buildLocationPanel(loc({ screensOnline: 0, screensOffline: 3 }), 'bad', t).push).toBe('unknown');
   });
 
   it('takes its status word from the tone the RING was drawn with', () => {
-    expect(buildLocationPanel(loc(), 'bad').statusLabel).toBe('Needs attention');
-    expect(buildLocationPanel(loc(), 'ok').statusLabel).toBe('Healthy');
+    expect(buildLocationPanel(loc(), 'bad', t).statusLabel).toBe('Needs attention');
+    expect(buildLocationPanel(loc(), 'ok', t).statusLabel).toBe('Healthy');
   });
 });
 

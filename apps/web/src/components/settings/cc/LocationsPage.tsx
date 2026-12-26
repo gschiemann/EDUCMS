@@ -13,7 +13,8 @@
  *     /tenants/children, /tenants/children (POST) and /tenants/:id/archive.
  *     Any other role gets the permission page, not an empty list.
  *   · Two-tap remove (2026-08-30 launch fix) → POST /tenants/:id/archive,
- *     a reversible soft delete that preserves screens and users.
+ *     a reversible soft delete. It signs the location's people out, and the
+ *     API refuses it while a screen is paired there or below.
  *   · Opening a location goes through useTenantSwitch, never a bare link —
  *     a bare <Link> changes the URL without re-issuing the JWT, which is
  *     what made a child render the parent's branding (2026-05-11).
@@ -128,7 +129,7 @@ export function SettingsLocationsPage() {
     }
   }, [name, slug, address, lat, lon, resetForm, children, t]);
 
-  const removeChild = useCallback(async (id: string) => {
+  const removeChild = useCallback(async ({ id, name: locationName }: { id: string; name: string }) => {
     setRemoveError(null);
     setRemovingId(id);
     try {
@@ -136,7 +137,13 @@ export function SettingsLocationsPage() {
       setConfirmRemoveId(null);
       await children.refetch();
     } catch (e) {
-      setRemoveError((e as { message?: string })?.message || t('settings.cc.locations.removeFailed'));
+      const err = e as { message?: string; code?: string; body?: { count?: unknown } };
+      const paired = Number(err?.body?.count);
+      setRemoveError(
+        err?.code === 'TENANT_ARCHIVE_HAS_SCREENS' && paired > 0
+          ? t('settings.cc.locations.removeHasScreens', { name: locationName, count: paired })
+          : err?.message || t('settings.cc.locations.removeFailed'),
+      );
     } finally {
       setRemovingId(null);
     }
@@ -229,7 +236,7 @@ export function SettingsLocationsPage() {
                     type="text"
                     value={name}
                     onChange={(e) => onNameChange(e.target.value)}
-                    placeholder={sample.exampleName}
+                    placeholder={locale === 'en' ? sample.exampleName : t('settings.cc.locations.nameExample')}
                     className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-200 bg-white text-[13px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-offset-1"
                   />
                 </div>
@@ -358,7 +365,7 @@ export function SettingsLocationsPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => (isConfirming ? removeChild(row.id) : (setConfirmRemoveId(row.id), setRemoveError(null)))}
+                      onClick={() => (isConfirming ? removeChild(row) : (setConfirmRemoveId(row.id), setRemoveError(null)))}
                       onBlur={() => { if (isConfirming && !isRemoving) setConfirmRemoveId(null); }}
                       disabled={isRemoving || !!switchingId}
                       aria-label={t('settings.cc.locations.removeLabel', { name: row.name })}

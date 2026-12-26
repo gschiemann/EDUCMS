@@ -34,8 +34,14 @@ describe('customer status', () => {
     [{ tier: 'ANNUAL', status: 'PAST_DUE' }, false, 'past_due'],
     [{ tier: 'ANNUAL', status: 'SUSPENDED' }, true, 'suspended'],
     [{ tier: 'ANNUAL', status: 'CANCELLED' }, false, 'cancelled'],
+    [{ tier: 'ANNUAL', status: 'ACTIVE', expiresAt: '2026-10-09T00:00:00Z' }, false, 'ended'],
+    [{ tier: 'ANNUAL', status: 'ACTIVE', expiresAt: '2026-10-09T00:00:00Z' }, true, 'ended'],
+    [{ tier: 'ANNUAL', status: 'ACTIVE', expiresAt: '2026-10-11T00:00:00Z' }, false, 'active'],
+    [{ tier: 'ANNUAL', status: 'SUSPENDED', expiresAt: '2026-10-09T00:00:00Z' }, false, 'suspended'],
+    // A typed renewal date is a reminder; it ends nothing.
+    [{ tier: 'ANNUAL', status: 'ACTIVE', renewalDate: '2026-10-09T00:00:00Z', expiresAt: null }, false, 'active'],
   ])('%j overdue=%s → %s', (lic, overdue, expected) => {
-    expect(customerStatusOf(lic as any, overdue)).toBe(expected);
+    expect(customerStatusOf(lic as any, overdue, new Date('2026-10-10T00:00:00Z'))).toBe(expected);
   });
 });
 
@@ -150,7 +156,7 @@ describe('list query + filter/sort/page', () => {
   const row = (over: Partial<CustomerRow>): CustomerRow => ({
     id: 'x', name: 'x', slug: 'x', vertical: 'K12', createdAt: '2026-01-01T00:00:00Z', archived: false, plan: 'ANNUAL',
     billingMode: 'INVOICE', licenseStatus: 'ACTIVE', status: 'active', seatLimit: 10, seatsUsed: 1, locations: 0,
-    monthlyPriceCents: 2000, renewalDate: null, lastActivityAt: null, openInvoiceCents: 0, overdueInvoices: 0, ...over,
+    monthlyPriceCents: 2000, renewalDate: null, expiresAt: null, autoRenews: false, lastActivityAt: null, openInvoiceCents: 0, overdueInvoices: 0, ...over,
   });
   const now = new Date('2026-10-10T00:00:00Z');
   const rows = [
@@ -173,6 +179,32 @@ describe('list query + filter/sort/page', () => {
     expect(ids({ seats: 'over' })).toEqual(['a']);
     expect(ids({ billingMode: 'NONE' })).toEqual(['b']);
     expect(ids({ status: 'suspended' })).toEqual(['c']);
+  });
+
+  it('the passed-date filter: ended plans and typed dates, oldest first; never a cancelled, auto-renewing or open-ended complimentary one', () => {
+    const past = '2026-09-01T00:00:00Z';
+    const older = '2026-08-01T00:00:00Z';
+    const all = [
+      row({ id: 'typed', renewalDate: past }),
+      row({ id: 'ended', renewalDate: older, expiresAt: older, status: 'ended' }),
+      row({ id: 'cancelled', renewalDate: past, licenseStatus: 'CANCELLED', status: 'cancelled' }),
+      row({ id: 'card', renewalDate: past, billingMode: 'CARD', autoRenews: true }),
+      row({ id: 'comp', renewalDate: past, billingMode: 'COMP' }),
+    ];
+    expect(filterSortPage(all, parseListQuery({ renewal: 'overdue', sort: 'renewal' }), now).rows.map((r) => r.id)).toEqual(['ended', 'typed']);
+    const compSoon = row({ id: 'comp', renewalDate: '2026-10-20T00:00:00Z', billingMode: 'COMP' });
+    expect(filterSortPage([compSoon], parseListQuery({ renewal: 'due30' }), now).total).toBe(0);
+  });
+
+  it('an ended customer who also owes an invoice is found under ended and under past due', () => {
+    const all = [
+      row({ id: 'owes', status: 'ended', overdueInvoices: 1 }),
+      row({ id: 'paid', status: 'ended' }),
+      row({ id: 'late', status: 'past_due', overdueInvoices: 1 }),
+    ];
+    const ids = (status: string) => filterSortPage(all, parseListQuery({ status }), now).rows.map((r) => r.id);
+    expect(ids('ended').sort()).toEqual(['owes', 'paid']);
+    expect(ids('past_due').sort()).toEqual(['late', 'owes']);
   });
 
   it('sorts with empty values last in either direction', () => {

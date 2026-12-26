@@ -47,5 +47,35 @@ database schema.
    (`Alt+Tab` in Playwright) works on both.
 7. `docs/handoffs/` on the lead's machine holds ten older papers that were never committed.
 
+## Afternoon of 2026-12-25: the first-customer rehearsal
+
+A full copy of the product (API, database, cache and the web build) ran on the lead's machine, and
+the journeys of a first customer, their staff and the owner were walked in real browsers. What that
+found was fixed in batches, one pull request each:
+
+| Pull request | What it holds |
+|---|---|
+| #526 | Unfinished accounts open by their set-up link only |
+| #527 | A release read that never comes back no longer holds the update check |
+| #529 | Day parts and schedules, invoice billing (one payment gives 12 months), set-up, guide and help |
+| the one that adds this section | Languages; a plan that has ended is visible to the owner and to the customer; a location with paired screens is not removed; a district's Activity lists its schools' alerts; the link in alert e-mails |
+
+Built and tested, not merged; each waits for the owner's written go (local branches on the lead's
+machine unless a number is given):
+
+- `claude/alert-names-its-reach`, `claude/all-clear-says-what-ended`, `claude/drill-shows-the-instruction`:
+  the alert dialog, the alert page and the drill board. Alert path: they also need a second
+  vendor's review and a drill.
+- `claude/session-follows-address`: which organization a signed-in person works in when they open
+  an address.
+- `claude/unclaimed-customer-setup`: setting up a customer that has no administrator yet.
+- #522 (in the table above), #525 (sign-in) and #528 (a screen reads its manifest once more after a failed read).
+
+Held back on purpose: `claude/live-menu-on-screens` (a menu widget's live feed on a real screen).
+It was confirmed in a browser, and it waits for two follow-ups in the same area.
+
+The rehearsal copy is not in this repository. It needs a local PostgreSQL and Redis, the API and
+web builds made with the local API address, and no mail, storage, payment or AI key.
+
 Findings that describe a weakness are not listed here: this repository is public. They are in the
 private standard repository and in the lead's `docs/research/`.

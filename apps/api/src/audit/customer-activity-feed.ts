@@ -76,18 +76,43 @@ export interface ActivityRow {
 const SAMPLE_DATA_ROWS = { action: 'POS_CONNECTION_CREATED', details: { contains: '"sample":true' } };
 
 /**
+ * What a district's log shows of the locations directly below it: an alert or a
+ * drill being sent and being ended. Nothing else a location does is listed.
+ */
+export const LOCATION_ALERT_ACTIONS: readonly string[] = [
+  'TRIGGER_EMERGENCY',
+  'CLEAR_EMERGENCY',
+  'TRIGGER_EMERGENCY_DRILL',
+  'CLEAR_EMERGENCY_DRILL',
+  'TRIGGER_SCREEN_EMERGENCY',
+  'CLEAR_SCREEN_EMERGENCY',
+];
+
+/**
+ * An alert sent (or ended) from above writes one row per location it reached,
+ * and the sender's own row is already in the log: the copies stay out, or one
+ * district alert would read as one line per school.
+ */
+const SENT_FROM_ABOVE = { details: { contains: '"propagatedFromTenantId":"' } };
+
+/**
  * Narrow an audit `where` to customer activity.
  *
  * `action` is the caller's own action filter, when it has one: it is honoured
  * only if it is on the allowlist. Returns `null` when the filter names an
  * action customers never see — the caller answers with an empty page instead
  * of querying (`{ in: [] }` would work too, but costs a round trip).
+ *
+ * `locationIds` adds the alert rows (`LOCATION_ALERT_ACTIONS`) of those
+ * organisations to the caller's own rows. The caller passes only ids it has
+ * read as the direct children of `base.tenantId`. Every other filter (dates,
+ * person, category, action) holds for both.
  */
 export function customerActivityWhere(
   base: Record<string, unknown>,
   action?: string | null,
   category?: string | null,
-  opts: { homeCard?: boolean } = {},
+  opts: { homeCard?: boolean; locationIds?: readonly string[] } = {},
 ): Record<string, unknown> | null {
   const wanted = typeof action === 'string' && action.length > 0 ? action : null;
   if (wanted && !isCustomerActivityAction(wanted)) return null;
@@ -112,6 +137,28 @@ export function customerActivityWhere(
         : []),
     ],
   };
+  const locationActions = (wanted ? [wanted] : allowed).filter((a) => LOCATION_ALERT_ACTIONS.includes(a));
+  if (opts.locationIds?.length && locationActions.length) {
+    const { tenantId, ...filters } = rest;
+    return {
+      ...filters,
+      AND: [
+        actorRule,
+        { NOT: SAMPLE_DATA_ROWS },
+        {
+          OR: [
+            { tenantId, action: wanted ?? { in: allowed } },
+            {
+              tenantId: { in: [...opts.locationIds] },
+              action: { in: locationActions },
+              // NOT over NULL details is NULL in SQL, which would drop the row.
+              OR: [{ details: null }, { NOT: SENT_FROM_ABOVE }],
+            },
+          ],
+        },
+      ],
+    };
+  }
   return {
     ...rest,
     action: wanted ?? { in: allowed },
@@ -194,7 +241,7 @@ function subjectFromDetails(action: string, d: Details): string | null {
     return str(d.originalName) ?? str(d.name) ?? str(d.fileName);
   }
   if (action.startsWith('SCHEDULE_')) return str(d.playlistName);
-  if (action.startsWith('USER_') || action === 'INVITE_ACCEPTED') return str(d.email);
+  if (action.startsWith('USER_') || action === 'INVITE_ACCEPTED' || action === 'CUSTOMER_STARTER_EMAIL_REQUESTED') return str(d.email);
   if (action === 'STARTER_BOARD_SEEDED') return str(d.templateName);
   return str(d.name) ?? str(d.playlistName) ?? str(d.screenName) ?? str(d.templateName);
 }
@@ -251,6 +298,7 @@ function factsFor(action: string, targetType: string, d: Details): ActivityFacts
     case 'USB_INGEST_TOGGLED':
       return { on: bool(d.enabled) ?? bool(d.to) };
     case 'USER_ALERT_EMAILS_CHANGED':
+    case 'tenant.content_approval.toggled':
       return { on: bool(d.enabled) };
     case 'USER_ROLE_CHANGED':
       return { role: str(d.toRole) };
@@ -455,8 +503,13 @@ async function lookupNames(
 /**
  * Rows → customer-facing items, newest first as given. A failed lookup only
  * costs a name (the dashboard then says "a playlist"), never the row.
+ * `locations` (id → name) names the rows that belong to a location below.
  */
-export async function toActivityItems(prisma: any, input: ActivityRow[]): Promise<ActivityItem[]> {
+export async function toActivityItems(
+  prisma: any,
+  input: ActivityRow[],
+  locations?: ReadonlyMap<string, string>,
+): Promise<ActivityItem[]> {
   // Defensive about shape: a row without an action or target type is still a
   // row (it renders as a generic line), never a crash of the whole page.
   const rows = (input ?? []).map((r) => ({
@@ -500,5 +553,6 @@ export async function toActivityItems(prisma: any, input: ActivityRow[]): Promis
     target: targetFromDetails(row.action, d) ?? named(wants.target),
     targetKey: targetKeyFor(row.action, d, row),
     facts: factsFor(row.action, row.targetType, d),
+    ...(locations?.has(row.tenantId) ? { location: locations.get(row.tenantId) } : {}),
   }));
 }

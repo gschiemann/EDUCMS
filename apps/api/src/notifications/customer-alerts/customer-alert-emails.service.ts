@@ -424,7 +424,11 @@ export class CustomerAlertEmailsService {
                 (clocks.get(id) ?? [alertZoneForLocation(id, tenants)]).map((zone) => ({ name: nameOf(id), zone })),
               ),
             },
-            { emergencyUrl: this.url(`/${r.homeSlug}/emergency`), manageUrl: this.manageUrl(r) },
+            // /panic lists every active alert the reader may end, a school's
+            // own included for the district; the district's dashboard shows
+            // nothing while only a school is in alert. It names no location,
+            // so it follows the reader's own sign-in.
+            { emergencyUrl: this.url('/panic'), manageUrl: this.manageUrl(r) },
           );
         },
       });

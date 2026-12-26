@@ -52,7 +52,8 @@ const at = (i: ActivityItem) => {
   return Number.isFinite(t) ? t : 0;
 };
 
-const actorKey = (i: ActivityItem) => `${i.actor?.kind ?? 'system'}:${i.actor?.userId ?? ''}`;
+/** Who, and at which location: one line never folds two schools' alerts together. */
+const actorKey = (i: ActivityItem) => `${i.actor?.kind ?? 'system'}:${i.actor?.userId ?? ''}:${i.location ?? ''}`;
 
 /** Rows that collapse to their newest state (a toggle flipped twice is one change). */
 const LATEST_WINS = new Set([
@@ -164,12 +165,14 @@ interface Rule {
    */
   form?: 'noun';
   /** The variant key under `a.<ACTION>`, when the action has more than one sentence. */
-  variant?: (g: ActivityGroup) => string;
+  variant?: (g: ActivityGroup, isViewer: boolean) => string;
   tone?: ActivityTone;
 }
 
 /** On / off / unknown — an unknown switch never reads as "on". */
 const onOff = (g: ActivityGroup) => (g.head.facts?.on === true ? 'on' : g.head.facts?.on === false ? 'off' : 'changed');
+/** "You … your account" on the reader's own row, "Maria … their account" on anyone else's. */
+const ownOr = (_g: ActivityGroup, isViewer: boolean) => (isViewer ? 'self' : 'other');
 const oneMany = (g: ActivityGroup) => (g.count > 1 ? 'many' : 'one');
 
 const RULES: Record<string, Rule> = {
@@ -265,7 +268,7 @@ const RULES: Record<string, Rule> = {
   // Team
   USER_INVITED: { icon: 'invite', noun: 'person' },
   INVITE_ACCEPTED: { icon: 'joined' },
-  USER_CREDENTIAL_SETUP_COMPLETED: { icon: 'joined' },
+  USER_CREDENTIAL_SETUP_COMPLETED: { icon: 'joined', variant: ownOr },
   USER_CREATED: { icon: 'invite', noun: 'person' },
   USER_CREATED_DIRECT: { icon: 'invite', noun: 'person' },
   USER_ROLE_CHANGED: { icon: 'role', noun: 'person', variant: (g) => (roleKey(g.head.facts?.role) ? 'to' : 'plain') },
@@ -278,12 +281,14 @@ const RULES: Record<string, Rule> = {
   USER_EMAIL_CHANGED: { icon: 'role', noun: 'person' },
   USER_NAME_CHANGED: { icon: 'role' },
   USER_ALERT_EMAILS_CHANGED: { icon: 'settings', variant: onOff },
+  CUSTOMER_STARTER_LINK_ISSUED: { icon: 'key' },
+  CUSTOMER_STARTER_EMAIL_REQUESTED: { icon: 'key', noun: 'person' },
   // Security
   MFA_EMAIL_CODE_SUCCESS: { icon: 'signIn', variant: (g) => (deviceKey(g.head.facts?.device) ? 'device' : 'plain') },
   PASSKEY_REGISTERED: { icon: 'key', variant: (g) => (g.head.facts?.label ? 'label' : 'plain') },
   PASSKEY_REMOVED: { icon: 'key' },
-  PASSWORD_CHANGED: { icon: 'key' },
-  PASSWORD_RESET_COMPLETED: { icon: 'key' },
+  PASSWORD_CHANGED: { icon: 'key', variant: ownOr },
+  PASSWORD_RESET_COMPLETED: { icon: 'key', variant: ownOr },
   // Sign-in rows have no actor: `{subject}` is the account (its email, or "a team member").
   AUTH_LOGIN_SUCCESS: { icon: 'signIn', noun: 'person' },
   AUTH_LOGIN_FAILED: { icon: 'signIn', noun: 'person', tone: 'amber' },
@@ -306,6 +311,14 @@ const RULES: Record<string, Rule> = {
   TENANT_POSTER_STANDARD_CHANGED: { icon: 'settings' },
   CHILD_TENANT_CREATED: { icon: 'location', noun: 'location', form: 'noun' },
   CHILD_TENANT_DELETED: { icon: 'location', noun: 'location', form: 'noun' },
+  TENANT_ARCHIVED: { icon: 'location', noun: 'location', form: 'noun' },
+  TENANT_UNARCHIVED: { icon: 'location', noun: 'location', form: 'noun' },
+  CUSTOMER_LOCATION_CREATED: { icon: 'location', noun: 'location', form: 'noun' },
+  CUSTOMER_BRANDING_UPDATED: { icon: 'brand' },
+  SCREEN_PIN_SET: { icon: 'key' },
+  SCREEN_PIN_CHANGED: { icon: 'key' },
+  SCREEN_PIN_CLEARED: { icon: 'key' },
+  'tenant.content_approval.toggled': { icon: 'settings', variant: onOff },
   ADOPT_BRANDING: { icon: 'brand' },
   ADOPT_BRANDING_MANUAL: { icon: 'brand' },
   REVERT_BRANDING: { icon: 'brand' },
@@ -345,6 +358,7 @@ const RULES: Record<string, Rule> = {
   BILLING_TRIAL_STARTED: { icon: 'billing' },
   LICENSE_UPSERT: { icon: 'billing' },
   LICENSE_STATUS_CHANGED: { icon: 'billing' },
+  CUSTOMER_ALLOCATION_UPDATED: { icon: 'billing' },
   AI_BOARD_PACK_PURCHASED: { icon: 'billing' },
   // Sports
   SPORTS_GAME_CREATED: { icon: 'sports', noun: 'game', form: 'noun' },
@@ -426,11 +440,13 @@ export interface DescribeOptions {
   viewerId?: string | null;
 }
 
+const isViewerRow = (i: ActivityItem, o: DescribeOptions) => !!i.actor?.userId && i.actor.userId === o.viewerId;
+
 /** Who did it, as the reader should see it. */
 function actorText(i: ActivityItem, o: DescribeOptions): string {
   const a = i.actor;
   if (!a) return o.t('actor.system');
-  if (a.userId && o.viewerId && a.userId === o.viewerId) return o.t('actor.you');
+  if (isViewerRow(i, o)) return o.t('actor.you');
   if (a.kind === 'support') return o.t('actor.support');
   if (a.kind === 'apiKey') return o.t('actor.apiKey');
   if (a.kind === 'person') return a.name ? a.name : o.t('actor.someone');
@@ -455,7 +471,7 @@ export function describeActivity(g: ActivityGroup, o: DescribeOptions): Activity
   const head = g.head;
   const rule = RULES[head.action];
   if (!rule) return null;
-  const key = `a.${head.action}${rule.variant ? `.${rule.variant(g)}` : ''}`;
+  const key = `a.${head.action}${rule.variant ? `.${rule.variant(g, isViewerRow(head, o))}` : ''}`;
 
   const alertKey = ALERT_KEYS[String(head.facts?.alertType ?? '').toUpperCase()];
   const values: Record<string, string | number> = {
@@ -477,6 +493,8 @@ export function describeActivity(g: ActivityGroup, o: DescribeOptions): Activity
   let text: string;
   try {
     text = o.t(key, values);
+    // A school's alert in its district's log says which school.
+    if (head.location) text = o.t('atLocation', { location: head.location, text });
   } catch {
     return null;
   }

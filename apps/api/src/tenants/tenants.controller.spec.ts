@@ -19,15 +19,16 @@
  * Jwt (no Nest DI / guards needed since we call the method).
  */
 
+import { TenantArchiveHasScreens, TenantArchiveHasScreensFilter } from './archive-has-screens';
 import { TenantsController } from './tenants.controller';
 
 function makeController() {
   const tenant = {
-    findUnique: jest.fn(), update: jest.fn(),
+    findUnique: jest.fn(), update: jest.fn(), findMany: jest.fn().mockResolvedValue([]),
     count: jest.fn().mockResolvedValue(0), delete: jest.fn().mockResolvedValue({}),
   };
   const user = { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) };
-  const screen = { count: jest.fn().mockResolvedValue(0) };
+  const screen = { count: jest.fn().mockResolvedValue(0), groupBy: jest.fn().mockResolvedValue([]) };
   const auditLog = { create: jest.fn().mockResolvedValue({}) };
   const prisma: any = {
     client: {
@@ -369,6 +370,96 @@ describe('TenantsController archive — revokes the tenant users\' sessions (ACC
 
     await controller.unarchiveTenant(req, 'kid-1');
     expect(redis.markUserTokensInvalid).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 2026-12-25 — the screens of a removed location stop receiving alerts, so a
+ * location that still has paired screens, in it or anywhere below it, is not
+ * removed: the person unpairs or moves them first.
+ */
+describe('TenantsController archive — a location with paired screens stays', () => {
+  const TREE: Record<string, { parentId: string | null; paired: number; unpaired?: number }> = {
+    high: { parentId: 'district', paired: 0 },
+    annex: { parentId: 'high', paired: 0 },
+    gym: { parentId: 'annex', paired: 0 },
+    cedar: { parentId: 'district', paired: 4 },
+  };
+
+  function world(paired: Partial<Record<string, number>>, unpaired: Partial<Record<string, number>> = {}) {
+    const made = makeController();
+    const row = (id: string) => ({
+      id, name: id, slug: id, parentId: TREE[id].parentId, emergencyStatus: 'INACTIVE', archivedAt: null, license: null, allocatedSeats: null,
+    });
+    made.tenant.findUnique.mockImplementation(async ({ where }: any) => (TREE[where.id] ? row(where.id) : null));
+    made.tenant.findMany.mockImplementation(async ({ where }: any) =>
+      Object.keys(TREE).filter((id) => where.parentId.in.includes(TREE[id].parentId)).map(row));
+    // Screens by location: with a device paired, and rows nothing is paired to.
+    const screens = Object.keys(TREE).flatMap((tenantId) => [
+      ...Array.from({ length: paired[tenantId] ?? TREE[tenantId].paired }, () => ({ tenantId, pairedAt: new Date() as Date | null })),
+      ...Array.from({ length: unpaired[tenantId] ?? 0 }, () => ({ tenantId, pairedAt: null })),
+    ]);
+    made.screen.groupBy.mockImplementation(async ({ where }: any) => {
+      const hit = screens.filter((s) => where.tenantId.in.includes(s.tenantId) && (!where.pairedAt || s.pairedAt !== null));
+      return [...new Set(hit.map((s) => s.tenantId))].map((tenantId) => ({
+        tenantId, _count: { _all: hit.filter((s) => s.tenantId === tenantId).length },
+      }));
+    });
+    return made;
+  }
+  const district = { user: { userId: 'dana', role: 'DISTRICT_ADMIN', tenantId: 'district' } } as any;
+  const owner = { user: { userId: 'staff', role: 'SUPER_ADMIN', tenantId: 'venueos' } } as any;
+
+  const nothingWritten = (w: ReturnType<typeof world>) => {
+    expect(w.prisma.client.$transaction).not.toHaveBeenCalled();
+    expect(w.auditLog.create).not.toHaveBeenCalled();
+    expect(w.tenant.update).not.toHaveBeenCalled();
+    expect(w.redis.markUserTokensInvalid).not.toHaveBeenCalled();
+  };
+
+  it.each([
+    ['in the location', { high: 1 }, 1],
+    ['in locations below it', { annex: 2, gym: 1 }, 3],
+  ])('refuses with the count when screens are paired %s, for every role, and writes nothing', async (_where, paired, count) => {
+    for (const req of [district, owner]) {
+      const w = world(paired);
+      const err: any = await w.controller.archiveTenant(req, 'high').catch((e) => e);
+      expect(err.getStatus?.()).toBe(409);
+      expect(err.getResponse()).toMatchObject({ code: 'TENANT_ARCHIVE_HAS_SCREENS', count, message: expect.stringContaining('stop receiving alerts') });
+      nothingWritten(w);
+    }
+  });
+
+  it('the count reaches the browser: the route sends the whole refusal, not only code and message', () => {
+    expect(Reflect.getMetadata('__exceptionFilters__', TenantsController.prototype.archiveTenant)).toContain(TenantArchiveHasScreensFilter);
+    const json = jest.fn();
+    const status = jest.fn(() => ({ json }));
+    const http = { getResponse: () => ({ headersSent: false, status }), getRequest: () => ({ requestId: 'r1' }) };
+    new TenantArchiveHasScreensFilter().catch(new TenantArchiveHasScreens(4), { switchToHttp: () => http } as any);
+    expect(status).toHaveBeenCalledWith(409);
+    expect(json).toHaveBeenCalledWith({
+      error: true, code: 'TENANT_ARCHIVE_HAS_SCREENS', count: 4, message: expect.stringContaining('4 paired screens'), requestId: 'r1',
+    });
+  });
+
+  it('removes a location with no paired screen; a sibling\'s screens and unpaired rows do not count', async () => {
+    const w = world({}, { high: 2 });
+    expect(await w.controller.archiveTenant(district, 'high')).toMatchObject({ success: true, archived: true });
+    expect(w.auditLog.create.mock.calls[0][0].data.action).toBe('TENANT_ARCHIVED');
+    expect(w.tenant.update).toHaveBeenCalledWith({ where: { id: 'high' }, data: { archivedAt: expect.any(Date) } });
+  });
+
+  it('restoring a location is never refused for its screens', async () => {
+    const w = world({ high: 3 });
+    expect(await w.controller.unarchiveTenant(district, 'high')).toMatchObject({ success: true, archived: false });
+    expect(w.screen.groupBy).not.toHaveBeenCalled();
+  });
+
+  it('the bulk route names the refusal per location and removes the others', async () => {
+    const w = world({ high: 0 });
+    expect(await w.controller.archiveBulk(owner, { ids: ['cedar', 'high'] })).toMatchObject({
+      archived: ['high'], skipped: [{ id: 'cedar', code: 'TENANT_ARCHIVE_HAS_SCREENS' }],
+    });
   });
 });
 

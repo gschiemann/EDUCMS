@@ -141,7 +141,42 @@ it('INVOICE without a renewal date: no empty renewal line', async () => {
   const { container } = renderPage();
   await screen.findByText('$20.00');
   await screen.findByTestId('offline-billing');
-  expect(container).not.toHaveTextContent(/Renews|No billing date/);
+  expect(container).not.toHaveTextContent(/Renew|Paid through|No billing date/);
+});
+
+const invoiceAccount = (over: Record<string, unknown>) => ({
+  billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: null, expiresAt: null, invoices: [], ...over,
+});
+
+it('INVOICE, plan ended: says so in plain words, what still works, what does not, and whom to write to', async () => {
+  account = invoiceAccount({ renewalDate: '2020-12-24T00:00:00.000Z', expiresAt: '2020-12-24T00:00:00.000Z' });
+  const { container } = renderPage();
+  const notice = await screen.findByTestId('plan-ended');
+  expect(notice).toHaveTextContent('Your plan ended on Dec 24, 2020.');
+  expect(notice).toHaveTextContent('Your screens keep playing and emergency alerts keep working. New screens cannot be added until the plan is renewed.');
+  expect(within(notice).getByRole('link', { name: 'support@venue-os.app' })).toHaveAttribute('href', 'mailto:support@venue-os.app');
+  await screen.findByText('Screens in use');
+  expect(within(screen.getByTestId('rail')).getByText('Ended')).toBeInTheDocument();
+  expect(container).not.toHaveTextContent(/Renews|Paid through|\bActive\b/);
+});
+
+it('INVOICE, plan running: "Paid through" its end date, and no notice', async () => {
+  account = invoiceAccount({ renewalDate: '2098-12-24T00:00:00.000Z', expiresAt: '2098-12-24T00:00:00.000Z' });
+  const { container } = renderPage();
+  await screen.findByText('Screens in use');
+  expect(screen.getAllByText('Paid through')).toHaveLength(3);
+  expect(screen.getByText('Active')).toBeInTheDocument();
+  expect(screen.queryByTestId('plan-ended')).toBeNull();
+  expect(container).not.toHaveTextContent('Renews');
+});
+
+it('INVOICE, a typed renewal date that passed with no end date: the plan did not end', async () => {
+  account = invoiceAccount({ renewalDate: '2020-12-24T00:00:00.000Z' });
+  const { container } = renderPage();
+  await screen.findByText('Screens in use');
+  expect(screen.getAllByText('Renewal date')).toHaveLength(3);
+  expect(screen.queryByTestId('plan-ended')).toBeNull();
+  expect(container).not.toHaveTextContent(/Renews|Ended/);
 });
 
 it('settings search: "Invoices" lands on the invoice list, and is not offered to a complimentary customer', async () => {

@@ -41,6 +41,24 @@ import {
 const SELECT =
   "min-h-10 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700";
 
+/** The filters an address asks for: the overview's tiles link here with one. */
+function filtersFromAddress(
+  search: string,
+): Pick<ListFilters, "status" | "seats" | "renewal"> {
+  const query = new URLSearchParams(search);
+  return {
+    status: CUSTOMER_STATUSES.some((s) => s === query.get("status"))
+      ? query.get("status")!
+      : "",
+    seats: ["over", "full"].includes(query.get("seats") ?? "")
+      ? query.get("seats")!
+      : "",
+    renewal: ["due30", "overdue"].includes(query.get("renewal") ?? "")
+      ? query.get("renewal")!
+      : "",
+  };
+}
+
 export default function CustomersPage() {
   const t = useTranslations("customerConsole");
   const locale = useLocale();
@@ -54,23 +72,30 @@ export default function CustomersPage() {
   const accessEnded =
     mounted &&
     new URLSearchParams(window.location.search).get("accessEnded") === "1";
-  const [filters, setFilters] = useState<ListFilters>(() => {
-    const query = new URLSearchParams(
+  const [filters, setFilters] = useState<ListFilters>(() => ({
+    ...DEFAULT_FILTERS,
+    ...filtersFromAddress(
       typeof window === "undefined" ? "" : window.location.search,
+    ),
+  }));
+  // An in-app link (a tile on the overview) renders this page BEFORE the
+  // browser's address changes, so the read above can still see the page the
+  // person came from: the list then showed every customer under an address
+  // that named a filter. The address is right once the page has mounted, so
+  // it is read again here, and the list waits for that read: one request.
+  const [addressRead, setAddressRead] = useState(false);
+  useEffect(() => {
+    const asked = filtersFromAddress(window.location.search);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFilters((f) =>
+      f.status === asked.status &&
+      f.seats === asked.seats &&
+      f.renewal === asked.renewal
+        ? f
+        : { ...f, ...asked, page: 1 },
     );
-    return {
-      ...DEFAULT_FILTERS,
-      status: CUSTOMER_STATUSES.some((s) => s === query.get("status"))
-        ? query.get("status")!
-        : "",
-      seats: ["over", "full"].includes(query.get("seats") ?? "")
-        ? query.get("seats")!
-        : "",
-      renewal: ["due30", "overdue"].includes(query.get("renewal") ?? "")
-        ? query.get("renewal")!
-        : "",
-    };
-  });
+    setAddressRead(true);
+  }, []);
   const [search, setSearch] = useState("");
   // Debounce the search box so typing is one request, not one per keystroke.
   useEffect(() => {
@@ -83,7 +108,7 @@ export default function CustomersPage() {
   }, [search]);
 
   const isOwner = mounted && user?.role === "SUPER_ADMIN";
-  const list = useCustomerList(filters, isOwner);
+  const list = useCustomerList(filters, isOwner && addressRead);
   const set = (patch: Partial<ListFilters>) =>
     setFilters((f) => ({ ...f, ...patch, page: patch.page ?? 1 }));
   const filtered = useMemo(

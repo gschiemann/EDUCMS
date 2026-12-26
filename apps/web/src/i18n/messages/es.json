@@ -1,6 +1,11 @@
 {
   "language": {
-    "label": "Idioma"
+    "label": "Idioma",
+    "loadFailed": {
+      "en": "No se pudo cargar el inglés. Revisa tu conexión e inténtalo de nuevo.",
+      "es": "No se pudo cargar el español. Revisa tu conexión e inténtalo de nuevo.",
+      "zh": "No se pudo cargar el chino. Revisa tu conexión e inténtalo de nuevo."
+    }
   },
   "nav": {
     "home": "Inicio",
@@ -479,7 +484,7 @@
     "passkeyStepBusy": "El inicio de sesión con clave de acceso está ocupado en esta red ahora mismo. Usa tu contraseña o vuelve a intentarlo con tu clave de acceso en un minuto.",
     "cancel": "Cancelar",
     "mfaSetupTitle": "Configura la verificación en dos pasos",
-    "mfaSetupSubtitle": "Tu administrador exige verificación en dos pasos en esta cuenta.",
+    "mfaSetupSubtitle": "Esta cuenta necesita la verificación en dos pasos. Configúrala una vez para continuar.",
     "mfaSetupStep1": "Abre tu app de autenticación (Google Authenticator, 1Password, Authy…).",
     "mfaSetupStep2": "Escanea este código QR o introduce la clave a mano.",
     "mfaSetupStep3": "Escribe el código de 6 dígitos que muestre para terminar de entrar.",
@@ -576,7 +581,9 @@
     "setupDoneSignIn": "Tu cuenta está lista. Inicia sesión con tu correo y contraseña nuevos.",
     "security": "Seguridad",
     "requestInfo": "Solicitar información",
-    "panicSignIn": "Está iniciando sesión para usar el botón de emergencia en este teléfono. Marque «Mantener la sesión iniciada» para que quede listo."
+    "panicSignIn": "Está iniciando sesión para usar el botón de emergencia en este teléfono. Marque «Mantener la sesión iniciada» para que quede listo.",
+    "mfaBackupMismatch": "Ese código de respaldo no coincide. Cada código sirve una sola vez.",
+    "brandTagline": "Todas las pantallas, todos los espacios: una sola plataforma."
   },
   "account": {
     "title": "Mi cuenta",
@@ -1889,7 +1896,9 @@
         "roleRankRefused": "Solo puedes asignar un rol inferior al tuyo. Elige otro rol.",
         "hasOtherLocations": "Esta persona también tiene acceso a otra ubicación. Pide a un Superadministrador de tu organización que lo haga.",
         "inviteAddressLimit": "En la última hora se enviaron varias invitaciones a esta dirección. Pide que usen la más reciente o inténtalo de nuevo en una hora.",
-        "inviteDailyLimit": "Tu organización ya envió todas las invitaciones que puede enviar en un día. Inténtalo de nuevo mañana o contacta con el soporte de VenueOS."
+        "inviteDailyLimit": "Tu organización ya envió todas las invitaciones que puede enviar en un día. Inténtalo de nuevo mañana o contacta con el soporte de VenueOS.",
+        "emailExample": "colega@tuempresa.com",
+        "emailExampleSchool": "docente@escuela.edu"
       },
       "overview": {
         "readinessTitle": "Preparación de la configuración",
@@ -1999,7 +2008,8 @@
         "removeLabel": "Eliminar {name}",
         "removeConfirm": "¿Eliminar?",
         "removeFailed": "No se pudo eliminar la ubicación.",
-        "archiveNote": "Al quitar una ubicación, deja de aparecer en esta lista. Sus pantallas y usuarios se conservan.",
+        "removeHasScreens": "{name} todavía tiene {count, plural, one {# pantalla vinculada. Desvincúlala} other {# pantallas vinculadas. Desvincúlalas}} primero: las pantallas de una ubicación eliminada dejan de recibir alertas.",
+        "archiveNote": "Al eliminar una ubicación, se oculta y se cierra la sesión de sus usuarios, que ya no pueden entrar. No se puede eliminar una ubicación con pantallas vinculadas.",
         "empty": "Todavía no hay más ubicaciones. Todo funciona bajo la cuenta principal.",
         "loadFailed": "No se pudieron cargar las ubicaciones.",
         "countLabel": "Ubicaciones",
@@ -2010,7 +2020,8 @@
         "screensLabel": "Pantallas",
         "screensHelp": "Las pantallas se gestionan por ubicación. Abre una ubicación para trabajar con sus pantallas.",
         "manageScreens": "Gestionar pantallas",
-        "requiresPrimaryAdmin": "Un administrador de la cuenta principal"
+        "requiresPrimaryAdmin": "Un administrador de la cuenta principal",
+        "nameExample": "Sede Centro"
       },
       "integrations": {
         "editorTitle": "Lo que puedes conectar",
@@ -2523,7 +2534,9 @@
       "someSlow": "Pantallas en línea, algunas tardan en reportarse"
     },
     "sitesSub": "{count, plural, =0 {Aún no hay pantallas} one {# pantalla} other {# pantallas}}",
-    "sitesUngrouped": "Sin grupo"
+    "sitesUngrouped": "Sin grupo",
+    "greetingHello": "Hola",
+    "greetingLate": "Trabajando hasta tarde"
   },
   "screens": {
     "title": "Pantallas",
@@ -4126,8 +4139,8 @@
     "retryUpload": "Reintentar subida",
     "uploadSelected": "Subir {count, plural, one {# archivo} other {# archivos}}",
     "title": "Medios",
-    "subtitle": "{count} archivos — arrastra o haz clic para subir",
-    "subtitleScope": "{assets} archivos en {folders} carpetas",
+    "subtitle": "{count, plural, one {# archivo} other {# archivos}} — arrastra o haz clic para subir",
+    "subtitleScope": "{assets, plural, one {# archivo} other {# archivos}} en {folders, plural, one {# carpeta} other {# carpetas}}",
     "storageUsed": "{total} en uso",
     "storageVideos": "vídeos {size} ({count})",
     "storageUsage": "Almacenamiento: {used} de {total}",
@@ -6865,6 +6878,7 @@
     "status": {
       "active": "Activo",
       "trial": "Prueba",
+      "ended": "Terminado",
       "past_due": "Pago vencido",
       "suspended": "Suspendido",
       "cancelled": "Cancelado"
@@ -6954,6 +6968,7 @@
       "renewYear": "Renovar 12 meses",
       "paidYearNone": "Aún sin pagar.",
       "renewalNotPaid": "Fecha de renovación: {date}. Aún sin marcar como pagado.",
+      "renewalPassed": "La fecha de renovación {date} ya pasó. Es solo un recordatorio; no impide vincular pantallas nuevas. Márcalo como pagado cuando paguen o escribe una fecha posterior.",
       "paidThrough": "Pagado hasta el {date}.",
       "paidEnded": "Terminó el {date}. Las pantallas siguen funcionando; no se pueden vincular pantallas nuevas.",
       "paidYearInvoice": "Paga la factura",
@@ -7048,7 +7063,13 @@
       "compTitle": "Cuenta de cortesía",
       "compBody": "No hay nada que pagar. Para cambiar tu plan o el número de pantallas, contacta con tu gestor de cuenta de VenueOS.",
       "poNumber": "Número de orden de compra",
-      "renews": "Se renueva",
+      "renewalDate": "Fecha de renovación",
+      "paidThrough": "Pagado hasta",
+      "ends": "Termina",
+      "ended": "Terminado",
+      "endedTitle": "Tu plan terminó el {date}.",
+      "endedBody": "Tus pantallas siguen reproduciendo y las alertas de emergencia siguen funcionando. No puedes agregar pantallas nuevas hasta que se renueve el plan.",
+      "endedContact": "Para renovarlo, escribe a",
       "invoicesTitle": "Facturas",
       "noInvoices": "Aún no hay facturas.",
       "due": "Vence",
@@ -7896,11 +7917,17 @@
     "newCustomer": "Nuevo cliente",
     "pastDue": "Clientes con pagos vencidos",
     "overCapacity": "Superan el límite de pantallas",
+    "plansEnded": "Plan terminado o por renovar",
     "renewing": "Renuevan en 30 días",
     "attention": "Requiere atención",
     "viewAll": "Ver todo",
     "paymentTasks": "Dar seguimiento a pagos",
     "capacityTasks": "Revisar límites de pantallas",
+    "endedTasks": "Renovar planes terminados o pendientes",
+    "endedOn": "Terminó el {date}",
+    "renewalPassedOn": "Fecha de renovación vencida: {date}",
+    "endsOn": "Termina el {date}",
+    "renewsOn": "Fecha de renovación: {date}",
     "renewalTasks": "Preparar próximas renovaciones",
     "allClear": "Nada pendiente.",
     "recentCustomers": "Añadidos recientemente",
@@ -8447,7 +8474,10 @@
     "tryAgain": "Intentar de nuevo",
     "companyLoading": "Cargando ubicaciones de la empresa…",
     "pairQrAlt": "Código QR para vincular la pantalla con el teléfono",
-    "pairQrHint": "En tu teléfono, abre <code>/pair</code> y escanea este código."
+    "pairQrHint": "En tu teléfono, abre <code>/pair</code> y escanea este código.",
+    "groupNeedsAttention": "{count, plural, one {# requiere atención} other {# requieren atención}}",
+    "groupAllCurrent": "Todas las pantallas al día",
+    "groupNoAction": "No hay nada que hacer"
   },
   "templatesPage": {
     "summaryYours": "{count, plural, one {# plantilla} other {# plantillas}} · {owned, plural, one {# es tuya} other {# son tuyas}}",
@@ -8946,6 +8976,7 @@
   "activityFeed": {
     "viewAll": "Ver toda la actividad",
     "empty": "Aquí aparecen los cambios del equipo: listas, pantallas, alertas y personas.",
+    "atLocation": "{location}: {text}",
     "actor": {
       "you": "Usted",
       "support": "El soporte de VenueOS",
@@ -9190,7 +9221,10 @@
       "USER_CAN_TRIGGER_PANIC_CHANGED": "{actor} cambió quién puede enviar alertas",
       "USER_INVITED": "{actor} invitó a {subject}",
       "INVITE_ACCEPTED": "{actor} se unió al equipo",
-      "USER_CREDENTIAL_SETUP_COMPLETED": "{actor} terminó de configurar su cuenta",
+      "USER_CREDENTIAL_SETUP_COMPLETED": {
+        "self": "{actor} terminó de configurar su cuenta",
+        "other": "{actor} terminó de configurar su cuenta"
+      },
       "USER_CREATED": "{actor} agregó a {subject} al equipo",
       "USER_CREATED_DIRECT": "{actor} agregó a {subject} al equipo",
       "USER_ROLE_CHANGED": {
@@ -9205,6 +9239,8 @@
       "USER_MFA_RESET": "{actor} restableció el inicio de sesión en dos pasos de {subject}",
       "USER_EMAIL_CHANGED": "{actor} cambió una dirección de correo",
       "USER_NAME_CHANGED": "{actor} cambió el nombre de su perfil",
+      "CUSTOMER_STARTER_LINK_ISSUED": "{actor} creó un enlace de configuración de cuenta para un propietario de la organización",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "{actor} pidió enviar por correo un enlace de configuración de cuenta a {subject}",
       "USER_ALERT_EMAILS_CHANGED": {
         "on": "{actor} activó sus correos de alerta",
         "off": "{actor} desactivó sus correos de alerta",
@@ -9219,8 +9255,14 @@
         "plain": "{actor} agregó una clave de acceso"
       },
       "PASSKEY_REMOVED": "{actor} eliminó una clave de acceso",
-      "PASSWORD_CHANGED": "{actor} cambió su contraseña",
-      "PASSWORD_RESET_COMPLETED": "{actor} restableció su contraseña",
+      "PASSWORD_CHANGED": {
+        "self": "{actor} cambió su contraseña",
+        "other": "{actor} cambió su contraseña"
+      },
+      "PASSWORD_RESET_COMPLETED": {
+        "self": "{actor} restableció su contraseña",
+        "other": "{actor} restableció su contraseña"
+      },
       "AUTH_LOGIN_SUCCESS": "Inicio de sesión con contraseña: {subject}",
       "AUTH_LOGIN_FAILED": "Contraseña incorrecta para {subject}",
       "AUTH_LOGIN_LOCKED": "Inicio de sesión de {subject} en pausa durante 15 minutos tras demasiadas contraseñas incorrectas",
@@ -9246,6 +9288,22 @@
       "TENANT_POSTER_STANDARD_CHANGED": "{actor} cambió el tamaño de póster",
       "CHILD_TENANT_CREATED": "{actor} agregó {subject}",
       "CHILD_TENANT_DELETED": "{actor} quitó {subject}",
+      "TENANT_ARCHIVED": "{actor} quitó {subject}",
+      "TENANT_UNARCHIVED": "{actor} restauró {subject}",
+      "CUSTOMER_LOCATION_CREATED": "{actor} agregó {subject}",
+      "CUSTOMER_BRANDING_UPDATED": "{actor} actualizó la marca",
+      "SCREEN_PIN_SET": "{actor} configuró el PIN de pantalla",
+      "SCREEN_PIN_CHANGED": "{actor} cambió el PIN de pantalla",
+      "SCREEN_PIN_CLEARED": "{actor} quitó el PIN de pantalla",
+      "tenant": {
+        "content_approval": {
+          "toggled": {
+            "on": "{actor} activó la aprobación antes de publicar contenido",
+            "off": "{actor} desactivó la aprobación antes de publicar contenido",
+            "changed": "{actor} cambió la aprobación antes de publicar contenido"
+          }
+        }
+      },
       "ADOPT_BRANDING": "{actor} actualizó la marca",
       "ADOPT_BRANDING_MANUAL": "{actor} actualizó la marca",
       "REVERT_BRANDING": "{actor} volvió a la marca anterior",
@@ -9287,6 +9345,7 @@
       "BILLING_TRIAL_STARTED": "Comenzó la prueba gratuita",
       "LICENSE_UPSERT": "Se actualizó el plan",
       "LICENSE_STATUS_CHANGED": "Cambió el estado del plan",
+      "CUSTOMER_ALLOCATION_UPDATED": "{actor} cambió cuántas pantallas puede tener una ubicación",
       "AI_BOARD_PACK_PURCHASED": "{actor} compró un paquete de diseños con IA",
       "SPORTS_GAME_CREATED": "{actor} configuró {subject}",
       "SPORTS_SCREENS_SHOWN": "{actor} mostró el partido en las pantallas",
@@ -9818,7 +9877,41 @@
   "helpDrawer": {
     "playerApp": "Obtener la app del reproductor (APK)",
     "playerAppHint": "El instalador para una pantalla Android o una TV box.",
-    "setUpInOneSitting": "Configura tu {vertical, select, K12 {escuela} RESTAURANT {restaurante} QSR {restaurante} GYM {gimnasio} FITNESS {gimnasio} RETAIL {tienda} WORSHIP {parroquia} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clínica} CORPORATE {oficina} FASHION {boutique} other {recinto}} de una sola vez"
+    "setUpInOneSitting": "Configura tu {vertical, select, K12 {escuela} RESTAURANT {restaurante} QSR {restaurante} GYM {gimnasio} FITNESS {gimnasio} RETAIL {tienda} WORSHIP {parroquia} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clínica} CORPORATE {oficina} FASHION {boutique} other {recinto}} de una sola vez",
+    "title": "Centro de ayuda",
+    "open": "Abrir la ayuda",
+    "openHint": "Ayuda y documentación",
+    "close": "Cerrar la ayuda",
+    "back": "Atrás",
+    "search": "Busca «vincular una pantalla», «emergencia»…",
+    "noMatch": "Ningún artículo coincide con «{query}».",
+    "guide": "Guía de primeros pasos",
+    "guideSports": "Guía deportiva de VenueOS",
+    "guideSportsLine": "Prepara y dirige tu primer día de partido",
+    "quickActions": "Acciones rápidas",
+    "popular": "Más leídos",
+    "topics": "Explorar por tema",
+    "actPair": "Vincular una pantalla",
+    "actGameDay": "Dirigir un día de partido",
+    "actPlaylist": "Crear una lista",
+    "actEmergency": "Configurar emergencias",
+    "full": "Centro de ayuda completo",
+    "contact": "Contactar con soporte",
+    "openFull": "Abrir en el centro de ayuda completo",
+    "category": {
+      "aiStudio": "Estudio de IA",
+      "billing": "Facturación",
+      "clever": "Clever",
+      "emergencySystem": "Sistema de emergencia",
+      "gettingStarted": "Primeros pasos",
+      "itSecurity": "TI y seguridad",
+      "integrations": "Integraciones",
+      "sso": "SSO",
+      "screens": "Pantallas",
+      "sports": "Deportes",
+      "templates": "Plantillas",
+      "other": "Otros"
+    }
   },
   "touchEngage": {
     "smileyEyebrow": "Opinión rápida",
@@ -9921,7 +10014,10 @@
     "copyUnconfirmed": "No pudimos confirmar que la copia “{name}” se guardó: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Comprueba de nuevo o abre la copia para ver lo que contiene.",
     "restoreUnconfirmed": "No pudimos confirmar que la versión se restauró: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Comprueba de nuevo para ver lo que tiene el servidor.",
     "checkAgain": "Comprobar de nuevo",
-    "openCopy": "Abrir la copia"
+    "openCopy": "Abrir la copia",
+    "leaveTitle": "Cambios sin guardar",
+    "leaveBody": "Tienes cambios sin guardar. ¿Salir sin guardar?",
+    "leave": "Salir"
   },
   "builderRecovery": {
     "ageJustNow": "hace un momento",
@@ -10396,7 +10492,16 @@
     "optionsTheServer": "el servidor",
     "keepWaiting": "Seguir esperando",
     "retryNow": "Reintentar ahora",
-    "backHint": "Control remoto: pulsa Atrás para ver las opciones"
+    "backHint": "Control remoto: pulsa Atrás para ver las opciones",
+    "reset": "Restablecer",
+    "netCardOfflineTitle": "Sin conexión de red",
+    "netCardUnreachableTitle": "Hay conexión, pero no se puede llegar a VenueOS",
+    "netCardOfflineBody": "Esta pantalla no está conectada a <nowrap>Wi-Fi</nowrap> ni a Ethernet.",
+    "netCardUnreachableBody": "Comprueba la conexión a internet de esta red.",
+    "netCardOpen": "Abrir la configuración de red",
+    "netCardFoot": "Esta pantalla se reconecta sola en cuanto vuelva la red.",
+    "netCardHintApp": "Pulsa Atrás, elige Salir al lanzador y abre la configuración de Wi-Fi.",
+    "netCardHintDevice": "Comprueba el Wi-Fi o el cable de red de este dispositivo."
   },
   "touchWidgets": {
     "directory": {
@@ -10576,5 +10681,379 @@
     "connectFeed": "Conectar fuente",
     "cardCtsGame": "CTS — LEE EL PARTIDO VINCULADO",
     "ctsElementNotConnected": "No lee ningún partido: el valor de abajo es fijo. Elige un partido para verlo en vivo."
+  },
+  "fleetCommand": {
+    "place": {
+      "one": "ubicación",
+      "many": "ubicaciones"
+    },
+    "allScreens": "Todas las pantallas",
+    "unnamedScreen": "Pantalla sin nombre",
+    "age": {
+      "s": "{n} s",
+      "m": "{n} min",
+      "h": "{n} h",
+      "d": "{n} d"
+    },
+    "ageWords": {
+      "second": "{count, plural, one {# segundo} other {# segundos}}",
+      "minute": "{count, plural, one {# minuto} other {# minutos}}",
+      "hour": "{count, plural, one {# hora} other {# horas}}",
+      "day": "{count, plural, one {# día} other {# días}}"
+    },
+    "ago": {
+      "s": "hace {n} s",
+      "m": "hace {n} min",
+      "h": "hace {n} h",
+      "d": "hace {n} d"
+    },
+    "yesterdayAt": "Ayer · {time}",
+    "alertType": {
+      "lockdown": "Confinamiento",
+      "evacuate": "Incendio / Evacuación",
+      "hold": "Permanecer en el aula",
+      "secure": "Perímetro seguro",
+      "weather": "Meteorología",
+      "shelter": "Refugio",
+      "medical": "Emergencia médica"
+    },
+    "assurance": {
+      "contentCurrent": "App al día",
+      "online": "Dispositivos en línea",
+      "pushLive": "Envío instantáneo",
+      "emergencyReady": "Emergencias configuradas",
+      "showingContent": "Mostrando contenido"
+    },
+    "assuranceHint": {
+      "contentCurrent": "Pantallas con la última versión de la app y sin actualizaciones en espera.",
+      "online": "Pantallas conectadas en este momento.",
+      "pushLive": "Pantallas que reciben los cambios al instante. Las demás se actualizan en unos 10 segundos.",
+      "emergencyReady": "{places} con el contenido de alerta correcto asignado y pantallas en línea. No comprueba que cada dispositivo tenga guardada la versión más reciente de los archivos de alerta. «Desactivado» significa que las alertas de emergencia están desactivadas en todas las ubicaciones; actívalas en Ajustes → Emergencia.",
+      "showingContent": "Pantallas que han confirmado una imagen hace poco."
+    },
+    "pill": {
+      "off": "Desactivado",
+      "titleOff": "{hint} Haz clic para abrir los ajustes de emergencia.",
+      "titleList": "{hint} Haz clic para ver la lista.",
+      "ariaOff": "{label}: desactivado en todas las ubicaciones; abrir los ajustes de emergencia",
+      "ariaList": "{label}: {n} de {total}; ver la lista",
+      "noAnswer": "«—» significa que esa comprobación aún no ha respondido.",
+      "legend": "Cada tarjeta es una comprobación distinta; ábrela para ver los detalles"
+    },
+    "group": {
+      "emergency": "Faltas de emergencia",
+      "not-painting": "Sin imagen confirmada",
+      "offline": "Sin conexión",
+      "content-behind": "Contenido atrasado",
+      "push-stale": "Envío instantáneo desconectado",
+      "repair-required": "Necesita verificación",
+      "approvals": "Pendiente de revisión",
+      "setup": "Falta configurar"
+    },
+    "short": {
+      "emergency": "Sin contenido de alerta asignado",
+      "not-painting": "Sin imagen confirmada",
+      "offline": "Sin conexión",
+      "content-behind": "Contenido atrasado",
+      "push-stale": "Envío instantáneo desconectado",
+      "repair-required": "Necesita verificación",
+      "approvals": "Pendiente de revisión",
+      "setup": "Aún no hay pantallas configuradas"
+    },
+    "row": {
+      "moreAt": "+{count} más en {name}",
+      "industryUnset": "{name}: sin sector definido; las alertas de emergencia están activadas de forma predeterminada",
+      "industryUnsetDetail": "Define el sector en Ajustes → Organización, o desactiva las alertas en Ajustes → Emergencia.",
+      "cantAlert": "{name} no puede mostrar una alerta de emergencia",
+      "cantAlertTypes": "Sin contenido asignado para: {types}.",
+      "cantAlertNone": "Sin contenido de alerta asignado.",
+      "notPainting": {
+        "headline": "{name} · Sin imagen confirmada",
+        "detail": "Responde, pero lleva más de 5 minutos sin confirmar una imagen.",
+        "also": "Tampoco han confirmado una imagen."
+      },
+      "offline": {
+        "headline": "{name} · Sin conexión",
+        "detail": "No responde a las comprobaciones.",
+        "also": "También sin conexión.",
+        "lastSeen": "Última señal hace {age}."
+      },
+      "contentBehind": {
+        "headline": "{name} · Contenido atrasado",
+        "detail": "Hay una actualización publicada que esta pantalla aún no ha confirmado.",
+        "also": "También con contenido atrasado.",
+        "published": "Actualización de contenido publicada hace {age}."
+      },
+      "pushStale": {
+        "headline": "{name} · Actualizaciones lentas",
+        "detail": "Sin conexión instantánea; las actualizaciones llegan cada 10 s aproximadamente.",
+        "also": "También con actualizaciones lentas."
+      },
+      "repairRequired": {
+        "headline": "{name} · Necesita verificación",
+        "detail": "Hay que restablecer su confianza para que pueda informar de su imagen.",
+        "also": "También necesita verificación."
+      },
+      "approvals": {
+        "headline": "{name} · {count, plural, one {# archivo pendiente} other {# archivos pendientes}} de revisión",
+        "detail": "El contenido enviado espera aprobación."
+      },
+      "setup": {
+        "headline": "{name} aún no tiene pantallas configuradas",
+        "detail": "Agrega su primera pantalla para empezar a mostrar contenido; las alertas también necesitan una pantalla."
+      }
+    },
+    "worst": {
+      "noScreens": "Aún no hay pantallas configuradas",
+      "industryUnset": "Sector sin definir; las alertas se evalúan como las de una escuela",
+      "cantAlert": "No puede mostrar una alerta de emergencia",
+      "noPicture": "{count} sin imagen confirmada",
+      "offline": "{count} sin conexión",
+      "behind": "{count} con contenido atrasado"
+    },
+    "status": {
+      "ok": "En buen estado",
+      "warn": "Conviene revisarla",
+      "bad": "Requiere atención"
+    },
+    "overview": "Resumen",
+    "fleetFallback": "Pantallas",
+    "screensCount": "{count, plural, one {# pantalla} other {# pantallas}}",
+    "placesCount": "{count} {places}",
+    "filterPlaces": "Filtrar {places}",
+    "filterPlacesByName": "Filtrar {places} por nombre",
+    "allPlaces": "Todas las {places}",
+    "pushContent": "Enviar contenido",
+    "pushContentHint": "Elige qué mostrar y publícalo en las ubicaciones que quieras.",
+    "sending": "Enviando",
+    "sent": "Enviado ✓",
+    "resync": "Resincronizar",
+    "reconnect": "Reconectar",
+    "resyncHint": "Envía a esta pantalla la orden de recargar para que tome el contenido publicado.",
+    "reconnectHint": "Envía a esta pantalla la orden de recargar; al recargar se restablece su conexión en vivo.",
+    "trendOk": "Todas las pantallas responden",
+    "trendBad": "Algunas pantallas no responden",
+    "lastAnswered": "Respondió por última vez {ago}",
+    "notAnswering": "No responde a las comprobaciones",
+    "updateSentAgo": "Actualización enviada {ago} · aún sin confirmar",
+    "push": {
+      "aria": "Envío de contenido",
+      "progress": "{done} de {count, plural, one {# pantalla ha confirmado} other {# pantallas han confirmado}}",
+      "settled": "confirmado en todas partes · {count, plural, one {# pantalla} other {# pantallas}}"
+    },
+    "viewScreens": "Ver pantallas",
+    "needsAttention": "Requiere atención",
+    "allHealthyOne": "Todas las pantallas están bien; ahora mismo no hay nada que hacer.",
+    "allHealthy": "Las {count} {places} están bien; ahora mismo no hay nada que hacer.",
+    "waiting": {
+      "both": "Nada urgente por ahora; faltan la comprobación de emergencia y la cola de revisión.",
+      "readiness": "Nada urgente por ahora; falta la comprobación de emergencia.",
+      "approvals": "Nada urgente por ahora; falta la cola de revisión.",
+      "none": "Nada urgente por ahora."
+    },
+    "open": "Abrir",
+    "openScreenHint": "Abrir {name} en Pantallas.",
+    "thisScreen": "esta pantalla",
+    "goToHint": "Ir a {name} para revisarlo.",
+    "viewAllScreens": "Ver todas las pantallas",
+    "showFewer": "Mostrar menos",
+    "viewAllIncidents": "{count, plural, one {Ver # incidencia} other {Ver las # incidencias}}",
+    "viewAllItems": "Ver todo ({count})",
+    "schedule": {
+      "title": "Programación de hoy",
+      "totals": "{playing} en reproducción · {total} en total",
+      "manage": "Gestionar",
+      "none": "No hay nada programado para hoy.",
+      "create": "Crear una programación",
+      "allDay": "Todo el día",
+      "live": "En vivo",
+      "openEditor": "Abrir «{name}» en el editor de listas"
+    },
+    "more": "+{count} más",
+    "onMap": "{shown} de {count} {places} en el mapa",
+    "view": {
+      "aria": "Vista de ubicaciones",
+      "list": "Lista",
+      "map": "Mapa"
+    },
+    "totals": {
+      "aria": "Totales",
+      "attention": "Requieren atención",
+      "placesHint": "Ver la lista de {places}",
+      "screensHint": "Abrir la página Pantallas",
+      "behindHint": "Ver las pantallas atrasadas",
+      "attentionHint": "Ver las pantallas que requieren atención"
+    },
+    "screens": "Pantallas",
+    "noAddresses": "Aún no hay direcciones en el mapa.",
+    "noAddressesHint": "Agrega una dirección a una {place}, a un grupo de pantallas o a una pantalla; esa {place} tendrá aquí su propio marcador, con su logotipo y el estado de sus pantallas.",
+    "noPlacesMatch": "No hay {places} que coincidan con este filtro.",
+    "noPlaceMatches": "Ninguna {place} coincide con este filtro.",
+    "exceptionInbox": "Bandeja de incidencias",
+    "openScreen": "Abrir pantalla",
+    "openPlace": "Abrir {place}",
+    "details": "Detalles de {name}",
+    "detailsFor": "Detalles de {name}",
+    "selectedLocation": "Ubicación seleccionada",
+    "close": "Cerrar",
+    "lastContentChange": "Último cambio de contenido",
+    "col": {
+      "push": "Envío",
+      "location": "Ubicación",
+      "content": "Contenido",
+      "trend": "Tendencia",
+      "cache": "Guardado",
+      "emergency": "Emergencia",
+      "lastChange": "Último cambio",
+      "actions": "Acciones"
+    },
+    "live": "En vivo",
+    "slowUpdates": "Actualizaciones lentas",
+    "emergencyCache": "Contenido de emergencia guardado",
+    "cachedOf": "{n} de {total} pantallas",
+    "ready": "Listo",
+    "gaps": "Incompleto",
+    "notSetUp": "Sin configurar",
+    "viewAllCount": "Ver todas ({count})",
+    "tileOpen": "{name}: abrir esta pantalla",
+    "unmapped": {
+      "aria": "Ubicaciones que aún no están en el mapa",
+      "title": "Aún no están en el mapa",
+      "notLocated": "La dirección aún no se ha localizado.",
+      "add": "Agregar una dirección →",
+      "review": "Revisar la dirección →"
+    },
+    "table": {
+      "aria": "Estado de las ubicaciones"
+    },
+    "cacheHint": "Pantallas con el contenido de emergencia guardado en el propio equipo; pueden mostrar una alerta aunque se caiga la red.",
+    "cacheTitle": "{n} de {total} pantallas. {hint}",
+    "cache": {
+      "good": "Bien: {pct}%",
+      "fair": "Regular: {pct}%",
+      "low": "Bajo: {pct}%"
+    },
+    "hq": "Principal",
+    "onlineOf": "{n}/{total} en línea",
+    "noScreensYet": "Aún no hay pantallas",
+    "behindCount": "{count, plural, one {# atrasada} other {# atrasadas}}",
+    "upToDate": "Al día",
+    "degraded": "Más lento",
+    "degradedHint": "{count, plural, one {# pantalla se actualiza} other {# pantallas se actualizan}} cada 10 s aproximadamente",
+    "moreActionsFor": "Más acciones para {name}",
+    "actionsFor": "Acciones para {name}",
+    "showing": "Mostrando {shown} de {total} {places}",
+    "viewAllPlaces": "Ver todas las {places}",
+    "activity": {
+      "title": "Actividad reciente",
+      "empty": "Aquí aparecerán los cambios de tus {places}.",
+      "viewAll": "Ver toda la actividad"
+    },
+    "uptime": {
+      "title": "Tiempo en línea",
+      "last24": "· últimas 24 h",
+      "building": "· reuniendo historial: {span} hasta ahora",
+      "scheduled": "de conexión en el horario programado",
+      "clock": "de conexión las 24 horas",
+      "devices": "{count, plural, one {# dispositivo} other {# dispositivos}}",
+      "noDevices": "Aún no hay dispositivos",
+      "sleepExcluded": " · sin contar el apagado programado ({count} con horario)",
+      "noSleep": " · sin horarios de apagado",
+      "needing": "Dispositivos que requieren atención",
+      "tap": "Toca una hora para ver el detalle",
+      "chartAria": "Dispositivos que requirieron atención en las últimas 24 horas, {samples} muestras; escala vertical de 0 a {max} dispositivos. Las franjas rayadas indican que no hubo observación.",
+      "today": "Hoy",
+      "yesterday": "Ayer",
+      "now": "Ahora",
+      "inspect": "Ver un período de 15 minutos",
+      "noObservation": "Sin observación · no cuenta como correcto",
+      "off": "Apagado programado · sin interrupción",
+      "none": "Ningún dispositivo requiere atención",
+      "nOffline": "{count} sin conexión",
+      "nUnconfirmed": "{count} sin reproducción confirmada",
+      "nUnknown": "{count} sin datos",
+      "view": "Ver {count}",
+      "offline": "Sin conexión",
+      "playback": "Reproducción",
+      "unknown": "Sin datos",
+      "unconfirmed": "Reproducción sin confirmar",
+      "scheduledOff": "Apagado programado",
+      "collecting": "Reuniendo tus primeras 24 horas de historial; las primeras muestras llegarán en menos de una hora.",
+      "rightNow": "Ahora mismo",
+      "statHint": "{label}: abrir la lista de pantallas",
+      "coverage": "{pct}% del período con datos",
+      "noTelemetry": "Aún no hay datos registrados"
+    },
+    "proof": {
+      "published": "Publicado",
+      "delivered": "Entregado",
+      "showing": "En pantalla",
+      "verified": "Verificado",
+      "hardware": "prueba opcional con hardware",
+      "progress": "Progreso de la entrega",
+      "pushAgainHint": "Envía de nuevo la orden de recargar a esta pantalla.",
+      "pushAgain": "Enviar de nuevo",
+      "waiting": "En espera…",
+      "confirmed": "Actualización confirmada",
+      "loading": "Cargando la actividad reciente",
+      "noActivity": "No hay actividad reciente registrada.",
+      "unassigned": "Sin asignar",
+      "aria": "Pantallas de {label}",
+      "eyebrow": "Enviando a todas las pantallas",
+      "confirmedOf": "{done} de {total} confirmadas",
+      "pushedAgo": "enviado {ago}",
+      "noneWaiting": "Ninguna pantalla sigue esperando este envío.",
+      "stillWaiting": "Aún en espera",
+      "across": "{count, plural, one {# pantalla} other {# pantallas}} en {places} {noun}",
+      "superseded": "Confirmadas o reemplazadas ({count})",
+      "supersededBody": "Estas pantallas ya no esperan esta actualización."
+    },
+    "event": {
+      "refresh-requested": "Actualización enviada a esta pantalla",
+      "auto-refresh-requested": "VenueOS pidió a esta pantalla que se recargara",
+      "refresh-acked": "La pantalla confirmó la actualización",
+      "repair-required": "La pantalla necesita verificación",
+      "credential-restored": "Confianza de la pantalla restablecida",
+      "app-relaunch": "La app del reproductor se reinició",
+      "page-reload": "El reproductor recargó su página",
+      "update-applied": "La pantalla cargó la última página del reproductor",
+      "ota-download": "Descargando la actualización del reproductor",
+      "ota-install": "Instalando la actualización del reproductor",
+      "ota-installed": "Actualización del reproductor instalada",
+      "ota-failed": "Falló la actualización del reproductor",
+      "emergency-start": "Empezó una alerta de emergencia en esta pantalla",
+      "emergency-clear": "Alerta de emergencia finalizada",
+      "engine-start": "Empezó a reproducirse un video",
+      "engine-stop": "El video dejó de reproducirse",
+      "engine-swap": "Se cambió el reproductor de video para una reproducción más fluida",
+      "rendition-swap": "Se cambió a una copia más ligera del video",
+      "display-schedule": "El horario de encendido y apagado encendió o apagó la pantalla",
+      "unknown": "Algo cambió en esta pantalla"
+    },
+    "phone": {
+      "hiName": "Hola, {name}",
+      "hi": "Hola",
+      "yourFleet": "Tus pantallas",
+      "locationsAria": "Ubicaciones que requieren atención",
+      "locations": "Ubicaciones",
+      "nothingWrong": "{count, plural, one {# ubicación} other {# ubicaciones}} en buen estado",
+      "quickActions": "Acciones rápidas",
+      "gameDay": "Día de partido",
+      "upload": "Subir archivos",
+      "newPlaylist": "Nueva lista",
+      "mySubmissions": "Mis envíos",
+      "pairScreen": "Vincular pantalla",
+      "scheduledToday": "Programado para hoy",
+      "allPassed": "Todas las comprobaciones correctas",
+      "nothing": "Nada requiere atención",
+      "noneReporting": "Aún no hay pantallas conectadas.",
+      "onlineOf": "{n} de {total} pantallas en línea",
+      "things": "{count, plural, one {# asunto requiere atención} other {# asuntos requieren atención}}",
+      "reviewSubmissions": "Revisar envíos",
+      "reviewScreens": "Revisar pantallas",
+      "notReported": "Sin datos",
+      "devicesOnline": "{n}/{total} dispositivos en línea",
+      "untitledPlaylist": "Lista sin título"
+    }
   }
 }

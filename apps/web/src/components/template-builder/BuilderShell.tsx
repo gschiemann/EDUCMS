@@ -2007,11 +2007,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // a starter silently, and a failed copy's edits went with it).
     if (isDirty) {
       const ok = await appConfirm({
-        title: 'Unsaved changes',
-        message: 'You have unsaved changes. Leave without saving?',
+        title: tSave('leaveTitle'),
+        message: tSave('leaveBody'),
         tone: 'warn',
-        confirmLabel: 'Leave',
-        cancelLabel: 'Keep editing',
+        confirmLabel: tSave('leave'),
+        cancelLabel: tSave('copyChangedKeep'),
       });
       if (!ok) return;
       // Operator (2026-04-28): "still getting windows pop ups, ours
@@ -2028,7 +2028,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
       clearSessionDraft(draftsId, sessionIdRef.current);
     }
     onBack();
-  }, [isDirty, onBack, draftsId, markClean]);
+  }, [isDirty, onBack, draftsId, markClean, tSave]);
 
   // 2026-12-02 — "Discard" means "throw away what I have not saved". It used
   // to DELETE THE TEMPLATE (even one playing on a screen) from a red button

@@ -33,7 +33,7 @@ export const INVOICE_STATUSES = ['SENT', 'PAID', 'PAST_DUE', 'VOID'] as const;
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
 
 /** What the customer list shows in its Status column (and filters on). */
-export const CUSTOMER_STATUSES = ['active', 'trial', 'past_due', 'suspended', 'cancelled'] as const;
+export const CUSTOMER_STATUSES = ['active', 'trial', 'ended', 'past_due', 'suspended', 'cancelled'] as const;
 export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
 
 /**
@@ -92,12 +92,20 @@ export function cardCheckoutAllowed(governing: LicenseLike | null | undefined): 
   return (governing.billingMode ?? 'CARD') === 'CARD';
 }
 
-/** The renewal date the console shows: the contract date the owner set, else Stripe's period end, else expiry. */
+/**
+ * The date the console shows for a plan: the end date when it has one (that is what stops new
+ * pairings), else the renewal date the owner typed (a reminder), else Stripe's period end.
+ */
 export function renewalDateOf(lic: LicenseLike | null | undefined): Date | null {
-  const raw = lic?.renewalDate ?? lic?.currentPeriodEnd ?? lic?.expiresAt ?? null;
+  const raw = lic?.expiresAt ?? lic?.renewalDate ?? lic?.currentPeriodEnd ?? null;
   if (!raw) return null;
   const d = raw instanceof Date ? raw : new Date(raw);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** The plan's end date is behind us. Only the end date counts: a renewal date that passed ended nothing. */
+export function planHasEnded(lic: LicenseLike | null | undefined, now: Date): boolean {
+  return !!lic?.expiresAt && new Date(lic.expiresAt).getTime() < now.getTime();
 }
 
 /** An invoice that is past due: marked so, or SENT with a due date already behind us. */
@@ -113,13 +121,15 @@ export function invoiceIsOverdue(
 
 /**
  * The Status column. Suspension and cancellation are what the license says;
+ * ended = the end date has passed (new screens cannot be paired);
  * past due is the license's PAST_DUE (a card payment failed) OR an ARC invoice
  * that is overdue — the console must surface an unpaid invoice even though it
  * does not (yet) change the license; trial = no license or a pilot/trial tier.
  */
-export function customerStatusOf(lic: LicenseLike | null | undefined, hasOverdueInvoice: boolean): CustomerStatus {
+export function customerStatusOf(lic: LicenseLike | null | undefined, hasOverdueInvoice: boolean, now: Date): CustomerStatus {
   if (lic?.status === 'SUSPENDED') return 'suspended';
   if (lic?.status === 'CANCELLED') return 'cancelled';
+  if (planHasEnded(lic, now)) return 'ended';
   if (lic?.status === 'PAST_DUE' || hasOverdueInvoice) return 'past_due';
   if (!lic || lic.tier === 'PILOT' || lic.tier === 'FREE_TRIAL') return 'trial';
   return 'active';
@@ -538,7 +548,12 @@ export interface CustomerRow {
   seatsUsed: number;
   locations: number;
   monthlyPriceCents: number | null;
+  /** `renewalDateOf`: the end date when there is one, else the typed renewal date. */
   renewalDate: string | null;
+  /** The end of the plan; null when only a renewal date was typed. */
+  expiresAt: string | null;
+  /** A live card subscription: Stripe renews it, nobody has to follow up. */
+  autoRenews: boolean;
   lastActivityAt: string | null;
   openInvoiceCents: number;
   overdueInvoices: number;
@@ -594,7 +609,11 @@ export function filterSortPage(rows: CustomerRow[], q: ListQuery, now: Date) {
     if (q.billingMode) {
       if (q.billingMode === 'NONE' ? r.billingMode !== null : r.billingMode !== q.billingMode) return false;
     }
-    if (q.status && r.status !== q.status) return false;
+    if (q.status && r.status !== q.status) {
+      // An ended plan can also owe money: it stays findable under "past due".
+      const owes = r.status === 'ended' && (r.overdueInvoices > 0 || r.licenseStatus === 'PAST_DUE');
+      if (!(q.status === 'past_due' && owes)) return false;
+    }
     if (q.plan && (r.plan ?? '') !== q.plan) return false;
     if (q.seats) {
       if (r.seatLimit == null) return false;
@@ -604,6 +623,10 @@ export function filterSortPage(rows: CustomerRow[], q: ListQuery, now: Date) {
     if (q.renewal) {
       const t = r.renewalDate ? new Date(r.renewalDate).getTime() : null;
       if (t == null) return false;
+      // Nothing to renew: a cancelled customer, or a complimentary plan with no end date.
+      if (r.licenseStatus === 'CANCELLED') return false;
+      if (r.billingMode === 'COMP' && !r.expiresAt) return false;
+      if (q.renewal === 'overdue' && r.autoRenews && !r.expiresAt) return false;
       if (q.renewal === 'overdue' && !(t < now.getTime())) return false;
       if (q.renewal === 'due30' && !(t >= now.getTime() && t <= in30)) return false;
     }

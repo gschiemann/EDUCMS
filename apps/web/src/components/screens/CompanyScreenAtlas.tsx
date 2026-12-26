@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { FleetLocation, FleetOperationsResponse } from '@/hooks/use-api';
-import { buildFleetCommand, locationTone } from '@/components/dashboard/district/fleetCommand';
+import { buildFleetCommand, locationTone, type FleetT } from '@/components/dashboard/district/fleetCommand';
 import type { OpsRow, OpsScreen } from './v3/screenOps';
 import type { LocationPin } from './ScreenMap';
 import { LocationMapSurface } from './LocationMapSurface';
@@ -26,15 +26,16 @@ export function CompanyScreenAtlas({ fleet, locations, screens, rows, isFiltered
   onLocationList: (id: string) => void;
 }) {
   const t = useTranslations('companyAtlas');
+  const tFleet = useTranslations('fleetCommand') as unknown as FleetT;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const visibleLocations = useMemo(() => {
     const ids = new Set(screens.map((s) => s.sourceTenant?.id));
     return isFiltered ? locations.filter((l) => ids.has(l.id)) : locations;
   }, [locations, screens, isFiltered]);
   const command = useMemo(() => buildFleetCommand({
-    screens: fleet.screens, deployedSha, deployedBundleId, history: deployedHistory,
+    screens: fleet.screens, deployedSha, deployedBundleId, history: deployedHistory, t: tFleet,
     rollupInput: { locations: visibleLocations, rootId: fleet.root?.id, screens: fleet.screens, readiness: null, approvals: null },
-  }), [fleet, visibleLocations, deployedSha, deployedBundleId, deployedHistory]);
+  }), [fleet, visibleLocations, deployedSha, deployedBundleId, deployedHistory, tFleet]);
   const locationMeta = useMemo(() => new Map(visibleLocations.map((l) => [l.id, l])), [visibleLocations]);
   const locationGeo = useMemo(() => {
     const geo = new Map<string, { lat: number; lng: number }>();

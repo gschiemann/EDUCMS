@@ -4187,6 +4187,8 @@ export function useAuditLog(params: {
   view?: 'activity' | 'all';
   /** One shelf of the allowlist (content, screens, emergency, team, …). */
   category?: string;
+  /** Also list the alerts of the locations directly below (district administrators; ignored for others). */
+  locationAlerts?: boolean;
   /**
    * The route is @RequireRoles(...ADMIN_ROLES). Callers that can be mounted by
    * a CONTRIBUTOR / RESTRICTED_VIEWER must gate on the role rather than fire a
@@ -4203,6 +4205,7 @@ export function useAuditLog(params: {
   if (params.action) qs.set('action', params.action);
   if (params.view) qs.set('view', params.view);
   if (params.category) qs.set('category', params.category);
+  if (params.locationAlerts) qs.set('locationAlerts', '1');
   qs.set('limit', String(params.limit ?? 50));
   qs.set('offset', String(params.offset ?? 0));
   return useQuery<{ items: any[]; total: number; limit: number; offset: number; view?: 'activity' | 'all' }>({

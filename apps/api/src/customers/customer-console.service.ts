@@ -118,7 +118,7 @@ export class CustomerConsoleService {
           select: {
             tier: true, status: true, billingMode: true, seatLimit: true, monthlyPriceCents: true,
             packageName: true, packagePriceCents: true, pooledSeats: true,
-            renewalDate: true, currentPeriodEnd: true, expiresAt: true,
+            renewalDate: true, currentPeriodEnd: true, expiresAt: true, stripeSubscriptionId: true,
           },
         },
       },
@@ -200,7 +200,7 @@ export class CustomerConsoleService {
           plan: lic?.tier ?? null,
           billingMode: lic?.billingMode ?? null,
           licenseStatus: lic?.status ?? null,
-          status: customerStatusOf(lic, inv.overdue > 0),
+          status: customerStatusOf(lic, inv.overdue > 0, now),
           seatLimit: lic ? lic.seatLimit : null,
           seatsUsed: seats.get(t.id) ?? 0,
           locations: locations.get(t.id) ?? 0,
@@ -209,6 +209,8 @@ export class CustomerConsoleService {
           packagePriceCents: lic?.packagePriceCents ?? null,
           pooledSeats: lic?.pooledSeats === true,
           renewalDate: iso(renewalDateOf(lic)),
+          expiresAt: iso(lic?.expiresAt),
+          autoRenews: hasLiveCardSubscription(lic),
           lastActivityAt: last ? new Date(last).toISOString() : null,
           openInvoiceCents: inv.cents,
           overdueInvoices: inv.overdue,
@@ -289,7 +291,7 @@ export class CustomerConsoleService {
       vertical: org.vertical,
       createdAt: iso(org.createdAt),
       archived: !!org.archivedAt,
-      status: customerStatusOf(lic, overdue),
+      status: customerStatusOf(lic, overdue, now),
       seatsUsed,
       license: lic
         ? {
@@ -980,6 +982,8 @@ export class CustomerConsoleService {
       comp: gov?.billingMode === 'COMP',
       poNumber: invoiceBilled ? gov?.poNumber ?? null : null,
       renewalDate: iso(renewalDateOf(gov)),
+      // The end of the plan; null when only a renewal date was typed.
+      expiresAt: iso(gov?.expiresAt),
       invoices: invoices.map((i: any) => ({
         id: i.id,
         attachment: i.pdfStoragePath ? { fileName: i.pdfFileName, sizeBytes: i.pdfSizeBytes, uploadedAt: iso(i.pdfUploadedAt) } : null,

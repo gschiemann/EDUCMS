@@ -117,6 +117,19 @@ describe('the sentences the owner should have seen', () => {
     ]);
   });
 
+  it('what VenueOS support changes in the organisation is said in words', () => {
+    const support = { kind: 'support' as const, userId: 'staff', name: null };
+    const one = (action: string, over: Partial<ActivityItem> = {}) => say([item({ action, actor: support, ...over })])[0];
+    expect(one('CUSTOMER_LOCATION_CREATED', { subject: 'Youth Center' })).toBe('VenueOS support added the location “Youth Center”');
+    expect(one('CUSTOMER_BRANDING_UPDATED')).toBe('VenueOS support updated the brand');
+    expect(one('TENANT_ARCHIVED', { subject: 'Annex' })).toBe('VenueOS support removed the location “Annex”');
+    expect(one('TENANT_UNARCHIVED', { subject: 'Annex' })).toBe('VenueOS support restored the location “Annex”');
+    expect(one('CUSTOMER_STARTER_LINK_ISSUED')).toBe('VenueOS support created a set-up link for an organization owner');
+    expect(one('CUSTOMER_STARTER_EMAIL_REQUESTED', { subject: 'ruth@example.org' })).toBe('VenueOS support asked for a set-up link to be emailed to ruth@example.org');
+    expect(one('CUSTOMER_ALLOCATION_UPDATED')).toBe('VenueOS support changed how many screens a location can have');
+    expect(one('tenant.content_approval.toggled', { facts: { on: false } })).toBe('VenueOS support turned off approval before content goes live');
+  });
+
   it('alerts and drills say which, and where', () => {
     expect(say([item({ action: 'TRIGGER_EMERGENCY', facts: { alertType: 'EVACUATE' } })])).toEqual(['Greg sent a Fire / Evacuate alert to every screen']);
     expect(say([item({ action: 'TRIGGER_EMERGENCY_DRILL', facts: { alertType: 'HOLD', drill: true }, target: 'Front desk' })])).toEqual([
@@ -233,5 +246,38 @@ describe('the sentences the owner should have seen', () => {
     expect(say([item({ action: 'FIELD_BUILD_WINDOW_EXPIRE' }), item({ action: 'PLAYLIST_CREATED', subject: 'p' })])).toEqual([
       'Greg created the playlist “p”',
     ]);
+  });
+});
+
+describe('a person’s own account', () => {
+  const row = (action: string) => [item({ action })];
+  it.each([
+    ['USER_CREDENTIAL_SETUP_COMPLETED', 'You finished setting up your account', 'Greg finished setting up their account'],
+    ['PASSWORD_CHANGED', 'You changed your password', 'Greg changed their password'],
+    ['PASSWORD_RESET_COMPLETED', 'You reset your password', 'Greg reset their password'],
+  ])('%s is “your” to the reader and “their” about anyone else', (action, own, other) => {
+    expect(say(row(action), 'greg')).toEqual([own]);
+    expect(say(row(action))).toEqual([other]);
+    expect(say(row(action), null)).toEqual([other]);
+  });
+});
+
+describe('an alert a school raised, in its district\'s log', () => {
+  const priya = { kind: 'person' as const, userId: 'priya', name: 'Priya' };
+  const lockdown = (over: Partial<ActivityItem> = {}) =>
+    item({ action: 'TRIGGER_EMERGENCY', actor: priya, facts: { alertType: 'LOCKDOWN' }, location: 'Maple Valley High', ...over });
+
+  it('names the school, in every language', () => {
+    expect(say([lockdown()])).toEqual(['Maple Valley High: Priya sent a Lockdown alert to every screen']);
+    for (const messages of [es, zh]) {
+      const [text] = say([lockdown()], 'dana', translator(messages));
+      expect(text).toMatch(/^Maple Valley High[:：]/);
+      expect(text).toContain('Priya');
+    }
+  });
+
+  it('a row of the reader\'s own organisation carries no name, and two schools never share a line', () => {
+    expect(say([lockdown({ location: undefined })])).toEqual(['Priya sent a Lockdown alert to every screen']);
+    expect(say([lockdown(), lockdown({ location: 'Cedar Elementary' })])).toHaveLength(2);
   });
 });

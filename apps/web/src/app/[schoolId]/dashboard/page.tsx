@@ -318,7 +318,7 @@ export default function DashboardPage() {
         : sched.screenGroupId
           ? (screens || []).filter((scr: any) => scr.screenGroupId === sched.screenGroupId)
           : [];
-      const label = sched.screen?.name || sched.screenGroup?.name || 'All screens';
+      const label = sched.screen?.name || sched.screenGroup?.name || t('fleetCommand.allScreens');
       if (!g.devices.includes(label)) g.devices.push(label);
       for (const t of targets) {
         g.totalVotes += 1;
@@ -329,7 +329,7 @@ export default function DashboardPage() {
       ...g,
       portrait: g.totalVotes > 0 && g.portraitVotes * 2 > g.totalVotes,
     }));
-  }, [todaysSchedules, screens]);
+  }, [todaysSchedules, screens, t]);
 
   const liveNowCount = useMemo(() => {
     return todaysSchedules.filter((s: any) => {
@@ -357,10 +357,10 @@ export default function DashboardPage() {
         const preview = previewOf(pl);
         return {
           key: g.key as string,
-          name: (pl?.name || sched.name || 'Untitled schedule') as string,
+          name: (pl?.name || sched.name || t('dashboard.untitledSchedule')) as string,
           deviceLine:
             g.devices.slice(0, 3).join(' · ')
-            + (g.devices.length > 3 ? ` · +${g.devices.length - 3} more` : ''),
+            + (g.devices.length > 3 ? ` · ${t('dashboard.moreCount', { count: g.devices.length - 3 })}` : ''),
           deviceCount: g.devices.length as number,
           timeStart: (sched.timeStart || '') as string,
           timeEnd: (sched.timeEnd || '') as string,
@@ -371,7 +371,7 @@ export default function DashboardPage() {
           playlistId: (sched.playlistId as string | undefined) || null,
         };
       }),
-    [groupedSchedules, playlistById, nowHM],
+    [groupedSchedules, playlistById, nowHM, t],
   );
 
   const pendingAssets = useMemo(
@@ -464,9 +464,9 @@ export default function DashboardPage() {
     // Pre-mount (now === null) we render a neutral "Hello" so the
     // server-side HTML matches the client's first paint. Real
     // time-aware greeting kicks in after the post-mount useEffect.
-    if (!now) return 'Hello';
+    if (!now) return t('dashboard.greetingHello');
     const h = now.getHours();
-    if (h < 5) return 'Working late';
+    if (h < 5) return t('dashboard.greetingLate');
     if (h < 12) return t('dashboard.greetingMorning');
     if (h < 17) return t('dashboard.greetingAfternoon');
     if (h < 21) return t('dashboard.greetingEvening');

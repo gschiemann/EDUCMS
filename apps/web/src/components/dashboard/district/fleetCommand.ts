@@ -36,6 +36,14 @@ import {
   type SchoolScorecard,
 } from './districtRollup';
 
+/**
+ * The words. This module derives sentences, so the caller hands it the
+ * operator's own language: `useTranslations('fleetCommand')` in a component,
+ * the test translator in a suite. Required, never defaulted, so a surface
+ * cannot silently print English.
+ */
+export type FleetT = (key: string, values?: Record<string, string | number>) => string;
+
 /** The fleet-row subset this module reads (superset of FleetScreenLike). */
 export interface FleetCommandScreen {
   id: string;
@@ -219,24 +227,24 @@ const ROWS_PER_KIND_PER_LOCATION = 3;
  * evidence to date. A FUTURE timestamp returns undefined on purpose: signage
  * boxes run minutes of clock skew, and "-4m behind" is worse than silence.
  */
-function ageLabel(atMs: number | null | undefined, now: number): string | undefined {
+function ageLabel(t: FleetT, atMs: number | null | undefined, now: number): string | undefined {
   if (atMs == null || !Number.isFinite(atMs)) return undefined;
   const sec = Math.floor((now - atMs) / 1000);
   if (sec < 0) return undefined;
-  if (sec < 60) return `${sec}s`;
+  if (sec < 60) return t('age.s', { n: sec });
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m`;
+  if (min < 60) return t('age.m', { n: min });
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h`;
-  return `${Math.floor(hr / 24)}d`;
+  if (hr < 24) return t('age.h', { n: hr });
+  return t('age.d', { n: Math.floor(hr / 24) });
 }
 
 /** The same age spelled out for a sentence ("18 minutes"). */
-function ageWords(atMs: number | null | undefined, now: number): string | undefined {
+function ageWords(t: FleetT, atMs: number | null | undefined, now: number): string | undefined {
   if (atMs == null || !Number.isFinite(atMs)) return undefined;
   const sec = Math.floor((now - atMs) / 1000);
   if (sec < 0) return undefined;
-  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const plural = (count: number, unit: string) => t(`ageWords.${unit}`, { count });
   if (sec < 60) return plural(sec, 'second');
   const min = Math.floor(sec / 60);
   if (min < 60) return plural(min, 'minute');
@@ -271,8 +279,24 @@ function gradeOf(s: FleetCommandScreen, nowMs?: number) {
 }
 
 /** Screen display name, never blank — an unnamed row is unactionable. */
-function screenName(s: FleetCommandScreen): string {
-  return s.name?.trim() || 'Unnamed screen';
+function screenName(t: FleetT, s: FleetCommandScreen): string {
+  return s.name?.trim() || t('unnamedScreen');
+}
+
+/** The readiness API names alert types in English; translate the ones we know. */
+const ALERT_TYPE_KEY: Record<string, string> = {
+  lockdown: 'lockdown',
+  evacuate: 'evacuate',
+  'fire / evacuate': 'evacuate',
+  hold: 'hold',
+  secure: 'secure',
+  weather: 'weather',
+  shelter: 'shelter',
+  medical: 'medical',
+};
+function alertTypeName(t: FleetT, raw: string): string {
+  const key = ALERT_TYPE_KEY[raw.trim().toLowerCase()];
+  return key ? t(`alertType.${key}`) : raw;
 }
 
 /**
@@ -467,7 +491,10 @@ export function buildFleetCommand(input: {
    * convergence summary and the location table are clock-free.
    */
   now?: number;
+  /** The operator's language, namespace `fleetCommand`. */
+  t: FleetT;
 }): FleetCommand {
+  const { t } = input;
   const { screens, deployedSha, deployedBundleId, history } = input;
   const now = input.now ?? Date.now();
   const rollup = buildDistrictRollup(input.rollupInput);
@@ -516,12 +543,12 @@ export function buildFleetCommand(input: {
   type MapCounts = Record<MapScreenState, number> & { appUpdating: number };
   const mapCountsByTenant = new Map<string, MapCounts>();
   for (const s of screens) {
-    const t = s.sourceTenant?.id;
-    if (!t) continue;
-    let c = mapCountsByTenant.get(t);
+    const tid = s.sourceTenant?.id;
+    if (!tid) continue;
+    let c = mapCountsByTenant.get(tid);
     if (!c) {
       c = { offline: 0, 'no-picture': 0, behind: 0, syncing: 0, playing: 0, unconfirmed: 0, appUpdating: 0 };
-      mapCountsByTenant.set(t, c);
+      mapCountsByTenant.set(tid, c);
     }
     const g = gradeMapScreen(s, deployedSha, deployedBundleId, now, history);
     c[g.state] += 1;
@@ -529,16 +556,16 @@ export function buildFleetCommand(input: {
   }
   const pushStaleByTenant = new Map<string, number>();
   for (const s of pushStale) {
-    const t = s.sourceTenant?.id;
-    if (t) pushStaleByTenant.set(t, (pushStaleByTenant.get(t) ?? 0) + 1);
+    const tid = s.sourceTenant?.id;
+    if (tid) pushStaleByTenant.set(tid, (pushStaleByTenant.get(tid) ?? 0) + 1);
   }
   // Emergency cache is counted over EVERY screen (see LocationRow) — an
   // offline screen with the alert media already stored is the case this
   // column exists to prove.
   const cachedByTenant = new Map<string, number>();
   for (const s of screens) {
-    const t = s.sourceTenant?.id;
-    if (t && hasEmergencyCache(s)) cachedByTenant.set(t, (cachedByTenant.get(t) ?? 0) + 1);
+    const tid = s.sourceTenant?.id;
+    if (tid && hasEmergencyCache(s)) cachedByTenant.set(tid, (cachedByTenant.get(tid) ?? 0) + 1);
   }
   const locations: LocationRow[] = rollup.schools
     .map((sc) => ({
@@ -633,11 +660,11 @@ export function buildFleetCommand(input: {
   const bucketByTenant = (rows: FleetCommandScreen[]) => {
     const m = new Map<string, FleetCommandScreen[]>();
     for (const s of rows) {
-      const t = s.sourceTenant?.id;
-      if (!t) continue; // an unowned screen has no location to switch into
-      const bucket = m.get(t);
+      const tid = s.sourceTenant?.id;
+      if (!tid) continue; // an unowned screen has no location to switch into
+      const bucket = m.get(tid);
       if (bucket) bucket.push(s);
-      else m.set(t, [s]);
+      else m.set(tid, [s]);
     }
     return m;
   };
@@ -667,9 +694,9 @@ export function buildFleetCommand(input: {
       const built = mine
         .map((s) => {
           const at = since(s);
-          const age = ageLabel(at, now);
+          const age = ageLabel(t, at, now);
           // A future stamp yields no age; it must also not sort as "newest".
-          return { s, at: age === undefined ? null : at, age, ...line(s, age, ageWords(at, now)) };
+          return { s, at: age === undefined ? null : at, age, ...line(s, age, ageWords(t, at, now)) };
         })
         .sort((a, b) =>
           (a.at == null ? 1 : 0) - (b.at == null ? 1 : 0) ||
@@ -680,14 +707,14 @@ export function buildFleetCommand(input: {
         inbox.push({
           kind, tenantId: sc.tenantId, tenantName: sc.name, slug: sc.slug,
           headline: b.headline, detail: b.detail, age: b.age,
-          path: 'screens', count: 1, screenId: b.s.id, screenName: screenName(b.s),
+          path: 'screens', count: 1, screenId: b.s.id, screenName: screenName(t, b.s),
         });
       }
       const extra = built.length - ROWS_PER_KIND_PER_LOCATION;
       if (extra > 0) {
         inbox.push({
           kind, tenantId: sc.tenantId, tenantName: sc.name, slug: sc.slug,
-          headline: `+${extra} more at ${sc.name}`,
+          headline: t('row.moreAt', { count: extra, name: sc.name }),
           detail: aggregateDetail,
           path: 'screens', count: extra, aggregate: true,
         });
@@ -705,18 +732,18 @@ export function buildFleetCommand(input: {
       if (sc.emergencyVerticalStated === false) {
         inbox.push({
           kind: 'emergency', tenantId: sc.tenantId, tenantName: sc.name, slug: sc.slug,
-          headline: `${sc.name}: industry not set — emergency alerts are on by default`,
-          detail: 'Set the industry under Settings → Organization, or turn alerts off under Settings → Emergency.',
+          headline: t('row.industryUnset', { name: sc.name }),
+          detail: t('row.industryUnsetDetail'),
           path: 'settings/organization', count: 1,
         });
         continue;
       }
       inbox.push({
         kind: 'emergency', tenantId: sc.tenantId, tenantName: sc.name, slug: sc.slug,
-        headline: `${sc.name} can’t display an emergency alert`,
+        headline: t('row.cantAlert', { name: sc.name }),
         detail: sc.missingTypes.length
-          ? `No content wired for: ${sc.missingTypes.join(', ')}.`
-          : 'No alert content wired.',
+          ? t('row.cantAlertTypes', { types: sc.missingTypes.map((m) => alertTypeName(t, m)).join(', ') })
+          : t('row.cantAlertNone'),
         path: 'settings/emergency', count: 1,
       });
     }
@@ -728,10 +755,10 @@ export function buildFleetCommand(input: {
     notPaintingScreens,
     () => null,
     (s) => ({
-      headline: `${screenName(s)} · No picture confirmed`,
-      detail: 'Answering, but no confirmed picture for 5+ minutes.',
+      headline: t('row.notPainting.headline', { name: screenName(t, s) }),
+      detail: t('row.notPainting.detail'),
     }),
-    'Also showing no confirmed picture.',
+    t('row.notPainting.also'),
   );
   // Offline — the last heartbeat is the age, when there is one.
   emitPerScreen(
@@ -739,10 +766,10 @@ export function buildFleetCommand(input: {
     offline,
     (s) => pingMs(s),
     (s, _age, words) => ({
-      headline: `${screenName(s)} · Offline`,
-      detail: words ? `Last seen ${words} ago.` : 'Not answering heartbeats.',
+      headline: t('row.offline.headline', { name: screenName(t, s) }),
+      detail: words ? t('row.offline.lastSeen', { age: words }) : t('row.offline.detail'),
     }),
-    'Also offline.',
+    t('row.offline.also'),
   );
   // Behind on content — dated from the outstanding push this screen has not
   // confirmed. Bundle-skew screens are NOT rows here: see `pushUnacked`.
@@ -751,12 +778,12 @@ export function buildFleetCommand(input: {
     pushUnacked,
     (s) => (s.pendingRefreshAtMs != null && s.refreshAckMs !== s.pendingRefreshAtMs ? s.pendingRefreshAtMs : null),
     (s, _age, words) => ({
-      headline: `${screenName(s)} · Behind on content`,
+      headline: t('row.contentBehind.headline', { name: screenName(t, s) }),
       detail: words
-        ? `Content update published ${words} ago.`
-        : 'An update is published but not confirmed on this screen yet.',
+        ? t('row.contentBehind.published', { age: words })
+        : t('row.contentBehind.detail'),
     }),
-    'Also behind on content.',
+    t('row.contentBehind.also'),
   );
   // On the polling backstop. Not a failure — content still arrives — so the
   // wording stays calm and it ranks below everything above it.
@@ -765,10 +792,10 @@ export function buildFleetCommand(input: {
     pushStale,
     () => null,
     (s) => ({
-      headline: `${screenName(s)} · On slow updates`,
-      detail: 'No instant connection — updates arrive every ~10s.',
+      headline: t('row.pushStale.headline', { name: screenName(t, s) }),
+      detail: t('row.pushStale.detail'),
     }),
-    'Also on slow updates.',
+    t('row.pushStale.also'),
   );
   // Needs re-pairing. Calm on purpose — content keeps playing on the
   // downgraded token — but it needs an operator, and the fix is one tap in
@@ -779,17 +806,17 @@ export function buildFleetCommand(input: {
     repairRequiredScreens,
     () => null,
     (s) => ({
-      headline: `${screenName(s)} · Needs verifying`,
-      detail: 'Needs its trust restored before it can report a picture.',
+      headline: t('row.repairRequired.headline', { name: screenName(t, s) }),
+      detail: t('row.repairRequired.detail'),
     }),
-    'Also needs verifying.',
+    t('row.repairRequired.also'),
   );
   for (const sc of locations) {
     if (sc.pendingApprovals > 0) {
       inbox.push({
         kind: 'approvals', tenantId: sc.tenantId, tenantName: sc.name, slug: sc.slug,
-        headline: `${sc.name} · ${sc.pendingApprovals} upload${sc.pendingApprovals === 1 ? '' : 's'} waiting for review`,
-        detail: 'Submitted content is waiting on an approval.',
+        headline: t('row.approvals.headline', { name: sc.name, count: sc.pendingApprovals }),
+        detail: t('row.approvals.detail'),
         path: 'reviews', count: sc.pendingApprovals,
       });
     }
@@ -799,8 +826,8 @@ export function buildFleetCommand(input: {
     if (!sc.hasScreens) {
       inbox.push({
         kind: 'setup', tenantId: sc.tenantId, tenantName: sc.name, slug: sc.slug,
-        headline: `${sc.name} has no screens set up yet`,
-        detail: 'Add its first screen to start showing content — alerts need a screen too.',
+        headline: t('row.setup.headline', { name: sc.name }),
+        detail: t('row.setup.detail'),
         path: 'screens', count: 1,
       });
     }
@@ -843,24 +870,11 @@ export function buildFleetCommand(input: {
 // table.
 // ═══════════════════════════════════════════════════════════════════
 
-/**
- * Category headings, in STANDARD-USER language.
- *
- * The mock's own heading for the render-proof bucket is engineer vocabulary
- * ("Not painting") — this product does not put the wire word in front of an
- * operator, so it reads "No picture confirmed" instead. Every other heading
- * is the mock's, verbatim.
- */
-export const INBOX_GROUP_LABEL: Record<ExceptionRow['kind'], string> = {
-  emergency: 'Emergency gaps',
-  'not-painting': 'No picture confirmed',
-  offline: 'Offline',
-  'content-behind': 'Behind on content',
-  'push-stale': 'Push disconnected',
-  'repair-required': 'Needs verifying',
-  approvals: 'Waiting on review',
-  setup: 'Needs setup',
-};
+// Category headings are the catalog's `fleetCommand.group.<kind>`, in
+// STANDARD-USER language: the mock's own heading for the render-proof bucket
+// ("Not painting") is engineer vocabulary, so it reads "No picture confirmed".
+// `fleetCommand.short.<kind>` is the compact twin for a layout that puts the
+// LOCATION on the bold line and the screen underneath ("G43 · Offline").
 
 /** The dot beside a category heading — semantic severity, never brand. */
 export const INBOX_GROUP_TONE: Record<ExceptionRow['kind'], 'bad' | 'warn' | 'muted'> = {
@@ -872,23 +886,6 @@ export const INBOX_GROUP_TONE: Record<ExceptionRow['kind'], 'bad' | 'warn' | 'mu
   'repair-required': 'warn',
   approvals: 'muted',
   setup: 'muted',
-};
-
-/**
- * The one-phrase restatement of a row's kind, for a layout that puts the
- * LOCATION on the bold line and the screen underneath ("G43 · 18m behind" in
- * the mock). The headline already carries the same fact in sentence form;
- * this is the compact twin, so both surfaces stay one vocabulary.
- */
-const INBOX_SHORT_DETAIL: Record<ExceptionRow['kind'], string> = {
-  emergency: 'No alert content wired',
-  'not-painting': 'No picture confirmed',
-  offline: 'Offline',
-  'content-behind': 'Behind on content',
-  'push-stale': 'Push disconnected',
-  'repair-required': 'Needs verifying',
-  approvals: 'Waiting on review',
-  setup: 'No screens set up yet',
 };
 
 /** Worst-first, matching the order `buildFleetCommand` emits rows in. */
@@ -917,7 +914,7 @@ export interface InboxGroup {
  * reports the real total, so a capped group can say "+2 more" instead of
  * quietly under-reporting itself.
  */
-export function groupInbox(rows: ExceptionRow[], perGroupCap = 6): InboxGroup[] {
+export function groupInbox(rows: ExceptionRow[], t: FleetT, perGroupCap = 6): InboxGroup[] {
   const byKind = new Map<ExceptionRow['kind'], ExceptionRow[]>();
   for (const r of rows) {
     const bucket = byKind.get(r.kind);
@@ -930,7 +927,7 @@ export function groupInbox(rows: ExceptionRow[], perGroupCap = 6): InboxGroup[] 
     if (!mine?.length) continue;
     groups.push({
       kind,
-      label: INBOX_GROUP_LABEL[kind],
+      label: t(`group.${kind}`),
       tone: INBOX_GROUP_TONE[kind],
       rows: mine.slice(0, perGroupCap),
       count: mine.length,
@@ -946,10 +943,10 @@ export function groupInbox(rows: ExceptionRow[], perGroupCap = 6): InboxGroup[] 
  * problem underneath. An aggregate row has no screen to name, so it leads
  * with its own "+N more" headline instead.
  */
-export function atlasRowLines(row: ExceptionRow): { title: string; sub: string; age?: string } {
+export function atlasRowLines(row: ExceptionRow, t: FleetT): { title: string; sub: string; age?: string } {
   if (row.aggregate) return { title: row.headline, sub: row.detail, age: row.age };
   if (row.screenName) {
-    return { title: row.tenantName, sub: `${row.screenName} · ${INBOX_SHORT_DETAIL[row.kind]}`, age: row.age };
+    return { title: row.tenantName, sub: `${row.screenName} · ${t(`short.${row.kind}`)}`, age: row.age };
   }
   return { title: row.tenantName, sub: row.detail, age: row.age };
 }
@@ -975,15 +972,9 @@ export interface LocationPanelStats {
   statusTone: 'ok' | 'warn' | 'bad';
 }
 
-/** Ring/label vocabulary — the map's own three words, in one place. */
-export const LOCATION_STATUS_LABEL: Record<'ok' | 'warn' | 'bad', string> = {
-  ok: 'Healthy',
-  warn: 'Needs a look',
-  bad: 'Needs attention',
-};
-
 /**
- * THE FIVE ASSURANCE LABELS, in one place, because two surfaces draw them.
+ * THE FIVE ASSURANCE LABELS (`fleetCommand.assurance.*` in the catalogs), in
+ * one place, because two surfaces draw them.
  *
  * Every one of these words was chosen to be exactly as strong as the evidence
  * behind it, and three of them were WEAKENED on 2026-09-01 after the truth
@@ -994,16 +985,12 @@ export const LOCATION_STATUS_LABEL: Record<'ok' | 'warn' | 'bad', string> = {
  *
  * A phone that re-typed these labels locally would be one careless edit away
  * from re-making the claim the audit just retracted — on the surface nobody
- * re-reads. So the label lives here and both surfaces import it. Changing a
+ * re-reads. So both surfaces read the label through this function. Changing a
  * claim now means changing it everywhere, which is the point.
  */
-export const ASSURANCE_LABEL: Record<keyof FleetCommand['assurance'], string> = {
-  contentCurrent: 'App current',
-  online: 'Devices online',
-  pushLive: 'Push live',
-  emergencyReady: 'Emergency setup ready',
-  showingContent: 'Showing content',
-};
+export function assuranceLabel(key: keyof FleetCommand['assurance'], t: FleetT): string {
+  return t(`assurance.${key}`);
+}
 
 const WORST_TONE_CLS: Record<'muted' | 'warn' | 'bad', string> = {
   muted: 'text-slate-400',
@@ -1025,14 +1012,20 @@ const WORST_TONE_CLS: Record<'muted' | 'warn' | 'bad', string> = {
  */
 export function worstLine(
   row: LocationRow,
+  t: FleetT,
 ): { text: string; cls: string; tone: 'muted' | 'warn' | 'bad' } | null {
-  const line = (tone: 'muted' | 'warn' | 'bad', text: string) => ({ text, tone, cls: WORST_TONE_CLS[tone] });
-  if (!row.hasScreens) return line('muted', 'No screens set up yet');
-  if (row.readiness === 'NOT_CONFIGURED' && row.emergencyVerticalStated === false) return line('bad', 'Industry not set — alerts graded as a school');
-  if (row.readiness === 'NOT_CONFIGURED') return line('bad', 'Can’t display an emergency alert');
-  if (row.notPainting > 0) return line('bad', `${row.notPainting} no picture confirmed`);
-  if (row.screensOffline > 0) return line('warn', `${row.screensOffline} offline`);
-  if (row.contentBehind > 0) return line('warn', `${row.contentBehind} behind on content`);
+  const worst = worstFact(row);
+  return worst && { text: t(`worst.${worst.key}`, { count: worst.count }), tone: worst.tone, cls: WORST_TONE_CLS[worst.tone] };
+}
+
+/** The wordless half of `worstLine`: the ring and the click target need only this. */
+function worstFact(row: LocationRow): { key: string; tone: 'muted' | 'warn' | 'bad'; count: number } | null {
+  if (!row.hasScreens) return { key: 'noScreens', tone: 'muted', count: 0 };
+  if (row.readiness === 'NOT_CONFIGURED' && row.emergencyVerticalStated === false) return { key: 'industryUnset', tone: 'bad', count: 0 };
+  if (row.readiness === 'NOT_CONFIGURED') return { key: 'cantAlert', tone: 'bad', count: 0 };
+  if (row.notPainting > 0) return { key: 'noPicture', tone: 'bad', count: row.notPainting };
+  if (row.screensOffline > 0) return { key: 'offline', tone: 'warn', count: row.screensOffline };
+  if (row.contentBehind > 0) return { key: 'behind', tone: 'warn', count: row.contentBehind };
   return null;
 }
 
@@ -1042,7 +1035,7 @@ export function worstLine(
  * the ~10s polling backstop), which the table's own Push column grades amber.
  */
 export function locationTone(row: LocationRow): 'ok' | 'warn' | 'bad' {
-  const worst = worstLine(row);
+  const worst = worstFact(row);
   if (worst?.tone === 'bad') return 'bad';
   if (worst?.tone === 'warn') return 'warn';
   if (row.pushStale > 0) return 'warn';
@@ -1054,7 +1047,7 @@ export function worstPath(row: LocationRow): string {
   if (!row.hasScreens) return 'screens';
   if (row.readiness === 'NOT_CONFIGURED' && row.emergencyVerticalStated === false) return 'settings/organization';
   if (row.readiness === 'NOT_CONFIGURED') return 'settings/emergency';
-  return worstLine(row) ? 'screens' : 'dashboard';
+  return worstFact(row) ? 'screens' : 'dashboard';
 }
 
 /**
@@ -1062,7 +1055,7 @@ export function worstPath(row: LocationRow): string {
  * the table and the pin ring read. `tone` is injected rather than re-derived
  * so the panel's status line can never disagree with the ring beside it.
  */
-export function buildLocationPanel(row: LocationRow, tone: 'ok' | 'warn' | 'bad'): LocationPanelStats {
+export function buildLocationPanel(row: LocationRow, tone: 'ok' | 'warn' | 'bad', t: FleetT): LocationPanelStats {
   // Straight off the row's `gradeMapScreen` counts — never "online minus
   // behind", which called every unconfirmed or syncing screen "current".
   return {
@@ -1078,7 +1071,7 @@ export function buildLocationPanel(row: LocationRow, tone: 'ok' | 'warn' | 'bad'
     push: !row.hasScreens || row.screensOnline === 0 ? 'unknown' : row.pushStale > 0 ? 'slow' : 'live',
     emergencyCached: row.emergencyCached,
     readiness: row.readiness,
-    statusLabel: LOCATION_STATUS_LABEL[tone],
+    statusLabel: t(`status.${tone}`),
     statusTone: tone,
   };
 }

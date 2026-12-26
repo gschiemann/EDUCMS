@@ -78,6 +78,21 @@ describe('pure helpers', () => {
 });
 
 describe('/super/customers roster', () => {
+  it('follows the address of an in-app link, which changes after the first render', async () => {
+    // The router renders the new page first and changes the browser's address
+    // in an insertion effect of the same commit. Mirror that order.
+    function AddressChangesOnCommit({ children }: { children: React.ReactNode }) {
+      React.useInsertionEffect(() => {
+        window.history.replaceState(null, '', '/super/customers?renewal=overdue');
+      }, []);
+      return <>{children}</>;
+    }
+    wrap(<AddressChangesOnCommit><CustomersPage /></AddressChangesOnCommit>);
+    await waitFor(() => expect(calls.some((c) => c.path.includes('renewal=overdue'))).toBe(true));
+    // One request, with the filter: never the whole list first.
+    expect(calls.filter((c) => c.path.startsWith('/super/customers')).map((c) => c.path)).toEqual(['/super/customers?renewal=overdue']);
+  });
+
   it('is owner-only and makes no request for anyone else', async () => {
     role = 'DISTRICT_ADMIN';
     wrap(<CustomersPage />);
@@ -96,6 +111,19 @@ describe('/super/customers roster', () => {
     expect(acme.getByText('Invoice')).toBeInTheDocument();
     expect(acme.getByText('1 overdue invoice')).toBeInTheDocument();
     expect(screen.getByText('2 customers')).toBeInTheDocument();
+  });
+
+  it('a plan that ended reads "Ended", never a green "Active"', async () => {
+    const active = LIST.rows[1];
+    LIST.rows[1] = { ...active, status: 'ended', renewalDate: '2026-12-24T00:00:00Z', expiresAt: '2026-12-24T00:00:00Z' };
+    try {
+      wrap(<CustomersPage />);
+      const cell = within((await screen.findAllByTestId('customer-row'))[1]);
+      expect(cell.getByText('Ended').className).not.toContain('emerald');
+      expect(cell.getByText('Dec 24, 2026')).toBeInTheDocument();
+    } finally {
+      LIST.rows[1] = active;
+    }
   });
 
   it('filters on the SERVER: a filter change is a new query string, not client filtering', async () => {
@@ -219,7 +247,8 @@ describe('customer page', () => {
     cleanup();
     wrap(<CustomerView c={{ ...DETAIL, license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: null } }} />);
     expect(screen.queryByText(/^Ended/)).toBeNull();
-    expect(screen.getByText('Renewal date Mar 1, 2020. Not marked paid yet.')).toBeInTheDocument();
+    expect(screen.getByText(/^Renewal date Mar 1, 2020 has passed\. This is a reminder only; it does not stop new screens\./)).toBeInTheDocument();
+    expect(screen.queryByText(/cannot be paired/)).toBeNull();
   });
 
   it('offers no 12-month button to a card subscriber or a complimentary customer', () => {

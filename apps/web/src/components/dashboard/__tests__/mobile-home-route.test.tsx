@@ -21,7 +21,7 @@ jest.mock('next/link', () => ({
   __esModule: true,
   default: ({ children, ...props }: any) => <a {...props}>{children}</a>,
 }));
-jest.mock('next-intl', () => ({ useTranslations: () => (k: string) => k }));
+jest.mock('next-intl', () => ({ useTranslations: () => (k: string) => k, useLocale: () => 'en' }));
 jest.mock('@/hooks/use-tenant-copy', () => ({
   useTenantCopy: () => ({ vertical: 'GYM' }),
 }));
