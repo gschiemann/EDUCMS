@@ -135,12 +135,15 @@ test('New customer: "Create another" opens an empty form', async ({ page, browse
   await expect(name).toBeVisible({ timeout: 30_000 });
   await name.fill('Lincoln High');
   await page.getByLabel(/^Owner email/).fill('owner@example.invalid');
+  const kept = [page.getByLabel('Custom package name'), page.getByLabel('PO number'), page.getByLabel(/^Owner first name/)];
+  for (const field of kept) await field.fill('Lincoln');
   await page.getByRole('button', { name: 'Create customer' }).dblclick();
   await expect(page.getByTestId('customer-created')).toBeVisible();
   await page.getByRole('button', { name: 'Create another' }).click();
   await expect(name).toBeVisible();
   await shot(page, '1-create-another', browserName);
   await expect(name).toHaveValue('');
+  for (const field of kept) await expect(field).toHaveValue('');
   await expect(page.getByLabel(/^Owner email/)).toHaveValue('');
   expect(writes.filter((w) => w.path === '/super/customers')).toHaveLength(1);
 });
