@@ -206,6 +206,8 @@ export default function BillingPage() {
     staleTime: 5 * 60_000,
   });
   const offline = account.data && account.data.cardCheckout === false ? account.data : null;
+  // Until that answer is here (a failed request is an answer: null), nothing about cards is shown.
+  const accountPending = account.isLoading;
 
   const stripeEnabled: boolean | null = billingStatus.data
     ? !!billingStatus.data.stripeEnabled
@@ -326,7 +328,7 @@ export default function BillingPage() {
         offline.renewalDate && (
           <ContextModule label={t('customerConsole.customerBilling.renews')} title={fmt.day(offline.renewalDate)} />
         )
-      ) : (
+      ) : accountPending ? null : (
         <>
           <ContextModule
             label={t('settings.cc.billing.railNextInvoiceLabel')}
@@ -375,7 +377,7 @@ export default function BillingPage() {
       {/* 2026-10-11 — where a self-serve customer stands + the one button that moves
           them forward (trial days left · Add payment · "You're all set" on return
           from Stripe · Update card). Nothing for invoice / PO / comp customers. */}
-      {!offline && <BillingStatusCard returnedFromCheckout={checkoutResult === 'success'} returnedFromCardUpdate={cardResult === 'updated'} />}
+      {!offline && !accountPending && <BillingStatusCard returnedFromCheckout={checkoutResult === 'success'} returnedFromCardUpdate={cardResult === 'updated'} />}
       {checkoutResult === 'cancelled' && (
         <div className="mb-5 rounded-[11px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800 flex items-start gap-2" role="status">
           <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden />
@@ -406,7 +408,7 @@ export default function BillingPage() {
           operator discover it by clicking a dead action. */}
       {offline && <OfflineBillingCard account={offline} />}
 
-      {stripeEnabled === false && !offline && (
+      {stripeEnabled === false && !offline && !accountPending && (
         <div className="mb-5 rounded-[11px] border border-slate-200 bg-slate-50 px-4 py-3.5">
           <strong className="block text-[13px] font-medium text-slate-900">
             {t('settings.cc.billing.notConfiguredTitle')}
@@ -426,7 +428,7 @@ export default function BillingPage() {
         title={t('settings.cc.billing.planTitle')}
         description={t('settings.cc.billing.planDesc')}
       >
-        {license.isLoading ? (
+        {license.isLoading || accountPending ? (
           <CardSpinner />
         ) : (
           <CurrentPlanCard
@@ -461,7 +463,7 @@ export default function BillingPage() {
         title={t('settings.cc.billing.invoicesTitle')}
         description={t('settings.cc.billing.invoicesDesc')}
       >
-        {invoices.isLoading ? (
+        {invoices.isLoading || accountPending ? (
           <CardSpinner />
         ) : (
           <InvoicesCard
@@ -478,10 +480,10 @@ export default function BillingPage() {
         id="bill-plans"
         title={hasPaidPlan ? t('settings.cc.billing.plansChangeTitle') : t('settings.cc.billing.plansTitle')}
         description={
-          stripeEnabled === true ? t('settings.cc.billing.plansDesc') : undefined
+          stripeEnabled === true && !accountPending ? t('settings.cc.billing.plansDesc') : undefined
         }
       >
-        {tiers.isLoading || stripeEnabled === null ? (
+        {tiers.isLoading || stripeEnabled === null || accountPending ? (
           <CardSpinner />
         ) : (
           <>
@@ -537,7 +539,7 @@ export default function BillingPage() {
       </>)}
 
       <p className="pt-4 border-t border-slate-200 text-[12px] leading-[17px] text-slate-400">
-        {offline ? t('billingCommerce.offlineFooter') : t('billingCommerce.pricingFooter')}{' '}
+        {offline || accountPending ? t('billingCommerce.offlineFooter') : t('billingCommerce.pricingFooter')}{' '}
         <a href={`mailto:${SALES_EMAIL}`} className="underline underline-offset-2" style={{ color: 'var(--brand-primary)' }}>
           {SALES_EMAIL}
         </a>

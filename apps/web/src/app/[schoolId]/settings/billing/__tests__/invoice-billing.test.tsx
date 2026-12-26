@@ -4,7 +4,7 @@
  * unchanged. The REAL page over a fake API.
  */
 import React from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const TIERS = [
@@ -12,13 +12,18 @@ const TIERS = [
   { id: 'ANNUAL', name: 'Annual', blurb: '', monthlyPriceCents: null, annualPriceCents: 24000, features: [], recommended: true },
 ];
 let account: any = null;
+let accountGate: Promise<void> | null = null;
 let monthlyPriceCents: number | null = 2000;
 const apiFetch = jest.fn(async (path: string) => {
   if (path === '/license/current') return { tier: 'ANNUAL', seatLimit: 10, seatsUsed: 3, status: 'ACTIVE', isPilot: false, monthlyPriceCents };
   if (path === '/license/tiers') return TIERS;
   if (path === '/billing/invoices') return { stripeEnabled: true, invoices: [] };
   if (path === '/billing/status') return { stripeEnabled: true };
-  if (path === '/billing/account') return account;
+  if (path === '/billing/account') {
+    if (accountGate) await accountGate;
+    if (account instanceof Error) throw account;
+    return account;
+  }
   if (path === '/ai/allowance') return null;
   throw new Error(`fake API: unexpected GET ${path}`);
 });
@@ -42,6 +47,7 @@ function renderPage() {
 afterEach(() => {
   cleanup();
   monthlyPriceCents = 2000;
+  accountGate = null;
 });
 
 it('INVOICE: says billed by invoice, shows PO + ARC invoices, and offers no card checkout', async () => {
@@ -95,6 +101,30 @@ it('INVOICE: one renewal date everywhere, the price per screen, and no monthly s
   expect(within(screen.getByTestId('rail')).getByText('Dec 25, 2027')).toBeInTheDocument();
   expect(container).not.toHaveTextContent(/This month|No billing date|Next invoice|Payment service|Stripe|monthly bill|customer portal/i);
   expect(container).toHaveTextContent('Questions about your plan or an invoice?');
+});
+
+it('INVOICE: nothing about cards or Stripe while the account answer is on its way', async () => {
+  let open = () => {};
+  accountGate = new Promise<void>((resolve) => { open = resolve; });
+  account = { billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: '2027-12-25T00:00:00.000Z', invoices: [] };
+  const { container } = renderPage();
+  // Everything else has answered: the seats in the rail come from the license.
+  await waitFor(() => expect(screen.getByTestId('rail')).toHaveTextContent('3 / 10'));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  const cardWords = /Stripe|This month|Next invoice|Payment service|Choose (Monthly|Annual)|Manage billing|monthly bill|\$/i;
+  expect(container).not.toHaveTextContent(cardWords);
+  // A link to the plans section still has its target while it loads.
+  expect(document.getElementById('bill-plans')).not.toBeNull();
+  await act(async () => { open(); });
+  await screen.findByTestId('offline-billing');
+  expect(document.getElementById('bill-plans')).toBeNull();
+});
+
+it('a failed account request: the page is the card version, as before', async () => {
+  account = new Error('unavailable');
+  renderPage();
+  expect(await screen.findByText('Choose Monthly')).toBeInTheDocument();
+  expect(screen.getByText('This month')).toBeInTheDocument();
 });
 
 it.each([null, 0])('INVOICE with no price set (%s): no price line at all', async (price) => {
