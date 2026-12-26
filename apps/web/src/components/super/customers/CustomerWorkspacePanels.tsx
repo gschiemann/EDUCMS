@@ -301,7 +301,7 @@ export function CustomerLocationsCard({ c }: { c: CustomerDetail }) {
       <h2 className="font-semibold">{t("locationHierarchy")}</h2>
       <p className="mt-1 text-sm text-slate-500">{t("locationBody")}</p>
       <div className="mt-4 rounded-xl border border-slate-200">
-        <div className="flex items-center justify-between gap-2 bg-slate-50 px-4 py-3">
+        <div className="flex items-center justify-between gap-2 rounded-t-xl bg-slate-50 px-4 py-3">
           <span className="text-sm font-semibold">{c.name}</span>
           <span className="text-xs text-slate-500">
             {t("corporateAccount")}
