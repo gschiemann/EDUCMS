@@ -55,8 +55,8 @@
     "triggerAria": "Activar emergencia",
     "setUp": "Configurar alertas",
     "setUpAria": "Configurar alertas de emergencia",
-    "setUpTitle": "Configura las alertas de emergencia para que el botón de activación sea seguro de usar",
-    "notConfiguredTitle": "Aún no hay contenido de emergencia configurado — configúralo para que el botón de activación sea seguro de usar",
+    "setUpTitle": "Configura las alertas de emergencia y lo que muestra cada una",
+    "notConfiguredTitle": "Configura las alertas de emergencia y lo que muestra cada una",
     "types": {
       "hold": {
         "name": "Alto",
@@ -101,7 +101,11 @@
       "errUnknown": "Error desconocido del servidor",
       "annSelected": "{type} seleccionado. Escriba {word} para confirmar y luego active.",
       "willSend": "Esto enviará de inmediato <b>{summary}</b>.",
-      "sendingTo": "Enviando {summary}…"
+      "sendingTo": "Enviando {summary}…",
+      "otherOrganisation": "Estás viendo {page}, pero tu sesión está iniciada en {session}. Esta alerta va a {session}.",
+      "otherOrganisationUnnamed": "Estás viendo {page}, pero tu sesión está iniciada en otra organización. Esta alerta va a la organización de tu sesión.",
+      "switchTo": "Cambiar a {page}",
+      "switchFailed": "No se pudo cambiar a {page}. Aún puedes enviar esta alerta a la organización de tu sesión."
     },
     "overlay": {
       "srAlert": "Emergencia activa. La alerta de emergencia se envió a todas las pantallas. La programación normal está suspendida. Para restablecer la programación normal, escriba CLEAR y autorice la señal de fin de emergencia.",
@@ -319,6 +323,9 @@
     },
     "viewIncident": "Ver incidente",
     "target": {
+      "reachAll": "Va a <b>{org}</b>: {count, plural, =0 {todas las pantallas} =1 {su única pantalla} other {las # pantallas}}",
+      "reachOne": "Va a <b>{org}</b>: {target}",
+      "reachOneAt": "Va a <b>{org}</b>: {target}, en <b>{place}</b>",
       "sendTo": "Enviar a",
       "screensSelected": "{count, plural, one {# pantalla seleccionada} other {# pantallas seleccionadas}}",
       "done": "Listo",

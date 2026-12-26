@@ -1,8 +1,9 @@
 import { useAppStore } from '@/lib/store';
 import { X, Flame, ShieldAlert, FlaskConical, Hand, Lock, HeartPulse, CloudLightning, AlertTriangle, RotateCcw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useId, useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { useBottomSheet } from '@/hooks/use-bottom-sheet';
 import { broadcastEmergency } from '@/lib/emergency-send';
 import { clog } from '@/lib/client-logger';
@@ -11,6 +12,7 @@ import { useEmergencyAnnouncer } from '@/components/emergency/EmergencyLiveRegio
 // 2026-10-05 — alert targeting: All screens (default) / one group / one screen.
 import { EmergencyTargetPicker } from '@/components/emergency/EmergencyTargetPicker';
 import { EmergencyTargetBar } from '@/components/emergency/EmergencyTargetBar';
+import { OtherOrganisationNotice } from '@/components/emergency/OtherOrganisationNotice';
 // 2026-10-10 — LIVE | DRILL. Local state, defaults to LIVE on every open,
 // never persisted (see LiveDrillSwitch.tsx for the rule).
 import { LiveDrillSwitch } from '@/components/emergency/LiveDrillSwitch';
@@ -103,6 +105,27 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
   const [chosenTarget, setChosenTarget] = useState<EmergencyTarget | null>(null);
   const target = chosenTarget ?? allScreens;
   const [pickerOpen, setPickerOpen] = useState(false);
+  // The reach in words, with the organisation's name (2026-12-25). Only from
+  // an answer about the organisation this alert is sent to; without one the
+  // dialog says what it always said, and still sends.
+  const reachId = useId();
+  const reach = targetsQuery.data?.tenantId === schoolId ? targetsQuery.data : null;
+  const targetPlace = isAllScreens(target)
+    ? null
+    : (target.scopeType === 'group' ? reach?.groups : reach?.screens)?.find((row) => row.id === target.scopeId);
+  const bold = (chunks: React.ReactNode) => <strong className="font-bold text-white">{chunks}</strong>;
+  const reachWords = !reach?.tenantName
+    ? null
+    : isAllScreens(target)
+      ? t.rich('emergency.target.reachAll', { org: reach.tenantName, count: reach.allScreensCount, b: bold })
+      : targetPlace?.tenantName && targetPlace.tenantId !== schoolId
+        ? t.rich('emergency.target.reachOneAt', {
+            org: reach.tenantName,
+            target: targetChipLabel(t, target),
+            place: targetPlace.tenantName,
+            b: bold,
+          })
+        : t.rich('emergency.target.reachOne', { org: reach.tenantName, target: targetChipLabel(t, target), b: bold });
   // ── LIVE or DRILL (2026-10-10) ─────────────────────────────────────────
   // `useState(DEFAULT_EMERGENCY_MODE)` is the whole persistence story: the
   // modal mounts in LIVE every time it opens. A drill changes the WORDS and
@@ -121,6 +144,15 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
   // the alert is being sent, when the operator must see the result. While
   // "Choose screens" is open on top, Escape and Tab belong to the picker.
   const dialogRef = useRef<HTMLDivElement>(null);
+  // Switching organisation closes this dialog and changes the page. An alert
+  // sent while the switch was still under way must not fail unseen.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   useBottomSheet({
     open: true,
     onClose: () => {
@@ -250,6 +282,9 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
           extra: { schoolId: payload.schoolId, triggeredBy: payload.triggeredBy },
         });
         setDispatchError(message || t('emergency.modal.errUnknown'));
+        if (!mountedRef.current) {
+          toast.error(t('emergency.modal.dispatchFailed'), { description: message, duration: Infinity });
+        }
         announce(t('emergency.target.announceFailed', { summary, error: message }));
         // Local emergency state intentionally NOT set — server did not confirm broadcast.
       }
@@ -341,6 +376,13 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
         </div>
 
         <div className="p-6 space-y-6 flex-1 overflow-y-auto">
+          {/* The page names another organisation than the one this goes to. */}
+          <OtherOrganisationNotice
+            sessionTenantId={schoolId}
+            sessionName={reach?.tenantName ?? null}
+            sending={isPending}
+            onSwitched={onClose}
+          />
           {/* LIVE | DRILL (2026-10-10). Defaults to LIVE on every open. */}
           <LiveDrillSwitch
             mode={mode}
@@ -368,6 +410,11 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
               announce(t('emergency.target.announceTargetSet', { target: t('emergency.target.allScreens') }));
             }}
           />
+          {reachWords && (
+            <p className="text-sm text-white/80 break-words" data-testid="emergency-reach">
+              {reachWords}
+            </p>
+          )}
           {/* Step 1 — pick the SRP type */}
           <div>
             <h3 className="text-sm font-semibold tracking-tight text-white mb-3">
@@ -441,6 +488,11 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
                         b: (chunks) => <strong className="font-bold text-white">{chunks}</strong>,
                       })}
                 </p>
+                {reachWords && (
+                  <p id={reachId} className="text-sm text-white/80 break-words" data-testid="emergency-confirm-reach">
+                    {reachWords}
+                  </p>
+                )}
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-white/65 mb-1.5">
                     {t.rich('emergency.modal.typeToConfirm', {
@@ -471,6 +523,7 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
                     placeholder={confirmWord}
                     autoFocus
                     {...CONFIRM_INPUT_PROPS}
+                    aria-describedby={reachWords ? reachId : undefined}
                     // DRILL names its own button ("…or Start Drill").
                     aria-label={isDrill
                       ? t('emergency.drill.confirmAria', { word: confirmWord })

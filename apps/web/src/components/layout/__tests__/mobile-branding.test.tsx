@@ -145,7 +145,7 @@ describe('the phone header', () => {
     // The right-hand controls are all still there and untouched.
     expect(screen.getAllByRole('button', { name: /Iron Peak HQ/ }).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /Alerts/ })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /emergency/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Trigger emergency' })).toBeInTheDocument();
   });
 
   it('an unbranded tenant sees the product mark, with no brand chip behind it', async () => {
