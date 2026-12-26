@@ -42,7 +42,10 @@
 import {
   FALLBACK_PRIORITY,
   keepsAsFallback,
+  liveFrom,
   shouldDisplace,
+  START_SLACK_MS,
+  type RuleDates,
   type RuleFields,
 } from './schedule-window-overlap';
 
@@ -225,9 +228,8 @@ async function selectDisplacedByWindow(
     .filter((c: any) =>
       shouldDisplace(c, incoming, {
         nowMs,
-        replaceEverything:
-          !!answer.replaceEverything ||
-          (!!answer.incomingPlaylistId && c.playlistId === answer.incomingPlaylistId),
+        replaceEverything: !!answer.replaceEverything,
+        samePlaylist: !!answer.incomingPlaylistId && c.playlistId === answer.incomingPlaylistId,
       }),
     )
     .map((c: any) => ({
@@ -259,6 +261,35 @@ export async function previewCompetingDisplacement(
   const replaceOr = await competingTargetOr(tx, tenantId, screenId, screenGroupId);
   if (!replaceOr.length) return [];
   return selectDisplacedByWindow(tx, { tenantId, isActive: true, OR: replaceOr }, incoming, opts);
+}
+
+/**
+ * The start to store for a rule that is switched on (`liveFrom`): now, or its
+ * own date when that is still ahead. Two bookings for the same first day store
+ * the same midnight, so one made later begins a second after the active ones it
+ * meets on these screens: the newest decision goes first on that day too.
+ * Reads the other rules only for a date still ahead.
+ */
+export async function startWhenLive(
+  tx: any,
+  rule: RuleDates & { id?: string; tenantId: string; screenId?: string | null; screenGroupId?: string | null },
+  nowMs: number = Date.now(),
+): Promise<{ startTime?: Date }> {
+  const from = rule.startTime ? new Date(rule.startTime).getTime() : 0;
+  if (!(from > nowMs + START_SLACK_MS)) return liveFrom(rule, nowMs);
+  const { tenantId, screenId = null, screenGroupId = null } = rule;
+  const meets = await competingTargetOr(tx, tenantId, screenId, screenGroupId);
+  if (screenId) {
+    // Its group's rules play on this screen as well.
+    const screen = await tx.screen.findFirst({ where: { id: screenId, tenantId }, select: { screenGroupId: true } });
+    if (screen?.screenGroupId) meets.push({ screenId: null, screenGroupId: screen.screenGroupId });
+  }
+  if (!meets.length) return {};
+  const others = await tx.schedule.findMany({
+    where: { tenantId, isActive: true, startTime: { gte: new Date(from), lt: new Date(from + START_SLACK_MS) }, OR: meets },
+    select: { id: true, startTime: true },
+  });
+  return liveFrom(rule, nowMs, (others ?? []).filter((r: { id: string }) => r.id !== rule.id));
 }
 
 /** Postgres `lock_not_available` (55P03) — the `lock_timeout` set below fired. */

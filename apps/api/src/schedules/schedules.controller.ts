@@ -28,12 +28,13 @@ import {
   keepAlwaysOnAsFallback,
   lockScheduleTargets,
   previewCompetingDisplacement,
+  startWhenLive,
   type DisplacedRule,
 } from './schedule-displacement';
 import { fileSubmission } from '../submissions/submission-bundle';
 // The one rule for who plays when several schedules reach a screen, shared with
 // the dashboard. See the file header.
-import { isOnByDate, liveFrom, shouldDisplace, windowsCollide } from './schedule-window-overlap';
+import { isOnByDate, shouldDisplace, windowsCollide } from './schedule-window-overlap';
 // P5 — reject a "windowed" schedule (a time window with zero days
 // selected) at the API boundary; see schedule-window-validation.ts for
 // the full semantics. Mirrors the P7 client-side gate
@@ -405,13 +406,18 @@ export class SchedulesController {
             .filter((r: any) =>
               isOver(r)
                 ? windowsCollide(r, incoming)
-                : shouldDisplace(r, incoming, { nowMs, replaceEverything: true }))
+                : shouldDisplace(r, incoming, { nowMs, samePlaylist: true }))
             .map((r: any) => r.id);
           if (collapsing.length) {
             await tx.schedule.deleteMany({ where: { tenantId, id: { in: collapsing } } });
           }
         }
 
+        // On the air now: its start is this moment, not a midnight already
+        // passed. The newest decision goes first (`orderRules`).
+        const begins = activateNow
+          ? await startWhenLive(tx, { ...incoming, tenantId, screenId, screenGroupId }, nowMs)
+          : {};
         const res = await tx.schedule.create({
           data: {
             tenantId,
@@ -419,9 +425,7 @@ export class SchedulesController {
             screenGroupId: screenGroupId || undefined,
             screenId: screenId || undefined,
             startTime: new Date(body.startTime),
-            // On the air now: its start is this moment, not a midnight already
-            // passed. The newest decision goes first (`orderRules`).
-            ...(activateNow ? liveFrom(incoming, nowMs) : {}),
+            ...begins,
             endTime: body.endTime ? new Date(body.endTime) : null,
             daysOfWeek: body.daysOfWeek || null,
             timeStart: body.timeStart || null,
@@ -740,15 +744,19 @@ export class SchedulesController {
         data.pendingMediaError = null;
       }
     }
-    // Switched on again: the newest decision, so it begins now (or on its own
-    // date when that is still ahead).
-    if (activatesDraft && data.isActive === true) Object.assign(data, liveFrom(schedule));
     if (schedule.pendingMedia && body.isActive === false) {
       data.pendingMedia = false;
       data.pendingMediaError = null;
     }
 
     const res = await this.prisma.client.$transaction(async (tx) => {
+      // Switched on again: the newest decision, so it begins now (or on its own
+      // date when that is still ahead).
+      if (activatesDraft && data.isActive === true) {
+        Object.assign(data, await startWhenLive(tx, {
+          ...schedule, screenId: effectiveScreenId, screenGroupId: effectiveScreenGroupId,
+        }));
+      }
       const updated = await tx.schedule.update({
         where: { id, tenantId: req.user.tenantId },
         data,
@@ -843,12 +851,13 @@ export class SchedulesController {
     // is impossible.
     const goesLive = !schedule.isActive && !needsCopy && !cancelPending;
     const res = await this.prisma.client.$transaction(async (tx) => {
+      // Switched on again: the newest decision, so it begins now.
+      const begins = goesLive ? await startWhenLive(tx, schedule) : {};
       const updated = await tx.schedule.update({
         where: { id, tenantId: req.user.tenantId },
         data: {
           isActive: goesLive,
-          // Switched on again: the newest decision, so it begins now.
-          ...(goesLive ? liveFrom(schedule) : {}),
+          ...begins,
           pendingMedia: needsCopy,
           pendingMediaError: null,
         },

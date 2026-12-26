@@ -15,5 +15,6 @@ export {
   shouldDisplace,
   START_SLACK_MS,
   windowsCollide,
+  type RuleDates,
   type RuleFields,
 } from '@cms/api-types';

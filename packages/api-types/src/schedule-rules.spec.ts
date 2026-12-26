@@ -49,7 +49,7 @@ class Screen {
       name,
       screenId: group ? null : 's1',
       ...incoming,
-      ...liveFrom(incoming, nowMs),
+      ...liveFrom(incoming, nowMs, this.rules),
     });
     return this;
   }
@@ -291,6 +291,24 @@ describe('what is still a replacement', () => {
     expect(ruleOutcome({}, { ...LUNCH }, { nowMs: at('2026-12-26T10:00'), replaceEverything: true })).toBe('replaced');
   });
 
+  it('"Replace everything" also stops a loop that begins later: the question named it', () => {
+    const now = { nowMs: at('2026-12-26T10:00') };
+    const loop = from('2027-01-05');
+    expect(ruleOutcome(loop, LUNCH, now)).toBe('base');
+    expect(ruleOutcome(loop, LUNCH, { ...now, replaceEverything: true })).toBe('replaced');
+    // They never meet: nothing to ask, nothing to stop.
+    expect(ruleOutcome(loop, only('2026-12-26'), { ...now, replaceEverything: true })).toBe('apart');
+  });
+
+  it('a playlist’s own rules: none beside the new one for the same time, bookings for later dates stay', () => {
+    const own = { nowMs: at('2026-12-26T10:00'), samePlaylist: true };
+    expect(ruleOutcome({}, LUNCH, own)).toBe('replaced');
+    expect(ruleOutcome(LUNCH, { ...LUNCH, daysOfWeek: 'Tue' }, own)).toBe('replaced');
+    expect(ruleOutcome(from('2027-01-05'), LUNCH, own)).toBe('apart');
+    expect(ruleOutcome(only('2027-01-02'), only('2027-01-09'), own)).toBe('apart');
+    expect(ruleOutcome(only('2027-01-02'), only('2027-01-02'), own)).toBe('replaced');
+  });
+
   it('a rule that would go first even while the new one is on (a higher priority)', () => {
     const nowMs = at('2026-12-26T10:00');
     const special = { ...LUNCH, ...only('2026-12-26') };
@@ -337,6 +355,70 @@ describe('the newest decision wins, wherever it was made', () => {
     expect(s.onAir('2026-12-27T12:00')).toBe('group lunch');
     expect(s.onAir('2026-12-27T15:00')).toBe('group promo');
     expect(s.onAir('2027-01-01T15:00')).toBe('old screen loop');
+  });
+});
+
+/**
+ * The promise behind every sentence the operator reads: what is not switched
+ * off gives way while the new rule is on. Tried on all pairs of a small set of
+ * rules (own or group, since long ago, from today, two booked days; without an
+ * end or with one; weekdays; hours), at four hours of the next two weeks.
+ */
+describe('the new rule goes first whenever it is on', () => {
+  const NOW = at('2026-12-26T12:00');
+  const DAY = 24 * 3_600_000;
+  const midnight = at('2026-12-26T00:00');
+  const every: RuleFields[] = [];
+  for (const start of [-30, 0, 7, 9]) {
+    for (const end of [null, 7, 10]) {
+      if (end !== null && end < start) continue;
+      for (const daysOfWeek of [null, 'Mon,Tue', 'Tue,Wed,Sat']) {
+        for (const [timeStart, timeEnd] of [[null, null], ['11:00', '14:00'], ['10:00', '12:00']]) {
+          every.push({
+            startTime: new Date(midnight + start * DAY),
+            endTime: end === null ? null : new Date(midnight + (end + 1) * DAY - 1000),
+            daysOfWeek, timeStart, timeEnd,
+          });
+        }
+      }
+    }
+  }
+  const moments: { ms: number; day: string; hhmm: string }[] = [];
+  for (let d = 0; d <= 14; d++) {
+    for (const hhmm of ['09:00', '11:30', '13:00', '20:00']) {
+      const ms = midnight + d * DAY + Number(hhmm.slice(0, 2)) * 3_600_000;
+      if (ms >= NOW) moments.push({ ms, day: ALL[new Date(ms).getUTCDay()], hhmm });
+    }
+  }
+  const openAt = (r: RuleFields) => moments.map((m) => isOnByDate(r, m.ms)
+    && (!r.daysOfWeek || r.daysOfWeek.split(',').includes(m.day))
+    && m.hhmm >= (r.timeStart || '00:00') && m.hhmm < (r.timeEnd || '24:00'));
+
+  it.each([
+    ['the screen’s own over its own', 's1', 's1'],
+    ['the screen’s own over its group’s', null, 's1'],
+    ['the group’s over a screen’s own', 's1', null],
+    ['the group’s over the group’s', null, null],
+  ])('%s', (_what, thereId, newId) => {
+    const failed: string[] = [];
+    let kept = 0;
+    for (const there of every) {
+      const seen = openAt(there);
+      for (const incoming of every) {
+        const outcome = ruleOutcome(there, incoming, { nowMs: NOW });
+        if (outcome !== 'kept' && outcome !== 'base') continue;
+        kept++;
+        // Ids that sort against the promise: nothing may hang on them.
+        const old = { ...there, id: 'a', screenId: thereId, priority: outcome === 'base' ? FALLBACK_PRIORITY : 0 };
+        const fresh = { ...incoming, id: 'b', screenId: newId, ...liveFrom(incoming, NOW, [there]) };
+        if (orderRules<OrderableRule>([old, fresh])[0].id === 'b') continue;
+        const on = openAt(incoming);
+        const both = moments.findIndex((_, i) => seen[i] && on[i]);
+        if (both >= 0) failed.push(`${JSON.stringify(there)} + ${JSON.stringify(incoming)} at ${new Date(moments[both].ms).toISOString()}`);
+      }
+    }
+    expect(kept).toBeGreaterThan(1000);
+    expect(failed.slice(0, 5)).toEqual([]);
   });
 });
 

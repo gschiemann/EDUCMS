@@ -64,6 +64,10 @@ function rowMatches(r: Row, where: any): boolean {
       continue;
     }
     const rv = (r as any)[k];
+    if (v && typeof v === 'object' && 'gte' in (v as any)) {
+      if (!(rv >= (v as any).gte && rv < (v as any).lt)) return false;
+      continue;
+    }
     if (v && typeof v === 'object' && 'in' in (v as any)) {
       if (!(v as any).in.includes(rv)) return false;
       continue;
@@ -523,6 +527,20 @@ describe('a special for one day beside the daily menus (2026-12-26)', () => {
     await publish(controller, { playlistId: 'special', ...day(3) });
     await publish(controller, { playlistId: 'special', ...day(10) });
     expect([3, 4, 10, 11].map((n) => onAir(rows, n, '12:00'))).toEqual(['special', 'lunch', 'special', 'lunch']);
+  });
+
+  it('two bookings from the same day on: the one made later goes first there too', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    const { startTime } = day(3);
+    const thatWeekday = DAYS[new Date(startTime).getUTCDay()];
+    // Both store the same midnight, and nothing in a rule says which was made later.
+    await publish(controller, { playlistId: 'weekday-loop', startTime, daysOfWeek: thatWeekday });
+    await publish(controller, { ...LUNCH, startTime });
+    expect(activeOnScreen(rows)).toHaveLength(2);
+    expect(onAir(rows, 3, '12:00')).toBe('lunch');
+    expect(onAir(rows, 3, '15:00')).toBe('weekday-loop');
+    expect(rows[1].startTime).toEqual(new Date(Date.parse(startTime) + 1000));
   });
 
   it('booking the same date again replaces the earlier booking; one that is over goes too', async () => {

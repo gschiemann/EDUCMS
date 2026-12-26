@@ -277,6 +277,20 @@ suite('POST /schedules is one transaction — real Postgres', () => {
       expect(rules.every((r) => r.isActive)).toBe(true);
     });
 
+    it('a group booking made after a screen’s own for the same first day begins a second later: it goes first there', async () => {
+      const [own, groups, last] = [await makePlaylist('Own'), await makePlaylist('Group'), await makePlaylist('Last')];
+      const startTime = inDays(5);
+      const lunch = { timeStart: '11:00', timeEnd: '14:00', startTime: startTime.toISOString() };
+      await ctrl.create(req() as any, body(own, { ...lunch, screenId: memberScreenId }));
+      await ctrl.create(req() as any, body(groups, { screenId: undefined, screenGroupId: groupId, startTime: startTime.toISOString(), daysOfWeek: 'Mon,Tue' }));
+      // And the other way round: the screen's own, made last, after its group's.
+      await ctrl.create(req() as any, body(last, { ...lunch, timeStart: '12:00', timeEnd: '13:00', daysOfWeek: 'Mon', screenId: memberScreenId }));
+      const starts = await db.schedule.findMany({
+        where: { tenantId, isActive: true }, select: { playlistId: true, startTime: true }, orderBy: { startTime: 'asc' },
+      });
+      expect(starts.map((r) => [r.playlistId, r.startTime.getTime() - startTime.getTime()])).toEqual([[own, 0], [groups, 1000], [last, 2000]]);
+    });
+
     it('a later publish for the same hours leaves the booked date alone and stores its own start', async () => {
       const [special, lunch] = [await makePlaylist('Special'), await makePlaylist('Lunch')];
       await ctrl.create(req() as any, body(special, bookedFor(3)));

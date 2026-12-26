@@ -149,15 +149,21 @@ export function isOnByDate(rule: RuleDates, nowMs: number = Date.now()): boolean
  *
  * `replaceEverything` is the operator's explicit answer "Replace everything":
  * nothing that shares a moment with the new rule is kept, except what is booked
- * for a later date.
+ * for a later date. (A loop without an end is not such a booking, whenever it
+ * begins: the question named it.)
+ *
+ * `samePlaylist`: one playlist needs no second rule for the same time, so its
+ * own rules are never kept beside the new one. Its bookings for later dates are.
  */
 export type RuleOutcome = 'apart' | 'base' | 'kept' | 'replaced';
 
-export function ruleOutcome(
-  existing: RuleFields,
-  incoming: RuleFields,
-  opts: { nowMs?: number; replaceEverything?: boolean } = {},
-): RuleOutcome {
+export interface RuleQuestion {
+  nowMs?: number;
+  replaceEverything?: boolean;
+  samePlaylist?: boolean;
+}
+
+export function ruleOutcome(existing: RuleFields, incoming: RuleFields, opts: RuleQuestion = {}): RuleOutcome {
   const nowMs = opts.nowMs ?? Date.now();
   if (isFallbackRule(existing) || isFallbackRule(incoming)) return 'apart';
   if (!windowsCollide(incoming, existing)) return 'apart';
@@ -171,10 +177,10 @@ export function ruleOutcome(
   // An all-day special with an end date is no fallback: it goes before the
   // daily menus on its day, which the fallback tier never would.
   const appends = isAppend(existing);
-  const isLoop = isAlwaysOn(existing) && now.to === Infinity;
-  if (!opts.replaceEverything && !appends && isLoop && isTimeLimited(incoming, nowMs)) return 'base';
+  const isLoop = isAlwaysOn(existing) && now.to === Infinity && !appends;
+  if (isLoop && !opts.samePlaylist && isTimeLimited(incoming, nowMs)) return opts.replaceEverything ? 'replaced' : 'base';
   if (now.from > next.from + START_SLACK_MS) return 'apart';
-  if (opts.replaceEverything) return 'replaced';
+  if (opts.replaceEverything || opts.samePlaylist) return 'replaced';
   // It would go first even while the new one is on. No door writes a priority;
   // a rule that has one was given it through the API.
   if ((existing.priority ?? 0) > (incoming.priority ?? 0)) return 'replaced';
@@ -202,7 +208,7 @@ export function keepsAsFallback(existing: RuleFields, incoming: RuleFields, nowM
 export function shouldDisplace(
   existing: RuleFields,
   incoming?: RuleFields | null,
-  opts: { nowMs?: number; replaceEverything?: boolean } = {},
+  opts: RuleQuestion = {},
 ): boolean {
   if (!incoming) return true;
   return ruleOutcome(existing, incoming, opts) === 'replaced';
@@ -214,9 +220,17 @@ export function shouldDisplace(
  * goes first, so the start has to be the moment it went live, not a midnight
  * already passed or the day it was first made. A rule switched on again is the
  * newest decision.
+ *
+ * Two bookings for the same first day store the same midnight. `others` are the
+ * active rules it meets: the new one begins one second after the latest of
+ * them, so that the newest decision goes first on that day too.
  */
-export function liveFrom(rule: RuleDates, nowMs: number = Date.now()): { startTime?: Date } {
-  return isOnByDate(rule, nowMs) ? { startTime: new Date(nowMs) } : {};
+export function liveFrom(rule: RuleDates, nowMs: number = Date.now(), others: RuleDates[] = []): { startTime?: Date } {
+  if (isOnByDate(rule, nowMs)) return { startTime: new Date(nowMs) };
+  const from = startOf(rule);
+  if (from <= nowMs) return {};
+  const same = others.map(startOf).filter((s) => s >= from && s < from + START_SLACK_MS);
+  return same.length ? { startTime: new Date(Math.max(...same) + 1000) } : {};
 }
 
 /** What the order of a screen's rules needs to know about each. */

@@ -43,8 +43,7 @@ import {
 // staged draft flips it isActive=true; it must displace the competing LIVE
 // schedule for the same target exactly as a direct publish does, or the player
 // interleaves the old + new playlists. (P1, 2026-07-03.)
-import { displaceCompetingActiveSchedules, isLockTimeout, keepAlwaysOnAsFallback, lockScheduleTargets } from '../schedules/schedule-displacement';
-import { liveFrom } from '../schedules/schedule-window-overlap';
+import { displaceCompetingActiveSchedules, isLockTimeout, keepAlwaysOnAsFallback, lockScheduleTargets, startWhenLive } from '../schedules/schedule-displacement';
 import { MediaPublicationService } from '../schedules/media-publication.service';
 import {
   bundleRevision,
@@ -565,13 +564,17 @@ export class SubmissionsController {
     // pending publishes and the sweep activates them after encoding. What goes
     // on the air now begins now (the draft may be days old); a date still
     // ahead stays.
-    const ready = schedules.filter((s) => !heldIds.has(s.id));
-    const live = { isActive: true, pendingMedia: false, pendingMediaError: null };
-    for (const [ids, data] of [
-      [ready.filter((s) => liveFrom(s, nowMs).startTime).map((s) => s.id), { ...live, startTime: new Date(nowMs) }],
-      [ready.filter((s) => !liveFrom(s, nowMs).startTime).map((s) => s.id), live],
-    ] as const) {
-      if (ids.length) await tx.schedule.updateMany({ where: { id: { in: ids }, tenantId }, data });
+    const idsByStart = new Map<number, string[]>();
+    for (const s of schedules) {
+      if (heldIds.has(s.id)) continue;
+      const begins = (await startWhenLive(tx, { ...s, tenantId }, nowMs)).startTime?.getTime() ?? 0; // 0: its own date
+      idsByStart.set(begins, [...(idsByStart.get(begins) ?? []), s.id]);
+    }
+    for (const [begins, ids] of idsByStart) {
+      await tx.schedule.updateMany({
+        where: { id: { in: ids }, tenantId },
+        data: { isActive: true, pendingMedia: false, pendingMediaError: null, ...(begins ? { startTime: new Date(begins) } : {}) },
+      });
     }
     if (heldIds.size) await tx.schedule.updateMany({
       where: { id: { in: [...heldIds] }, tenantId },

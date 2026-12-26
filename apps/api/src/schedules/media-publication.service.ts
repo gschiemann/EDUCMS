@@ -17,8 +17,7 @@ import { WebsocketSignerService } from '../security/websocket-signer.service';
 import { VideoTranscodeService } from '../storage/video-transcode/video-transcode.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { MediaOptimizationService } from '../storage/media-optimization.service';
-import { displaceCompetingActiveSchedules, keepAlwaysOnAsFallback, lockScheduleTargets } from './schedule-displacement';
-import { liveFrom } from './schedule-window-overlap';
+import { displaceCompetingActiveSchedules, keepAlwaysOnAsFallback, lockScheduleTargets, startWhenLive } from './schedule-displacement';
 import { PlaybackGateService, type PlaybackGateWarning } from './playback-gate.service';
 import { ScreenEventsService } from '../screens/events/screen-events.service';
 
@@ -629,7 +628,7 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
           }
           await tx.schedule.update({
             where: { id: rule.id, tenantId: rule.tenantId },
-            data: { isActive: true, ...liveFrom(rule, nowMs) },
+            data: { isActive: true, ...(await startWhenLive(tx, rule, nowMs)) },
           });
           await tx.auditLog.create({
             data: {
