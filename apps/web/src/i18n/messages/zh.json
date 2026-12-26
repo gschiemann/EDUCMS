@@ -4982,7 +4982,7 @@
     "noScreensPairFirst": "尚无屏幕或分组。请先在“屏幕”页面配对设备。",
     "whenToPlay": "播放时间",
     "conflictResolution": "冲突处理",
-    "conflictReplace": "移除已排期到该设备的现有内容。",
+    "conflictReplace": "播放期间，它在这些屏幕上优先。关闭其他播放列表前会先询问。",
     "conflictAppend": "将与已排期的播放列表按顺序依次播放。",
     "conflictReplaceAll": "全部替换",
     "conflictCombine": "追加（合并）",

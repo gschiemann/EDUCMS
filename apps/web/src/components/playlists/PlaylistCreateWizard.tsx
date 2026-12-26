@@ -1167,7 +1167,8 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
     // playlist beside a breakfast one is silent; an overlap asks. And since
     // launch QA U15: when the playlist already there has time left outside this
     // one's hours or dates (an always-on loop, the daily menus under a special
-    // for one day), it asks "Keep both" (the default) or "Replace everything".
+    // that runs until tonight), it asks "Keep both" (the default) or "Replace
+    // everything". One booked for a later day stops nothing, so it asks nothing.
     let replaceAlwaysOn = false;
     /** The active rules the operator agreed to switch off. */
     let confirmedDisplaced: string[] = [];

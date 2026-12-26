@@ -4982,7 +4982,7 @@
     "noScreensPairFirst": "No screens or groups exist. Pair a device on the Screens page first.",
     "whenToPlay": "When to Play",
     "conflictResolution": "Conflict Resolution",
-    "conflictReplace": "Removes existing content scheduled to this hardware.",
+    "conflictReplace": "Plays first on these screens while it is on. We ask before another playlist is switched off.",
     "conflictAppend": "Will play sequentially alongside existing scheduled playlists.",
     "conflictReplaceAll": "Replace All",
     "conflictCombine": "Append (Combine)",

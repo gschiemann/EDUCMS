@@ -229,7 +229,10 @@ describe('Publish to Screens — a special for one day over a daily menu', () =>
   }
 
   it('for a later day: no question, whole-day dates, and it is not listed as switched off', async () => {
-    await publishTo(await publishSpecial(), 'Lobby South');
+    const sheet = await publishSpecial();
+    // The sheet promised "Removes existing content"; it stays.
+    sheet.getByText('Plays first on these screens while it is on. We ask before another playlist is switched off.');
+    await publishTo(sheet, 'Lobby South');
     await waitFor(() => expect(createScheduleSpy).toHaveBeenCalled());
     expect(appChooseMock).not.toHaveBeenCalled();
     expect(appConfirmMock).not.toHaveBeenCalled();

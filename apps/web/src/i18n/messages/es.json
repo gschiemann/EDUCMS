@@ -4982,7 +4982,7 @@
     "noScreensPairFirst": "No hay pantallas ni grupos. Vincula un dispositivo en la página Pantallas primero.",
     "whenToPlay": "Cuándo reproducir",
     "conflictResolution": "Resolución de conflictos",
-    "conflictReplace": "Elimina el contenido ya programado en este equipo.",
+    "conflictReplace": "Tiene prioridad en estas pantallas mientras se reproduce. Te preguntamos antes de desactivar otra lista.",
     "conflictAppend": "Se reproducirá en secuencia junto con las listas ya programadas.",
     "conflictReplaceAll": "Reemplazar todo",
     "conflictCombine": "Añadir (combinar)",
