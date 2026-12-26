@@ -7317,7 +7317,9 @@
   },
   "switcher": {
     "needsAccess": "Needs customer approval",
-    "couldNotOpen": "That organization could not be opened. You are still in {name}."
+    "couldNotOpen": "That organization could not be opened. You are still in {name}.",
+    "opening": "Opening…",
+    "openingNamed": "Opening {name}…"
   },
   "bugReporter": {
     "open": "Report a problem",

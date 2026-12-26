@@ -39,7 +39,7 @@ const apiFetch = jest.fn();
 jest.mock('@/lib/api-client', () => ({ apiFetch: (...args: unknown[]) => apiFetch(...args) }));
 
 import SchoolLayout from '../layout';
-import { FOLLOW_ADDRESS_MAX_WAIT_MS, __resetRefusedOrganizations } from '@/components/layout/SessionFollowsAddress';
+import { FOLLOW_ADDRESS_MAX_WAIT_MS, FOLLOW_ADDRESS_SAY_SO_MS, __resetRefusedOrganizations } from '@/components/layout/SessionFollowsAddress';
 import { useTenantSwitch } from '@/hooks/use-tenant-switch';
 import { useUIStore } from '@/store/ui-store';
 import { __setTestLocale } from '../../../../test-mocks/next-intl';
@@ -366,5 +366,28 @@ it('never leaves the backdrop up for good when nothing answers', async () => {
     await settle();
     expect(useUIStore.getState().token).toBe('token-start');
     expect(screen.getByTestId('page')).toHaveTextContent('river-district:river-district');
+  } finally { spy.mockRestore(); }
+});
+
+it('says which organization it is opening once the wait is noticeable, and not before', async () => {
+  const realSetTimeout = global.setTimeout;
+  let ring: () => void = () => {};
+  const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+    if (ms === FOLLOW_ADDRESS_SAY_SO_MS) { ring = fn; return 0; }
+    return realSetTimeout(fn, ms);
+  }) as typeof setTimeout);
+  try {
+    const answer = deferred();
+    answerSwitch = () => answer.promise;
+    await open('/cedar/screens', DISTRICT);
+    // A switch that lands quickly never shows the line: the page just appears.
+    expect(screen.queryByTestId('opening-organization')).toBeNull();
+    act(() => ring());
+    expect(screen.getByTestId('opening-organization')).toHaveTextContent(`Opening ${CEDAR.name}…`);
+    expect(screen.queryByTestId('page')).toBeNull();
+    answer.resolve(switched(CEDAR.id));
+    await settle();
+    expect(screen.queryByTestId('opening-organization')).toBeNull();
+    expect(screen.getByTestId('page')).toHaveTextContent('cedar:cedar');
   } finally { spy.mockRestore(); }
 });

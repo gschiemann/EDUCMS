@@ -18,6 +18,13 @@ import { pathUnderTenant, readTenantAddress } from '@/lib/tenant-url';
  */
 export const FOLLOW_ADDRESS_MAX_WAIT_MS = 20_000;
 
+/**
+ * How long the plain backdrop stands alone. A switch normally lands well inside
+ * this, and the page simply appears. Past it the person is told what they are
+ * waiting for: a blank page for several seconds reads as a broken one.
+ */
+export const FOLLOW_ADDRESS_SAY_SO_MS = 1_000;
+
 /** Refusals the API client answers by leaving for a page that explains them. */
 const LEAVES_THE_PAGE = new Set(['SUPPORT_ACCESS_REQUIRED', 'ORG_SUSPENDED']);
 
@@ -92,6 +99,13 @@ export function SessionFollowsAddress({ placeholder, children }: { placeholder: 
     if (!holding) return;
     const timer = setTimeout(() => setOverdue(true), FOLLOW_ADDRESS_MAX_WAIT_MS);
     return () => { clearTimeout(timer); setOverdue(false); };
+  }, [holding, segment]);
+
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!holding) return;
+    const timer = setTimeout(() => setSlow(true), FOLLOW_ADDRESS_SAY_SO_MS);
+    return () => { clearTimeout(timer); setSlow(false); };
   }, [holding, segment]);
 
   const arrival = useRef<Arrival | null>(null);
@@ -177,5 +191,18 @@ export function SessionFollowsAddress({ placeholder, children }: { placeholder: 
     });
   });
 
-  return <>{holding ? placeholder : children}</>;
+  if (!holding) return <>{children}</>;
+  if (!slow) return <>{placeholder}</>;
+  const opening = reading.kind === 'other' ? (reading.tenant as { name?: string }).name : undefined;
+  return (
+    <div
+      className="min-h-screen w-full bg-slate-50 flex items-center justify-center px-6"
+      role="status"
+      data-testid="opening-organization"
+    >
+      <p className="text-sm text-slate-500 text-center">
+        {opening ? t('openingNamed', { name: opening }) : t('opening')}
+      </p>
+    </div>
+  );
 }
