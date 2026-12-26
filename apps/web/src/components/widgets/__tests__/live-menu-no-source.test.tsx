@@ -325,6 +325,63 @@ describe('an HTML menu board on a screen', () => {
     expect(asked.page).toBe(2);
   });
 
+  it('a page that never answers is asked at 0, 1, 3, 7, 15 and 30 minutes; one that answers puts the wait back', async () => {
+    const minute = 60_000;
+    let menu: unknown = menuOf(OYSTERS, SLAW);
+    let there = false;
+    const asks: number[] = [];
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!String(url).startsWith('/templates/')) return menu;
+      asks.push(Date.now());
+      if (!there) throw new Error('offline');
+      return { ok: true, status: 200 };
+    });
+    const { reloads } = await board();
+    menu = menuOf(SLAW);
+    await wait(MENU_POLL_INTERVAL_MS); // the oysters are gone: the first ask
+    const minutes = () => asks.map((at) => (at - asks[0]) / minute);
+    for (let i = 0; i < 44 * 2; i++) await wait(minute / 2);
+    expect(minutes().map(Math.round)).toEqual([0, 1, 3, 7, 15, 30]);
+    expect(reloads()).toBe(0);
+
+    there = true;
+    for (let i = 0; i < 4; i++) await wait(minute / 2); // the ask at 45 minutes
+    expect(minutes().map(Math.round)).toEqual([0, 1, 3, 7, 15, 30, 45]);
+    expect(reloads()).toBe(1);
+
+    there = false;
+    menu = emptyMenu;
+    for (let i = 0; i < 6; i++) await wait(minute / 2);
+    // Asked within a poll of the loss, a minute after the last ask; then again a minute later.
+    expect(asks).toHaveLength(9);
+    expect(Math.round((asks[8] - asks[7]) / 1000)).toBe(60);
+    expect(reloads()).toBe(1);
+  });
+
+  it('an item that comes back ends a long wait: the next loss is asked for at once, then a minute later', async () => {
+    let menu: unknown = menuOf(OYSTERS, SLAW);
+    const asks: number[] = [];
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!String(url).startsWith('/templates/')) return menu;
+      asks.push(Date.now());
+      throw new Error('offline');
+    });
+    const { reloads } = await board();
+    menu = menuOf(SLAW);
+    for (let i = 0; i < 20; i++) await wait(30_000); // asked at 0, 1, 3 and 7 minutes; next at 15
+    expect(asks).toHaveLength(4);
+    menu = menuOf(OYSTERS, SLAW);
+    await wait(30_000);
+    menu = menuOf(SLAW);
+    await wait(30_000);
+    expect(asks).toHaveLength(5);
+    await wait(30_000);
+    await wait(30_000);
+    expect(asks).toHaveLength(6);
+    expect(Math.round((asks[5] - asks[4]) / 1000)).toBe(60);
+    expect(reloads()).toBe(0);
+  });
+
   it('a removed board asks for nothing more', async () => {
     const asked = answers([menuOf(OYSTERS), menuOf(SLAW), noSource]);
     const { unmount } = await board();

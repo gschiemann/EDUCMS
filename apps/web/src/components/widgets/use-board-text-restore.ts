@@ -4,6 +4,8 @@ import { useEffect, useRef, type RefObject } from 'react';
 
 /** A board's page is loaded again at most once in this time. */
 export const BOARD_RELOAD_MIN_MS = 60_000;
+/** While the board's page does not answer, the wait doubles up to this. */
+export const BOARD_ASK_MAX_MS = 15 * 60_000;
 const PAGE_ANSWER_TIMEOUT_MS = 10_000;
 
 /** Is the board's page there to be loaded? Off line, the frame keeps what it has. */
@@ -33,7 +35,8 @@ async function pageAnswers(src: string): Promise<boolean> {
  * Bounds: one attempt per BOARD_RELOAD_MIN_MS. Until its turn the board keeps
  * the old value, and a value that comes back in the meantime cancels the
  * reload. The page is asked for first; if it does not answer, nothing on the
- * glass changes and the next attempt waits its turn.
+ * glass changes and the wait grows (1, 2, 4, 8, then 15 minutes) until it
+ * does, or until nothing is left to restore.
  */
 export function useBoardTextRestore(
   frameRef: RefObject<HTMLIFrameElement | null>,
@@ -44,6 +47,8 @@ export function useBoardTextRestore(
   const current = useRef<ReadonlySet<string> | null>(null);
   // performance.now(), not the wall clock: a kiosk's clock can jump.
   const lastAttempt = useRef<number | null>(null);
+  /** Asks in a row that got no answer; they alone make the wait longer. */
+  const misses = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const asking = useRef(false);
   const mounted = useRef(false);
@@ -72,10 +77,19 @@ export function useBoardTextRestore(
       Array.from(onBoard.current).some((k) => !current.current?.has(k));
 
     const attempt = async () => {
-      if (!mounted.current || timer.current || asking.current || !somethingLeft()) return;
+      if (!mounted.current || asking.current) return;
+      if (!somethingLeft()) {
+        // All is right again: a later loss waits the short turn, not the long one.
+        misses.current = 0;
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = null;
+        return;
+      }
+      if (timer.current) return;
       const waited = lastAttempt.current === null ? Infinity : performance.now() - lastAttempt.current;
-      if (waited < BOARD_RELOAD_MIN_MS) {
-        timer.current = setTimeout(() => { timer.current = null; void attempt(); }, BOARD_RELOAD_MIN_MS - waited);
+      const turn = Math.min(BOARD_RELOAD_MIN_MS * 2 ** Math.max(0, misses.current - 1), BOARD_ASK_MAX_MS);
+      if (waited < turn) {
+        timer.current = setTimeout(() => { timer.current = null; void attempt(); }, turn - waited);
         return;
       }
       const target = frameRef.current;
@@ -85,6 +99,7 @@ export function useBoardTextRestore(
       asking.current = true;
       const there = await pageAnswers(src);
       asking.current = false;
+      misses.current = there ? 0 : misses.current + 1;
       // The board may have been edited, removed or put right while we asked.
       if (there && mounted.current && frameRef.current === target && somethingLeft()) {
         onBoard.current = new Set(current.current ?? []);
