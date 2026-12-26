@@ -526,3 +526,35 @@ export async function lockScheduleTargets(
     [...keys],
   );
 }
+
+/**
+ * The lock names `lockScheduleTargets` takes for these targets, for a caller
+ * whose targets lie in SEVERAL locations (a playlist delete with its copies)
+ * and who has read the group members itself. `lockScheduleTargetKeys` takes
+ * them in the same single sorted statement, so every door keeps one order.
+ */
+export function scheduleTargetLockKeys(
+  targets: ReadonlyArray<{ screenId?: string | null; screenGroupId?: string | null }>,
+  groupMemberScreenIds: readonly string[] = [],
+): string[] {
+  const keys = new Set<string>(groupMemberScreenIds.map((id) => `s:${id}`));
+  for (const t of targets) {
+    if (t.screenId) keys.add(`s:${t.screenId}`);
+    if (t.screenGroupId) keys.add(`g:${t.screenGroupId}`);
+  }
+  return [...keys];
+}
+
+export async function lockScheduleTargetKeys(tx: any, keys: readonly string[], lockTimeoutMs?: number): Promise<void> {
+  if (typeof tx?.$executeRawUnsafe !== 'function') return;
+  if (lockTimeoutMs && Number.isInteger(lockTimeoutMs) && lockTimeoutMs > 0) {
+    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = ${lockTimeoutMs}`);
+  }
+  if (!keys.length) return;
+  await tx.$executeRawUnsafe(
+    `SELECT pg_advisory_xact_lock($1::int, h)
+       FROM (SELECT DISTINCT hashtext(k) AS h FROM unnest($2::text[]) AS k ORDER BY h) AS ordered`,
+    SCHEDULE_TARGET_LOCK_NAMESPACE,
+    [...keys],
+  );
+}
