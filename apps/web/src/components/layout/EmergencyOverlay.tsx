@@ -173,7 +173,8 @@ export function EmergencyOverlay() {
   // Review round 3 — with two tenant-wide alerts listed (the district's and a
   // school's own), each is named by its location, or they read the same.
   const nameLocation = listsSeveralTenantAlerts(alerts);
-  const labelOf = (a: ActiveAlert) => activeAlertLabel(t, typeName(a.type), a, { nameLocation });
+  const labelOf = (a: ActiveAlert) =>
+    activeAlertLabel(t, typeName(a.type), a, { nameLocation, homeTenantId: user?.tenantId ?? null });
 
   // ── THE ALERT CHANGED (EMG-01, 2026-11-21) ───────────────────────────
   // The tenant-wide alert now carries an id, and the server refuses (409
@@ -437,7 +438,7 @@ export function EmergencyOverlay() {
         if (stillOn) {
           toast.warning(
             t('emergency.overlay.stillOnAbove', {
-              label: activeAlertLabel(t, typeName(stillOn.type), stillOn),
+              label: activeAlertLabel(t, typeName(stillOn.type), stillOn, { homeTenantId: user?.tenantId ?? null }),
               raised: raisedAboveLine(t, stillOn.raisedAbove?.tenantName),
             }),
             { duration: 20_000 },

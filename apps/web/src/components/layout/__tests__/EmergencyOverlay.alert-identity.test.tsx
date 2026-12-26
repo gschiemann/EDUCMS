@@ -393,6 +393,36 @@ describe('EmergencyOverlay — review round 2', () => {
   });
 });
 
+describe('EmergencyOverlay — whose alert it is, seen from the district (2026-12-25)', () => {
+  const GYM = { ...tenantAlert('ovr_gym', 'LOCKDOWN'), scopeType: 'group', scopeId: 'g1', targetName: 'Gym', screenCount: 6 };
+  const OF_DISTRICT = { ...HOLD, alertId: 'ovr_d', scopeId: 'd1', targetName: 'Lincoln District', tenantId: 'd1', tenantName: 'Lincoln District', screenCount: 90 };
+  const listed = async (alerts: unknown[], tenantId: string) => {
+    useUIStore.setState({ user: { id: 'u1', email: 'a@b.test', role: 'DISTRICT_ADMIN', tenantId } as never });
+    fetchActiveAlerts.mockResolvedValue(alerts as never);
+    await renderOverlay();
+    return screen.findByTestId('emergency-active-alerts');
+  };
+
+  it('a school’s alert carries the school’s name', async () => {
+    expect(await listed([LOCKDOWN], 'd1')).toHaveTextContent('Lockdown — Lincoln High, 24 screens');
+  });
+
+  it('so does its group alert, beside the group', async () => {
+    expect(await listed([GYM], 'd1')).toHaveTextContent('Lockdown — Gym group (Lincoln High), 6 screens');
+  });
+
+  it('an alert of the reader’s own organisation reads as before', async () => {
+    expect(await listed([OF_DISTRICT], 'd1')).toHaveTextContent('Hold — all 90 screens');
+    expect(screen.getByTestId('emergency-active-alerts')).not.toHaveTextContent('Lincoln District');
+  });
+
+  it('one raised above is unchanged: its own words, and who raised it', async () => {
+    const list = await listed([{ ...LOCKDOWN, raisedAbove: { tenantId: 'd1', tenantName: 'Lincoln District' } }], 't1');
+    expect(list).toHaveTextContent('Lockdown — all 24 screens');
+    expect(list).toHaveTextContent('Raised by Lincoln District. Only they can end it.');
+  });
+});
+
 describe('EmergencyOverlay — an alert raised by an organisation above (2026-12-25)', () => {
   const NOT_YOURS = 'Raised by Lincoln District. Only they can end it.';
   const DISTRICT_ALERT = { ...tenantAlert('ovr_district', 'WEATHER'), raisedAbove: { tenantId: 'd1', tenantName: 'Lincoln District' } };
