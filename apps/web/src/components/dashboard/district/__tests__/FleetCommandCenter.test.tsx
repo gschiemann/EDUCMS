@@ -183,7 +183,7 @@ describe('FleetCommandCenter', () => {
     expect(rtl.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     // GYM vertical: "gyms", never "schools".
     expect(rtl.getByRole('heading', { name: 'Overview' }).nextElementSibling)
-      .toHaveTextContent('Iron Peak · 2 gyms');
+      .toHaveTextContent('Iron Peak · 1 gym');
     expect(rtl.queryByText(/school/i)).not.toBeInTheDocument();
     // The mock's one explanatory line under the rail.
     expect(
@@ -847,7 +847,9 @@ describe('FleetCommandCenter · location filter', () => {
     expect(names.some((t) => t.startsWith('Iron Peak HQ'))).toBe(true);
     fireEvent.click(openScope());
     expect(rtl.getByRole('checkbox', { name: 'Select Peak West' })).toBeInTheDocument();
-    expect(rtl.getByText('Showing 1 of 1 gym')).toBeInTheDocument();
+    // The organization's own row is not one of its gyms: the page counts screens instead.
+    expect(rtl.queryByText(/Showing \d/)).not.toBeInTheDocument();
+    expect(rtl.getByRole('heading', { name: 'Overview' }).nextElementSibling).toHaveTextContent('Iron Peak · 1 screen');
   });
 
   it('the header keeps pointing at the publish flow while scoped', () => {
@@ -917,7 +919,8 @@ describe('FleetCommandCenter · map stat cards', () => {
     const card = (label: string) => totals.getByText(label).previousElementSibling;
     expect(card('Screens')).toHaveTextContent('4');
     // Sentence case, and never title-cased into "Content Current".
-    expect(card('Gyms')).toHaveTextContent('3');
+    // Two gyms and the organization's own row: two gyms.
+    expect(card('Gyms')).toHaveTextContent('2');
     // Offline + no-confirmed-picture — the SAME predicate the map chips use,
     // so the count and the "Needs attention" filter can never disagree.
     expect(card('Need attention')).toHaveTextContent('2');
@@ -1122,6 +1125,16 @@ describe('single-location mode (child-location dashboard, 2026-08-31)', () => {
     expect(link).toHaveAttribute('href', '/west/screens');
   });
 
+  it('says how many gyms there are, never counting the organization itself', () => {
+    render(<FleetCommandCenter fleet={atlasFleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />);
+    expect(rtl.getByRole('heading', { name: 'Overview' }).nextElementSibling).toHaveTextContent('Iron Peak · 2 gyms');
+    expect(rtl.getByText('Showing 2 of 2 gyms')).toBeInTheDocument();
+    // Its own row stays in the list, labelled.
+    expect(locationRow('Iron Peak HQ')).toHaveTextContent('HQ');
+    fireEvent.click(rtl.getByRole('tab', { name: 'map' }));
+    expect(document.body).toHaveTextContent('2 of 2 gyms on the map');
+  });
+
   it('two locations still get the full multi-location chrome', () => {
     render(
       <FleetCommandCenter fleet={fleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />,
@@ -1284,7 +1297,7 @@ describe('the page speaks the operator’s language', () => {
     __setTestLocale('es', es);
     render(<FleetCommandCenter fleet={fleet} readiness={readiness} approvals={approvals} orgName="Iron Peak" />);
     expect(rtl.getAllByText('Todas las ubicaciones').length).toBeGreaterThan(0);
-    expect(document.body).toHaveTextContent('Iron Peak · 2 ubicaciones');
+    expect(document.body).toHaveTextContent('Iron Peak · 1 ubicación');
     expect(document.body).toHaveTextContent('Peak West: ninguna pantalla estaba en línea en la última comprobación de alertas');
   });
 });

@@ -265,6 +265,12 @@ describe('§M04 — location exceptions', () => {
     expect(rtl.getByTestId('healthy-collapsed').textContent).toBe('1 location healthy');
   });
 
+  it('a healthy organization row is not counted as one of its locations', () => {
+    draw({ fleet: { ...fleet, screens: [...calmFleet.screens, scr('west', { status: 'OFFLINE' })] } as never });
+    expect(rtl.getAllByTestId('location-card').map((c) => c.textContent).join('|')).toContain('Peak West');
+    expect(rtl.queryByTestId('healthy-collapsed')).not.toBeInTheDocument();
+  });
+
   it('worst location first, and each card carries a dominant condition + a destination', () => {
     draw();
     const cards = rtl.getAllByTestId('location-card');

@@ -44,7 +44,7 @@ import { useTenantSwitch } from '@/hooks/use-tenant-switch';
 import { VERTICAL_LABELS, VERTICAL_EMERGENCY_TYPES, normalizeVertical } from '@cms/api-types';
 import type { FleetResponse, DistrictReadinessResponse, DistrictPendingApprovals } from '@/hooks/use-api';
 import {
-  buildDistrictRollup, filterScorecards,
+  buildDistrictRollup, countPlaces, filterScorecards,
   type SchoolScorecard,
 } from './districtRollup';
 import { alertBlockOf, type AlertBlock } from './fleetCommand';
@@ -107,6 +107,8 @@ export function DistrictCommandCenter({
 
   const { needsAction: na, coverage } = rollup;
   const schoolCount = rollup.schools.length;
+  /** What the page says: the locations below the organization. */
+  const placeCount = countPlaces(rollup.schools);
 
   // Vertical-aware nouns + anchor verb (2026-08-30 — operator: a GYM
   // district read "schools can't run a lockdown"). The root tenant's
@@ -240,7 +242,7 @@ export function DistrictCommandCenter({
           {districtName || fleet.root?.name || 'District'} — every {nounOne}, one view
         </h2>
         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 ml-auto">
-          {schoolCount} {n(schoolCount)} · {fleet.stats.total} screens
+          {placeCount} {n(placeCount)} · {fleet.stats.total} screens
         </span>
       </div>
 
@@ -252,7 +254,7 @@ export function DistrictCommandCenter({
             <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3.5">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden />
               <p className="text-sm font-bold text-emerald-900">
-                All {schoolCount} {n(schoolCount)} {schoolCount === 1 ? 'is' : 'are'} healthy — nothing needs you right now.
+                All {placeCount} {n(placeCount)} {placeCount === 1 ? 'is' : 'are'} healthy — nothing needs you right now.
               </p>
             </div>
           ) : (
@@ -377,7 +379,7 @@ export function DistrictCommandCenter({
               >
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden />
                 <span className="text-[13px] font-semibold text-emerald-900">
-                  {healthy.length} other {nounMany} are healthy
+                  {countPlaces(healthy)} other {countPlaces(healthy) === 1 ? `${nounOne} is` : `${nounMany} are`} healthy
                 </span>
                 <ChevronDown className="w-4 h-4 text-emerald-600 ml-auto" aria-hidden />
               </button>

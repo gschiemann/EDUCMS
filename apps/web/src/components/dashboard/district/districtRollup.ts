@@ -321,6 +321,15 @@ export function buildDistrictRollup(input: BuildDistrictRollupInput): DistrictRo
   };
 }
 
+/**
+ * How many locations to SAY there are: the ones below the organization, never
+ * its own row (a district with two schools is "2 schools", not three). The
+ * organization keeps its row in the list, labelled as itself.
+ */
+export function countPlaces(rows: Array<Pick<SchoolScorecard, 'isSelf'>>): number {
+  return rows.filter((r) => !r.isSelf).length;
+}
+
 /** Case-insensitive name/slug filter for the search box (>8 schools). */
 export function filterScorecards(rows: SchoolScorecard[], query: string): SchoolScorecard[] {
   const q = query.trim().toLowerCase();

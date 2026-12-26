@@ -195,7 +195,7 @@ describe('DistrictCommandCenter — the calm morning', () => {
 
   it('collapses to ONE line when every counter is zero', () => {
     render(<DistrictCommandCenter fleet={fleet} readiness={readiness} approvals={noApprovals} />);
-    expect(rtl.getByText('All 4 schools are healthy — nothing needs you right now.')).toBeInTheDocument();
+    expect(rtl.getByText('All 3 schools are healthy — nothing needs you right now.')).toBeInTheDocument();
     expect(rtl.queryByText('Needs action')).toBeNull();
   });
 
