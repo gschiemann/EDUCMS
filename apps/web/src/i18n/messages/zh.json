@@ -2050,6 +2050,7 @@
         "addressOptional": "选填",
         "create": "创建地点",
         "createFailed": "无法创建地点。",
+        "nameTaken": "已有同名的地点，请换一个名称。",
         "primaryBadge": "主账户",
         "youAreHere": "你在这里",
         "editPrimary": "在“组织”中编辑",

@@ -2050,6 +2050,7 @@
         "addressOptional": "Optional",
         "create": "Create location",
         "createFailed": "Could not create the location.",
+        "nameTaken": "A location with this name already exists. Choose another name.",
         "primaryBadge": "Primary",
         "youAreHere": "You are here",
         "editPrimary": "Edit in Organization",

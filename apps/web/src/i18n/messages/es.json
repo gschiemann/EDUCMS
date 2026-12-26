@@ -2050,6 +2050,7 @@
         "addressOptional": "Opcional",
         "create": "Crear ubicación",
         "createFailed": "No se pudo crear la ubicación.",
+        "nameTaken": "Ya existe una ubicación con este nombre. Elige otro nombre.",
         "primaryBadge": "Principal",
         "youAreHere": "Estás aquí",
         "editPrimary": "Editar en Organización",

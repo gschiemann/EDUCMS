@@ -123,7 +123,13 @@ export function SettingsLocationsPage() {
       resetForm();
       await children.refetch();
     } catch (e) {
-      setFormError((e as { message?: string })?.message || t('settings.cc.locations.createFailed'));
+      const err = e as { message?: string; code?: string };
+      // Location names must differ: the API's own sentence talks about a "slug".
+      setFormError(
+        err?.code === 'TENANT_SLUG_TAKEN'
+          ? t('settings.cc.locations.nameTaken')
+          : err?.message || t('settings.cc.locations.createFailed'),
+      );
     } finally {
       setSubmitting(false);
     }
