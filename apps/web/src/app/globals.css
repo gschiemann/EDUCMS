@@ -399,6 +399,13 @@
 }
 
 @layer utilities {
+  /* A window opened from inside a space-y-* list is no item of that list. The
+     list's spacing became its margin and left a strip of the page uncovered
+     along the bottom ("New template": 32 px; on a phone the sheet hung above
+     the edge). :where() keeps this weaker than any margin an element states. */
+  :where(.fixed) {
+    margin: 0;
+  }
   .edu-card-shadow {
     @apply shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.12)];
   }

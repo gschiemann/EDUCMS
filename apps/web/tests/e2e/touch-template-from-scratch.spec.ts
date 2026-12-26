@@ -309,6 +309,8 @@ test.describe('a basic user builds a touch template from scratch', () => {
       await page.goto(`/${SCHOOL_ID}/templates`, { waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: /new template/i }).first().click({ timeout: 60_000 });
       await page.locator('#new-template-name').fill('Front lobby');
+      // The window covers the page to its last line. Opened from a space-y-* list it ended 32 px above it.
+      expect(await page.locator('#new-template-name').evaluate((el) => window.innerHeight - el.closest('.fixed')!.getBoundingClientRect().bottom)).toBe(0);
       await page.getByRole('button', { name: /^Portrait/ }).click();
       await page.getByRole('button', { name: /Advanced/ }).click();
       await page.getByRole('button', { name: /Full HD.*Portrait.*1080×1920/ }).click();
