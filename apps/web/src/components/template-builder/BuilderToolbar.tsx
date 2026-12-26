@@ -8,8 +8,8 @@ import {
   // E3 (CRUSH Wave E, 2026-07-03) — the "Put on a screen" express-lane arrow.
   ArrowRight, Tv2,
 } from 'lucide-react';
-import { useMemo } from 'react';
-import { useTranslations } from 'next-intl';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { useBuilderStore } from './useBuilderStore';
 import { validateTouchHitTargets } from './constants';
 import { TranslateBoardButton } from '@/components/ai/TranslateBoardButton';
@@ -59,6 +59,61 @@ interface Props {
   scheduledScreens?: number | null;
 }
 
+/**
+ * How many labels give way when the words do not fit on one line, in this
+ * order: Discard changes, Save as copy, the touch switch, Put on a screen,
+ * Preview. Each keeps its icon, and its name as title and aria-label; Save and
+ * Close never give way. NO_ROOM is a bar too narrow even for that: labels may
+ * wrap, as they always did.
+ */
+const NO_ROOM = 6;
+/** Below this window width the bar is the phone's, left as it is. */
+const MEASURED_FROM = 768;
+const NAME_MIN = 96;
+
+/**
+ * Measured, not a breakpoint: how wide the words are depends on the language
+ * and on which chips show. `content` names what changes the words. A new
+ * `content` or a new width starts again from every label shown; anything that
+ * grows by itself (a chip that arrives late, a font) only takes labels away,
+ * so the bar cannot flicker between two states.
+ */
+function useCompactLabels(content: string) {
+  const bar = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState({ level: 0, round: 0 });
+  const tight = useCallback(() => {
+    const el = bar.current;
+    if (!el || !el.clientWidth || window.innerWidth < MEASURED_FROM) return false;
+    const name = el.querySelector<HTMLElement>('[data-board-name]')!;
+    const nameBox = name.parentElement!;
+    const pad = parseFloat(getComputedStyle(el).paddingRight) || 0;
+    return el.lastElementChild!.getBoundingClientRect().right > el.getBoundingClientRect().right - pad + 1
+      || nameBox.scrollWidth > nameBox.clientWidth + 1
+      || (name.scrollWidth > name.clientWidth + 1 && name.clientWidth < NAME_MIN);
+  }, []);
+  useLayoutEffect(() => { setFit((f) => ({ level: 0, round: f.round + 1 })); }, [content]);
+  useLayoutEffect(() => {
+    if (fit.level < NO_ROOM && tight()) setFit((f) => ({ ...f, level: f.level + 1 }));
+  }, [fit, tight]);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let width = el.clientWidth;
+    const seen = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth;
+        setFit((f) => ({ level: 0, round: f.round + 1 }));
+      } else if (tight()) {
+        setFit((f) => (f.level < NO_ROOM ? { ...f, level: f.level + 1 } : f));
+      }
+    });
+    seen.observe(el);
+    for (const part of el.children) seen.observe(part);
+    return () => seen.disconnect();
+  }, [tight]);
+  return { bar, level: fit.level };
+}
+
 export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscard, onPreview, saveStatus, saveError, saveErrorInBar, lastSavedAt, onOpenHistory, onPutOnScreen, puttingOnScreenBusy, scheduledScreens }: Props) {
   const tx = useTranslations('builderBar');
   // Atomic selectors — one subscription per key lets Zustand skip this
@@ -95,9 +150,18 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
   // A square is neither: it used to read "Landscape".
   const orientationLabel = tPanel(isSquare ? 'orientationSquare' : isPortrait ? 'orientationPortrait' : 'orientationLandscape');
 
+  const locale = useLocale();
+  const { bar, level } = useCompactLabels([
+    locale, saveStatus, isDirty, lastSavedAt, saveErrorInBar, isTouchEnabled, touchWarnings.length,
+    isSystem, meta.name, meta.screenWidth, meta.screenHeight, zones.length, scheduledScreens,
+  ].join('|'));
+  // `iconOnly(n)`: label n of the list above has given way.
+  const iconOnly = (n: number) => level >= n && level < NO_ROOM;
+  const oneLine = level < NO_ROOM ? 'md:whitespace-nowrap md:shrink-0' : '';
+
   return (
-    <div className="h-14 bg-white border-b border-slate-200 flex items-center justify-between px-4 shrink-0 shadow-sm">
-      <div className="flex items-center gap-3 min-w-0">
+    <div ref={bar} className="h-14 bg-white border-b border-slate-200 flex items-center justify-between md:gap-2 px-4 shrink-0 shadow-sm">
+      <div className={`flex items-center gap-3 min-w-0 ${level < NO_ROOM ? 'md:whitespace-nowrap' : ''}`}>
         <button
           type="button"
           onClick={onBack}
@@ -108,7 +172,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
         </button>
         <div className="h-6 w-px bg-slate-200" aria-hidden />
         <div className="min-w-0">
-          <div className="text-sm font-bold text-slate-800 truncate">{meta.name || tx('untitledTemplate')}</div>
+          <div data-board-name="true" className="text-sm font-bold text-slate-800 truncate">{meta.name || tx('untitledTemplate')}</div>
           <div className="text-[10px] text-slate-500">{tTouch('widgetCount', { count: zones.length })}</div>
         </div>
         {isSystem && (
@@ -118,7 +182,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
         )}
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className={`flex items-center gap-1 ${oneLine}`}>
         {/* Undo/Redo + Grid/Snap + Zoom moved to the floating bottom bar
             (BuilderBottomBar in BuilderShell.tsx) — single source of truth
             for canvas-state controls. Top toolbar keeps only the things
@@ -149,7 +213,8 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             aria-checked={isTouchEnabled}
             data-touch-toggle="true"
             onClick={() => setTouchEnabled(!isTouchEnabled)}
-            title={tTouch('touchToggleHint')}
+            aria-label={iconOnly(3) ? tTouch('touchToggle') : undefined}
+            title={iconOnly(3) ? `${tTouch('touchToggle')}: ${tTouch('touchToggleHint')}` : tTouch('touchToggleHint')}
             className={`mr-1 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 ${
               isTouchEnabled
                 ? 'bg-violet-50 border-violet-300 text-violet-800'
@@ -157,7 +222,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             }`}
           >
             <Hand className="w-3.5 h-3.5" aria-hidden />
-            <span>{tTouch('touchToggle')}</span>
+            {!iconOnly(3) && <span>{tTouch('touchToggle')}</span>}
             <span className={`px-1.5 py-0.5 rounded text-[10px] ${isTouchEnabled ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
               {isTouchEnabled ? tTouch('on') : tTouch('off')}
             </span>
@@ -169,7 +234,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             onClick={onPreview}
           >
             <Tv className="w-3.5 h-3.5" aria-hidden />
-            <span className="ml-1 text-[10px] font-bold uppercase tracking-wider hidden md:inline">{isTouchEnabled ? tTouch('previewTest') : tx('preview')}</span>
+            {!iconOnly(5) && <span className="ml-1 text-[10px] font-bold uppercase tracking-wider hidden md:inline">{isTouchEnabled ? tTouch('previewTest') : tx('preview')}</span>}
           </ToolbarBtn>
         )}
 
@@ -208,7 +273,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
         )}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className={`flex items-center gap-2 ${oneLine}`}>
         {/* a11y wave (2026-08-24) — both badges measured 2.51:1
             (text-slate-400 on bg-slate-50) via axe-core; text-slate-600
             comfortably clears WCAG AA's 4.5:1 floor at this text size
@@ -237,7 +302,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
           <span
             role="tooltip"
             data-flip-square-reason="true"
-            className="pointer-events-none absolute right-0 top-full mt-1.5 z-50 hidden w-56 rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-white shadow-lg group-hover:block group-focus-within:block"
+            className="pointer-events-none absolute right-0 top-full mt-1.5 z-50 hidden w-56 whitespace-normal rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium leading-snug text-white shadow-lg group-hover:block group-focus-within:block"
           >
             {flipLabel}
           </span>
@@ -273,7 +338,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             {puttingOnScreenBusy
               ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
               : <Tv2 className="w-3.5 h-3.5" aria-hidden />}
-            <span className="hidden xl:inline">{tTouch('putOnScreen')}</span>
+            {!iconOnly(4) && <span className="hidden xl:inline">{tTouch('putOnScreen')}</span>}
           </button>
         )}
 
@@ -299,11 +364,12 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             onClick={onDiscard}
             disabled={!isDirty || saveStatus === 'saving'}
             data-discard-changes="true"
-            title={isDirty ? tTouch('discardHint') : tTouch('discardNothing')}
+            aria-label={iconOnly(1) ? tTouch('discardChanges') : undefined}
+            title={`${iconOnly(1) ? `${tTouch('discardChanges')}: ` : ''}${isDirty ? tTouch('discardHint') : tTouch('discardNothing')}`}
             className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-600 text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400 border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Undo2 className="w-3.5 h-3.5" aria-hidden />
-            {tTouch('discardChanges')}
+            {!iconOnly(1) && tTouch('discardChanges')}
           </button>
         )}
 
@@ -315,11 +381,12 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             type="button"
             onClick={onSaveAs}
             disabled={saveStatus === 'saving'}
+            aria-label={iconOnly(2) ? tx('saveAsCopy') : undefined}
             title={tx('saveAsCopyCtrlShiftS')}
             className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-400"
           >
             <Copy className="w-3.5 h-3.5" aria-hidden />
-            {tx('saveAsCopy')}
+            {!iconOnly(2) && tx('saveAsCopy')}
           </button>
         )}
 

@@ -5,7 +5,10 @@
  *   1. the owner's customer list follows the address through Back and Forward;
  *   2. every column of the district dashboard's Locations table is on screen;
  *   3. the Uptime card's four counts never touch each other, nor lie under the
- *      floating bug button.
+ *      floating bug button;
+ *   4. the template editor's top bar holds in every language: one line per
+ *      label, nothing cut, nothing outside the bar;
+ *   5. a screen row's action button is one line in every language.
  *
  * Every API call is intercepted. `SMALL_FIXES_SHOTS=<dir>` also saves pictures.
  */
@@ -53,6 +56,18 @@ const customer = (id: string, name: string) => ({
 });
 const CUSTOMERS = [customer('acme', 'Acme Schools'), customer('pine', 'Pine Ridge Schools'), customer('cafe', 'Card Cafe')];
 
+const SITE_SCREENS = [
+  scr('Front Entrance', HQ, { lastPingAt: iso(20_000) }),
+  scr('Main Office', HQ, { status: 'OFFLINE', lastPingAt: iso(6 * 60 * MIN), renderHealth: 'STALE', renderStale: true, lastRenderedAt: iso(6 * 60 * MIN), pushChannel: 'stale' }),
+  scr('Cafeteria Left', HQ, { lastPingAt: iso(20_000), renderHealth: 'STALE', renderStale: true, renderStaleSeconds: 5400, lastRenderedAt: iso(90 * MIN) }),
+];
+const BOARD = {
+  id: 'board', name: 'Welcome board', description: null, tenantId: HQ, isSystem: false, isTouchEnabled: false, status: 'ACTIVE',
+  category: 'LOBBY', orientation: 'LANDSCAPE', screenWidth: 1920, screenHeight: 1080, bgColor: '#ffffff', bgImage: null, bgGradient: null,
+  createdAt: iso(60 * MIN), updatedAt: iso(60 * MIN), scenes: [],
+  zones: [{ id: 'z1', templateId: 'board', name: 'Hours', widgetType: 'TEXT', x: 5, y: 10, width: 50, height: 20, zIndex: 1, sortOrder: 0, sceneId: null, touchAction: null, locked: false, defaultConfig: { content: 'Open at 8' } }],
+};
+
 async function open(page: Page, role: string, locale = 'en', pulse = false) {
   const user = { id: 'me', email: 'owner@example.test', role, tenantId: HQ, canTriggerPanic: true };
   await page.setViewportSize({ width: 1325, height: 758 });
@@ -80,6 +95,8 @@ async function open(page: Page, role: string, locale = 'en', pulse = false) {
         { tenantId: 'hamilton', verdict: 'NEEDS_ATTENTION', missingTypes: [] }, { tenantId: 'annex', verdict: 'NOT_CONFIGURED', missingTypes: [] },
       ] };
     }
+    if (path === '/screens') body = SITE_SCREENS;
+    if (path === '/templates/board') body = BOARD;
     if (path === '/audit') body = { items: [], total: 0, limit: 1, offset: 0 };
     if (path === '/audit/recent') body = [];
     if (path === '/submissions/pending-counts') body = { byTenant: [], total: 0 };
@@ -191,4 +208,90 @@ for (const locale of ['en', 'es', 'zh'] as const) {
       expect(clipped).toBeLessThanOrEqual(0);
     });
   }
+}
+
+/** Every piece of visible text in `sel`: how many lines it takes and where it is drawn. */
+const linesOf = (page: Page, sel: string) => page.evaluate((q) => [...document.querySelectorAll(q)].map((root) => {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const text: { t: string; lines: number; l: number; r: number; top: number; b: number }[] = [];
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.textContent?.trim()) continue;
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    const rects = [...range.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5);
+    if (!rects.length) continue;
+    text.push({
+      t: n.textContent.trim(), lines: new Set(rects.map((x) => Math.round(x.top))).size,
+      l: Math.min(...rects.map((x) => x.left)), r: Math.max(...rects.map((x) => x.right)),
+      top: Math.min(...rects.map((x) => x.top)), b: Math.max(...rects.map((x) => x.bottom)),
+    });
+  }
+  const box = root.getBoundingClientRect();
+  return { text, l: box.left, r: box.right, top: box.top, b: box.bottom };
+}), sel);
+
+const BAR = 'div.h-14:has([data-touch-toggle])';
+
+for (const locale of ['en', 'es', 'zh'] as const) {
+  test(`template editor (${locale}): the top bar holds, one line per label, nothing cut or outside`, async ({ page, browserName }) => {
+    test.setTimeout(90_000);
+    await open(page, 'SCHOOL_ADMIN', locale);
+    await page.goto(`/${HQ}/templates/builder/board`, { waitUntil: 'domcontentloaded' });
+    const bar = page.locator(BAR);
+    await expect(bar).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${locale}`));
+    await page.evaluate(() => document.fonts.ready);
+    const check = async (state: string) => {
+      for (const width of [1325, 1280, 1440, 1024]) {
+        await page.setViewportSize({ width, height: 758 });
+        await page.waitForTimeout(150);
+        if (width !== 1024) await shot(page, `builder-${locale}-${state}-${width}`, browserName);
+        const at = `${state}, ${width}px`;
+        const [m] = await linesOf(page, BAR);
+        expect(m.text.filter((x) => x.lines > 1).map((x) => x.t), `${at}: wrapped`).toEqual([]);
+        // The board's own name may shorten; no other text may.
+        expect(m.text.filter((x) => x.t !== BOARD.name && (x.top < m.top || x.b > m.b || x.l < m.l || x.r > m.r)).map((x) => x.t), `${at}: outside the bar`).toEqual([]);
+        const buttons = await bar.locator('button:visible').evaluateAll((els) => els.map((e) => {
+          const b = e.getBoundingClientRect();
+          return { name: (e.getAttribute('aria-label') || e.textContent || e.getAttribute('title') || '').trim(), title: e.getAttribute('title') ?? '', words: (e as HTMLElement).innerText.trim(), l: b.left, r: b.right, top: b.top, b: b.bottom };
+        }));
+        expect(buttons.length, at).toBe(10);
+        for (const [i, b] of buttons.entries()) {
+          expect(b.name, `${at}: a button without a name`).not.toBe('');
+          if (!b.words && i > 0) expect(b.title, `${at}: "${b.name}" shows only its icon`).not.toBe('');
+          expect(b.l >= m.l && b.r <= m.r && b.top >= m.top && b.b <= m.b, `${at}: "${b.name}" leaves the bar`).toBe(true);
+          if (i) expect(b.l, `${at}: "${b.name}" lies on "${buttons[i - 1].name}"`).toBeGreaterThanOrEqual(buttons[i - 1].r);
+        }
+        // English at the owner's window keeps every word.
+        if (locale === 'en' && state === 'saved' && width !== 1024) {
+          for (const word of ['Touch screen', 'Put on a screen', 'Discard changes', 'Save as copy', 'Save', 'Close']) {
+            expect(m.text.map((x) => x.t), at).toContain(word);
+          }
+        }
+      }
+    };
+    await check('saved');
+    await bar.locator('[data-touch-toggle]').click();
+    await expect(bar.locator('[data-discard-changes]')).toBeEnabled();
+    await check('unsaved');
+  });
+
+  test(`Screens list (${locale}): each row's action button is one line and on screen`, async ({ page, browserName }) => {
+    await open(page, 'SCHOOL_ADMIN', locale);
+    await page.goto(`/${HQ}/screens`, { waitUntil: 'domcontentloaded' });
+    const table = page.locator('table').filter({ hasText: 'Main Office' });
+    await expect(table).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${locale}`));
+    await page.evaluate(() => document.fonts.ready);
+    await shot(page, `screens-${locale}`, browserName);
+    const actions = await linesOf(page, 'table tbody tr td:last-child button');
+    const worded = actions.filter((a) => a.text.length);
+    expect(worded).toHaveLength(SITE_SCREENS.length);
+    const edge = await table.evaluate((el) => ({ right: el.parentElement!.getBoundingClientRect().right, scroll: el.parentElement!.scrollWidth - el.parentElement!.clientWidth }));
+    for (const a of worded) {
+      expect(a.text.map((x) => x.lines), a.text[0].t).toEqual([1]);
+      expect(a.r, `"${a.text[0].t}" is cut`).toBeLessThanOrEqual(edge.right);
+    }
+    expect(edge.scroll, 'sideways scroll').toBeLessThanOrEqual(0);
+  });
 }
