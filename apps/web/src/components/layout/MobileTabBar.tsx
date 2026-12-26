@@ -66,6 +66,7 @@ export function MobileTabBar() {
  * rollback contract promises, so it must keep working exactly as it did.
  */
 function ClassicMobileTabBar({ onSwitchShell }: { onSwitchShell: (v: MobileShell) => void }) {
+  const tw = useTranslations('mobileTabs');
   const t = useTranslations();
   const pathname = usePathname() || '';
   const params = useParams<{ schoolId?: string }>();
@@ -303,7 +304,7 @@ function ClassicMobileTabBar({ onSwitchShell }: { onSwitchShell: (v: MobileShell
         // real per-repaint GPU cost on a position:fixed element that repaints
         // on every scroll/animation frame. Solid bg-white, no backdrop-filter.
         className="md:hidden fixed bottom-0 right-0 left-0 z-[60] bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(0,0,0,0.04)]"
-        aria-label="Primary"
+        aria-label={tw('primary')}
       >
         <div className="flex items-stretch justify-around">
           {primaryTabs.map((tab) => {

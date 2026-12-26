@@ -23,6 +23,7 @@
  *     greeting + sidebar + avatar update instantly
  */
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useId, useState } from 'react';
 import { X as XIcon, Check, Loader2 } from 'lucide-react';
 import { useMe, useUpdateMe } from '@/hooks/use-api';
@@ -30,6 +31,7 @@ import { firstName as displayFirst, initials as displayInitials } from '@/lib/us
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 
 export function ProfileEditModal({ onClose }: { onClose: () => void }) {
+  const tx = useTranslations('profileEdit');
   // Hide the mobile tab bar so the Save footer (bottom-sheet on mobile)
   // isn't occluded.
   useOverlayLock();
@@ -84,7 +86,7 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
     // operators have hit "Save is dead and won't update" when the
     // inputs are pre-filled with their existing name.
     if (!hasContent) {
-      setErrorMsg('Enter at least a first or last name.');
+      setErrorMsg(tx('enterAtLeastAFirstOr'));
       return;
     }
     setErrorMsg(null);
@@ -99,7 +101,7 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
         onClose();
       }, 900);
     } catch (e: any) {
-      setErrorMsg(e?.message || 'Could not save profile. Try again.');
+      setErrorMsg(e?.message || tx('couldNotSaveProfileTryAgain'));
     }
   };
 
@@ -115,7 +117,7 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
       className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[100] flex items-end md:items-start justify-center md:p-4 md:pt-24"
       role="dialog"
       aria-modal="true"
-      aria-label="Edit profile"
+      aria-label={tx('editProfile')}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="bg-white rounded-t-2xl md:rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden pb-[env(safe-area-inset-bottom)] md:pb-0 max-h-[90vh] overflow-y-auto">
@@ -133,7 +135,7 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
               {displayInitials(previewUser)}
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-bold text-slate-800">Edit your profile</h2>
+              <h2 className="text-sm font-bold text-slate-800">{tx('editYourProfile')}</h2>
               <p className="text-[11px] text-slate-500 truncate">{me?.email}</p>
             </div>
           </div>
@@ -141,7 +143,7 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-            aria-label="Close"
+            aria-label={tx('close')}
           >
             <XIcon className="w-4 h-4" />
           </button>
@@ -150,7 +152,7 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
         <div className="p-6 space-y-4">
           <div>
             {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
-            <label htmlFor={firstNameId} className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">First name</label>
+            <label htmlFor={firstNameId} className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">{tx('firstName')}</label>
             <input
               id={firstNameId}
               autoFocus
@@ -164,7 +166,7 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div>
-            <label htmlFor={lastNameId} className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Last name</label>
+            <label htmlFor={lastNameId} className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">{tx('lastName')}</label>
             <input
               id={lastNameId}
               type="text"
@@ -178,7 +180,7 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="text-[11px] text-slate-500 bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
-            Dashboard will say: <span className="font-bold text-slate-800">Hi, {displayFirst(previewUser)}</span>
+            {tx('dashboardWillSay')}{' '}<span className="font-bold text-slate-800">{tx('hi', { previewUser: displayFirst(previewUser) })}</span>
           </div>
 
           {errorMsg && (
@@ -191,11 +193,11 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
         <div className="px-6 py-4 bg-slate-50/60 border-t border-slate-100 flex items-center justify-end gap-2">
           {savedFlash && (
             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 mr-auto">
-              <Check className="w-3.5 h-3.5" /> Saved
+              <Check className="w-3.5 h-3.5" />{' '}{tx('saved')}
             </span>
           )}
           {!dirty && !savedFlash && hasContent && (
-            <span className="text-[10px] text-slate-400 italic mr-auto">No changes yet — edit a field to enable Save.</span>
+            <span className="text-[10px] text-slate-400 italic mr-auto">{tx('noChangesYetEditAField')}</span>
           )}
           <button
             type="button"
@@ -203,18 +205,18 @@ export function ProfileEditModal({ onClose }: { onClose: () => void }) {
             disabled={update.isPending}
             className="px-3 py-2 text-xs font-bold rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
-            Cancel
+            {tx('cancel')}
           </button>
           <button
             type="button"
             onClick={onSave}
             disabled={!hasContent || update.isPending || isLoading}
-            title={!hasContent ? 'Enter at least a first or last name' : undefined}
+            title={!hasContent ? tx('enterAtLeastAFirstOr2') : undefined}
             className="px-4 py-2 text-xs font-bold rounded-lg text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
             style={{ background: 'var(--brand-primary, #4f46e5)' }}
           >
             {update.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-            Save
+            {tx('save')}
           </button>
         </div>
       </div>

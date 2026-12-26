@@ -33,6 +33,7 @@
  *   the consumer via onChange.
  */
 
+import { useTranslations } from 'next-intl';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Sparkles } from 'lucide-react';
@@ -132,6 +133,7 @@ export interface ColorPickerFieldProps {
  * every clipping/stacking ancestor.
  */
 export function ColorPickerField({ label, value, onChange, allowTransparent }: ColorPickerFieldProps) {
+  const tx = useTranslations('uiKit.color');
   const [open, setOpen] = useState(false);
   const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -211,14 +213,14 @@ export function ColorPickerField({ label, value, onChange, allowTransparent }: C
           } : { background: value }}
         />
         <span className="text-xs font-mono text-slate-600 flex-1 text-left truncate">
-          {isTransparent ? 'transparent' : value}
+          {isTransparent ? tx('transparent') : value}
         </span>
       </button>
       {open && popPos && typeof document !== 'undefined' && createPortal(
         <div
           ref={popRef}
           role="dialog"
-          aria-label="Color picker"
+          aria-label={tx('colorPicker')}
           className="fixed z-[100000] w-[260px] bg-white rounded-xl shadow-2xl ring-1 ring-slate-200 p-3 space-y-3"
           style={{ top: popPos.top, left: popPos.left }}
         >
@@ -234,7 +236,7 @@ export function ColorPickerField({ label, value, onChange, allowTransparent }: C
                 onClick={() => { onChange('transparent'); setOpen(false); }}
                 className="px-2.5 py-1 text-[10px] font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded"
               >
-                Clear
+                {tx('clear')}
               </button>
             )}
             <div className="flex-1" />
@@ -243,7 +245,7 @@ export function ColorPickerField({ label, value, onChange, allowTransparent }: C
               onClick={() => setOpen(false)}
               className="px-3 py-1 text-[10px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded"
             >
-              Done
+              {tx('done')}
             </button>
           </div>
         </div>,
@@ -267,6 +269,7 @@ export function ColorPickerBody({ value, onChange, unset }: {
    */
   unset?: boolean;
 }) {
+  const tx = useTranslations('uiKit.color');
   // HSV is the source of truth (see file header).
   const initialHsv = useMemo(
     () => hexToHsv(value) || { h: 0, s: 100, v: 100 },
@@ -371,15 +374,15 @@ export function ColorPickerBody({ value, onChange, unset }: {
     const p = brand?.palette || {};
     // Order matters — primary first because that's the "the brand color".
     const order: { key: string; label: string; cssVar: string }[] = [
-      { key: 'primary', label: 'Brand primary', cssVar: '--brand-primary' },
-      { key: 'accent', label: 'Brand accent', cssVar: '--brand-accent' },
-      { key: 'ink', label: 'Brand text', cssVar: '--brand-ink' },
-      { key: 'surface', label: 'Brand surface', cssVar: '--brand-surface' },
-      { key: 'surfaceAlt', label: 'Brand surface alt', cssVar: '--brand-surface-alt' },
-      { key: 'primaryHover', label: 'Brand primary hover', cssVar: '--brand-primary-hover' },
-      { key: 'success', label: 'Brand success', cssVar: '--brand-success' },
-      { key: 'warn', label: 'Brand warn', cssVar: '--brand-warn' },
-      { key: 'danger', label: 'Brand danger', cssVar: '--brand-danger' },
+      { key: 'primary', label: tx('brandPrimary'), cssVar: '--brand-primary' },
+      { key: 'accent', label: tx('brandAccent'), cssVar: '--brand-accent' },
+      { key: 'ink', label: tx('brandText'), cssVar: '--brand-ink' },
+      { key: 'surface', label: tx('brandSurface'), cssVar: '--brand-surface' },
+      { key: 'surfaceAlt', label: tx('brandSurfaceAlt'), cssVar: '--brand-surface-alt' },
+      { key: 'primaryHover', label: tx('brandPrimaryHover'), cssVar: '--brand-primary-hover' },
+      { key: 'success', label: tx('brandSuccess'), cssVar: '--brand-success' },
+      { key: 'warn', label: tx('brandWarn'), cssVar: '--brand-warn' },
+      { key: 'danger', label: tx('brandDanger'), cssVar: '--brand-danger' },
     ];
     for (const { key, label, cssVar } of order) {
       const v = (p as any)[key];
@@ -406,7 +409,7 @@ export function ColorPickerBody({ value, onChange, unset }: {
         <div className="space-y-1">
           <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-600">
             <Sparkles className="w-3 h-3" />
-            <span>Brand colors</span>
+            <span>{tx('brandColors')}</span>
           </div>
           <div className="grid grid-cols-12 gap-1">
             {brandSwatches.map((s, i) => {
@@ -435,8 +438,8 @@ export function ColorPickerBody({ value, onChange, unset }: {
                   }}
                   className="w-full aspect-square rounded-md border border-violet-200 ring-1 ring-violet-100 hover:scale-110 transition-transform focus:outline-none focus:ring-2 focus:ring-violet-400 flex items-center justify-center"
                   style={{ background: `var(${s.cssVar}, ${s.hex})` }}
-                  aria-label={`${s.label} (live brand color)`}
-                  title={`${s.label} — stays in sync if you re-theme`}
+                  aria-label={tx('liveBrandColor', { label: s.label })}
+                  title={tx('staysInSyncIfYouRe', { label: s.label })}
                   aria-pressed={selected}
                 >
                   {selected && (
@@ -454,7 +457,7 @@ export function ColorPickerBody({ value, onChange, unset }: {
       <div className="space-y-1">
         {brandSwatches.length > 0 && (
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Standard colors
+            {tx('standardColors')}
           </div>
         )}
         <div className="grid grid-cols-12 gap-1">
@@ -479,7 +482,7 @@ export function ColorPickerBody({ value, onChange, unset }: {
                 }}
                 className="w-full aspect-square rounded-md border border-slate-200 hover:scale-110 transition-transform focus:outline-none focus:ring-2 focus:ring-indigo-400 flex items-center justify-center"
                 style={{ background: c }}
-                aria-label={`Set color to ${c}`}
+                aria-label={tx('setColorTo', { c })}
                 aria-pressed={selected}
               >
                 {selected && (
@@ -502,7 +505,7 @@ export function ColorPickerBody({ value, onChange, unset }: {
           backgroundImage: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${hsv.h}, 100%, 50%))`,
         }}
         role="application"
-        aria-label="Saturation and value picker"
+        aria-label={tx('saturationAndValuePicker')}
       >
         <div
           className="absolute w-3 h-3 -ml-1.5 -mt-1.5 rounded-full border-2 border-white shadow pointer-events-none"
@@ -524,7 +527,7 @@ export function ColorPickerBody({ value, onChange, unset }: {
             'linear-gradient(to right, hsl(0,100%,50%), hsl(60,100%,50%), hsl(120,100%,50%), hsl(180,100%,50%), hsl(240,100%,50%), hsl(300,100%,50%), hsl(360,100%,50%))',
         }}
         role="slider"
-        aria-label="Hue"
+        aria-label={tx('hue')}
         aria-valuemin={0}
         aria-valuemax={360}
         aria-valuenow={Math.round(hsv.h)}
@@ -553,7 +556,7 @@ export function ColorPickerBody({ value, onChange, unset }: {
           }}
           spellCheck={false}
           className="flex-1 px-2 py-1 text-xs font-mono rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-          aria-label="Hex color code"
+          aria-label={tx('hexColorCode')}
         />
         <span
           className="w-7 h-7 rounded border border-slate-200 shrink-0"

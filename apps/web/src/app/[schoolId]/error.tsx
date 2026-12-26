@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import * as Sentry from '@sentry/nextjs';
 import { useEffect } from 'react';
 
@@ -14,6 +15,7 @@ export default function TenantError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const tx = useTranslations('errorPages.workspace');
   // 2026-06-01 — the #1 production cause of this boundary is deploy/chunk
   // skew: a page already open in the browser references JS chunk filenames
   // that a newer deploy renamed (and the CDN eventually purges). Opening a
@@ -51,12 +53,12 @@ export default function TenantError({
     <div className="min-h-[60vh] flex items-center justify-center p-8">
       <div className="max-w-md w-full text-center">
         <h1 className="text-2xl font-semibold mb-2 text-slate-900 dark:text-slate-100">
-          This page couldn&apos;t load
+          {tx('thisPageCouldntLoad')}
         </h1>
         <p className="text-slate-600 dark:text-slate-400 mb-4">
           {isChunkError
-            ? 'A new version was just deployed. Reloading to pick it up…'
-            : 'We hit an error loading this page. The team has been notified.'}
+            ? tx('aNewVersionWasJustDeployed')
+            : tx('weHitAnErrorLoadingThis')}
         </p>
         {/* Surface the real error on-screen so it's diagnosable without
             DevTools (operator can read it back to us). Truncated + scrollable. */}
@@ -67,7 +69,7 @@ export default function TenantError({
         )}
         {error?.digest && (
           <p className="text-xs font-mono text-slate-400 mb-5">
-            Reference: {error.digest}
+            {tx('reference', { digest: error.digest })}
           </p>
         )}
         <div className="flex gap-3 justify-center">
@@ -75,13 +77,13 @@ export default function TenantError({
             onClick={handleRetry}
             className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-md text-sm font-medium"
           >
-            Try again
+            {tx('tryAgain')}
           </button>
           <a
             href="/"
             className="border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-md text-sm font-medium"
           >
-            Home
+            {tx('home')}
           </a>
         </div>
       </div>

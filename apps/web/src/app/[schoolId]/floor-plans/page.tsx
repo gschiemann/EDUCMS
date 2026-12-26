@@ -15,14 +15,16 @@
  * and lets FloorPlansView do its full standalone-page render.
  */
 
+import { useTranslations } from 'next-intl';
 import { RoleGate } from '@/components/RoleGate';
 import { FloorPlansView } from '@/components/screens/FloorPlansView';
 
 export default function FloorPlansPage() {
+  const tw = useTranslations('floorPlansGate');
   return (
     <RoleGate
       allowedRoles={['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN', 'CONTRIBUTOR', 'RESTRICTED_VIEWER']}
-      fallback={<div className="text-center py-24 text-sm text-slate-500">You don&rsquo;t have permission to view floor plans.</div>}
+      fallback={<div className="text-center py-24 text-sm text-slate-500">{tw('youDontHavePermissionToView')}</div>}
     >
       <FloorPlansView />
     </RoleGate>

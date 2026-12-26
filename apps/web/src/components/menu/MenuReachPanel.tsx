@@ -21,6 +21,7 @@
  * happens on glass cannot drift.
  */
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
@@ -64,6 +65,7 @@ export function MenuReachPanel({ schoolId, catalogNames }: {
   schoolId: string;
   catalogNames: string[];
 }) {
+  const t = useTranslations('menuReach');
   const templatesQ = useQuery<TemplateLite[]>({
     queryKey: ['templates', undefined],
     queryFn: () => apiFetch<TemplateLite[]>('/templates', { cache: 'no-store' }),
@@ -111,7 +113,7 @@ export function MenuReachPanel({ schoolId, catalogNames }: {
   if (templatesQ.isLoading || reach === null) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500">
-        <Loader2 className="inline w-3.5 h-3.5 animate-spin mr-1.5" /> Checking which boards use these prices&hellip;
+        <Loader2 className="inline w-3.5 h-3.5 animate-spin mr-1.5" /> {t('checking')}
       </div>
     );
   }
@@ -136,31 +138,22 @@ export function MenuReachPanel({ schoolId, catalogNames }: {
           <AlertCircle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
           <div className="min-w-0">
             <p className="text-sm font-semibold text-amber-900">
-              {catalogNames.length === 0
-                ? 'No items yet'
-                : `Your ${catalogNames.length === 1 ? 'item isn’t' : `${catalogNames.length} items aren’t`} on a screen yet`}
+              {catalogNames.length === 0 ? t('noItems') : t('notOnScreen', { count: catalogNames.length })}
             </p>
             <p className="mt-0.5 text-xs leading-relaxed text-amber-800">
-              {reach.length === 0 ? (
-                <>
-                  Prices reach a screen through a <strong>menu board</strong> — a QSR, bar or menu
-                  template with &ldquo;Driven by your POS&rdquo; on. You don&rsquo;t have one yet, so
-                  nothing is reading these.
-                </>
-              ) : (
-                <>
-                  Boards match your items <strong>by name</strong>, and none of your{' '}
-                  {reach.length === 1 ? 'menu board has' : `${reach.length} menu boards have`} a row
-                  called {orphans.slice(0, 3).map((o) => `“${o}”`).join(', ') || 'any of these'}.
-                  Open a board and press <strong>Use my price book</strong> — it renames the rows for you.
-                </>
-              )}
+              {reach.length === 0
+                ? t.rich('needBoard', { b: (c) => <strong>{c}</strong> })
+                : t.rich('noRows', {
+                  b: (c) => <strong>{c}</strong>,
+                  boards: reach.length,
+                  names: orphans.slice(0, 3).map((o) => `“${o}”`).join(', ') || t('anyOfThese'),
+                })}
             </p>
             <Link
               href={`/${schoolId}/templates`}
               className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-900 hover:underline"
             >
-              Open a menu board <ArrowRight className="w-3 h-3" />
+              {t('openBoard')} <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
         </div>
@@ -174,7 +167,7 @@ export function MenuReachPanel({ schoolId, catalogNames }: {
       <div className="flex items-center gap-2">
         <Tv2 className="w-4 h-4 text-slate-500" />
         <p className="text-sm font-semibold text-slate-800">
-          On {showing.length} board{showing.length === 1 ? '' : 's'}
+          {t('onBoards', { count: showing.length })}
         </p>
       </div>
 
@@ -189,10 +182,8 @@ export function MenuReachPanel({ schoolId, catalogNames }: {
                 {b.name}
               </Link>
               <span className="text-slate-500">
-                {` — ${b.matched.length} item${b.matched.length === 1 ? '' : 's'}`}
-                {b.boardOnly.length > 0 && (b.boardOnly.length === 1
-                  ? '; 1 row still on a typed price'
-                  : `; ${b.boardOnly.length} rows still on a typed price`)}
+                {t('itemsOnBoard', { count: b.matched.length })}
+                {b.boardOnly.length > 0 && t('typedRows', { count: b.boardOnly.length })}
               </span>
             </div>
           </li>
@@ -201,15 +192,15 @@ export function MenuReachPanel({ schoolId, catalogNames }: {
 
       {(showing.length > VISIBLE || silent > 0) && (
         <p className="text-[11px] text-slate-400">
-          {showing.length > VISIBLE && `+${showing.length - VISIBLE} more showing your items. `}
-          {silent > 0 && `${silent} other menu board${silent === 1 ? '' : 's'} show none of them.`}
+          {showing.length > VISIBLE && `${t('moreBoards', { n: showing.length - VISIBLE })} `}
+          {silent > 0 && t('silentBoards', { count: silent })}
         </p>
       )}
 
       {orphans.length > 0 && (
         <p className="text-[11px] leading-relaxed text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
-          <strong>Not on any board:</strong> {orphans.slice(0, 6).join(', ')}
-          {orphans.length > 6 ? ` +${orphans.length - 6} more` : ''}
+          <strong>{t('notOnAny')}</strong> {orphans.slice(0, 6).join(', ')}
+          {orphans.length > 6 ? ` ${t('more', { n: orphans.length - 6 })}` : ''}
         </p>
       )}
     </div>

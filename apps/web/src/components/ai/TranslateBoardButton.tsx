@@ -18,6 +18,7 @@
  * for this endpoint to patch — those localize via the designer-refine loop).
  */
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { Languages, Loader2, Check, ChevronDown } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
@@ -56,18 +57,18 @@ function hasTranslatableText(z: ChatEditZone): boolean {
   return Object.values(cfg).some((v) => typeof v === 'string' && v.trim().length > 0);
 }
 
-function friendlyErr(e: any, billing: AiBillingMessages): string {
+function friendlyErr(e: any, billing: AiBillingMessages, say: (key: string) => string): string {
   const code = String(e?.code || '');
   const status = Number(e?.status || 0);
   const raw = (e?.message || '').toLowerCase();
   if (code === 'AI_PLAN_REQUIRED') return billing.planRequired;
   if (code === 'AI_CAP_REACHED' || status === 402) return billing.capReached;
-  if (code === 'AI_FAILURE_CAP_REACHED') return 'Too many failed AI requests this hour. Try again later.';
-  if (status === 400 || raw.includes('no editable text')) return e?.body?.message || 'Nothing to translate on this board.';
-  if (raw.includes('not configured')) return 'AI isn’t enabled — ask your admin to add a provider key.';
-  if (status === 429 || raw.includes('hourly')) return 'Hit this hour’s AI limit. Try again soon.';
-  if (raw.includes('unreachable') || raw.includes('unparseable')) return 'Couldn’t reach the AI. Try again.';
-  return 'That didn’t work — try again.';
+  if (code === 'AI_FAILURE_CAP_REACHED') return say('failures');
+  if (status === 400 || raw.includes('no editable text')) return e?.body?.message || say('nothingToTranslate');
+  if (raw.includes('not configured')) return say('notEnabled');
+  if (status === 429 || raw.includes('hourly')) return say('hourly');
+  if (raw.includes('unreachable') || raw.includes('unparseable')) return say('unreachableRetry');
+  return say('other');
 }
 
 export function TranslateBoardButton({
@@ -81,6 +82,8 @@ export function TranslateBoardButton({
   /** Commit the validated text-only diff (parent owns the undo commit). */
   onApply: (diff: ChatDiffEntry[]) => void;
 }) {
+  const tx = useTranslations('aiTranslate');
+  const tErr = useTranslations('aiErrors');
   const billing = useAiBillingMessages();
   const [aiSource, setAiSource] = useState<'platform' | 'tenant' | 'none' | null>(null);
   const [open, setOpen] = useState(false);
@@ -129,7 +132,7 @@ export function TranslateBoardButton({
         signal: abortRef.current.signal,
       });
       const diff = res?.diff || [];
-      if (!diff.length) { setError('Nothing to translate on this board.'); return; }
+      if (!diff.length) { setError(tx('nothingToTranslateOnThisBoard')); return; }
       // Stamp each translated element with its language and writing direction so an
       // Arabic board renders right to left (WidgetPreview reads textDir / textLang).
       const stamp = translationDirectionPatch(code);
@@ -137,10 +140,10 @@ export function TranslateBoardButton({
         ...d,
         patch: { ...(d.patch || {}), defaultConfig: { ...((d.patch as any)?.defaultConfig || {}), ...stamp } },
       })));
-      setDone(`Translated ${diff.length} element${diff.length === 1 ? '' : 's'} to ${res?.targetLangLabel || label} · undo to revert`);
+      setDone(tx('translatedElementsToUndoToRevert', { count: diff.length, label: res?.targetLangLabel || label }));
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
-      setError(friendlyErr(e, billing));
+      setError(friendlyErr(e, billing, tErr));
     } finally {
       setBusy(false);
     }
@@ -154,37 +157,37 @@ export function TranslateBoardButton({
         disabled={busy}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title="Translate every text element on this board into another language"
+        title={tx('translateEveryTextElementOnThis')}
         className="inline-flex items-center gap-1 px-2 py-1.5 rounded text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-50"
       >
         {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Languages className="w-3.5 h-3.5" aria-hidden />}
-        <span className="text-[10px] font-bold uppercase tracking-wider hidden md:inline">Translate</span>
+        <span className="text-[10px] font-bold uppercase tracking-wider hidden md:inline">{tx('translate')}</span>
         <ChevronDown className="w-3 h-3 hidden md:inline" aria-hidden />
       </button>
 
       {open && (
         <div
           role="listbox"
-          aria-label="Translate board to"
+          aria-label={tx('translateBoardTo')}
           className="absolute z-50 mt-1 left-0 w-52 max-h-72 overflow-y-auto rounded-lg bg-white border border-slate-200 shadow-xl py-1"
         >
-          <p className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wide">Translate board to…</p>
+          <p className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wide">{tx('translateBoardTo2')}</p>
           {LANGS.map((l) => (
             <button
               key={l.code}
               type="button"
               role="option"
               aria-selected={false}
-              onClick={() => void run(l.code, l.label)}
+              onClick={() => void run(l.code, tx(`language.${l.code}`))}
               className="w-full text-left px-3 py-1.5 text-[12px] text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
             >
-              {l.label}
+              {tx(`language.${l.code}`)}
             </button>
           ))}
         </div>
       )}
 
-      <span aria-live="polite" className="sr-only">{busy ? 'Translating the board' : done || ''}</span>
+      <span aria-live="polite" className="sr-only">{busy ? tx('translatingTheBoard') : done || ''}</span>
 
       {(done || error) && !open && (
         <div

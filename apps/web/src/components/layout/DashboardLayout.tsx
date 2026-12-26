@@ -25,6 +25,7 @@ import { installSpellcheckDefault } from '@/lib/spellcheck-default';
 import { useDashboardTitle } from '@/hooks/use-dashboard-title';
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const tw = useTranslations('builderGate');
   const t = useTranslations();
   const isEmergencyActive = useAppStore((state) => state.isEmergencyActive);
   const setEmergencyActive = useAppStore((state) => state.setEmergencyActive);
@@ -80,12 +81,12 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         {/* Desktop-only notice for the builder on small viewports */}
         <div className="lg:hidden fixed inset-0 z-[9999] flex items-center justify-center p-8 bg-slate-50 text-center">
           <div className="max-w-sm space-y-4">
-            <h2 className="text-xl font-bold text-slate-800">Larger screen required</h2>
+            <h2 className="text-xl font-bold text-slate-800">{tw('largerScreenRequired')}</h2>
             <p className="text-sm text-slate-600 leading-relaxed">
-              The template builder needs at least a 1024px wide display. Please switch to a tablet in landscape or a desktop to continue editing.
+              {tw('theTemplateBuilderNeedsAtLeast')}
             </p>
             <a href={pathname.replace(/\/templates\/builder\/.*$/, '/templates')} className="inline-block px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition-colors">
-              Back to Templates
+              {tw('backToTemplates')}
             </a>
           </div>
         </div>

@@ -18,6 +18,7 @@ import { isFeatureEnabled, FLAGS } from '@/lib/feature-flags';
 import { useTenantBranding, useInvalidateTenantBranding } from '@/hooks/use-api';
 
 export function BrandingSettingsCard() {
+  const tw = useTranslations('uiKit.branding');
   const t = useTranslations();
   // Single shared `/branding/me` subscription — same hook every other
   // branding-aware component uses (60s staleTime + 5min gcTime). The
@@ -64,7 +65,7 @@ export function BrandingSettingsCard() {
       // Avoids a half-themed UI showing the old palette until the next navigation.
       window.location.reload();
     } catch (e: any) {
-      setResetError(e?.message || 'Failed to reset branding.');
+      setResetError(e?.message || tw('failedToResetBranding'));
     } finally {
       setResetting(false);
     }

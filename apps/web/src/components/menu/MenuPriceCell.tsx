@@ -18,6 +18,7 @@
  * Dashboard-only → no Chromium-83 constraints.
  */
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, EyeOff, Eye } from 'lucide-react';
 import {
@@ -39,6 +40,7 @@ export function MenuPriceCell({
   onRevert: () => void;
   onToggle86: () => void;
 }) {
+  const tx = useTranslations('menuReach.cell');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -94,7 +96,7 @@ export function MenuPriceCell({
                 else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
               }}
               inputMode="decimal"
-              aria-label="Price for this location"
+              aria-label={tx('priceForThisLocation')}
               className="w-16 bg-transparent text-sm font-bold tabular-nums text-slate-800 focus:outline-none"
             />
           </div>
@@ -105,10 +107,10 @@ export function MenuPriceCell({
             disabled={hidden}
             aria-label={
               hidden
-                ? 'Item 86’d at this location'
+                ? tx('item86dAtThisLocation')
                 : overridden
-                  ? `Override price (currently $${centsToDollars(cell.priceCents)}) — click to edit`
-                  : `Inherited price $${centsToDollars(cell.priceCents)} — click to override`
+                  ? tx('overridePriceCurrentlyClickToEdit', { priceCents: `$${centsToDollars(cell.priceCents)}` })
+                  : tx('inheritedPriceClickToOverride', { priceCents: `$${centsToDollars(cell.priceCents)}` })
             }
             className={[
               'text-sm font-bold tabular-nums transition-colors',
@@ -137,8 +139,8 @@ export function MenuPriceCell({
             <button
               type="button"
               onClick={onRevert}
-              title="Revert to central price"
-              aria-label="Revert to central price"
+              title={tx('revertToCentralPrice')}
+              aria-label={tx('revertToCentralPrice')}
               className="inline-flex items-center justify-center w-5 h-5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
             >
               <RotateCcw className="w-3 h-3" />
@@ -147,8 +149,8 @@ export function MenuPriceCell({
           <button
             type="button"
             onClick={onToggle86}
-            title={hidden ? 'Put back on the board' : '86 (hide at this location)'}
-            aria-label={hidden ? 'Put back on the board' : '86 — hide at this location'}
+            title={hidden ? tx('putBackOnTheBoard') : tx('n86HideAtThisLocation')}
+            aria-label={hidden ? tx('putBackOnTheBoard') : tx('n86HideAtThisLocation2')}
             className={[
               'inline-flex items-center justify-center w-5 h-5 rounded transition-colors',
               hidden

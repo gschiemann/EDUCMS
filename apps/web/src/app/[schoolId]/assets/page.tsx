@@ -147,25 +147,20 @@ type ViewMode = 'grid' | 'list';
 type FilterType = 'all' | 'images' | 'videos' | 'audio' | 'urls' | 'documents';
 type SortKey = 'newest' | 'oldest' | 'nameAsc' | 'nameDesc' | 'largest' | 'smallest';
 
-const SORT_LABELS: Record<SortKey, string> = {
-  newest: 'Newest',
-  oldest: 'Oldest',
-  nameAsc: 'Name A–Z',
-  nameDesc: 'Name Z–A',
-  largest: 'Largest file',
-  smallest: 'Smallest file',
-};
+/** The words for each sort are `assetsLib.sort.*`. */
+const SORT_KEYS: SortKey[] = ['newest', 'oldest', 'nameAsc', 'nameDesc', 'largest', 'smallest'];
 
 // §14 — the operator-facing name of each upload phase. "Ready" is only
 // stamped after the server registered the asset, never after the storage
 // PUT alone.
-const UPLOAD_PHASE_LABEL: Record<UploadPhase, string> = {
-  idle: 'Waiting',
-  uploading: 'Uploading',
-  processing: 'Processing',
-  success: 'Ready',
-  'pending-review': 'Pending review',
-  error: 'Failed',
+// The words are `assetsLib.phase.*`.
+const UPLOAD_PHASE_KEY: Record<UploadPhase, string> = {
+  idle: 'waiting',
+  uploading: 'uploading',
+  processing: 'processing',
+  success: 'ready',
+  'pending-review': 'pendingReview',
+  error: 'failed',
 };
 
 
@@ -301,16 +296,17 @@ function fmtDuration(ms: number): string {
 }
 
 /** Card status pill — only rendered when the state CHANGES what the operator can do (§11). */
-function statusBadge(a: any): { label: string; className: string } | null {
+function statusBadge(a: any): { /** catalogue key */ label: string; className: string } | null {
   // Server-declared only. This page never infers protection.
-  if (a?.protectedEmergency === true) return { label: 'Protected', className: 'bg-rose-100 text-rose-900 border border-rose-300' };
+  if (a?.protectedEmergency === true) return { label: 'assetsLib.badge.protected', className: 'bg-rose-100 text-rose-900 border border-rose-300' };
   const s = a?.status;
-  if (s === 'PENDING_APPROVAL') return { label: 'Pending review', className: 'bg-amber-100 text-amber-900 border border-amber-300' };
-  if (s === 'ARCHIVED') return { label: 'Archived', className: 'bg-slate-200 text-slate-700 border border-slate-300' };
+  if (s === 'PENDING_APPROVAL') return { label: 'assetsLib.phase.pendingReview', className: 'bg-amber-100 text-amber-900 border border-amber-300' };
+  if (s === 'ARCHIVED') return { label: 'assetsLib.badge.archived', className: 'bg-slate-200 text-slate-700 border border-slate-300' };
   return null;
 }
 
 export default function AssetsPage() {
+  const tx = useTranslations('assetsLib.page');
   const t = useTranslations();
   const uiLocale = useLocale();
   const dateLocale = isAppLocale(uiLocale) ? LOCALE_HTML_LANG[uiLocale] : 'en';
@@ -345,14 +341,14 @@ export default function AssetsPage() {
   // create-playlist all carry CONTRIBUTOR in their `@RequireRoles`, so
   // RESTRICTED_VIEWER is the only role they lock out.
   const isViewer = userRole === 'RESTRICTED_VIEWER';
-  const readOnlyReason = 'Read-only access';
+  const readOnlyReason = tx('readOnlyAccess');
   // Deletion does NOT. `DELETE /assets/:id` and `DELETE /assets/folders/:id`
   // are `@RequireRoles(SUPER_ADMIN, DISTRICT_ADMIN, SCHOOL_ADMIN)` — a
   // CONTRIBUTOR is neither an admin nor a viewer, so gating Delete on
   // `isViewer` rendered it enabled for them and the API answered 403.
   const canDelete =
     userRole === 'SUPER_ADMIN' || userRole === 'DISTRICT_ADMIN' || userRole === 'SCHOOL_ADMIN';
-  const deleteDeniedReason = 'Only an admin can delete files';
+  const deleteDeniedReason = tx('onlyAnAdminCanDeleteFiles');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [filter, setFilter] = useState<FilterType>('all');
   const [sort, setSort] = useState<SortKey>('newest');
@@ -602,7 +598,7 @@ export default function AssetsPage() {
     } catch (e: any) {
       // Without this the input sat there with the name still in it and
       // nothing said why nothing happened.
-      toast.error(e?.message || "Couldn't create that folder — try a different name.");
+      toast.error(e?.message || tx('couldntCreateThatFolderTryA'));
       return;
     }
     setNewFolderName('');
@@ -1061,7 +1057,7 @@ export default function AssetsPage() {
     const url = String(a.fileUrl || '').split('?')[0].split('#')[0].toLowerCase();
     return url.endsWith('.pdf');
   };
-  const assetName = (a: any) => a.originalName || (a.mimeType === 'text/html' ? a.fileUrl : a.fileUrl?.split('/').pop()) || 'Untitled';
+  const assetName = (a: any) => a.originalName || (a.mimeType === 'text/html' ? a.fileUrl : a.fileUrl?.split('/').pop()) || tx('untitled');
   const absoluteUrl = (a: any) =>
     a?.fileUrl?.startsWith('http') ? a.fileUrl : `${apiBase}${a?.fileUrl || ''}`;
 
@@ -1144,14 +1140,15 @@ export default function AssetsPage() {
     const url = absoluteUrl(a);
     try {
       await navigator.clipboard.writeText(url);
-      toast.success('Asset link copied');
+      toast.success(tx('assetLinkCopied'));
     } catch {
-      toast.error("Couldn't copy the link — select the URL in the asset details instead.");
+      toast.error(tx('couldntCopyTheLinkSelectThe'));
     }
   };
 
   const menuActionsFor = (a: any) =>
     buildAssetMenuActions({
+      say: (key) => t(`assetsLib.menu.${key}`),
       onViewDetails: () => openDetail(a),
       onCreatePlaylist: () => startPlaylistFrom([a.id]),
       onMoveToFolder: () => { setMoveTargetId(a.id); setShowFolderPicker('single-move'); },
@@ -1281,10 +1278,10 @@ export default function AssetsPage() {
     filter !== 'all'
       ? t(`assetsLib.filter${filter.charAt(0).toUpperCase() + filter.slice(1)}` as any)
       : search
-      ? 'Search results'
+      ? tx('searchResults')
       : sort === 'newest'
-      ? 'Recent files'
-      : 'Files';
+      ? tx('recentFiles')
+      : tx('files');
   // The count beside that heading describes the SCOPE it names: the whole
   // library when nothing is narrowing it (the footer says how much of that
   // is loaded), the matches when something is.
@@ -1610,7 +1607,7 @@ export default function AssetsPage() {
                       : 'text-slate-500'
                     }`}
                   >
-                    {UPLOAD_PHASE_LABEL[u.phase]}
+                    {t(`assetsLib.phase.${UPLOAD_PHASE_KEY[u.phase]}`)}
                   </span>
                   {(u.phase === 'uploading' || u.phase === 'processing') && (
                     <div className="w-20 h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -1709,8 +1706,8 @@ export default function AssetsPage() {
               aria-label={t('assetsLibV2.sort')}
               className="min-h-11 max-w-[7.5rem] bg-transparent border-0 px-1 text-sm font-semibold text-slate-700 outline-none"
             >
-              {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
-                <option key={k} value={k}>{SORT_LABELS[k]}</option>
+              {SORT_KEYS.map((k) => (
+                <option key={k} value={k}>{t(`assetsLib.sort.${k}`)}</option>
               ))}
             </select>
           </div>}
@@ -1749,8 +1746,8 @@ export default function AssetsPage() {
                     onChange={(e) => setSort(e.target.value as SortKey)}
                     className="bg-transparent border-0 py-1 pr-1 text-xs font-semibold text-slate-800 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
                   >
-                    {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
-                      <option key={k} value={k}>{SORT_LABELS[k]}</option>
+                    {SORT_KEYS.map((k) => (
+                      <option key={k} value={k}>{t(`assetsLib.sort.${k}`)}</option>
                     ))}
                   </select>
                 </label>}
@@ -2164,7 +2161,7 @@ export default function AssetsPage() {
                     <AssetEncodeBadge asset={a} variant="onImage" className="absolute bottom-1.5 left-1.5" />
                     {status && (
                       <span className={`absolute bottom-1.5 right-1.5 text-[9px] font-black px-1.5 py-0.5 rounded ${status.className}`}>
-                        {status.label}
+                        {t(status.label)}
                       </span>
                     )}
                   </span>
@@ -2263,7 +2260,7 @@ export default function AssetsPage() {
                         </span>
                         <span className="min-w-0">
                           <span className="block text-xs font-semibold text-slate-800 truncate" title={name}>{name}</span>
-                          {status && <span className={`inline-block mt-0.5 text-[9px] font-black px-1.5 py-0.5 rounded ${status.className}`}>{status.label}</span>}
+                          {status && <span className={`inline-block mt-0.5 text-[9px] font-black px-1.5 py-0.5 rounded ${status.className}`}>{t(status.label)}</span>}
                           <AssetEncodeBadge asset={a} className="mt-0.5 ml-1" />
                         </span>
                       </button>
@@ -2563,7 +2560,7 @@ export default function AssetsPage() {
                           if (code === 'AI_QUOTA_EXHAUSTED') {
                             await appAlert({
                               title: t('assetsLib.aiQuotaExhausted'),
-                              message: e?.body?.message || e?.message || 'Add credit to your AI provider account and try again.',
+                              message: e?.body?.message || e?.message || tx('addCreditToYourAiProvider'),
                               tone: 'warn',
                               confirmLabel: 'OK',
                             });
@@ -2758,7 +2755,7 @@ export default function AssetsPage() {
           subtitle={
             showFolderPicker === 'upload' && pendingFiles.length > 0
               ? pendingFiles.slice(0, 3).map(f => f.name).join(', ')
-                + (pendingFiles.length > 3 ? ` + ${pendingFiles.length - 3} more` : '')
+                + (pendingFiles.length > 3 ? tx('more', { count: pendingFiles.length - 3 }) : '')
               : undefined
           }
           confirmLabel={showFolderPicker === 'upload' && pendingFiles.length > 0 ? t('assetsLib.uploadSelected', { count: pendingFiles.length }) : undefined}

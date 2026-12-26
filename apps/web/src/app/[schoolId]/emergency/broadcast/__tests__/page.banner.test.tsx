@@ -78,8 +78,8 @@ describe('Broadcast banner colour', () => {
   });
 
   const pickHex = (hex: string) => {
-    if (!screen.queryByLabelText('Hex color code')) fireEvent.click(screen.getByRole('button', { name: 'emergency.broadcast.bannerColor' }));
-    fireEvent.change(screen.getByLabelText('Hex color code'), { target: { value: hex } });
+    if (!screen.queryByLabelText('uiKit.color.hexColorCode')) fireEvent.click(screen.getByRole('button', { name: 'emergency.broadcast.bannerColor' }));
+    fireEvent.change(screen.getByLabelText('uiKit.color.hexColorCode'), { target: { value: hex } });
   };
 
   it('one compact colour control: no chip block, the builder picker paints the preview and is sent', async () => {

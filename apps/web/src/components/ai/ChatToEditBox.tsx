@@ -55,23 +55,23 @@ export function refinedPosConfig(res: { pos?: Record<string, unknown> | null } |
   return { posSync: false, dataSource: undefined, posProvider: undefined, posConnectionId: undefined, posItemBindings: undefined };
 }
 
-function friendlyChatError(e: any, billing: AiBillingMessages): string {
+function friendlyChatError(e: any, billing: AiBillingMessages, say: (key: string) => string): string {
   const code = String(e?.code || '');
   const status = Number(e?.status || 0);
   const raw = (e?.message || '').toLowerCase();
   if (code === 'NO_RESOLVABLE_EDITS' || status === 422) {
-    return e?.body?.message || 'I couldn’t turn that into an edit — try naming the change (e.g. “make the title bigger”).';
+    return e?.body?.message || say('noEdit');
   }
-  if (code === 'AI_PROVIDER_OUT_OF_CREDIT') return e?.body?.message || 'Your AI provider is out of credit.';
+  if (code === 'AI_PROVIDER_OUT_OF_CREDIT') return e?.body?.message || say('outOfCredit');
   if (code === 'AI_PLAN_REQUIRED') return billing.planRequired;
   if (code === 'AI_CAP_REACHED' || status === 402) return billing.capReached;
-  if (code === 'AI_FAILURE_CAP_REACHED') return 'Too many failed AI requests this hour. Try again later.';
-  if (raw.includes('not configured')) return 'AI isn’t enabled — ask your admin to add a provider key.';
+  if (code === 'AI_FAILURE_CAP_REACHED') return say('failures');
+  if (raw.includes('not configured')) return say('notEnabled');
   if (raw.includes('rejected') || raw.includes('re-enter')) return e.message;
-  if (status === 429 || raw.includes('hourly') || raw.includes('rate-limit')) return 'Hit this hour’s AI limit. Try again soon.';
-  if (raw.includes('unreachable')) return 'Couldn’t reach the AI. Check your connection.';
+  if (status === 429 || raw.includes('hourly') || raw.includes('rate-limit')) return say('hourly');
+  if (raw.includes('unreachable')) return say('unreachable');
   if (status === 503 && e?.message) return e.message;
-  return 'That didn’t work — try rephrasing.';
+  return say('editOther');
 }
 
 export function ChatToEditBox({
@@ -86,6 +86,8 @@ export function ChatToEditBox({
   /** Vertical hint → per-vertical voice clause. */
   vertical?: string;
 }) {
+  const tx = useTranslations('aiEdit');
+  const tErr = useTranslations('aiErrors');
   const billing = useAiBillingMessages();
   const tPlan = useTranslations('aiPlan');
   const [aiSource, setAiSource] = useState<'platform' | 'tenant' | 'none' | null>(null);
@@ -116,7 +118,7 @@ export function ChatToEditBox({
 
   async function resolve() {
     const text = instruction.trim();
-    if (!text) { setError('Tell the AI what to change.'); return; }
+    if (!text) { setError(tx('tellTheAiWhatToChange')); return; }
     setError(null);
     setBusy(true);
     setReview(null);
@@ -146,11 +148,11 @@ export function ChatToEditBox({
         });
         const newHtml = dres?.html;
         if (!newHtml || newHtml.length < 200) {
-          setError("The AI couldn't apply that change. Try rephrasing it.");
+          setError(tx('theAiCouldntApplyThatChange'));
           return;
         }
         setReview({
-          diff: [{ zoneId: dz.id, patch: { defaultConfig: { html: newHtml, ...refinedPosConfig(dres) } }, summary: [`Applied: ${text}`] }],
+          diff: [{ zoneId: dz.id, patch: { defaultConfig: { html: newHtml, ...refinedPosConfig(dres) } }, summary: [tx('applied', { text })] }],
           unresolved: [],
         });
         return;
@@ -181,7 +183,7 @@ export function ChatToEditBox({
             zp.chatFields = cf;
           } else if (editable.length === 1) {
             // No AI call to burn — be honest and point at the path that works.
-            setError('This designed board doesn’t expose chat-editable text yet — tap the text on the board to edit it directly.');
+            setError(tx('thisDesignedBoardDoesntExposeChat'));
             return;
           }
         }
@@ -200,7 +202,7 @@ export function ChatToEditBox({
       setReview({ diff: res?.diff || [], unresolved: res?.unresolved || [] });
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
-      setError(aiNotStartedText(tPlan, e) ?? friendlyChatError(e, billing));
+      setError(aiNotStartedText(tPlan, e) ?? friendlyChatError(e, billing, tErr));
     } finally {
       setBusy(false);
     }
@@ -220,8 +222,8 @@ export function ChatToEditBox({
     <div className="rounded-lg bg-gradient-to-br from-indigo-50 to-violet-50 border border-indigo-200 p-2.5 space-y-2" style={{ contain: 'layout paint' }}>
       <div className="flex items-center gap-1.5">
         <Wand2 className="w-3.5 h-3.5 text-indigo-600" />
-        <span className="text-[11px] font-bold text-slate-700">Edit with words</span>
-        <span className="text-[10px] text-slate-400">{multi ? `— ${editable.length} elements` : '— describe a change'}</span>
+        <span className="text-[11px] font-bold text-slate-700">{tx('editWithWords')}</span>
+        <span className="text-[10px] text-slate-400">{multi ? tx('elements', { count: editable.length }) : tx('describeAChange')}</span>
       </div>
 
       <div className="flex items-start gap-1.5">
@@ -229,11 +231,11 @@ export function ChatToEditBox({
           value={instruction}
           onChange={(e) => { setInstruction(e.target.value); if (error) setError(null); }}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void resolve(); } }}
-          placeholder={multi ? 'e.g. make them all smaller and use our brand color' : 'e.g. make it bigger and use our brand color'}
+          placeholder={multi ? tx('eGMakeThemAllSmaller') : tx('eGMakeItBiggerAnd')}
           rows={2}
           maxLength={500}
           disabled={busy}
-          aria-label="Describe the change to make"
+          aria-label={tx('describeTheChangeToMake')}
           className="flex-1 px-2 py-1.5 rounded-md bg-white border border-slate-200 text-[11px] focus:outline-none focus:ring-2 focus:ring-indigo-400 resize-none disabled:opacity-60"
         />
         <button
@@ -243,12 +245,12 @@ export function ChatToEditBox({
           className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed px-2.5 py-1.5 rounded-md shadow-sm"
         >
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-          {busy ? '…' : 'Go'}
+          {busy ? '…' : tx('go')}
         </button>
       </div>
 
       <span aria-live="polite" className="sr-only">
-        {busy ? 'Working on your edit' : changeCount ? `Proposed ${changeCount} change${changeCount === 1 ? '' : 's'}, review and apply` : ''}
+        {busy ? tx('workingOnYourEdit') : changeCount ? tx('proposedChangesReviewAndApply', { changeCount }) : ''}
       </span>
 
       {error && (
@@ -258,11 +260,11 @@ export function ChatToEditBox({
       )}
 
       {review && (
-        <div role="dialog" aria-label="Review AI edit" data-overlay-inline className="rounded-md border border-indigo-200 bg-white p-2 space-y-1.5">
+        <div role="dialog" aria-label={tx('reviewAiEdit')} data-overlay-inline className="rounded-md border border-indigo-200 bg-white p-2 space-y-1.5">
           {changeCount > 0 ? (
             <>
               <p className="text-[10px] font-bold text-slate-500">
-                Proposed changes{multi ? ` (${zoneCount} element${zoneCount === 1 ? '' : 's'})` : ''}
+                {tx('proposedChanges')}{multi ? tx('elements2', { zoneCount }) : ''}
               </p>
               <ul className="space-y-0.5 max-h-40 overflow-y-auto">
                 {review.diff.flatMap((d) => d.summary.map((s, i) => (
@@ -273,11 +275,11 @@ export function ChatToEditBox({
               </ul>
             </>
           ) : (
-            <p className="text-[11px] text-slate-600">No applicable changes.</p>
+            <p className="text-[11px] text-slate-600">{tx('noApplicableChanges')}</p>
           )}
           {review.unresolved.length > 0 && (
             <p className="text-[10px] text-amber-700 bg-amber-50 rounded px-1.5 py-1">
-              Couldn’t apply: {review.unresolved.join('; ')}
+              {tx('couldntApply', { join: review.unresolved.join('; ') })}
             </p>
           )}
           <div className="flex items-center justify-end gap-1.5 pt-0.5">
@@ -286,7 +288,7 @@ export function ChatToEditBox({
               onClick={() => setReview(null)}
               className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 hover:text-slate-800 px-2 py-1 rounded"
             >
-              <X className="w-3 h-3" /> Discard
+              <X className="w-3 h-3" />{' '}{tx('discard')}
             </button>
             {changeCount > 0 && (
               <button
@@ -294,7 +296,7 @@ export function ChatToEditBox({
                 onClick={apply}
                 className="inline-flex items-center gap-1 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 rounded shadow-sm"
               >
-                <Check className="w-3 h-3" /> Apply
+                <Check className="w-3 h-3" />{' '}{tx('apply')}
               </button>
             )}
           </div>

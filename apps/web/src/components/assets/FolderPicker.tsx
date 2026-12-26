@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Folder, FolderOpen, Home, Search, FolderPlus, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -62,8 +63,9 @@ export function FolderPicker({
   onClose,
   onCreateFolder,
   subtitle,
-  confirmLabel = 'Choose folder',
+  confirmLabel,
 }: Props) {
+  const tx = useTranslations('assetsLib.folderPicker');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [creating, setCreating] = useState(false);
@@ -212,7 +214,7 @@ export function FolderPicker({
             <button
               onClick={(e) => { e.stopPropagation(); toggleExpand(id); }}
               className="text-slate-500 hover:text-slate-800 text-base md:text-xs w-6 h-6 md:w-4 md:h-4 flex items-center justify-center rounded hover:bg-slate-200"
-              aria-label={isExpanded ? 'Collapse' : 'Expand'}
+              aria-label={isExpanded ? tx('collapse') : tx('expand')}
               tabIndex={-1}
             >
               {isExpanded ? '▾' : '▸'}
@@ -224,7 +226,7 @@ export function FolderPicker({
             <Folder className="w-5 h-5 md:w-4 md:h-4 text-indigo-500 shrink-0" />
           )}
           <span className="text-base md:text-sm truncate flex-1">{f.name}</span>
-          {isDisabled && <span className="text-[11px] md:text-[10px] text-slate-400">can’t select</span>}
+          {isDisabled && <span className="text-[11px] md:text-[10px] text-slate-400">{tx('cantSelect')}</span>}
         </div>
         {isExpanded && children.map((c) => renderRow(c.id, depth + 1))}
       </div>
@@ -257,7 +259,7 @@ export function FolderPicker({
           listener installed in useEffect. */}
       <button
         type="button"
-        aria-label="Close"
+        aria-label={tx('close')}
         onClick={onClose}
         className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm cursor-default"
         tabIndex={-1}
@@ -291,7 +293,7 @@ export function FolderPicker({
             <h2 className="text-base md:text-sm font-bold text-slate-800 truncate">{title}</h2>
             {subtitle && <p className="text-xs md:text-[11px] text-slate-500 mt-0.5 truncate">{subtitle}</p>}
           </div>
-          <button onClick={onClose} className="p-2 -mr-2 text-slate-400 hover:text-slate-700 rounded shrink-0" aria-label="Close">
+          <button onClick={onClose} className="p-2 -mr-2 text-slate-400 hover:text-slate-700 rounded shrink-0" aria-label={tx('close')}>
             <X className="w-5 h-5 md:w-4 md:h-4" />
           </button>
         </div>
@@ -304,7 +306,7 @@ export function FolderPicker({
                 ref={inputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder={`Search ${folders.length} folder${folders.length === 1 ? '' : 's'}…`}
+                placeholder={tx('searchFolders', { count: folders.length })}
                 className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-400"
               />
             </div>
@@ -313,10 +315,10 @@ export function FolderPicker({
                 type="button"
                 onClick={() => { setCreating(true); setNewFolderName(''); setCreateError(null); }}
                 className="shrink-0 px-2.5 py-2 bg-white border border-slate-200 hover:border-indigo-300 text-slate-700 text-[11px] font-bold rounded-lg flex items-center gap-1.5 transition-colors"
-                title="Create a new folder as a child of the selected folder"
+                title={tx('createANewFolderAsA')}
               >
                 <FolderPlus className="w-3.5 h-3.5 text-indigo-500" />
-                New folder
+                {tx('newFolder')}
               </button>
             )}
           </div>
@@ -332,7 +334,7 @@ export function FolderPicker({
                   autoFocus
                   value={newFolderName}
                   onChange={(e) => { setNewFolderName(e.target.value); if (createError) setCreateError(null); }}
-                  placeholder={`New folder in ${selectedId ? (pathById.get(selectedId) || byId.get(selectedId)?.name || '?') : 'All Files'}`}
+                  placeholder={tx('newFolderIn', { folder: selectedId ? (pathById.get(selectedId) || byId.get(selectedId)?.name || '?') : tx('allFiles') })}
                   className="flex-1 px-2 py-1 bg-white border border-slate-200 rounded text-xs focus:outline-none focus:ring-2 focus:ring-indigo-400"
                   onKeyDown={async (e) => {
                     if (e.key === 'Enter') {
@@ -356,10 +358,10 @@ export function FolderPicker({
                             return s;
                           });
                         } else {
-                          setCreateError('Could not create folder.');
+                          setCreateError(tx('couldNotCreateFolder'));
                         }
                       } catch (err: any) {
-                        setCreateError(err?.message || 'Could not create folder.');
+                        setCreateError(err?.message || tx('couldNotCreateFolder'));
                       } finally {
                         setIsSaving(false);
                       }
@@ -393,25 +395,25 @@ export function FolderPicker({
                           return s;
                         });
                       } else {
-                        setCreateError('Could not create folder.');
+                        setCreateError(tx('couldNotCreateFolder'));
                       }
                     } catch (err: any) {
-                      setCreateError(err?.message || 'Could not create folder.');
+                      setCreateError(err?.message || tx('couldNotCreateFolder'));
                     } finally {
                       setIsSaving(false);
                     }
                   }}
                   className="shrink-0 px-2 py-1 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-[11px] font-bold rounded flex items-center gap-1"
-                  aria-label="Create folder"
+                  aria-label={tx('createFolder')}
                 >
                   <Check className="w-3 h-3" />
-                  Create
+                  {tx('create')}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setCreating(false); setNewFolderName(''); setCreateError(null); }}
                   className="shrink-0 p-1 text-slate-400 hover:text-slate-700"
-                  aria-label="Cancel"
+                  aria-label={tx('cancel')}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -445,12 +447,12 @@ export function FolderPicker({
           >
             <div className="w-4" />
             <Home className="w-5 h-5 md:w-4 md:h-4 text-slate-600 shrink-0" />
-            <span className="text-base md:text-sm font-medium flex-1">All Files (root)</span>
+            <span className="text-base md:text-sm font-medium flex-1">{tx('allFilesRoot')}</span>
           </div>
 
           {rootsSorted.length === 0 ? (
             <div className="p-4 text-center text-xs text-slate-400">
-              No folders yet. Close and create one in the sidebar.
+              {tx('noFoldersYetCloseAndCreate')}
             </div>
           ) : (
             rootsSorted.map((f) => renderRow(f.id, 0))
@@ -458,7 +460,7 @@ export function FolderPicker({
 
           {query && !rootsSorted.some((f) => renderRow(f.id, 0)) && matches && matches.size === 0 && (
             <div className="p-4 text-center text-xs text-slate-400">
-              No folders match “{query}”.
+              {tx('noFoldersMatch', { query })}
             </div>
           )}
         </div>
@@ -472,21 +474,21 @@ export function FolderPicker({
         <div className="px-4 py-3 border-t border-slate-100 flex flex-col-reverse md:flex-row md:items-center md:justify-between gap-2">
           <span className="text-xs md:text-[11px] text-slate-500 truncate min-w-0">
             {selectedId === null
-              ? 'Selected: All Files (root)'
-              : `Selected: ${pathById.get(selectedId) || byId.get(selectedId)?.name || '?'}`}
+              ? tx('selectedAllFilesRoot')
+              : tx('selected', { name: pathById.get(selectedId) || byId.get(selectedId)?.name || '?' })}
           </span>
           <div className="flex gap-2 w-full md:w-auto">
             <button
               onClick={onClose}
               className="flex-1 md:flex-initial min-w-0 px-3 py-2.5 md:py-1.5 text-sm md:text-xs font-medium text-slate-600 hover:bg-slate-100 active:bg-slate-200 rounded-lg"
             >
-              Cancel
+              {tx('cancel')}
             </button>
             <button
               onClick={() => onConfirm(selectedId)}
               className="flex-1 md:flex-initial min-w-0 px-3 py-2.5 md:py-1.5 text-sm md:text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 rounded-lg whitespace-nowrap"
             >
-              {confirmLabel}
+              {confirmLabel ?? tx('chooseFolder')}
             </button>
           </div>
         </div>

@@ -12,6 +12,7 @@
  * Escape closes and returns focus to the trigger, click-outside dismisses.
  */
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, Eye, FolderInput, Link as LinkIcon, ListPlus, MoreHorizontal, Trash2 } from 'lucide-react';
 
@@ -27,6 +28,8 @@ export interface AssetMenuAction {
 }
 
 export function buildAssetMenuActions(opts: {
+  /** The word for one `assetsLib.menu` key, in the reader's language. */
+  say: (key: string) => string;
   onViewDetails: () => void;
   onCreatePlaylist: () => void;
   onMoveToFolder: () => void;
@@ -54,10 +57,10 @@ export function buildAssetMenuActions(opts: {
   const title = opts.disabled ? opts.disabledReason : undefined;
   const deleteTitle = opts.deleteDisabled ? opts.deleteDisabledReason : undefined;
   return [
-    { key: 'details', label: 'View details', icon: <Eye className="w-3.5 h-3.5" />, onSelect: gated(opts.onViewDetails) },
+    { key: 'details', label: opts.say('details'), icon: <Eye className="w-3.5 h-3.5" />, onSelect: gated(opts.onViewDetails) },
     {
       key: 'playlist',
-      label: 'Create playlist from asset',
+      label: opts.say('playlist'),
       icon: <ListPlus className="w-3.5 h-3.5" />,
       onSelect: gated(opts.onCreatePlaylist),
       disabled: opts.disabled,
@@ -65,17 +68,17 @@ export function buildAssetMenuActions(opts: {
     },
     {
       key: 'move',
-      label: 'Move to folder',
+      label: opts.say('move'),
       icon: <FolderInput className="w-3.5 h-3.5" />,
       onSelect: gated(opts.onMoveToFolder),
       disabled: opts.disabled,
       title,
     },
-    { key: 'download', label: 'Download', icon: <Download className="w-3.5 h-3.5" />, onSelect: gated(opts.onDownload) },
-    { key: 'copy', label: 'Copy asset link', icon: <LinkIcon className="w-3.5 h-3.5" />, onSelect: gated(opts.onCopyLink) },
+    { key: 'download', label: opts.say('download'), icon: <Download className="w-3.5 h-3.5" />, onSelect: gated(opts.onDownload) },
+    { key: 'copy', label: opts.say('copy'), icon: <LinkIcon className="w-3.5 h-3.5" />, onSelect: gated(opts.onCopyLink) },
     {
       key: 'delete',
-      label: 'Delete…',
+      label: opts.say('remove'),
       icon: <Trash2 className="w-3.5 h-3.5" />,
       onSelect: gated(opts.onDelete),
       disabled: opts.deleteDisabled,
@@ -96,6 +99,7 @@ export function AssetActionsMenu({
   align?: 'left' | 'right';
   className?: string;
 }) {
+  const tx = useTranslations('assetsLib.menu');
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -167,8 +171,8 @@ export function AssetActionsMenu({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`More actions for ${assetName}`}
-        title="More actions"
+        aria-label={tx('moreActionsFor', { assetName })}
+        title={tx('moreActions')}
         onClick={(e) => {
           e.stopPropagation();
           e.preventDefault();
@@ -183,7 +187,7 @@ export function AssetActionsMenu({
           ref={menuRef}
           role="menu"
           tabIndex={-1}
-          aria-label={`Actions for ${assetName}`}
+          aria-label={tx('actionsFor', { assetName })}
           onKeyDown={onMenuKeyDown}
           onClick={(e) => e.stopPropagation()}
           className={`absolute z-30 top-full mt-1 ${

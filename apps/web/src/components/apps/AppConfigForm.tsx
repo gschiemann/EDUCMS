@@ -103,6 +103,7 @@ export function AppConfigForm({
    *  live (required field already satisfied). */
   initialValues?: Record<string, string>;
 }) {
+  const tx = useTranslations('appSetup');
   const tApps = useTranslations('builderApps');
   const addZone = useBuilderStore((s) => s.addZone);
   const updateZone = useBuilderStore((s) => s.updateZone);
@@ -197,7 +198,7 @@ export function AppConfigForm({
    *  Only read when `built` is null. */
   const previewNotice: { text: string; tone: 'calm' | 'warn' } =
     outcome.ok || outcome.code === 'missing'
-      ? { text: 'Paste a link above to preview it here.', tone: 'calm' }
+      ? { text: tx('pasteALinkAboveToPreview'), tone: 'calm' }
       : { text: blockingReason ?? outcome.reason, tone: 'warn' };
 
   // Live-preview truthfulness — for WEBPAGE-backed apps (Slides, Sheets,
@@ -312,7 +313,7 @@ export function AppConfigForm({
       });
       const board = res?.candidates?.[0];
       if (!board?.html) {
-        setAiDesignError('The AI returned no design. Try again in a moment.');
+        setAiDesignError(tx('theAiReturnedNoDesignTry'));
         return;
       }
       // An AI design is kept nowhere else (a picture that loses is still in
@@ -332,9 +333,9 @@ export function AppConfigForm({
       const status = e && typeof e === 'object' && 'status' in e ? (e as { status?: number }).status : undefined;
       const notStarted = aiNotStartedText(tPlan, e);
       if (notStarted) setAiDesignError(notStarted);
-      else if (status === 402) setAiDesignError('AI generation limit reached for now — try again later.');
-      else if (status === 403) setAiDesignError("Your role can't generate AI boards — ask an admin.");
-      else setAiDesignError('Could not reach the AI service. Try again.');
+      else if (status === 402) setAiDesignError(tx('aiGenerationLimitReachedForNow'));
+      else if (status === 403) setAiDesignError(tx('yourRoleCantGenerateAiBoards'));
+      else setAiDesignError(tx('couldNotReachTheAiService'));
     }
   };
 
@@ -351,7 +352,7 @@ export function AppConfigForm({
             type="button"
             onClick={onBack}
             className="p-1 rounded hover:bg-slate-100 text-slate-500"
-            aria-label="Back to Apps"
+            aria-label={tx('backToApps')}
           >
             <ChevronLeft className="w-4 h-4" aria-hidden />
           </button>
@@ -384,7 +385,7 @@ export function AppConfigForm({
             on the alive SAMPLE instead of a real screen's neutral/"no
             game bound" state. Do not add `renderSurface="player"` here. */}
         <div className={`p-3 border-b border-slate-100 bg-slate-50/60 ${embedded && !outcome.ok ? 'hidden' : ''}`}>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Live preview</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">{tx('livePreview')}</div>
           <div data-template-brand="true" className="relative w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-900" style={{ aspectRatio: '16 / 9' }}>
             {/* A link that can't work gets the REASON here, not a spinner
                 that resolves into an empty frame (M6-1). */}
@@ -396,12 +397,12 @@ export function AppConfigForm({
               </div>
             ) : isWebpagePreview && !isUsableWebUrl(previewUrl) ? (
               <div className="absolute top-0 right-0 bottom-0 left-0 flex items-center justify-center text-center px-4">
-                <p className="text-[11px] text-slate-400">Paste a link above to preview it here.</p>
+                <p className="text-[11px] text-slate-400">{tx('pasteALinkAboveToPreview')}</p>
               </div>
             ) : isWebpagePreview && previewLoading ? (
               <div className="absolute top-0 right-0 bottom-0 left-0 flex items-center justify-center gap-1.5 text-slate-400">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
-                <span className="text-[11px]">Loading preview…</span>
+                <span className="text-[11px]">{tx('loadingPreview')}</span>
               </div>
             ) : (
               <WidgetPreview
@@ -460,7 +461,7 @@ export function AppConfigForm({
                   type="button"
                   onClick={handleDesignWithAi}
                   disabled={!canConfirm || generateDesigner.isPending}
-                  title={!canConfirm ? (blockingReason ?? 'Fill in the required field above first') : 'Design a bespoke on-brand board with AI'}
+                  title={!canConfirm ? (blockingReason ?? tx('fillInTheRequiredFieldAbove')) : tx('designABespokeOnBrandBoard')}
                   className={`w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-colors ${
                     canConfirm && !generateDesigner.isPending
                       ? 'bg-violet-50 text-violet-700 border-2 border-violet-200 hover:bg-violet-100 hover:border-violet-300'
@@ -470,12 +471,12 @@ export function AppConfigForm({
                   {generateDesigner.isPending ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
-                      Designing your board…
+                      {tx('designingYourBoard')}
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-3.5 h-3.5" aria-hidden />
-                      Design one with AI
+                      {tx('designOneWithAi')}
                     </>
                   )}
                 </button>
@@ -494,8 +495,7 @@ export function AppConfigForm({
             <div className="flex gap-2 items-start text-[11px] text-violet-800 bg-violet-50 border border-violet-200 rounded-lg px-3 py-2.5 leading-snug">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden />
               <span>
-                This app isn’t ready to add yet — nothing would show on your screens. It’s listed so you know
-                it’s coming; nothing will be added to your canvas from this screen.
+                {tx('thisAppIsntReadyToAdd')}
               </span>
             </div>
           ) : (
@@ -514,7 +514,7 @@ export function AppConfigForm({
                       rel="noopener noreferrer"
                       className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700"
                     >
-                      Open it now <ExternalLink className="w-3 h-3" aria-hidden />
+                      {tx('openItNow')}{' '}<ExternalLink className="w-3 h-3" aria-hidden />
                     </a>
                   )}
                 </div>
@@ -580,20 +580,20 @@ export function AppConfigForm({
             onClick={onBack}
             className="flex-1 py-2 rounded-lg text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors"
           >
-            {cancelLabel ?? 'Cancel'}
+            {cancelLabel ?? tx('cancel')}
           </button>
           <button
             type="button"
             onClick={handleConfirm}
             disabled={!canConfirm}
-            title={!canConfirm ? (blockingReason ?? (firstMissingLabel ? `${firstMissingLabel} is required` : undefined)) : undefined}
+            title={!canConfirm ? (blockingReason ?? (firstMissingLabel ? tx('isRequired', { firstMissingLabel }) : undefined)) : undefined}
             className={`flex-[2] py-2 rounded-lg text-xs font-bold text-white transition-colors flex items-center justify-center gap-1.5 px-2 text-center ${
               canConfirm ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-slate-300 cursor-not-allowed'
             }`}
           >
             {zoneId
               ? (canConfirm || !firstMissingLabel ? tApps('saveSetup') : tApps('fillToContinue', { field: firstMissingLabel.replace(/^Your\s+/i, '') }))
-              : (canConfirm || !firstMissingLabel ? 'Add to canvas' : `Paste your ${firstMissingLabel.replace(/^Your\s+/i, '')} to continue`)}
+              : (canConfirm || !firstMissingLabel ? tx('addToCanvas') : tx('pasteYourToContinue', { i: firstMissingLabel.replace(/^Your\s+/i, '') }))}
           </button>
         </div>
       </div>
@@ -679,8 +679,9 @@ function SocialConnectionField({
   onChangeMany: (patch: Record<string, string>) => void;
   showError: boolean;
 }) {
+  const tx = useTranslations('appSetup');
   const provider = field.provider === 'facebook' ? 'facebook' : 'instagram';
-  const providerName = provider === 'facebook' ? 'Facebook Page' : 'Instagram';
+  const providerName = provider === 'facebook' ? tx('facebookPage') : tx('instagram');
   const labelId = `app-field-${field.key}`;
 
   const [state, setState] = useState<{
@@ -738,20 +739,20 @@ function SocialConnectionField({
       </label>
 
       {state.phase === 'loading' && (
-        <p className="text-xs text-slate-400">Checking your connected accounts…</p>
+        <p className="text-xs text-slate-400">{tx('checkingYourConnectedAccounts')}</p>
       )}
 
       {state.phase === 'unconfigured' && (
         <p className="text-[11px] text-amber-800 bg-amber-50/70 border border-amber-200 rounded-lg px-3 py-2 leading-snug">
-          Ask your admin to add the Meta app keys
-          {state.missing.length > 0 ? ` (${state.missing.join(' / ')})` : ''} before connecting {providerName}.
+          {tx('askYourAdminToAddThe')}
+          {state.missing.length > 0 ? ` (${state.missing.join(' / ')})` : ''}{' '}{tx('beforeConnecting', { providerName })}
         </p>
       )}
 
       {state.phase === 'error' && (
         <div className="flex items-center gap-2">
           <p className="text-[11px] text-slate-500 flex-1">
-            Couldn’t check your connected accounts just now. Try again in a moment.
+            {tx('couldntCheckYourConnectedAccountsJust')}
           </p>
           <button
             type="button"
@@ -772,7 +773,7 @@ function SocialConnectionField({
             className="w-full px-3 py-2 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 inline-flex items-center justify-center"
           >
             {connecting && <Loader2 className="w-3 h-3 animate-spin mr-1.5" aria-hidden />}
-            {provider === 'facebook' ? 'Connect a Facebook Page' : 'Connect Instagram'}
+            {provider === 'facebook' ? tx('connectAFacebookPage') : tx('connectInstagram')}
           </button>
           {connectError && <p className="text-[10px] text-rose-500 font-semibold">{connectError}</p>}
         </div>
@@ -792,7 +793,7 @@ function SocialConnectionField({
           }}
           className={`w-full px-2.5 py-1.5 text-xs border rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white ${showError ? 'border-rose-400' : 'border-slate-200'}`}
         >
-          <option value="">Choose an account…</option>
+          <option value="">{tx('chooseAnAccount')}</option>
           {state.connections.map((c) => (
             <option key={c.id} value={c.id}>
               {c.displayName || c.id}
@@ -803,7 +804,7 @@ function SocialConnectionField({
       )}
 
       {field.help && <p className="mt-1 text-[10px] text-slate-400 leading-snug">{field.help}</p>}
-      {showError && <p className="mt-1 text-[10px] text-rose-500 font-semibold">This field is required.</p>}
+      {showError && <p className="mt-1 text-[10px] text-rose-500 font-semibold">{tx('thisFieldIsRequired')}</p>}
     </div>
   );
 }
@@ -820,6 +821,7 @@ function AppField({
   pickedLabel?: string;
   showError: boolean;
 }) {
+  const tx = useTranslations('appSetup');
   const tApps = useTranslations('builderApps');
   const labelId = `app-field-${field.key}`;
   if (field.type === 'google-place') {
@@ -876,7 +878,7 @@ function AppField({
             onChange={(e) => onChange(e.target.checked ? 'true' : 'false')}
             className="w-3.5 h-3.5"
           />
-          {field.help || 'Enabled'}
+          {field.help || tx('enabled')}
         </label>
       ) : (
         <input
@@ -894,11 +896,11 @@ function AppField({
         </p>
       )}
       {showError && (
-        <p className="mt-1 text-[10px] text-rose-500 font-semibold">This field is required.</p>
+        <p className="mt-1 text-[10px] text-rose-500 font-semibold">{tx('thisFieldIsRequired')}</p>
       )}
       {field.type === 'url' && value.trim() && /^https?:\/\//i.test(value.trim()) === false && !value.includes('@') && (
         <p className="mt-1 text-[10px] text-slate-400 flex items-center gap-1">
-          <ExternalLink className="w-2.5 h-2.5" aria-hidden /> We’ll add https:// automatically if you leave it off.
+          <ExternalLink className="w-2.5 h-2.5" aria-hidden />{' '}{tx('wellAddHttpsAutomaticallyIfYou')}
         </p>
       )}
     </div>
@@ -932,6 +934,7 @@ function GooglePlaceField({
   pickedLabel: string;
   onPick: (placeId: string, placeName: string) => void;
 }) {
+  const tx = useTranslations('appSetup');
   const inputId = `app-field-${field.key}`;
   const [enabled, setEnabled] = useState<boolean | null | 'loading'>('loading');
   const [query, setQuery] = useState('');
@@ -969,7 +972,7 @@ function GooglePlaceField({
         .catch(() => {
           setResults([]);
           setSearching(false);
-          setError('Couldn’t reach Google just now. Try that search again in a moment.');
+          setError(tx('couldntReachGoogleJustNowTry'));
         });
     }, 450);
     return () => clearTimeout(t);
@@ -981,7 +984,7 @@ function GooglePlaceField({
         <p className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">{field.label}</p>
         <div className="flex gap-2 items-start text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 leading-snug">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden />
-          <span>Ask your admin to add a Google Maps API key with Places API (New) enabled.</span>
+          <span>{tx('askYourAdminToAddA')}</span>
         </div>
       </div>
     );
@@ -1002,7 +1005,7 @@ function GooglePlaceField({
             }}
             className="ml-2 shrink-0 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700"
           >
-            Change
+            {tx('change')}
           </button>
         </div>
       </div>
@@ -1025,13 +1028,13 @@ function GooglePlaceField({
       {field.help && <p className="mt-1 text-[10px] text-slate-400 leading-snug">{field.help}</p>}
       {searching && (
         <p className="mt-1.5 text-[10px] text-slate-400 flex items-center gap-1">
-          <Loader2 className="w-2.5 h-2.5 animate-spin" aria-hidden /> Searching Google…
+          <Loader2 className="w-2.5 h-2.5 animate-spin" aria-hidden />{' '}{tx('searchingGoogle')}
         </p>
       )}
       {error && <p className="mt-1.5 text-[10px] text-rose-500 font-semibold">{error}</p>}
       {!searching && !error && query.trim().length >= 3 && results.length === 0 && (
         <p className="mt-1.5 text-[10px] text-slate-400">
-          Google found nothing for that. Try the business name plus the town.
+          {tx('googleFoundNothingForThatTry')}
         </p>
       )}
       {results.length > 0 && (

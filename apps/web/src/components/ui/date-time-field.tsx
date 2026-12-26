@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { DateField } from './date-field';
 import { TimeField } from './time-field';
@@ -83,6 +84,7 @@ export function DateTimeField({
   disabled = false,
   nativeClassName = '',
 }: DateTimeFieldProps) {
+  const tx = useTranslations('uiKit.time');
   // Which control set to draw — the rule `ScheduleWindowFields` established.
   // Coarse pointer (phone / tablet) keeps the NATIVE input: iOS and Android
   // already draw a big, well-tuned wheel, and a text field would pop the
@@ -157,13 +159,13 @@ export function DateTimeField({
         className="flex-[3] min-w-0"
       />
       <label className="sr-only" htmlFor={`${id}-time`}>
-        {ariaLabel} time
+        {tx('time', { ariaLabel })}
       </label>
       <TimeField
         id={`${id}-time`}
         value={current.time}
         onChange={(time) => apply({ ...current, time })}
-        ariaLabel={`${ariaLabel} time`}
+        ariaLabel={tx('time', { ariaLabel })}
         accent={accent}
         disabled={disabled}
         className="flex-[2] min-w-0 mt-1 sm:mt-0 sm:ml-1.5"
