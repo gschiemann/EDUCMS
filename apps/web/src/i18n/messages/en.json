@@ -6018,6 +6018,8 @@
   "toastBindings": {
     "title": "Toast products on this screen",
     "intro": "Names, prices and photos come from Toast. Toast doesn't report sold-out items — 86 a dish in Menu. Pick a Toast product to keep a slot linked if it's renamed.",
+    "titleNotConnected": "Menu items on this screen",
+    "introNotConnected": "You fill in these items yourself. If you use Toast, connect it to bring in names, prices and photos.",
     "connect": "Connect Toast to load your products →",
     "connectionLabel": "Toast connection",
     "chooseConnection": "Choose a connection",
