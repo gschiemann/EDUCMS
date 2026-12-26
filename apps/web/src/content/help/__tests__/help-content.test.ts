@@ -90,6 +90,13 @@ describe('help articles — copy that must stay true', () => {
     for (const a of articles) expect({ slug: a.slug, found: notSold.test(a.body) }).toEqual({ slug: a.slug, found: false });
   });
 
+  it('says where the Emergency button really is: the left menu, or the top right on a phone', () => {
+    const em = articles.find((a) => a.slug === 'emergency-system')!;
+    expect(em.body).toMatch(/Emergency button\*\* at the bottom of the left menu in the dashboard \(at the top right on a phone\)/);
+    // The builder has a top bar of its own; the Emergency button is not in one.
+    for (const a of articles) expect({ slug: a.slug, found: /emergency[^.\n]*(top bar|top toolbar)|emergencia[^.\n]*barra superior|紧急[^。\n]*顶栏/i.test(a.body) }).toEqual({ slug: a.slug, found: false });
+  });
+
   it('never says an alert type with no content of its own sends nothing (every type has a standard message)', () => {
     for (const a of articles) expect(a.body).not.toMatch(/sends nothing/i);
     const em = articles.find((a) => a.slug === 'emergency-system')!;
