@@ -152,29 +152,31 @@ const PAGE_CLS =
 // ── The idle panel's four shapes (2026-11-23; see @/hooks/use-panic-layout) ──
 // Every class string is a module-level literal so Tailwind sees it whole. The
 // TALL strings are the panel's classes from before this change, character for
-// character; 800 px and taller renders exactly what it did.
+// character; 800 px and taller renders exactly what it did. (2026-12-25: 8 px
+// less around the title, which pays for the line that says where
+// an alert goes; the buttons keep their size.)
 //
 // DENSE (compact and both landscapes): spacing only, nothing hidden. About
 // 296.5 px of stack with the alert line at 390 wide (331.9 before), 242.5
 // without (275.9).
-const HEADER_CLS = 'flex justify-between items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3';
+const HEADER_CLS = 'flex justify-between items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-2';
 const HEADER_DENSE_CLS = 'flex justify-between items-center gap-3 px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1';
 const AUTH_LINE_CLS = 'mx-5 mb-1 flex items-center justify-center gap-2 rounded-xl bg-white/[0.04] ring-1 ring-white/10 px-3 py-2 text-[11px] font-semibold text-white/75';
 const AUTH_LINE_DENSE_CLS = 'mx-5 mb-1 flex items-center justify-center gap-2 rounded-xl bg-white/[0.04] ring-1 ring-white/10 px-3 py-1 text-[11px] font-semibold text-white/75';
-const TITLE_CLS = 'px-5 pb-2 text-center';
-const TITLE_DENSE_CLS = 'px-5 pb-1 text-center';
+const TITLE_CLS = 'px-5 pb-1 text-center';
+const TITLE_DENSE_CLS = 'px-5 pb-0.5 text-center';
 const H1_CLS = 'text-[1.35rem] font-black tracking-tight text-white';
 const H1_DENSE_CLS = 'text-[1.35rem] font-black tracking-tight text-white leading-tight';
 const HOLD_HINT_CLS = 'text-[11px] mt-1';
 const HOLD_HINT_DENSE_CLS = 'text-[11px] mt-0.5';
 const CONTROLS_CLS = 'px-5 pb-1 space-y-2';
-const CONTROLS_DENSE_CLS = 'px-5 pb-1 space-y-1.5';
+const CONTROLS_DENSE_CLS = 'px-5 pb-1 space-y-1';
 // THE GRID: the same element in the same slot in every shape; only its class
 // and style change. Each button is `h-full` (its row) capped by
 // `--panic-btn-max` (its column, from the viewport width, and 156 px), so it
 // is min(row, column, 156) and round. Longhand sides only, never `inset`.
 const GRID_CLS = 'flex-1 min-h-0 grid grid-cols-2 grid-rows-3 gap-x-5 gap-y-4 px-5 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] place-items-center';
-const GRID_COMPACT_CLS = 'flex-1 min-h-0 grid grid-cols-3 grid-rows-2 gap-x-4 gap-y-3 px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] place-items-center';
+const GRID_COMPACT_CLS = 'flex-1 min-h-0 grid grid-cols-3 grid-rows-2 gap-x-4 gap-y-3 px-3 pt-1 pb-[max(0.625rem,env(safe-area-inset-bottom))] place-items-center';
 const GRID_COMPACT_STYLE = { '--panic-btn-max': 'min(156px, calc((100vw - 3.5rem) / 3))' } as React.CSSProperties;
 // Landscape: the grid is `fixed` to the right of the status column, out of
 // the root's flow, so the column can scroll (to the card) while the buttons
@@ -310,12 +312,13 @@ export default function MobilePanicPage() {
 
   const allScreens = allScreensTarget(verifiedUser?.tenantId ?? '', targets?.allScreensCount ?? null);
   const target: EmergencyTarget = chosenTarget ?? allScreens;
-  // 2026-12-25 — the reach in words, with the organisation's name: shown while
-  // a button is held and in the confirmation that stands in for the hold. The
+  // 2026-12-25 — the reach in words, with the organisation's name: shown under
+  // "Send to" before a button is pressed, while one is held, and in the
+  // confirmation that stands in for the hold. The
   // words the dashboard's alert dialog uses. Only from this person's own
   // targets answer; without one it says nothing, and the alert still sends.
   const reachWords = (to: EmergencyTarget): React.ReactNode => {
-    const own = targets && (!verifiedUser || targets.tenantId === verifiedUser.tenantId) ? targets : null;
+    const own = targets && verifiedUser && targets.tenantId === verifiedUser.tenantId ? targets : null;
     if (!own?.tenantName) return null;
     const b = (chunks: React.ReactNode) => <strong className="font-bold text-white">{chunks}</strong>;
     if (isAllScreens(to)) return t.rich('emergency.target.reachAll', { org: own.tenantName, count: own.allScreensCount, b });
@@ -447,12 +450,19 @@ export default function MobilePanicPage() {
 
   // The groups and screens behind "Choose screens" — read ONCE per signed-in
   // session (and on Retry), never polled.
+  // Only the latest read counts: one for the organisation the person has just
+  // switched away from must not come in after the new one.
+  const targetsReadRef = useRef(0);
   const loadTargets = async (c: PanicCredential) => {
+    const read = ++targetsReadRef.current;
     setTargetsStatus('loading');
     try {
-      setTargets(await readTargets(c));
+      const answer = await readTargets(c);
+      if (read !== targetsReadRef.current) return;
+      setTargets(answer);
       setTargetsStatus('ready');
     } catch (err) {
+      if (read !== targetsReadRef.current) return;
       setTargetsStatus('error');
       // A lapsed token: one restore; the new credential re-runs this read.
       if (failedStatusOf(err instanceof Error ? err.message : '') === 401) void auth.recover();
@@ -1411,6 +1421,7 @@ export default function MobilePanicPage() {
         <EmergencyTargetBar
           target={target}
           disabled={phase === 'triggering'}
+          reach={reachWords(target) ?? (targetsStatus === 'loading' ? '' : null)}
           onChoose={() => setPickerOpen(true)}
           onReset={() => {
             setChosenTarget(null);

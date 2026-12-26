@@ -892,6 +892,79 @@ describe('6c — the confirm step names the organisation', () => {
     await flush();
   };
 
+  describe('before a button is pressed', () => {
+    const LOBBY = { id: 's1', name: 'Lobby', location: null, tenantId: 't1', tenantName: 'Lincoln High', online: true, displayScreenCount: 1 };
+    const AT_CEDAR = { ...LOBBY, id: 's2', name: 'Office', tenantId: 'c1', tenantName: 'Cedar Elementary' };
+    const GYM = { id: 'g1', name: 'Gym', tenantId: 't1', tenantName: 'Lincoln High', screenCount: 6 };
+    const line = () => screen.queryByTestId('panic-reach');
+    afterEach(() => {
+      fetchEmergencyTargets.mockImplementation(async () => TARGETS);
+    });
+
+    it('the page names the organisation and the screens, and follows the choice of screens', async () => {
+      fetchEmergencyTargets.mockResolvedValue({ ...TARGETS, groups: [GYM], screens: [LOBBY, AT_CEDAR] } as never);
+      await signIn();
+      expect(line()).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+      expect(screen.getByTestId('emergency-target-bar')).toContainElement(line());
+      const choose = async (option: string) => {
+        fireEvent.click(screen.getByTestId('emergency-choose-screens'));
+        fireEvent.click(screen.getByTestId(option));
+        await flush();
+      };
+      await choose('target-option-group-g1');
+      expect(line()).toHaveTextContent('Goes to Lincoln High: Gym group · 6 screens');
+      await choose('target-option-screen-s2');
+      expect(line()).toHaveTextContent('Goes to Lincoln High: Office · 1 screen, at Cedar Elementary');
+      // The line that shows while a button is held says the same thing.
+      fireEvent.keyDown(lockdown(), { key: ' ' });
+      expect(screen.getByTestId('panic-hold-reach').textContent).toBe(line()!.textContent);
+      fireEvent.keyUp(lockdown(), { key: ' ' });
+      fireEvent.click(screen.getByTestId('emergency-target-reset'));
+      expect(line()).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+    });
+
+    it('screens that cannot be read: no line, and the alert still sends', async () => {
+      fetchEmergencyTargets.mockRejectedValue(new Error('offline'));
+      broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_1' });
+      await signIn();
+      expect(line()).toBeNull();
+      expect(document.body).not.toHaveTextContent('Goes to');
+      await hold(lockdown());
+      await flush();
+      expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+    });
+
+    it('after a switch of organisation: no name until the new one’s screens are read, and a late answer for the old one changes nothing', async () => {
+      const late = deferred<unknown>();
+      const district = deferred<unknown>();
+      await signIn();
+      expect(line()).toHaveTextContent('Lincoln High');
+      const switchTo = async (tenantId: string, token: string) => {
+        onMe = () => res(200, { ...TEACHER, tenantId });
+        act(() => {
+          useUIStore.setState({ token, user: { ...TEACHER, tenantId } as never });
+        });
+        await flush();
+      };
+      fetchEmergencyTargets.mockReturnValueOnce(late.promise as never);
+      await switchTo('c1', 'cedar.jwt');
+      expect(line()).toBeNull();
+      fetchEmergencyTargets.mockReturnValueOnce(district.promise as never);
+      await switchTo('d1', 'district.jwt');
+      expect(line()).toBeNull();
+      expect(document.body).not.toHaveTextContent('Goes to');
+      await act(async () => {
+        district.resolve({ ...TARGETS, tenantId: 'd1', tenantName: 'Lincoln District', allScreensCount: 90 });
+      });
+      expect(line()).toHaveTextContent('Goes to Lincoln District: all 90 screens');
+      await act(async () => {
+        late.resolve({ ...TARGETS, tenantId: 'c1', tenantName: 'Cedar Elementary', allScreensCount: 3 });
+      });
+      expect(line()).toHaveTextContent('Goes to Lincoln District: all 90 screens');
+      expect(screen.getByTestId('emergency-target-label')).toHaveTextContent('All screens (90)');
+    });
+  });
+
   it('while a button is held, the hint’s place says where the alert goes; released, the hint is back', async () => {
     await signIn();
     const hint = screen.getByTestId('panic-hold-hint');
@@ -1097,9 +1170,9 @@ describe('8 — phone landscape and short portrait: one panel, four shapes', () 
   // 'tall' must render exactly these.
   const TALL = {
     root: 'fixed top-0 right-0 bottom-0 left-0 text-white flex flex-col overscroll-none select-none',
-    header: 'flex justify-between items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3',
+    header: 'flex justify-between items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-2',
     signInLine: 'mx-5 mb-1 flex items-center justify-center gap-2 rounded-xl bg-white/[0.04] ring-1 ring-white/10 px-3 py-2 text-[11px] font-semibold text-white/75',
-    titleBlock: 'px-5 pb-2 text-center',
+    titleBlock: 'px-5 pb-1 text-center',
     title: 'text-[1.35rem] font-black tracking-tight text-white',
     hint: 'text-[11px] mt-1 text-white/60',
     controls: 'px-5 pb-1 space-y-2',
@@ -1255,10 +1328,10 @@ describe('8 — phone landscape and short portrait: one panel, four shapes', () 
       expect(b.className).not.toContain('max-h-[156px]');
     }
     expect(p.header.className).toContain('pt-[max(0.5rem,env(safe-area-inset-top))] pb-1');
-    expect(p.titleBlock.className).toBe('px-5 pb-1 text-center');
+    expect(p.titleBlock.className).toBe('px-5 pb-0.5 text-center');
     expect(p.title.className).toContain('leading-tight');
     expect(p.hint.className).toContain('mt-0.5');
-    expect(p.controls.className).toBe('px-5 pb-1 space-y-1.5');
+    expect(p.controls.className).toBe('px-5 pb-1 space-y-1');
 
     const card = screen.getByTestId('panic-keep-ready');
     for (const b of p.buttons) expect(follows(b, card)).toBe(true);
@@ -1305,7 +1378,7 @@ describe('8 — phone landscape and short portrait: one panel, four shapes', () 
       );
       for (const b of p.buttons) expect(b.className).toContain('max-h-[var(--panic-btn-max)]');
       expect(p.header.className).toContain('pb-1');
-      expect(p.controls.className).toBe('px-5 pb-1 space-y-1.5');
+      expect(p.controls.className).toBe('px-5 pb-1 space-y-1');
 
       const card = screen.getByTestId('panic-keep-ready');
       expect(follows(screen.getByTestId('emergency-target-bar'), card)).toBe(true);
