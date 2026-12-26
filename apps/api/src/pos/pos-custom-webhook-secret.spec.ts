@@ -85,6 +85,25 @@ describe('custom-webhook connection secret', () => {
   });
 });
 
+describe('the audit row of a new connection', () => {
+  const details = (prisma: any) => prisma.client.auditLog.create.mock.calls.map(([a]: any) => a.data.details);
+  const credentials = { webhookSecret: 'y'.repeat(MIN_CUSTOM_WEBHOOK_SECRET_LENGTH) };
+
+  it('is written for sample data too, and says it is sample', async () => {
+    const { prisma } = makePrisma();
+    const svc = new PosService(prisma, {} as any);
+    await svc.createConnection({ tenantId: 't', userId: 'u', providerId: 'custom-webhook', credentials, sample: true });
+    expect(details(prisma)).toEqual(['{"providerId":"custom-webhook","sample":true}']);
+  });
+
+  it('never says sample for a connection a person made, whatever the request holds', async () => {
+    const { prisma } = makePrisma();
+    const ctl = new PosController(new PosService(prisma, {} as any) as any);
+    await ctl.createConnection({ user } as any, { providerId: 'custom-webhook', credentials, sample: true } as any);
+    expect(details(prisma)).toEqual(['{"providerId":"custom-webhook"}']);
+  });
+});
+
 describe('custom-webhook receiver', () => {
   const OLD_SHORT_SECRET = 'legacy-short-secret';
   let svc: PosService;

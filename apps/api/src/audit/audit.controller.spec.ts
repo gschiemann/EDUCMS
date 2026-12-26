@@ -136,6 +136,20 @@ describe('AuditController — customer activity vs the raw trail', () => {
     expect(actor).toEqual(expect.arrayContaining([{ userId: { not: null } }, { apiKeyId: { not: null } }]));
   });
 
+  it('leaves out the connection sample data made, on the card, the page and the export', async () => {
+    const sampleRows = { action: 'POS_CONNECTION_CREATED', details: { contains: '"sample":true' } };
+    const whereOf = () => auditLog.findMany.mock.calls.at(-1)[0].where;
+    await controller.getRecentActivity(admin);
+    expect(whereOf().AND).toContainEqual({ NOT: sampleRows });
+    await controller.list(admin);
+    expect(whereOf().AND).toContainEqual({ NOT: sampleRows });
+    await controller.exportCsv(admin, { setHeader: jest.fn(), send: jest.fn() } as any);
+    expect(whereOf().AND).toContainEqual({ NOT: sampleRows });
+    // The raw trail keeps the row.
+    await controller.list(owner);
+    expect(whereOf().AND).toBeUndefined();
+  });
+
   it('the card resolves names: "published “Lobby loop” to Lobby TV"', async () => {
     auditLog.findMany.mockResolvedValue([
       {
