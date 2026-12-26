@@ -100,10 +100,20 @@ export interface FallbackRule {
   priority: number;
 }
 
+/** A rule that may come back: switched off, and its media is ready. */
+export const MAY_COME_BACK = { isActive: false, pendingMedia: false };
+/**
+ * Best first: priority, then the latest start (there is no updatedAt column).
+ * The id settles a tie (two windows of one publish start together), so that the
+ * dialog before a delete names the rule the delete then switches on.
+ */
+export const BEST_FIRST = [{ priority: 'desc' }, { startTime: 'desc' }, { id: 'asc' }];
+
 /**
  * READ-ONLY: the switched-off rule that would be brought back for this target,
  * or null (something else still covers it, or there is nothing to bring back).
- * Also what a dialog asks before the removal, so that it can say it.
+ * What a dialog says before a delete comes from `rulesAfterRemoval`
+ * (removal-preview.ts), which decides the same way: change both or neither.
  */
 export async function findFallbackRule(tx: any, opts: FallbackQuestion): Promise<FallbackRule | null> {
   const { tenantId, screenId, screenGroupId, removedScheduleId } = opts;
@@ -191,17 +201,15 @@ async function candidatesFor(
   nowMs: number,
 ): Promise<FallbackRule[]> {
   const { tenantId, removedScheduleId, excludePlaylistId } = opts;
-  // priority DESC, then most-recent startTime DESC (no updatedAt column).
   const found: Array<FallbackRule & { startTime: Date | null; endTime: Date | null }> = await tx.schedule.findMany({
     where: {
       tenantId,
-      isActive: false,
-      pendingMedia: false,
+      ...MAY_COME_BACK,
       id: { not: removedScheduleId },
       ...(excludePlaylistId ? { playlistId: { not: excludePlaylistId } } : {}),
       ...targetWhere,
     },
-    orderBy: [{ priority: 'desc' }, { startTime: 'desc' }],
+    orderBy: BEST_FIRST,
     select: { id: true, playlistId: true, screenId: true, screenGroupId: true, priority: true, startTime: true, endTime: true },
   });
   const candidates = (found ?? []).filter((c) => isOnByDate(c, nowMs));

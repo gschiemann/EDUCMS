@@ -16,6 +16,7 @@ import { PlaylistDistributionService } from './playlist-distribution.service';
 // hard-deletes its schedules, which previously BYPASSED the fallback that
 // protects screens from going dark. Shared helper with schedules.controller.
 import { reactivateFallbackIfDark } from '../schedules/go-dark-fallback';
+import { previewPlaylistRemoval, type PlaylistRemovalPreview } from '../schedules/removal-preview';
 import { isOnByDate, liveFrom } from '../schedules/schedule-window-overlap';
 import { isLockTimeout, lockScheduleTargetKeys, scheduleTargetLockKeys } from '../schedules/schedule-displacement';
 import { planScreenRuleChange, type RuleRow, type ScreenRuleAction } from '../schedules/playlist-screen-rules';
@@ -1702,6 +1703,20 @@ export class PlaylistsController {
         'Refresh the page and remove it again to confirm.',
       reach,
     });
+  }
+
+  /**
+   * What `DELETE :id` does to the screens, for the dialog that asks first: where
+   * an older playlist comes back, where nothing is left, which bookings go. For
+   * the people who may delete it, under the same tenant rule. Changes nothing.
+   */
+  @Get(':id/removal')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
+  async removalPreview(@Request() req: any, @Param('id') id: string): Promise<PlaylistRemovalPreview> {
+    const tenantId = req.user.tenantId;
+    const playlist = await this.prisma.client.playlist.findFirst({ where: { id, tenantId }, select: { id: true } });
+    if (!playlist) throw new HttpException({ code: 'PLAYLIST_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    return previewPlaylistRemoval(this.prisma.client, id, { tenantId });
   }
 
   /**

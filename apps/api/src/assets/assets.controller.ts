@@ -1,4 +1,4 @@
-import { AssetDeleteBatch, folderSubtreeIds } from './asset-delete-batch';
+import { AssetDeleteBatch, assetSelection, folderSubtreeIds } from './asset-delete-batch';
 import { parseWebRefreshMinutes } from './web-refresh';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Request,
@@ -51,7 +51,9 @@ import { isEligibleNow } from '../common/schedule-eligibility';
 import { isMintedUploadPath } from './upload-path';
 import { UploadSlotInterceptor, uploadLaneOf } from './upload-slots';
 import { reactivateFallbackIfDark } from '../schedules/go-dark-fallback';
+import { previewFilesRemoval, type FilesRemovalPreview } from '../schedules/removal-preview';
 import { isLockTimeout, lockScheduleTargets, refuseOutdatedRules, scheduleTargetBusy } from '../schedules/schedule-displacement';
+import { screenScopeOf } from '../user-scope/user-scope.context';
 import { isOnByDate } from '../schedules/schedule-window-overlap';
 import { RedisService } from '../realtime/redis.service';
 import { WebsocketSignerService } from '../security/websocket-signer.service';
@@ -2389,6 +2391,8 @@ export class AssetsController {
    *     rather than comparing it to the server's UTC clock (2026-09-01,
    *     Codex truth audit: that comparison used to be able to read an
    *     8–10am template as LIVE at 10pm — see schedule-eligibility.ts).
+   *   - `bookedFrom` = when the first schedule of a playlist begins that has
+   *     none on yet (2026-12-26). It read "Not scheduled" before.
    * The UI copy is written against exactly these semantics.
    */
   private async buildAssetUsage(tenantId: string, assetId: string, fileUrl: string) {
@@ -2408,20 +2412,22 @@ export class AssetsController {
       : [];
 
     const now = new Date();
-    const schedules = playlistIds.length
+    const rules = playlistIds.length
       ? await this.prisma.client.schedule.findMany({
           where: {
             playlistId: { in: playlistIds },
             isActive: true,
-            startTime: { lte: now },
             OR: [{ endTime: null }, { endTime: { gte: now } }],
           },
           select: {
             playlistId: true, screenId: true, screenGroupId: true, daysOfWeek: true,
             timeStart: true, timeEnd: true, startTime: true, endTime: true,
           },
+          orderBy: { startTime: 'asc' },
         })
       : [];
+    const schedules = rules.filter((r) => isOnByDate(r));
+    const booked = rules.filter((r) => !isOnByDate(r));
 
     const groupIds = [...new Set(schedules.map((s) => s.screenGroupId).filter(Boolean))] as string[];
     const groupScreens = groupIds.length
@@ -2483,6 +2489,7 @@ export class AssetsController {
           scheduled: !!slot,
           activeNow: slot?.activeNow ?? false,
           screensReached: slot?.screens.size ?? 0,
+          bookedFrom: (slot ? undefined : booked.find((r) => r.playlistId === p.id)?.startTime) ?? null,
         };
       }),
       totals: {
@@ -2505,7 +2512,31 @@ export class AssetsController {
       select: { id: true, fileUrl: true },
     });
     if (!asset) throw new HttpException({ code: 'ASSET_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
-    return this.buildAssetUsage(req.user.tenantId, id, asset.fileUrl);
+    // Side by side: what the delete would take along costs the dialog no extra wait.
+    const [usage, removal] = await Promise.all([
+      this.buildAssetUsage(req.user.tenantId, id, asset.fileUrl),
+      this.removalOf(req, [id]),
+    ]);
+    return { ...usage, removal };
+  }
+
+  /**
+   * The playlists left without a file when these go, the schedules that go with
+   * them, and what plays there next. Null when it cannot be read: a dialog that
+   * says less must not stop anybody.
+   */
+  private removalOf(req: any, ids: string[]): Promise<FilesRemovalPreview | null> {
+    return previewFilesRemoval(this.prisma.client, ids, { tenantId: req.user.tenantId, scope: screenScopeOf(req) }).catch((e) => {
+      this.logger.warn(`[assets] removal preview for ${countOf(ids.length, 'file', 'files')} failed: ${(e as Error)?.message ?? e}`);
+      return null;
+    });
+  }
+
+  /** The same for a selection, asked once when its dialog opens. Changes nothing. */
+  @Post('bulk-delete/preview')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
+  async previewBatch(@Request() req: any, @Body() body: { ids?: unknown }) {
+    return { removal: await this.removalOf(req, assetSelection(body?.ids, 500)) };
   }
 
   /**
