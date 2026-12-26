@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import { Maximize2, RotateCcw, RotateCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -26,20 +27,22 @@ export function RotationControls({ zone }: { zone: Zone }) {
 }
 
 function RotationInputs({ angle, locked, rotate }: { angle: number; locked: boolean; rotate: (value: number) => void }) {
+  const tx = useTranslations('builderSelection');
   const inputId = useId();
-  return <div role="group" aria-label="Rotation" className="flex shrink-0 items-center gap-1 border-l border-slate-200 pl-1">
-    <button type="button" aria-label="Rotate left 90°" title="Rotate left 90°" disabled={locked} onClick={() => rotate(angle - 90)} className="h-8 w-8 rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-40"><RotateCcw className="mx-auto h-4 w-4" aria-hidden /></button>
+  return <div role="group" aria-label={tx('rotation')} className="flex shrink-0 items-center gap-1 border-l border-slate-200 pl-1">
+    <button type="button" aria-label={tx('rotateLeft90')} title={tx('rotateLeft90')} disabled={locked} onClick={() => rotate(angle - 90)} className="h-8 w-8 rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-40"><RotateCcw className="mx-auto h-4 w-4" aria-hidden /></button>
     {/* "Rotate" is read out, not drawn: the input carries the degrees and the
         two arrow buttons beside it say what it is (keeps the bar one row). */}
     <label htmlFor={inputId} className="flex items-center gap-1 text-[11px] text-slate-600">
-      <span className="sr-only">Rotate</span>
-      <BurstInput id={inputId} type="number" aria-label="Rotation in degrees" value={Math.round(angle)} disabled={locked} onChange={e => { if (e.target.value !== '' && Number.isFinite(e.target.valueAsNumber)) rotate(e.target.valueAsNumber); }} className="h-8 w-12 rounded border border-slate-200 px-1 text-xs text-slate-700 focus-visible:outline-indigo-500" />°
+      <span className="sr-only">{tx('rotate')}</span>
+      <BurstInput id={inputId} type="number" aria-label={tx('rotationInDegrees')} value={Math.round(angle)} disabled={locked} onChange={e => { if (e.target.value !== '' && Number.isFinite(e.target.valueAsNumber)) rotate(e.target.valueAsNumber); }} className="h-8 w-12 rounded border border-slate-200 px-1 text-xs text-slate-700 focus-visible:outline-indigo-500" />°
     </label>
-    <button type="button" aria-label="Rotate right 90°" title="Rotate right 90°" disabled={locked} onClick={() => rotate(angle + 90)} className="h-8 w-8 rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-40"><RotateCw className="mx-auto h-4 w-4" aria-hidden /></button>
+    <button type="button" aria-label={tx('rotateRight90')} title={tx('rotateRight90')} disabled={locked} onClick={() => rotate(angle + 90)} className="h-8 w-8 rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-40"><RotateCw className="mx-auto h-4 w-4" aria-hidden /></button>
   </div>;
 }
 
 export function MediaQuickControls({ zone }: { zone: Zone }) {
+  const tMedia = useTranslations('builderSelection');
   const [fitting, setFitting] = useState(false);
   const cfg = zone.defaultConfig || {};
   const kind = zone.widgetType === 'VIDEO' ? 'video' : 'image';
@@ -70,7 +73,7 @@ export function MediaQuickControls({ zone }: { zone: Zone }) {
     if (dimensions && current && !current.locked && frameKept && source === String(currentCfg.assetUrl || currentCfg.imageUrl || currentCfg.logoUrl || currentCfg.url || '')) {
       st.updateZone(zone.id, { ...mediaFrameGeometry(current, dimensions, { width: st.meta.screenWidth, height: st.meta.screenHeight }), defaultConfig: { ...currentCfg, fit: 'contain', fitMode: 'contain' } }, true);
     } else if (!dimensions && current) {
-      toast.error(`Couldn't read this ${kind}'s size. Check that the file loads, then try again.`);
+      toast.error(tMedia(kind === 'image' ? 'imageSizeUnknown' : 'videoSizeUnknown'));
     }
     setFitting(false);
   };
@@ -82,14 +85,15 @@ function MediaInputs({ kind, hasSource, locked, fit, setFit, replace, fitFrame, 
   kind: 'image' | 'video'; hasSource: boolean; locked: boolean; fit: string;
   setFit: (value: string) => void; replace: () => void; fitFrame?: () => Promise<void>; fitting?: boolean;
 }) {
-  return <div role="group" aria-label="Media controls" className="flex shrink-0 items-center gap-1">
-    <button type="button" disabled={locked} onClick={replace} className="h-8 rounded-md px-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40">{hasSource ? 'Replace' : 'Choose'} {kind}</button>
-    <select aria-label="Media fit" value={fit} disabled={locked} onChange={e => setFit(e.target.value)} className="h-8 rounded-md border border-slate-200 px-1 text-xs text-slate-700">
-      <option value="contain">Show whole {kind}</option>
-      <option value="cover">Fill frame (crop)</option>
-      {fit === 'fill' && <option value="fill">Stretch</option>}
+  const tx = useTranslations('builderSelection');
+  return <div role="group" aria-label={tx('mediaControls')} className="flex shrink-0 items-center gap-1">
+    <button type="button" disabled={locked} onClick={replace} className="h-8 rounded-md px-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40">{tx(`${hasSource ? 'replace' : 'choose'}.${kind}`)}</button>
+    <select aria-label={tx('mediaFit')} value={fit} disabled={locked} onChange={e => setFit(e.target.value)} className="h-8 rounded-md border border-slate-200 px-1 text-xs text-slate-700">
+      <option value="contain">{tx(`showWhole.${kind}`)}</option>
+      <option value="cover">{tx('fillFrameCrop')}</option>
+      {fit === 'fill' && <option value="fill">{tx('stretch')}</option>}
     </select>
-    {fitFrame && <button type="button" aria-label={`Fit frame to ${kind}`} title={`Fit frame to ${kind} — remove empty space`} disabled={locked || !hasSource || fitting} onClick={() => void fitFrame()} className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-40"><Maximize2 className="h-3.5 w-3.5" aria-hidden />Fit frame</button>}
+    {fitFrame && <button type="button" aria-label={tx(`fitFrameTo.${kind}`)} title={tx(`fitFrameTip.${kind}`)} disabled={locked || !hasSource || fitting} onClick={() => void fitFrame()} className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-40"><Maximize2 className="h-3.5 w-3.5" aria-hidden />{tx('fitFrame')}</button>}
   </div>;
 }
 

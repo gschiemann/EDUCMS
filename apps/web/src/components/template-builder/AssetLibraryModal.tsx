@@ -40,6 +40,7 @@ export function AssetLibraryModal({
   multi?: boolean;
   onPickMulti?: (urls: string[]) => void;
 }) {
+  const tx = useTranslations('builderMedia');
   // MOBILE BUG #215 (2026-07-01) — this modal never called useOverlayLock(),
   // so the fixed MobileTabBar (z-[60]) and TopToolbar (sticky z-20) could
   // paint over its own Upload/Cancel toolbar on a phone even though the
@@ -237,7 +238,7 @@ export function AssetLibraryModal({
       }}
       role="dialog"
       aria-modal="true"
-      aria-label={kind === 'image' ? 'Choose images' : 'Choose videos'}
+      aria-label={kind === 'image' ? tx('chooseImages') : tx('chooseVideos')}
       ref={dialogRef}
       onKeyDown={e => {
         e.stopPropagation();
@@ -269,15 +270,15 @@ export function AssetLibraryModal({
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
           <h2 className="text-sm font-bold text-slate-800">
             {multi
-              ? (kind === 'image' ? 'Pick photos' : 'Pick videos')
-              : (kind === 'image' ? 'Pick an image' : 'Pick a video')}
+              ? (kind === 'image' ? tx('pickPhotos') : tx('pickVideos'))
+              : (kind === 'image' ? tx('pickAnImage') : tx('pickAVideo'))}
             {multi && picked.size > 0 && (
               <span className="ml-2 text-[11px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
-                {picked.size} selected
+                {tx('selected', { size: picked.size })}
               </span>
             )}
           </h2>
-          <button onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <button onClick={onClose} aria-label={tx('close')} className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100">
             <XIcon className="w-4 h-4" aria-hidden />
           </button>
         </div>
@@ -288,9 +289,9 @@ export function AssetLibraryModal({
             AiImageGenerateButton (B6b) rides the same tab bar — mounted only
             when the tenant has an image-capable AI provider configured. */}
         {kind === 'image' && (
-          <div className="flex gap-1 px-4 pt-3 border-b border-slate-100" role="tablist" aria-label="Image source">
-            <TabButton label="Your library" active={libraryTab === 'library'} onClick={() => setLibraryTab('library')} />
-            <TabButton label="Stock photos" active={libraryTab === 'stock'} onClick={() => setLibraryTab('stock')} />
+          <div className="flex gap-1 px-4 pt-3 border-b border-slate-100" role="tablist" aria-label={tx('imageSource')}>
+            <TabButton label={tx('yourLibrary')} active={libraryTab === 'library'} onClick={() => setLibraryTab('library')} />
+            <TabButton label={tx('stockPhotos')} active={libraryTab === 'stock'} onClick={() => setLibraryTab('stock')} />
           </div>
         )}
 
@@ -312,7 +313,7 @@ export function AssetLibraryModal({
             accept={acceptAttr}
             onChange={onFilePicked}
             className="hidden"
-            aria-label={`Upload a ${kind} from your computer`}
+            aria-label={tx(kind === 'image' ? 'uploadImageHere' : 'uploadVideoHere')}
           />
           <button
             type="button"
@@ -329,10 +330,10 @@ export function AssetLibraryModal({
                     : tf('convertingPct', { pct: convertPct })
                   : uploadPct !== null
                     ? tu('uploadingPct', { pct: uploadPct })
-                    : 'Uploading…'}
+                    : tx('uploading')}
               </>
             ) : (
-              <>📤 Upload {kind === 'image' ? 'image' : 'video'} from your computer</>
+              <>📤 {tx(kind === 'image' ? 'uploadImageHere' : 'uploadVideoHere')}</>
             )}
           </button>
           {uploadError && (
@@ -341,17 +342,17 @@ export function AssetLibraryModal({
             </div>
           )}
           <div className="mt-2 text-[10px] text-slate-500">
-            Or pick from {kind === 'image' ? 'images' : 'videos'} you&apos;ve already added below.
+            {tx(kind === 'image' ? 'orPickImages' : 'orPickVideos')}
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-3">
-          <input type="search" aria-label="Search assets" placeholder="Search your files…" value={mediaSearch} onChange={e => setMediaSearch(e.target.value)} className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus-visible:outline-indigo-500" />
+          <input type="search" aria-label={tx('searchAssets')} placeholder={tx('searchYourFiles')} value={mediaSearch} onChange={e => setMediaSearch(e.target.value)} className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus-visible:outline-indigo-500" />
           {isLoading ? (
-            <div className="text-center text-xs text-slate-400 py-12">Loading assets…</div>
+            <div className="text-center text-xs text-slate-400 py-12">{tx('loadingAssets')}</div>
           ) : filtered.length === 0 ? (
             <div className="text-center text-xs text-slate-400 py-12">
-              {mediaSearch.trim() ? 'No files match your search.' : `Library is empty — upload a ${kind === 'image' ? 'photo' : 'video'} above to get started.`}
+              {mediaSearch.trim() ? tx('noFilesMatchYourSearch') : tx(kind === 'image' ? 'emptyPhotos' : 'emptyVideos')}
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-2">
@@ -421,7 +422,7 @@ export function AssetLibraryModal({
               onClick={onClose}
               className="text-[11px] text-slate-500 hover:text-slate-700 px-3 py-1.5"
             >
-              Cancel
+              {tx('cancel')}
             </button>
             <button
               type="button"
@@ -434,7 +435,7 @@ export function AssetLibraryModal({
               disabled={picked.size === 0}
               className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Add {picked.size > 0 ? picked.size : ''} {kind === 'image' ? 'photo' : 'video'}{picked.size === 1 ? '' : 's'}
+              {tx(kind === 'image' ? 'addPhotos' : 'addVideos', { count: picked.size })}
             </button>
           </div>
         )}

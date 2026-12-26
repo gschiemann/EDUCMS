@@ -123,6 +123,7 @@ const isInvisibleTouchVariant = (z: Zone) => {
 };
 
 function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizePointerDown, onSelect, onConfigChange }: Props) {
+  const tx = useTranslations('builderZone');
   // 2026-04-29 — pointerdown movement tracking so we distinguish a
   // click (no movement → enter edit mode) from a drag (>4px movement
   // → move the widget). dragStartRef holds the pointer-down coords
@@ -242,8 +243,8 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
     } catch (err) {
       console.error('Upload failed:', err);
       await appAlert({
-        title: "Couldn't upload that image",
-        message: 'The upload failed. Check your connection or try a smaller file (under 500 MB) and try again.',
+        title: tx('couldntUploadThatImage'),
+        message: tx('theUploadFailedCheckYourConnection'),
         tone: 'danger',
       });
     } finally {
@@ -338,7 +339,7 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
     <div
       role="button"
       tabIndex={previewMode ? -1 : 0}
-      aria-label={`${label} zone: ${zone.name}`}
+      aria-label={tx('zone', { label, name: zone.name })}
       aria-pressed={selected}
       className="absolute group"
       style={{
@@ -858,11 +859,11 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
             <Hand className="w-3 h-3" aria-hidden />
             {zone.touchAction
               ? (zone.touchAction.type === 'goto-scene' && linkedPageName ? `→ ${linkedPageName}` : zone.touchAction.type)
-              : 'Tap target'}
+              : tx('tapTarget')}
           </div>
           {!zone.touchAction && (
             <p className="mt-1.5 text-[9px] font-semibold uppercase tracking-wider" style={{ color: 'var(--brand-primary, #7c3aed)' }}>
-              Set Tap Action →
+              {tx('setTapAction')}
             </p>
           )}
         </div>
@@ -887,7 +888,7 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
       {isUploading && !previewMode && (
         <div className="absolute inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex flex-col gap-2 items-center justify-center rounded-lg">
           <Loader2 className="w-8 h-8 text-white animate-spin" />
-          <span className="text-white text-xs font-bold bg-slate-900/50 px-2 py-1 rounded-full">Uploading...</span>
+          <span className="text-white text-xs font-bold bg-slate-900/50 px-2 py-1 rounded-full">{tx('uploading')}</span>
         </div>
       )}
 
@@ -902,7 +903,7 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
       )}
 
       {zone.locked && !previewMode && (
-        <div className="absolute top-1 right-1 bg-slate-800/80 text-white rounded-full p-1" aria-label="Locked">
+        <div className="absolute top-1 right-1 bg-slate-800/80 text-white rounded-full p-1" aria-label={tx('locked')}>
           <Lock className="w-3 h-3" aria-hidden />
         </div>
       )}
@@ -942,8 +943,8 @@ function BuilderZoneImpl({ zone, selected, previewMode, onPointerDown, onResizeP
               // they stack instead of overlapping.
               top: zone.locked ? '1.75rem' : '0.25rem',
             }}
-            aria-label={`Touch action: ${actionType}`}
-            title={`Tap action: ${actionType}`}
+            aria-label={tx('touchAction', { actionType })}
+            title={tx('tapAction', { actionType })}
           >
             <Hand className="w-2.5 h-2.5 shrink-0" aria-hidden />
             {!isTiny && (

@@ -177,6 +177,7 @@ const INITIAL_OFFERS: DraftOffer[] = [];
 const MAX_OFFERS_SHOWN = 3;
 
 export function BuilderShell({ template, onBack, onSaved }: Props) {
+  const tx = useTranslations('builderShell');
   // Atomic selectors (per-key) — destructuring subscribes the whole
   // BuilderShell to the entire store, so every zone tweak in the
   // canvas re-renders this 500+ line shell. Zustand action refs are
@@ -1576,14 +1577,14 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     // into the copy (below); a DIFFERENT design opened meanwhile never does
     // (upload-intent.ts) — the copy then holds this design as it was asked for.
     const design = beginDesignWork();
-    const defaultName = `${state.meta.name || 'Untitled template'} copy`;
+    const defaultName = `${state.meta.name || tx('untitledTemplate')} copy`;
     // `autoName` skips the prompt — used by the one-click "Save to my
     // templates" fork on starter/system templates.
     const name = autoName ?? await appPrompt({
-      title: 'Save as copy',
-      message: 'What should we call this copy?',
+      title: tx('saveAsCopy'),
+      message: tx('whatShouldWeCallThisCopy'),
       defaultValue: defaultName,
-      confirmLabel: 'Create copy',
+      confirmLabel: tx('createCopy'),
     });
     if (!name || !name.trim()) return;
     // One copy per request: a held Ctrl+S (or a double click) must not fork
@@ -1962,7 +1963,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
     unfinishedCopyRef.current = next;
     lastSaveOpRef.current = next;
     return handleSaveAsRef.current?.(next.name, next);
-  }, [template.id, template.isSystem, draftsId, createTemplate, updateTemplate, updateZonesApi, saveDocumentApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy, tSave]);
+  }, [template.id, template.isSystem, draftsId, createTemplate, updateTemplate, updateZonesApi, saveDocumentApi, deleteTemplateApi, router, routeParams, saveErrorText, tPagesCopy, tSave, tx]);
   useEffect(() => { handleSaveAsRef.current = handleSaveAs; }, [handleSaveAs]);
 
   // Starter/system templates can't be overwritten — editing them forks the
@@ -2328,23 +2329,23 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
   }, [interactive, panel]);
 
   const allPanels: Array<{ key: PanelKey; label: string; icon: LucideIcon }> = [
-    { key: 'widgets', label: 'Widgets', icon: Plus },
+    { key: 'widgets', label: tx('widgets'), icon: Plus },
     // Phase 1 App Library (2026-06-30) — curated integrations (YouTube,
     // Slides, Weather, Calendar, QR, etc). Separate tab from Widgets so the
     // two mental models ("build a layout piece" vs "connect a real-world
     // service") don't get muddled in one flat list of 400+ tiles.
-    { key: 'apps', label: 'Apps', icon: AppWindow },
-    { key: 'background', label: 'Background', icon: Paintbrush },
-    { key: 'layers', label: 'Layers', icon: Layers },
+    { key: 'apps', label: tx('apps'), icon: AppWindow },
+    { key: 'background', label: tx('background'), icon: Paintbrush },
+    { key: 'layers', label: tx('layers'), icon: Layers },
     // Phase D2.5 — Scenes panel slots between Layers and Properties so
     // the operator's mental model is "layers within this scene → drill
     // out to scenes → drill into a specific zone."
     { key: 'scenes', label: tPages('tab'), icon: Layers3 },
-    { key: 'properties', label: 'Properties', icon: Settings2 },
-    { key: 'brand', label: 'Brand', icon: Palette },
+    { key: 'properties', label: tx('properties'), icon: Settings2 },
+    { key: 'brand', label: tx('brand'), icon: Palette },
     // Flagship Slice 1a — deterministic "Review" checks (off-screen, tap
     // targets, hairline elements) with one-tap, undoable fixes.
-    { key: 'review', label: 'Review', icon: Sparkles },
+    { key: 'review', label: tx('review'), icon: Sparkles },
   ];
   const panels = interactive ? allPanels : allPanels.filter((p) => p.key !== 'scenes');
 
@@ -2792,16 +2793,16 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           />
           <div
             role="dialog"
-            aria-label="Version history"
+            aria-label={tx('versionHistory')}
             data-builder-overlay-id="history"
             className="absolute right-4 top-16 z-[1001] w-80 max-h-[70vh] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl"
           >
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-800">Version history</h3>
+              <h3 className="text-sm font-bold text-slate-800">{tx('versionHistory')}</h3>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
-                aria-label="Close version history"
+                aria-label={tx('closeVersionHistory')}
                 className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-400"
               >
                 <X className="w-3.5 h-3.5" aria-hidden />
@@ -2809,7 +2810,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
             </div>
             <div className="p-2">
               {versionsQuery.isLoading && (
-                <p className="text-xs text-slate-400 px-2 py-3 text-center">Loading&hellip;</p>
+                <p className="text-xs text-slate-400 px-2 py-3 text-center">{tx('loading')}</p>
               )}
               {restoreError && (
                 <p data-testid="restore-error" role="alert" className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 mb-2">
@@ -2817,11 +2818,11 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
                 </p>
               )}
               {versionsQuery.isError && (
-                <p className="text-xs text-rose-500 px-2 py-3 text-center">Couldn&apos;t load version history.</p>
+                <p className="text-xs text-rose-500 px-2 py-3 text-center">{tx('couldntLoadVersionHistory')}</p>
               )}
               {!versionsQuery.isLoading && !versionsQuery.isError && (versionsQuery.data?.length ?? 0) === 0 && (
                 <p className="text-xs text-slate-400 px-2 py-3 text-center">
-                  No saved versions yet — history starts building after your next Save.
+                  {tx('noSavedVersionsYetHistoryStarts')}
                 </p>
               )}
               {versionsQuery.data?.map((v) => (
@@ -2846,7 +2847,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
                     {restoringVersionId === v.id
                       ? <RefreshCw className="w-3 h-3 animate-spin" aria-hidden />
                       : null}
-                    Restore
+                    {tx('restore')}
                   </button>
                 </div>
               ))}
@@ -2879,8 +2880,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         <div className="shrink-0 flex items-center gap-3 px-4 py-2.5 bg-amber-50 border-b border-amber-200">
           <Sparkles className="w-4 h-4 shrink-0 text-amber-500" aria-hidden />
           <p className="text-xs font-medium text-amber-900 flex-1 min-w-0">
-            This is a <strong>starter template</strong>. Edit anything you like — then click{' '}
-            <strong>Save to my templates</strong> in the top bar to keep your changes as your own editable copy.
+            {tSave.rich('starterNote', { b: (c) => <strong>{c}</strong> })}
           </p>
           {/* A starter has no History panel, where "Kept on this device" lives
               for other designs: everything this device keeps for the starter
@@ -2926,7 +2926,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
           // `w-full max-w-[92vw] md:w-[420px]` keeps the desktop layout
           // pixel-identical while letting the panel fit a phone; the blur
           // is now breakpoint-gated with a solid fallback bg on mobile.
-          <aside className="w-full max-w-[92vw] md:w-[420px] bg-white/95 md:bg-white/70 backdrop-blur-none md:backdrop-blur-2xl border-r border-slate-200/50 flex flex-col shrink-0 shadow-[4px_0_24px_rgba(0,0,0,0.02)] z-10" aria-label="Builder tools">
+          <aside className="w-full max-w-[92vw] md:w-[420px] bg-white/95 md:bg-white/70 backdrop-blur-none md:backdrop-blur-2xl border-r border-slate-200/50 flex flex-col shrink-0 shadow-[4px_0_24px_rgba(0,0,0,0.02)] z-10" aria-label={tx('builderTools')}>
             <div
               // 2026-09-11 — EIGHT tabs in a fixed md:w-[420px] rail with no wrap and no
               // scroll meant the last one (Review) was clipped off the edge entirely: an
@@ -2939,7 +2939,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
               // survives adding a ninth tab (it becomes 3×4) instead of orphaning another.
               className="grid grid-cols-4 p-2 gap-1 border-b border-slate-200/50 bg-white/40"
               role="tablist"
-              aria-label="Panel"
+              aria-label={tx('panel')}
             >
               {panels.map(tab => {
                 const Icon = tab.icon;
@@ -2985,7 +2985,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
                 className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-[10px] font-semibold text-slate-500 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-400"
               >
                 <Keyboard className="w-3 h-3" aria-hidden />
-                Keyboard shortcuts (press <kbd className="px-1 rounded bg-slate-100 font-mono text-[10px]">?</kbd>)
+                <span>{tPages.rich('shortcutsHint', { key: () => <kbd className="px-1 rounded bg-slate-100 font-mono text-[10px]">?</kbd> })}</span>
               </button>
             </div>
           </aside>
@@ -3036,7 +3036,7 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         {activeDragType ? (
            <div className="w-48 h-32 rounded-xl border-2 border-indigo-500 bg-indigo-50/90 backdrop-blur-md shadow-2xl flex items-center justify-center rotate-3 scale-105">
              <div className="text-indigo-600 font-bold uppercase tracking-widest text-xs flex items-center gap-2">
-                <Plus className="w-4 h-4" /> Drop to Add
+                <Plus className="w-4 h-4" />{' '}{tx('dropToAdd')}
              </div>
            </div>
         ) : null}
@@ -3056,8 +3056,8 @@ export function BuilderShell({ template, onBack, onSaved }: Props) {
         <button
           type="button"
           onClick={() => setShowShortcuts(true)}
-          aria-label="Keyboard shortcuts"
-          title="Keyboard shortcuts (?  or  Ctrl/⌘ + /)"
+          aria-label={tx('keyboardShortcuts')}
+          title={tx('keyboardShortcutsOrCtrl')}
           className="fixed bottom-4 right-4 z-40 w-10 h-10 rounded-full bg-white text-slate-600 hover:text-indigo-600 shadow-lg border border-slate-200 hover:border-indigo-300 transition-colors flex items-center justify-center font-bold text-sm"
         >
           ?
@@ -3100,6 +3100,7 @@ const BOTTOM_BAR_FONTS = [
  *  view toggles (right). Replaces FloatingZoneActions + the old
  *  canvas-controls bar. Operator request 2026-04-27. */
 function BuilderBottomBar() {
+  const tx = useTranslations('builderShell');
   const tB = useTranslations('builderPanel');
   // ── Canvas controls ──────────────────────────────────────────────
   const zoom         = useBuilderStore((s) => s.zoom);
@@ -3435,16 +3436,16 @@ function BuilderBottomBar() {
   // Generic zone-action cluster (Dup / Forward / Back / Lock / Delete)
   const zoneActions = selectedZone && activeMediaField ? (
     <>
-      <button type="button" onClick={() => useBuilderStore.getState().setActiveMediaField(null)} className="h-8 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-100">Select template</button>
-      {smallBtn(`Delete ${activeMediaField.kind}`, () => deleteSelectedBoardField(), <Trash2 className="w-3.5 h-3.5" />, true, false, !!selectedZone.locked)}
+      <button type="button" onClick={() => useBuilderStore.getState().setActiveMediaField(null)} className="h-8 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-100">{tx('selectTemplate')}</button>
+      {smallBtn(tx('delete', { kind: activeMediaField.kind }), () => deleteSelectedBoardField(), <Trash2 className="w-3.5 h-3.5" />, true, false, !!selectedZone.locked)}
     </>
   ) : selectedZone ? (
     <>
-      {smallBtn('Duplicate (Ctrl/⌘+D)', () => duplicateZone(selectedZone.id), <Copy className="w-3.5 h-3.5" />)}
-      {smallBtn('Bring forward', () => moveLayer(selectedZone.id, 'up'), <ChevronUp className="w-3.5 h-3.5" />)}
-      {smallBtn('Send back', () => moveLayer(selectedZone.id, 'down'), <ChevronDown className="w-3.5 h-3.5" />)}
+      {smallBtn(tx('duplicateCtrlD'), () => duplicateZone(selectedZone.id), <Copy className="w-3.5 h-3.5" />)}
+      {smallBtn(tx('bringForward'), () => moveLayer(selectedZone.id, 'up'), <ChevronUp className="w-3.5 h-3.5" />)}
+      {smallBtn(tx('sendBack'), () => moveLayer(selectedZone.id, 'down'), <ChevronDown className="w-3.5 h-3.5" />)}
       {smallBtn(
-        selectedZone.locked ? 'Unlock' : 'Lock',
+        selectedZone.locked ? tx('unlock') : tx('lock'),
         () => toggleLock(selectedZone.id),
         selectedZone.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />,
       )}
@@ -3481,26 +3482,26 @@ function BuilderBottomBar() {
         const stepUp   = () => setZoom(PRESETS[Math.min(PRESETS.length - 1, currIdx + 1)]);
         return (
           <>
-            {groupBtn(false, 'Zoom out (preset)', stepDown, <ZoomOut className="w-4 h-4" />, currIdx === 0)}
+            {groupBtn(false, tx('zoomOutPreset'), stepDown, <ZoomOut className="w-4 h-4" />, currIdx === 0)}
             <button
               type="button"
-              aria-label="Reset zoom to 100%"
-              title="Click to reset to 100%"
+              aria-label={tx('resetZoomTo100')}
+              title={tx('clickToResetTo100')}
               onClick={() => setZoom(1)}
               className="px-2 h-9 rounded-lg text-xs font-mono font-semibold text-slate-700 hover:bg-slate-100 min-w-[52px]"
             >
               {zoomPct}%
             </button>
-            {groupBtn(false, 'Zoom in (preset)', stepUp, <ZoomIn className="w-4 h-4" />, currIdx === PRESETS.length - 1)}
+            {groupBtn(false, tx('zoomInPreset'), stepUp, <ZoomIn className="w-4 h-4" />, currIdx === PRESETS.length - 1)}
           </>
         );
       })()}
       <div className="w-px h-5 bg-slate-200 mx-1" />
 
       {/* View toggles */}
-      {groupBtn(showGrid,    'Show grid',             () => setShowGrid(!showGrid),   <Grid3x3 className="w-4 h-4" />)}
-      {groupBtn(snapEnabled, 'Snap to elements',      () => setSnap(!snapEnabled),    <Magnet className="w-4 h-4" />)}
-      {groupBtn(showGuides,  'Show alignment guides', () => setGuides(!showGuides),   <Ruler className="w-4 h-4" />)}
+      {groupBtn(showGrid,    tx('showGrid'),             () => setShowGrid(!showGrid),   <Grid3x3 className="w-4 h-4" />)}
+      {groupBtn(snapEnabled, tx('snapToElements'),      () => setSnap(!snapEnabled),    <Magnet className="w-4 h-4" />)}
+      {groupBtn(showGuides,  tx('showAlignmentGuides'), () => setGuides(!showGuides),   <Ruler className="w-4 h-4" />)}
     </>
   );
 
@@ -3521,34 +3522,34 @@ function BuilderBottomBar() {
               applies the resulting rules. */}
           {isPerFieldText && (
             <>
-              <span className="px-1 text-[10px] font-semibold uppercase tracking-widest text-indigo-500 max-w-[80px] truncate" title={`Editing field: ${activeFieldName}`}>
+              <span className="px-1 text-[10px] font-semibold uppercase tracking-widest text-indigo-500 max-w-[80px] truncate" title={tx('editingField', { activeFieldName })}>
                 {activeFieldName}
               </span>
 
               <select
-                aria-label="Font family"
-                title="Font family"
+                aria-label={tx('fontFamily')}
+                title={tx('fontFamily')}
                 value={curFieldStyle.fontFamily || ''}
                 onChange={(e) => setFieldStyleProp('fontFamily', e.target.value || undefined)}
                 style={{ fontFamily: curFieldStyle.fontFamily || 'inherit' }}
                 className="h-8 w-[112px] px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer"
               >
-                <option value="">Default</option>
+                <option value="">{tx('default')}</option>
                 {BOTTOM_BAR_FONTS.map((f) => (
                   <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>
                 ))}
               </select>
 
               <div className="flex items-center ml-0.5">
-                {smallBtn('Decrease size', () => {
+                {smallBtn(tx('decreaseSize'), () => {
                   const cur = (typeof curFieldStyle.fontSize === 'number' ? curFieldStyle.fontSize : fieldMeasured) || 16;
                   setFieldStyleProp('fontSize', Math.max(8, cur - 2));
                 }, <span className="text-base leading-none font-semibold">−</span>)}
                 {/* One visit = one Undo step (edit-burst.tsx). */}
                 <BurstInput
                   type="number"
-                  aria-label="Font size"
-                  title="Font size in pixels"
+                  aria-label={tx('fontSize')}
+                  title={tx('fontSizeInPixels')}
                   value={fieldSizeDisplay}
                   placeholder={fieldMeasured ? String(fieldMeasured) : ''}
                   onChange={(e) => {
@@ -3557,7 +3558,7 @@ function BuilderBottomBar() {
                   }}
                   className="h-8 w-12 px-1 text-xs text-center rounded-md bg-white border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
-                {smallBtn('Increase size', () => {
+                {smallBtn(tx('increaseSize'), () => {
                   const cur = (typeof curFieldStyle.fontSize === 'number' ? curFieldStyle.fontSize : fieldMeasured) || 16;
                   setFieldStyleProp('fontSize', cur + 2);
                 }, <span className="text-base leading-none font-semibold">+</span>)}
@@ -3566,28 +3567,28 @@ function BuilderBottomBar() {
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
 
               {smallBtn(
-                'Bold (Ctrl/⌘+B)',
+                tx('boldCtrlB'),
                 () => setFieldStyleProp('bold', !fieldBoldOn),
                 <Bold className="w-3.5 h-3.5" />,
                 false,
                 fieldBoldOn,
               )}
               {smallBtn(
-                'Italic (Ctrl/⌘+I)',
+                tx('italicCtrlI'),
                 () => setFieldStyleProp('italic', !fieldItalicOn),
                 <Italic className="w-3.5 h-3.5" />,
                 false,
                 fieldItalicOn,
               )}
               {smallBtn(
-                'Underline (Ctrl/⌘+U)',
+                tx('underlineCtrlU'),
                 () => setFieldStyleProp('underline', !fieldUnderlineOn),
                 <Underline className="w-3.5 h-3.5" />,
                 false,
                 fieldUnderlineOn,
               )}
               {smallBtn(
-                'Strikethrough',
+                tx('strikethrough'),
                 () => setFieldStyleProp('strikethrough', !fieldStrikethroughOn),
                 <Strikethrough className="w-3.5 h-3.5" />,
                 false,
@@ -3596,7 +3597,7 @@ function BuilderBottomBar() {
 
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
 
-              <label className="relative w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-slate-100" title="Text color" aria-label="Text color">
+              <label className="relative w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-slate-100" title={tx('textColor')} aria-label={tx('textColor')}>
                 <Palette className="w-3.5 h-3.5 text-slate-600" />
                 <span
                   data-template-brand="true"
@@ -3611,7 +3612,7 @@ function BuilderBottomBar() {
                 />
               </label>
 
-              <label className="relative w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-slate-100" title="Text background color" aria-label="Text background color">
+              <label className="relative w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-slate-100" title={tx('textBackgroundColor')} aria-label={tx('textBackgroundColor')}>
                 <Paintbrush className="w-3.5 h-3.5 text-slate-600" />
                 <span
                   data-template-brand="true"
@@ -3626,13 +3627,13 @@ function BuilderBottomBar() {
                 />
               </label>
               {curFieldStyle.backgroundColor && smallBtn(
-                'Clear text background',
+                tx('clearTextBackground'),
                 () => setFieldStyleProp('backgroundColor', undefined),
                 <span className="text-[10px] font-bold">BG×</span>,
               )}
 
               {smallBtn(
-                fieldHiddenOn ? 'Show field' : 'Hide field',
+                fieldHiddenOn ? tx('showField') : tx('hideField'),
                 () => setFieldStyleProp('hidden', !fieldHiddenOn),
                 fieldHiddenOn ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />,
                 false,
@@ -3644,7 +3645,7 @@ function BuilderBottomBar() {
               {/* Text alignment — cycles left → center → right → justify.
                   Writes _styles[field].textAlign, applied by BuilderZone. */}
               {smallBtn(
-                `Align: ${curFieldStyle.textAlign || 'left'} (click to cycle)`,
+                tx('alignClickToCycle', { curAlign: curFieldStyle.textAlign || 'left' }),
                 () => {
                   const cur = curFieldStyle.textAlign || 'left';
                   const next = cur === 'left' ? 'center' : cur === 'center' ? 'right' : cur === 'right' ? 'justify' : 'left';
@@ -3683,7 +3684,7 @@ function BuilderBottomBar() {
                         Satisfies the Editability Standard's "Brand primary / accent"
                         requirement on every color field. */}
                     {smallBtn(
-                      'Brand primary color',
+                      tx('brandPrimaryColor'),
                       () => setFieldStyleProp('color', 'var(--brand-primary)'),
                       <span
                         className="w-3.5 h-3.5 rounded-full border border-slate-300"
@@ -3694,7 +3695,7 @@ function BuilderBottomBar() {
                       curFieldStyle.color === 'var(--brand-primary)',
                     )}
                     {smallBtn(
-                      'Brand accent color',
+                      tx('brandAccentColor'),
                       () => setFieldStyleProp('color', 'var(--brand-accent)'),
                       <span
                         className="w-3.5 h-3.5 rounded-full border border-slate-300"
@@ -3705,16 +3706,16 @@ function BuilderBottomBar() {
                       curFieldStyle.color === 'var(--brand-accent)',
                     )}
                     {/* Line-height — steps 1.0 → 2.0 in 0.1 increments. */}
-                    <div className="flex items-center ml-0.5" title="Line height">
-                      {smallBtn('Tighter line height', () => {
+                    <div className="flex items-center ml-0.5" title={tx('lineHeight')}>
+                      {smallBtn(tx('tighterLineHeight'), () => {
                         const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
                         const next = Math.round(Math.max(1, cur - 0.1) * 10) / 10;
                         setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
                       }, <span className="text-base leading-none font-semibold">−</span>)}
-                      <span className="h-8 w-8 px-1 text-[10px] flex items-center justify-center rounded-md bg-white border border-slate-200 tabular-nums" aria-label="Line height value">
+                      <span className="h-8 w-8 px-1 text-[10px] flex items-center justify-center rounded-md bg-white border border-slate-200 tabular-nums" aria-label={tx('lineHeightValue')}>
                         {typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight.toFixed(1) : '1.4'}
                       </span>
-                      {smallBtn('Looser line height', () => {
+                      {smallBtn(tx('looserLineHeight'), () => {
                         const cur = typeof curFieldStyle.lineHeight === 'number' ? curFieldStyle.lineHeight : 1.4;
                         const next = Math.round(Math.min(2, cur + 0.1) * 10) / 10;
                         setFieldStyleProp('lineHeight', next === 1.4 ? undefined : next);
@@ -3722,7 +3723,7 @@ function BuilderBottomBar() {
                     </div>
 
                     {Object.keys(curFieldStyle).length > 0 && smallBtn(
-                      'Reset field overrides',
+                      tx('resetFieldOverrides'),
                       () => {
                         if (!activeFieldName) return;
                         const next = { ...fieldStyles };
@@ -3745,7 +3746,7 @@ function BuilderBottomBar() {
           {/* Selected widget but no field activated yet — hint */}
           {supportsPerFieldStyles && !activeFieldName && (
             <span className="px-3 text-[11px] italic text-slate-500 select-none whitespace-nowrap">
-              Click any text on the canvas to edit its style
+              {tx('clickAnyTextOnTheCanvas')}
             </span>
           )}
 
@@ -3753,29 +3754,29 @@ function BuilderBottomBar() {
           {(isTextStyle || isSportEl) && (
             <>
               <select
-                aria-label="Font family"
-                title="Font family"
+                aria-label={tx('fontFamily')}
+                title={tx('fontFamily')}
                 value={cfg.fontFamily || ''}
                 onChange={(e) => setCfg({ fontFamily: e.target.value })}
                 style={{ fontFamily: cfg.fontFamily || 'inherit' }}
                 className="h-8 w-[112px] px-2 text-xs rounded-md bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-400 cursor-pointer"
               >
-                <option value="">Theme font</option>
+                <option value="">{tx('themeFont')}</option>
                 {BOTTOM_BAR_FONTS.map((f) => (
                   <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>
                 ))}
               </select>
 
               <div className="flex items-center ml-0.5">
-                {smallBtn('Decrease size', () => {
+                {smallBtn(tx('decreaseSize'), () => {
                   const cur = (typeof cfg.fontSize === 'number' ? cfg.fontSize : measured) || 16;
                   setCfg({ fontSize: Math.max(8, cur - 2) });
                 }, <span className="text-base leading-none font-semibold">−</span>)}
                 {/* One visit = one Undo step (edit-burst.tsx). */}
                 <BurstInput
                   type="number"
-                  aria-label="Font size"
-                  title="Font size in pixels"
+                  aria-label={tx('fontSize')}
+                  title={tx('fontSizeInPixels')}
                   value={sizeDisplay}
                   placeholder={measured ? String(measured) : ''}
                   onChange={(e) => {
@@ -3784,7 +3785,7 @@ function BuilderBottomBar() {
                   }}
                   className="h-8 w-12 px-1 text-xs text-center rounded-md bg-white border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
-                {smallBtn('Increase size', () => {
+                {smallBtn(tx('increaseSize'), () => {
                   const cur = (typeof cfg.fontSize === 'number' ? cfg.fontSize : measured) || 16;
                   setCfg({ fontSize: cur + 2 });
                 }, <span className="text-base leading-none font-semibold">+</span>)}
@@ -3792,14 +3793,14 @@ function BuilderBottomBar() {
 
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
 
-              {smallBtn('Bold (Ctrl/⌘+B)', () => setCfg({ bold: cfg.bold !== true }), <Bold className="w-3.5 h-3.5" />, false, cfg.bold === true)}
-              {smallBtn('Italic (Ctrl/⌘+I)', () => setCfg({ italic: cfg.italic !== true }), <Italic className="w-3.5 h-3.5" />, false, cfg.italic === true)}
-              {smallBtn('Underline (Ctrl/⌘+U)', () => setCfg({ underline: cfg.underline !== true }), <Underline className="w-3.5 h-3.5" />, false, cfg.underline === true)}
-              {smallBtn('Strikethrough', () => setCfg({ strikethrough: cfg.strikethrough !== true }), <Strikethrough className="w-3.5 h-3.5" />, false, cfg.strikethrough === true)}
+              {smallBtn(tx('boldCtrlB'), () => setCfg({ bold: cfg.bold !== true }), <Bold className="w-3.5 h-3.5" />, false, cfg.bold === true)}
+              {smallBtn(tx('italicCtrlI'), () => setCfg({ italic: cfg.italic !== true }), <Italic className="w-3.5 h-3.5" />, false, cfg.italic === true)}
+              {smallBtn(tx('underlineCtrlU'), () => setCfg({ underline: cfg.underline !== true }), <Underline className="w-3.5 h-3.5" />, false, cfg.underline === true)}
+              {smallBtn(tx('strikethrough'), () => setCfg({ strikethrough: cfg.strikethrough !== true }), <Strikethrough className="w-3.5 h-3.5" />, false, cfg.strikethrough === true)}
 
               <div className="w-px h-5 bg-slate-200 mx-0.5" />
 
-              <label className="relative w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-slate-100" title="Text color" aria-label="Text color">
+              <label className="relative w-8 h-8 rounded-md flex items-center justify-center cursor-pointer hover:bg-slate-100" title={tx('textColor')} aria-label={tx('textColor')}>
                 <Palette className="w-3.5 h-3.5 text-slate-600" />
                 <span
                   data-template-brand="true"
@@ -3822,7 +3823,7 @@ function BuilderBottomBar() {
                 // elements keep their own textAlign / align pair, unchanged.
                 const curAlign = isText ? textWidgetAlignment(cfg) : (cfg.textAlign || cfg.align || 'left');
                 return smallBtn(
-                  `Align: ${curAlign} (click to cycle)`,
+                  tx('alignCuralignSelectLeftCenterRight', { curAlign }),
                   () => {
                     const next = curAlign === 'left' ? 'center' : curAlign === 'center' ? 'right' : 'left';
                     if (isText) setCfg(textWidgetAlignmentPatch(next));
@@ -3857,8 +3858,8 @@ function BuilderBottomBar() {
               <div className="relative">
                 <button
                   type="button"
-                  aria-label="Replace image"
-                  title="Replace image"
+                  aria-label={tx('replaceImage')}
+                  title={tx('replaceImage')}
                   onClick={(e) => { e.stopPropagation(); setUrlOpen(false); setDateOpen(false); openMediaPicker({ kind: 'image', zoneId: selectedZone!.id, carouselPhoto: 'ask' }); }}
                   className="w-8 h-8 rounded-md flex items-center justify-center transition-colors text-slate-600 hover:bg-slate-100"
                 >
@@ -3871,7 +3872,7 @@ function BuilderBottomBar() {
                 // same two (a legacy 'fill' board reports itself and leaves on
                 // the next click).
                 return smallBtn(
-                  `Fit: ${curFit} (click to cycle)`,
+                  tx('fitCurfitSelectCoverContainFill', { curFit }),
                   () => setCfg(carouselFitPatch(curFit === 'cover' ? 'contain' : 'cover')),
                   <Maximize2 className="w-3.5 h-3.5" />,
                 );
@@ -3884,7 +3885,7 @@ function BuilderBottomBar() {
           {isClock && (
             <>
               {smallBtn(
-                `Format: ${cfg.format || '12h'} (click to toggle)`,
+                tx('formatClickToToggle', { h: cfg.format || '12h' }),
                 () => setCfg({ format: cfg.format === '24h' ? '12h' : '24h' }),
                 <span className="flex items-center gap-0.5">
                   <Clock className="w-3 h-3" />
@@ -3899,7 +3900,7 @@ function BuilderBottomBar() {
           {isWeather && (
             <>
               {smallBtn(
-                `Units: ${cfg.units || 'F'} (click to toggle)`,
+                tx('unitsClickToToggle', { n: cfg.units || 'F' }),
                 () => setCfg({ units: cfg.units === 'C' ? 'F' : 'C' }),
                 <span className="flex items-center gap-0.5">
                   <Thermometer className="w-3 h-3" />
@@ -3914,7 +3915,7 @@ function BuilderBottomBar() {
           {isTicker && (
             <>
               {smallBtn(
-                `Speed: ${typeof cfg.speed === 'string' ? cfg.speed : 'normal'} (click to cycle)`,
+                tx('speedClickToCycle', { speed: typeof cfg.speed === 'string' ? cfg.speed : 'normal' }),
                 () => {
                   const cur = (typeof cfg.speed === 'string' ? cfg.speed : 'normal') as string;
                   const next = cur === 'slow' ? 'normal' : cur === 'normal' ? 'fast' : 'slow';
@@ -3935,8 +3936,8 @@ function BuilderBottomBar() {
               <div className="relative">
                 <button
                   type="button"
-                  aria-label="Set target date"
-                  title="Set target date"
+                  aria-label={tx('setTargetDate')}
+                  title={tx('setTargetDate')}
                   aria-expanded={dateOpen}
                   aria-controls={dateOpen ? popoverId('date') : undefined}
                   onClick={(e) => { e.stopPropagation(); setDateOpen((v) => !v); setUrlOpen(false); }}
@@ -3952,7 +3953,7 @@ function BuilderBottomBar() {
                   // own box and z-index never clip it.
                   <div id={popoverId('date')} data-builder-overlay="popover" className={`absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 ${coarsePointer ? 'w-44' : 'w-60'}`}>
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
-                    <label htmlFor="bs-target-date-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Target date</label>
+                    <label htmlFor="bs-target-date-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">{tx('targetDate')}</label>
                     {coarsePointer ? (
                       <input
                         id="bs-target-date-popover"
@@ -3966,8 +3967,8 @@ function BuilderBottomBar() {
                         id="bs-target-date-popover"
                         value={cfg.targetDate || ''}
                         onChange={(v) => setCfg({ targetDate: v })}
-                        ariaLabel="Target date"
-                        placeholder="Target date"
+                        ariaLabel={tx('targetDate')}
+                        placeholder={tx('targetDate')}
                         useHeldDraft={useHeldTextField}
                       />
                     )}
@@ -3984,8 +3985,8 @@ function BuilderBottomBar() {
               <div className="relative">
                 <button
                   type="button"
-                  aria-label="Edit URL"
-                  title="Edit URL"
+                  aria-label={tx('editUrl')}
+                  title={tx('editUrl')}
                   aria-expanded={urlOpen}
                   aria-controls={urlOpen ? popoverId('url') : undefined}
                   onClick={(e) => { e.stopPropagation(); setUrlOpen((v) => !v); setDateOpen(false); }}
@@ -3996,7 +3997,7 @@ function BuilderBottomBar() {
                 {urlOpen && (
                   <div id={popoverId('url')} data-builder-overlay="popover" className="absolute z-40 bottom-full mb-2 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-lg shadow-xl p-2 w-56">
                     {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control */}
-                    <label htmlFor="bs-page-url-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">Page URL</label>
+                    <label htmlFor="bs-page-url-popover" className="block text-[10px] font-semibold text-slate-500 mb-1">{tx('pageUrl')}</label>
                     <PageUrlField
                       id="bs-page-url-popover"
                       value={String(cfg.url || '')}
@@ -4006,7 +4007,7 @@ function BuilderBottomBar() {
                 )}
               </div>
               {smallBtn(
-                cfg.staticMode ? 'Interactive: off (click to toggle)' : 'Interactive: on (click to toggle)',
+                cfg.staticMode ? tx('interactiveOffClickToToggle') : tx('interactiveOnClickToToggle'),
                 () => setCfg({ staticMode: !cfg.staticMode }),
                 <MousePointer className="w-3.5 h-3.5" />,
                 false,
@@ -4046,14 +4047,14 @@ function BuilderBottomBar() {
         </>
       ) : (
         /* No zone selected — static placeholder so the bar width is stable */
-        <span className="text-xs text-slate-400 italic px-3 select-none whitespace-nowrap">Select a widget</span>
+        <span className="text-xs text-slate-400 italic px-3 select-none whitespace-nowrap">{tx('selectAWidget')}</span>
       )}
 
       {/* ══ RIGHT: canvas controls ══════════════════════════════════ */}
 
       {/* Undo / Redo */}
-      {groupBtn(false, 'Undo (Ctrl/⌘+Z)', undo, <Undo2 className="w-4 h-4" />, !canUndo)}
-      {groupBtn(false, 'Redo (Ctrl/⌘+Y)', redo, <Redo2 className="w-4 h-4" />, !canRedo)}
+      {groupBtn(false, tx('undoCtrlZ'), undo, <Undo2 className="w-4 h-4" />, !canUndo)}
+      {groupBtn(false, tx('redoCtrlY'), redo, <Redo2 className="w-4 h-4" />, !canRedo)}
       {/* With a widget selected the bar is tighter (2 px gaps, no dividers
           around View) so it stays one row at 1440 px — measured in
           touch-template-from-scratch.spec.ts. */}
@@ -4101,6 +4102,7 @@ function BuilderBottomBar() {
  * (held-text-field.ts).
  */
 function PageUrlField({ id, value, onCommit }: { id: string; value: string; onCommit: (url: string) => void }) {
+  const tx = useTranslations('builderShell');
   const [draft, setDraft] = useState<string | null>(null);
   const draftRef = useRef<string | null>(null);
   const set = (v: string | null) => { draftRef.current = v; setDraft(v); };
@@ -4115,7 +4117,7 @@ function PageUrlField({ id, value, onCommit }: { id: string; value: string; onCo
       id={id}
       type="url"
       value={draft ?? value}
-      placeholder="https://…"
+      placeholder={tx('https')}
       onChange={(e) => set(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
@@ -4125,8 +4127,10 @@ function PageUrlField({ id, value, onCommit }: { id: string; value: string; onCo
 }
 
 function ShortcutsModal({ onClose }: { onClose: () => void }) {
-  // One list for the dialog and the key handler's tests (builder-shortcuts.ts).
-  const rows = BUILDER_SHORTCUTS.map((sc): [string, string] => [sc.keys, sc.label]);
+  const tx = useTranslations('builderShell');
+  // One list for the dialog and the key handler's tests (builder-shortcuts.ts);
+  // the words are `builderShell.shortcut.<position>`, pinned to it by builder.language.test.tsx.
+  const rows = BUILDER_SHORTCUTS.map((sc, i): [string, string] => [tx(`shortcut.${i}.keys`), tx(`shortcut.${i}.does`)]);
 
   return (
     <div
@@ -4138,7 +4142,7 @@ function ShortcutsModal({ onClose }: { onClose: () => void }) {
     >
       <button
         type="button"
-        aria-label="Close shortcuts dialog"
+        aria-label={tx('closeShortcutsDialog')}
         className="absolute inset-0 w-full h-full cursor-default"
         onClick={onClose}
       />
@@ -4147,14 +4151,14 @@ function ShortcutsModal({ onClose }: { onClose: () => void }) {
         className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4"
       >
         <div className="flex items-center justify-between">
-          <h2 id="shortcuts-title" className="text-lg font-bold text-slate-800">Keyboard shortcuts</h2>
+          <h2 id="shortcuts-title" className="text-lg font-bold text-slate-800">{tx('keyboardShortcuts')}</h2>
           <button
             type="button"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 text-sm"
-            aria-label="Close shortcuts"
+            aria-label={tx('closeShortcuts')}
           >
-            Close
+            {tx('close')}
           </button>
         </div>
         <dl className="space-y-1 text-xs">

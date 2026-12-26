@@ -74,7 +74,7 @@ function normalizeWebUrl(raw: string): string {
   return 'https://' + s.replace(/^\/+/, '');
 }
 
-function friendlyConciergeError(err: unknown, billing: AiBillingMessages): string {
+function friendlyConciergeError(err: unknown, billing: AiBillingMessages, tx: (key: string) => string): string {
   const e = (err ?? {}) as ApiError;
   const code = String(e.code || '');
   const status = Number(e.status || 0);
@@ -82,52 +82,35 @@ function friendlyConciergeError(err: unknown, billing: AiBillingMessages): strin
   const raw = msg.toLowerCase();
   const bodyMsg = e.body?.message;
   if (code === 'CONCIERGE_SCRAPE_FAILED') {
-    return bodyMsg || msg || "Couldn't read that website. Check the URL, or just tell me about the look instead.";
+    return bodyMsg || msg || tx('err.scrape');
   }
   if (code === 'CONCIERGE_VISION_UNAVAILABLE') {
-    return bodyMsg || msg || "Couldn't read that image right now. Try another, or describe the look in words.";
+    return bodyMsg || msg || tx('err.vision');
   }
   if (code === 'AI_PROVIDER_OUT_OF_CREDIT') {
-    return bodyMsg || msg || 'Your AI provider is out of credit. Add credits with your provider and try again.';
+    return bodyMsg || msg || tx('err.outOfCredit');
   }
   if (code === 'AI_PLAN_REQUIRED') return billing.planRequired;
   if (code === 'AI_CAP_REACHED' || status === 402) return billing.capReached;
   if (code === 'AI_FAILURE_CAP_REACHED') {
-    return 'Too many failed AI requests in the last hour. Wait an hour, or contact support if you think this is wrong.';
+    return tx('err.failures');
   }
   if (code === 'AI_TIMEOUT' || raw.includes('took longer than usual')) {
-    return 'The AI took longer than usual on this one. Tap Generate again — it almost always works on the next try.';
+    return tx('err.timeout');
   }
   if (raw.includes('not configured')) {
-    return "AI isn't enabled for this site. Ask your administrator to add an API key in Settings → Connections → AI.";
+    return tx('err.notConfigured');
   }
   if (status === 429 || raw.includes('hourly') || raw.includes('rate-limit')) {
-    return "You've hit this hour's AI limit. Try again in a few minutes.";
+    return tx('err.hourly');
   }
-  if (raw.includes('unreachable')) return 'Could not reach the AI service. Check your connection or retry.';
+  if (raw.includes('unreachable')) return tx('err.unreachable');
   if (status === 503 && msg) return msg;
-  return 'Something went wrong. Try again in a moment.';
+  return tx('err.other');
 }
 
-const GREETING =
-  "Hi! Tell me what screen you're making — like \"happy-hour board for my bar\" or \"welcome wall for our clinic lobby\" — and I'll design it with you. Got a website or a photo of a look you like? Share it and I'll match your style.";
-
-// Human labels for the "What I've gathered" chips.
-const PURPOSE_LABEL: Record<string, string> = {
-  welcome: 'Welcome',
-  menu: 'Menu / pricing',
-  promo: 'Promo / sale',
-  event: 'Event countdown',
-  announcement: 'Announcement',
-  feature: 'Feature / split',
-  'photo-hero': 'Photo hero',
-};
-const BACKGROUND_LABEL: Record<string, string> = {
-  solid: 'Solid bg',
-  gradient: 'Gradient bg',
-  textured: 'Textured bg',
-  photo: 'AI photo bg',
-};
+const PURPOSES = ['welcome', 'menu', 'promo', 'event', 'announcement', 'feature', 'photo-hero'];
+const BACKGROUNDS = ['solid', 'gradient', 'textured', 'photo'];
 
 export interface SignageConciergeProps {
   /** Tenant vertical (lowercased) — steers the model's signage advice. */
@@ -170,6 +153,7 @@ export interface SignageConciergeProps {
 type ChipKind = ConciergeReference['kind'];
 
 export function SignageConcierge(props: SignageConciergeProps) {
+  const tx = useTranslations('concierge');
   const { canvas, interactive, vertical, onGenerate, generating, generateError, typeToggle, screenPicker, posEnabled } = props;
   const tPos = useTranslations('conciergePos');
   const billing = useAiBillingMessages();
@@ -178,7 +162,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
   // is NOT sent in the FIRST chat call (the contract prefers a leading USER
   // turn). After the first exchange the greeting rides along as context.
   const [messages, setMessages] = useState<ConciergeMessage[]>([
-    { role: 'assistant', content: GREETING },
+    { role: 'assistant', content: tx('greeting') },
   ]);
   const [references, setReferences] = useState<ConciergeReference[]>([]);
   const [input, setInput] = useState('');
@@ -289,7 +273,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
         setReady(!!turn.ready);
         setMissing(Array.isArray(turn.missing) ? turn.missing : []);
       } catch (e) {
-        setError(friendlyConciergeError(e, billing));
+        setError(friendlyConciergeError(e, billing, tx));
       }
     },
     [busy, messages, references, vertical, canvas.w, canvas.h, chat, posSelection, billing],
@@ -326,11 +310,11 @@ export function SignageConcierge(props: SignageConciergeProps) {
       // React to the scan IMMEDIATELY: send a turn (with the up-to-date refs) so
       // the Concierge acknowledges the site, says what it found, and tailors its
       // suggestions — instead of going silent or asking for the URL again.
-      void send(`I added our website (${url}). Scan it and use what you find — its brand colors, logo, and the actual products/services — then tell me what you found and tailor the board to it.`, nextRefs);
+      void send(tx('iAddedOurWebsiteScanIt', { url }), nextRefs);
     } catch (e) {
-      setRefError(friendlyConciergeError(e, billing));
+      setRefError(friendlyConciergeError(e, billing, tx));
     }
-  }, [urlValue, urlRef, references, send, billing]);
+  }, [urlValue, urlRef, references, send, billing, tx]);
 
   const addImage = useCallback(
     async (file: File) => {
@@ -339,12 +323,12 @@ export function SignageConcierge(props: SignageConciergeProps) {
         const ref = await imageRef.mutateAsync(file);
         const nextRefs = [...references, ref];
         setReferences(nextRefs);
-        void send('I uploaded a look I like — use its style, palette, and mood. Tell me what you see and reflect it in the board.', nextRefs);
+        void send(tx('iUploadedALookILike'), nextRefs);
       } catch (e) {
-        setRefError(friendlyConciergeError(e, billing));
+        setRefError(friendlyConciergeError(e, billing, tx));
       }
     },
-    [imageRef, references, send, billing],
+    [imageRef, references, send, billing, tx],
   );
 
   const removeReference = useCallback((idx: number) => {
@@ -366,12 +350,12 @@ export function SignageConcierge(props: SignageConciergeProps) {
         setUrlValue('');
         setUrlOpen(false);
       } catch (e) {
-        setRefError(friendlyConciergeError(e, billing));
+        setRefError(friendlyConciergeError(e, billing, tx));
       }
     }
     const prompt = (brief || lastUserText).trim();
     if (!prompt) {
-      setError('Tell me a bit about the screen first, then I can generate it.');
+      setError(tx('tellMeABitAboutThe'));
       return;
     }
     // Pass the gathered references (scraped site + uploaded images) so the
@@ -393,25 +377,25 @@ export function SignageConcierge(props: SignageConciergeProps) {
       // The POS menu picked in the card: the server builds a board BOUND to it.
       ...(posSelection ? { posSelection } : {}),
     });
-  }, [generating, brief, lastUserText, intake, references, operatorText, guidance.touchNotice, onGenerate, urlValue, urlRef, posSelection, billing]);
+  }, [generating, brief, lastUserText, intake, references, operatorText, guidance.touchNotice, onGenerate, urlValue, urlRef, posSelection, billing, tx]);
 
   // ── "What I've gathered" chips ─────────────────────────────────────────
   const intakeChips = useMemo(() => {
     const out: Array<{ key: string; label: string }> = [];
-    if (intake.purpose) out.push({ key: 'purpose', label: PURPOSE_LABEL[intake.purpose] || intake.purpose });
-    if (intake.theme) out.push({ key: 'theme', label: `Theme: ${intake.theme}` });
+    if (intake.purpose) out.push({ key: 'purpose', label: PURPOSES.includes(intake.purpose) ? tx(`purposeName.${intake.purpose}`) : intake.purpose });
+    if (intake.theme) out.push({ key: 'theme', label: tx('theme', { theme: intake.theme }) });
     if (intake.palette) {
       out.push({
         key: 'palette',
-        label: intake.palette === 'brand' ? 'Brand colors' : `${intake.palette.colors.length}-color palette`,
+        label: intake.palette === 'brand' ? tx('brandColors') : tx('nColorPalette', { count: intake.palette.colors.length }),
       });
     }
-    if (intake.background) out.push({ key: 'background', label: BACKGROUND_LABEL[intake.background] || intake.background });
+    if (intake.background) out.push({ key: 'background', label: BACKGROUNDS.includes(intake.background) ? tx(`backgroundName.${intake.background}`) : intake.background });
     if (intake.widgets && intake.widgets.length) {
-      out.push({ key: 'widgets', label: `${intake.widgets.length} element${intake.widgets.length === 1 ? '' : 's'}` });
+      out.push({ key: 'widgets', label: tx('elements', { count: intake.widgets.length }) });
     }
     return out;
-  }, [intake]);
+  }, [intake, tx]);
 
   const hasGathered = intakeChips.length > 0 || references.length > 0;
 
@@ -440,7 +424,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
         {busy && (
           <div className="flex justify-start">
             <div className="rounded-2xl rounded-bl-sm bg-white border border-slate-200 px-3.5 py-2 text-sm text-slate-400 flex items-center gap-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Thinking…
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />{' '}{tx('thinking')}
             </div>
           </div>
         )}
@@ -466,7 +450,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
             disabled={urlRef.isPending}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-11 sm:min-h-0 text-xs font-bold rounded-lg bg-white border border-slate-200 text-slate-600 hover:border-violet-300 hover:text-violet-700 disabled:opacity-50"
           >
-            <Globe className="w-3.5 h-3.5" /> Add a website
+            <Globe className="w-3.5 h-3.5" />{' '}{tx('addAWebsite')}
           </button>
           <button
             type="button"
@@ -475,7 +459,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-11 sm:min-h-0 text-xs font-bold rounded-lg bg-white border border-slate-200 text-slate-600 hover:border-violet-300 hover:text-violet-700 disabled:opacity-50"
           >
             {imageRef.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImagePlus className="w-3.5 h-3.5" />}
-            Upload a look
+            {tx('uploadALook')}
           </button>
           <input
             ref={fileInputRef}
@@ -504,7 +488,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
                 value={urlValue}
                 onChange={(e) => setUrlValue(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addUrl(); } }}
-                placeholder="https://your-business.com"
+                placeholder={tx('httpsYourBusinessCom')}
                 disabled={urlRef.isPending}
                 className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-violet-400 disabled:opacity-60"
               />
@@ -515,7 +499,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
               disabled={urlRef.isPending || !urlValue.trim()}
               className="px-3 py-1.5 text-xs font-bold rounded-lg bg-violet-600 text-white disabled:opacity-50 flex items-center gap-1"
             >
-              {urlRef.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Add'}
+              {urlRef.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : tx('add')}
             </button>
           </div>
         )}
@@ -530,7 +514,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
       {/* ── "What I've gathered" strip ── */}
       {hasGathered && (
         <div className="rounded-xl border border-violet-100 bg-violet-50/50 px-3 py-2">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-violet-500 mb-1.5">What I&apos;ve gathered</p>
+          <p className="text-[10px] font-bold uppercase tracking-wide text-violet-500 mb-1.5">{tx('whatIveGathered')}</p>
           <div className="flex flex-wrap items-center gap-1.5">
             {intakeChips.map((c) => (
               <StatusPill key={c.key} tone="brand">{c.label}</StatusPill>
@@ -542,7 +526,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
                 title={r.summary}
               >
                 <ReferenceIcon kind={r.kind} />
-                <span className="max-w-[120px] truncate">{r.label || (r.kind === 'url' ? 'Website' : 'Image')}</span>
+                <span className="max-w-[120px] truncate">{r.label || (r.kind === 'url' ? tx('website') : tx('image'))}</span>
                 {/* THE MENU WE READ (2026-09-22). When the pasted site carried a
                     real menu, say so on the chip — otherwise the operator has
                     no way to know we have their items until the boards come
@@ -551,7 +535,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
                 {referenceMenuItemCount(r) > 0 && (
                   <span className="inline-flex items-center gap-1 ml-0.5 pl-1.5 border-l border-violet-200 text-emerald-700">
                     <UtensilsCrossed className="w-3 h-3" aria-hidden="true" />
-                    Menu · {referenceMenuItemCount(r)} items
+                    {tx('menuItems', { r: referenceMenuItemCount(r) })}
                   </span>
                 )}
                 {r.palette && r.palette.length > 0 && (
@@ -569,7 +553,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
                   type="button"
                   onClick={() => removeReference(i)}
                   className="ml-0.5 text-violet-400 hover:text-rose-600"
-                  aria-label="Remove reference"
+                  aria-label={tx('removeReference')}
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -610,7 +594,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
             }
           }}
           rows={2}
-          placeholder="Type your reply… (e.g. “happy-hour board for my bar”)"
+          placeholder={tx('typeYourReplyEGHappy')}
           disabled={busy}
           className="flex-1 resize-none rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400 disabled:opacity-60"
         />
@@ -619,7 +603,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
           onClick={() => void send(input)}
           disabled={busy || !input.trim()}
           className="shrink-0 h-10 w-10 flex items-center justify-center rounded-xl bg-violet-600 text-white disabled:opacity-50"
-          aria-label="Send"
+          aria-label={tx('send')}
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
         </button>
@@ -712,7 +696,7 @@ export function SignageConcierge(props: SignageConciergeProps) {
         type="button"
         onClick={handleGenerate}
         disabled={!hasUserTurn || generating}
-        title={!hasUserTurn ? 'Tell me about the screen first' : undefined}
+        title={!hasUserTurn ? tx('tellMeAboutTheScreenFirst') : undefined}
         className={`w-full px-4 py-3 text-sm font-bold rounded-xl text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 transition-all ${
           guidance.stage === 'ready'
             ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 shadow-lg shadow-violet-500/30 ring-2 ring-violet-400 ring-offset-2 scale-[1.015]'
@@ -721,12 +705,12 @@ export function SignageConcierge(props: SignageConciergeProps) {
       >
         {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
         {generating
-          ? 'Generating…'
+          ? tx('generating')
           : guidance.touchNotice
-            ? 'Generate 2 tappable boards'
+            ? tx('generate2TappableBoards')
             : interactive
-              ? 'Generate 2 touch boards'
-              : 'Generate 2 boards'}
+              ? tx('generate2TouchBoards')
+              : tx('generate2Boards')}
         {!generating && guidance.stage === 'ready' && <ArrowRight className="w-4 h-4" />}
       </button>
     </div>

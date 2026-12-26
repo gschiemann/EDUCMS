@@ -74,18 +74,22 @@ export function deriveTemplateUsage(
   return { kind: 'idle' };
 }
 
+/** The `templateUsage` catalog. Without it a label keeps its English words. */
+export type UsageSay = (key: string, values?: Record<string, number>) => string;
+
 /** `Active · 3 screens` / `Not in use` — the status pill's text, or null.
  *  Not "LIVE" (2026-09-01, Codex truth audit) — matches the word the
  *  Playlists page already uses for this exact same underlying claim
  *  (a schedule provably eligible right now, per evaluateScheduleEligibility
  *  server-side), so the app doesn't use three different words for one
  *  fact across Templates/Assets/Playlists. */
-export function usagePillLabel(state: TemplateUsageState): string | null {
+export function usagePillLabel(state: TemplateUsageState, say?: UsageSay): string | null {
   switch (state.kind) {
     case 'live':
+      if (say) return say('active', { count: state.screens });
       return `Active · ${state.screens} screen${state.screens === 1 ? '' : 's'}`;
     case 'idle':
-      return 'Not in use';
+      return say ? say('notInUse') : 'Not in use';
     // 'in-playlists' is carried by the reach line below, not a second pill.
     default:
       return null;
@@ -93,9 +97,10 @@ export function usagePillLabel(state: TemplateUsageState): string | null {
 }
 
 /** `Used by 2 playlists` — the reach line, or null when there is none. */
-export function usageReachLabel(state: TemplateUsageState): string | null {
+export function usageReachLabel(state: TemplateUsageState, say?: UsageSay): string | null {
   const n = state.kind === 'live' ? state.playlists : state.kind === 'in-playlists' ? state.playlists : 0;
   if (n <= 0) return null;
+  if (say) return say('usedBy', { count: n });
   return `Used by ${n} playlist${n === 1 ? '' : 's'}`;
 }
 
@@ -138,23 +143,23 @@ export function canvasBadgeLabel(t: {
 }
 
 /** "Edited 18 min ago" — §6.1 item 6. Returns null for an unusable date. */
-export function lastEditedLabel(updatedAt: string | undefined, now: number = Date.now()): string | null {
+export function lastEditedLabel(updatedAt: string | undefined, now: number = Date.now(), say?: UsageSay): string | null {
   if (!updatedAt) return null;
   const then = Date.parse(updatedAt);
   if (!Number.isFinite(then)) return null;
   const mins = Math.floor((now - then) / 60_000);
-  if (mins < 0) return 'Edited just now';
-  if (mins < 1) return 'Edited just now';
-  if (mins < 60) return `Edited ${mins} min ago`;
+  if (mins < 1) return say ? say('editedNow') : 'Edited just now';
+  if (mins < 60) return say ? say('editedMins', { count: mins }) : `Edited ${mins} min ago`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `Edited ${hours} hour${hours === 1 ? '' : 's'} ago`;
+  if (hours < 24) return say ? say('editedHours', { count: hours }) : `Edited ${hours} hour${hours === 1 ? '' : 's'} ago`;
   const days = Math.floor(hours / 24);
-  if (days === 1) return 'Edited yesterday';
-  if (days < 7) return `Edited ${days} days ago`;
+  if (days === 1) return say ? say('editedYesterday') : 'Edited yesterday';
+  if (days < 7) return say ? say('editedDays', { count: days }) : `Edited ${days} days ago`;
   const weeks = Math.floor(days / 7);
-  if (weeks < 5) return `Edited ${weeks} week${weeks === 1 ? '' : 's'} ago`;
+  if (weeks < 5) return say ? say('editedWeeks', { count: weeks }) : `Edited ${weeks} week${weeks === 1 ? '' : 's'} ago`;
   const months = Math.floor(days / 30);
-  if (months < 12) return `Edited ${months} month${months === 1 ? '' : 's'} ago`;
+  if (months < 12) return say ? say('editedMonths', { count: months }) : `Edited ${months} month${months === 1 ? '' : 's'} ago`;
   const years = Math.floor(days / 365);
+  if (say) return say('editedYears', { count: years });
   return `Edited ${years} year${years === 1 ? '' : 's'} ago`;
 }

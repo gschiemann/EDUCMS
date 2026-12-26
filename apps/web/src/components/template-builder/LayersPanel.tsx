@@ -14,6 +14,7 @@ import { getZoneColor, widgetIcon, widgetLabel } from './constants';
  *  hotspots use, so the panel auto-scrolls to the Backdrop card.
  *  Mirrors how Canva surfaces "Page background" as the bottom layer. */
 function BackgroundLayer({ selected, onSelect }: { selected: boolean; onSelect: () => void }) {
+  const tx = useTranslations('builderLayers');
   return (
     <li>
       <div
@@ -34,8 +35,8 @@ function BackgroundLayer({ selected, onSelect }: { selected: boolean; onSelect: 
             <ImageIcon className="w-3.5 h-3.5 text-slate-600" />
           </span>
           <span className="flex-1 min-w-0">
-            <span className="text-xs font-semibold text-slate-700 truncate block">Background</span>
-            <span className="text-[10px] uppercase font-medium text-slate-400 block">color · gradient · image</span>
+            <span className="text-xs font-semibold text-slate-700 truncate block">{tx('background')}</span>
+            <span className="text-[10px] uppercase font-medium text-slate-400 block">{tx('colorGradientImage')}</span>
           </span>
         </button>
       </div>
@@ -44,6 +45,7 @@ function BackgroundLayer({ selected, onSelect }: { selected: boolean; onSelect: 
 }
 
 export function LayersPanel() {
+  const tx = useTranslations('builderLayers');
   // Atomic selectors — one subscription per key.
   const allZones = useBuilderStore((s) => s.zones);
   const activeSceneId = useBuilderStore((s) => s.activeSceneId);
@@ -92,19 +94,15 @@ export function LayersPanel() {
   if (zones.length === 0) {
     return (
       <div>
-        <ul className="p-2 space-y-1" aria-label="Layers">
+        <ul className="p-2 space-y-1" aria-label={tx('layers')}>
           <BackgroundLayer selected={selectedIds.length === 0} onSelect={selectBackground} />
         </ul>
         <div className="p-6 text-center space-y-3">
           <p className="text-xs text-slate-500 leading-relaxed">
-            The <strong>Layers</strong> panel manages stacking order
-            and visibility for zones already on the canvas — z-order,
-            lock/unlock, duplicate, delete.
+            {tPages.rich('layersAbout', { b: (c) => <strong>{c}</strong> })}
           </p>
           <p className="text-xs text-slate-400 leading-relaxed">
-            To <strong>add a new zone</strong>, switch to the
-            <strong className="mx-1">Widgets</strong>tab and drag a
-            widget tile onto the canvas.
+            {tPages.rich('layersAddZone', { b: (c) => <strong>{c}</strong> })}
           </p>
         </div>
       </div>
@@ -112,7 +110,7 @@ export function LayersPanel() {
   }
 
   return (
-    <ul className="p-2 space-y-1" aria-label="Layers">
+    <ul className="p-2 space-y-1" aria-label={tx('layers')}>
       {/* Phase D5 — surface aggregate tap counts when the template has
           ANY tap data. The per-zone counts render inline below. Hidden
           when there's nothing to show so the panel stays clean for
@@ -120,7 +118,7 @@ export function LayersPanel() {
       {isTouchEnabled && hasTapData && (
         <li className="px-2 pt-1 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
           <Hand className="w-3 h-3 text-violet-500" />
-          {tapAgg!.total} {tapAgg!.total === 1 ? 'tap' : 'taps'} · last {tapAgg!.sinceDays} days
+          {tx('tapsLastDays', { total: tapAgg!.total, sinceDays: tapAgg!.sinceDays })}
         </li>
       )}
       {sorted.map(zone => {
@@ -166,7 +164,7 @@ export function LayersPanel() {
                 {isTouchEnabled && tapCount > 0 && (
                   <span
                     className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[10px] font-bold"
-                    title={`${tapCount} taps in the last ${tapAgg!.sinceDays} days`}
+                    title={tx('tapsInTheLastDays', { tapCount, sinceDays: tapAgg!.sinceDays })}
                   >
                     <Hand className="w-2.5 h-2.5" />
                     {tapCount}
@@ -178,8 +176,8 @@ export function LayersPanel() {
                   type="button"
                   onClick={() => moveLayer(zone.id, 'up')}
                   className="p-1 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-700"
-                  aria-label={`Bring ${zone.name} forward`}
-                  title="Bring forward"
+                  aria-label={tx('bringForward', { name: zone.name })}
+                  title={tx('bringForward2')}
                 >
                   <ChevronUp className="w-3 h-3" aria-hidden />
                 </button>
@@ -187,8 +185,8 @@ export function LayersPanel() {
                   type="button"
                   onClick={() => moveLayer(zone.id, 'down')}
                   className="p-1 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-700"
-                  aria-label={`Send ${zone.name} back`}
-                  title="Send back"
+                  aria-label={tx('sendBack', { name: zone.name })}
+                  title={tx('sendBack2')}
                 >
                   <ChevronDown className="w-3 h-3" aria-hidden />
                 </button>
@@ -196,8 +194,8 @@ export function LayersPanel() {
                   type="button"
                   onClick={() => toggleLock(zone.id)}
                   className="p-1 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-700"
-                  aria-label={zone.locked ? `Unlock ${zone.name}` : `Lock ${zone.name}`}
-                  title={zone.locked ? 'Unlock' : 'Lock'}
+                  aria-label={zone.locked ? tx('unlock', { name: zone.name }) : tx('lock', { name: zone.name })}
+                  title={zone.locked ? tx('unlock2') : tx('lock2')}
                 >
                   {zone.locked ? <Lock className="w-3 h-3" aria-hidden /> : <Unlock className="w-3 h-3" aria-hidden />}
                 </button>
@@ -205,8 +203,8 @@ export function LayersPanel() {
                   type="button"
                   onClick={() => duplicateZone(zone.id)}
                   className="p-1 rounded hover:bg-slate-200 text-slate-400 hover:text-slate-700"
-                  aria-label={`Duplicate ${zone.name}`}
-                  title="Duplicate"
+                  aria-label={tx('duplicate', { name: zone.name })}
+                  title={tx('duplicate2')}
                 >
                   <Copy className="w-3 h-3" aria-hidden />
                 </button>
@@ -224,8 +222,8 @@ export function LayersPanel() {
                     removeSelected();
                   }}
                   className="p-1 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-slate-400 disabled:cursor-not-allowed"
-                  aria-label={zone.locked ? `${zone.name} is locked — unlock it to delete` : `Delete ${zone.name}`}
-                  title={zone.locked ? 'Locked — unlock to delete' : 'Delete'}
+                  aria-label={zone.locked ? tx('isLockedUnlockItToDelete', { name: zone.name }) : tx('delete', { name: zone.name })}
+                  title={zone.locked ? tx('lockedUnlockToDelete') : tx('delete2')}
                 >
                   <Trash2 className="w-3 h-3" aria-hidden />
                 </button>

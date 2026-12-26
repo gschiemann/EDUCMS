@@ -60,6 +60,7 @@ interface Props {
 }
 
 export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscard, onPreview, saveStatus, saveError, saveErrorInBar, lastSavedAt, onOpenHistory, onPutOnScreen, puttingOnScreenBusy, scheduledScreens }: Props) {
+  const tx = useTranslations('builderBar');
   // Atomic selectors — one subscription per key lets Zustand skip this
   // toolbar's re-render when only zone geometry (BuilderCanvas concern)
   // or property fields (PropertiesPanel concern) changed.
@@ -100,19 +101,19 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back to template gallery"
+          aria-label={tx('backToTemplateGallery')}
           className="p-2 hover:bg-slate-100 rounded-lg text-slate-500 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden />
         </button>
         <div className="h-6 w-px bg-slate-200" aria-hidden />
         <div className="min-w-0">
-          <div className="text-sm font-bold text-slate-800 truncate">{meta.name || 'Untitled template'}</div>
+          <div className="text-sm font-bold text-slate-800 truncate">{meta.name || tx('untitledTemplate')}</div>
           <div className="text-[10px] text-slate-500">{tTouch('widgetCount', { count: zones.length })}</div>
         </div>
         {isSystem && (
           <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-bold uppercase tracking-wide">
-            Starter
+            {tx('starter')}
           </span>
         )}
       </div>
@@ -164,11 +165,11 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
         )}
         {onPreview && (
           <ToolbarBtn
-            label="Open fullscreen preview at native resolution"
+            label={tx('openFullscreenPreviewAtNativeResolution')}
             onClick={onPreview}
           >
             <Tv className="w-3.5 h-3.5" aria-hidden />
-            <span className="ml-1 text-[10px] font-bold uppercase tracking-wider hidden md:inline">{isTouchEnabled ? tTouch('previewTest') : 'Preview'}</span>
+            <span className="ml-1 text-[10px] font-bold uppercase tracking-wider hidden md:inline">{isTouchEnabled ? tTouch('previewTest') : tx('preview')}</span>
           </ToolbarBtn>
         )}
 
@@ -202,7 +203,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             data-testid="touch-warnings"
           >
             <AlertCircle className="w-3 h-3" aria-hidden />
-            {touchWarnings.length} hit-target {touchWarnings.length === 1 ? 'warning' : 'warnings'}
+            {tx('hitTargetWarnings', { count: touchWarnings.length })}
           </span>
         )}
       </div>
@@ -282,7 +283,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
           <button
             type="button"
             onClick={onOpenHistory}
-            title="Version history — restore one of the last 5 saves"
+            title={tx('versionHistoryRestoreOneOfThe')}
             className="p-1.5 hover:bg-slate-100 rounded text-slate-400 hover:text-slate-700 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400"
           >
             <HistoryIcon className="w-3.5 h-3.5" aria-hidden />
@@ -314,11 +315,11 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             type="button"
             onClick={onSaveAs}
             disabled={saveStatus === 'saving'}
-            title="Save as copy (Ctrl+Shift+S)"
+            title={tx('saveAsCopyCtrlShiftS')}
             className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-400"
           >
             <Copy className="w-3.5 h-3.5" aria-hidden />
-            Save as copy
+            {tx('saveAsCopy')}
           </button>
         )}
 
@@ -331,13 +332,13 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             type="button"
             onClick={onCustomize}
             disabled={saveStatus === 'saving'}
-            title="Save an editable copy to your templates"
+            title={tx('saveAnEditableCopyToYour')}
             className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-400"
           >
             {saveStatus === 'saving'
               ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
               : <Copy className="w-3.5 h-3.5" aria-hidden />}
-            Save to my templates
+            {tx('saveToMyTemplates')}
           </button>
         )}
 
@@ -367,7 +368,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             type="button"
             onClick={onSave}
             disabled={saveStatus === 'saving' || !isDirty}
-            title={isDirty ? 'Save (Ctrl+S)' : 'No changes to save'}
+            title={isDirty ? tx('saveCtrlS') : tx('noChangesToSave')}
             className={`px-4 py-2 text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 ${
               isDirty && saveStatus !== 'saving'
                 ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
@@ -377,7 +378,7 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
             {saveStatus === 'saving'
               ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
               : <Save className="w-3.5 h-3.5" aria-hidden />}
-            Save
+            {tx('save')}
           </button>
         )}
 
@@ -389,11 +390,11 @@ export function BuilderToolbar({ onBack, onSave, onSaveAs, onCustomize, onDiscar
         <button
           type="button"
           onClick={onBack}
-          title="Close template"
+          title={tx('closeTemplate')}
           className="px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-bold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400"
         >
           <X className="w-3.5 h-3.5" aria-hidden />
-          Close
+          {tx('close')}
         </button>
       </div>
     </div>
@@ -441,10 +442,11 @@ export function SaveStatusChip({
   status: Props['saveStatus']; isDirty: boolean; error?: string; errorShownElsewhere?: boolean; lastSavedAt: number | null;
   onPutOnScreen?: () => void; puttingOnScreenBusy?: boolean;
 }) {
+  const tx = useTranslations('builderBar');
   if (status === 'saving') {
     return (
       <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-1 rounded flex items-center gap-1" role="status">
-        <Loader2 className="w-3 h-3 animate-spin" aria-hidden /> Saving&hellip;
+        <Loader2 className="w-3 h-3 animate-spin" aria-hidden />{' '}{tx('saving')}
       </span>
     );
   }
@@ -463,7 +465,7 @@ export function SaveStatusChip({
           type="button"
           onClick={onPutOnScreen}
           disabled={puttingOnScreenBusy}
-          title="Create a playlist from this template and publish it to a screen"
+          title={tx('createAPlaylistFromThisTemplate')}
           /* 2026-08-25 — PROMOTED from a 10px pale chip to a solid button.
              The express lane existed since 2026-07-03 and the operator never
              saw it: "when i hit save on my template shouldnt it take me out
@@ -477,10 +479,10 @@ export function SaveStatusChip({
           {puttingOnScreenBusy
             ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
             : <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />}
-          Saved
+          {tx('saved')}
           <span className="text-emerald-200 font-normal">&middot;</span>
           <Tv2 className="w-3.5 h-3.5" aria-hidden />
-          Put on a screen
+          {tx('putOnAScreen')}
           <ArrowRight className="w-3.5 h-3.5" aria-hidden />
         </button>
       );
@@ -488,7 +490,7 @@ export function SaveStatusChip({
     if (status === 'saved') {
       return (
         <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded flex items-center gap-1" role="status">
-          <CheckCircle2 className="w-3 h-3" aria-hidden /> Saved
+          <CheckCircle2 className="w-3 h-3" aria-hidden />{' '}{tx('saved')}
         </span>
       );
     }
@@ -498,22 +500,22 @@ export function SaveStatusChip({
   // the bar is up the chip falls through to the plain "Unsaved" state.
   if (status === 'error' && !errorShownElsewhere) {
     return (
-      <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-1 rounded flex items-center gap-1" role="alert" title={error || 'Save failed'}>
-        <AlertCircle className="w-3 h-3" aria-hidden /> Save failed
+      <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-1 rounded flex items-center gap-1" role="alert" title={error || tx('saveFailed')}>
+        <AlertCircle className="w-3 h-3" aria-hidden />{' '}{tx('saveFailed')}
       </span>
     );
   }
   if (isDirty) {
     return (
-      <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-1 rounded" role="status" title="Click Save to persist changes">
-        Unsaved
+      <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-1 rounded" role="status" title={tx('clickSaveToPersistChanges')}>
+        {tx('unsaved')}
       </span>
     );
   }
   if (lastSavedAt) {
     return (
       <span className="text-[10px] font-semibold text-slate-400 px-2 py-1" title={new Date(lastSavedAt).toLocaleString()}>
-        Saved {formatRelative(lastSavedAt)}
+        {tx('saved2', { lastSavedAt: formatRelative(lastSavedAt) })}
       </span>
     );
   }

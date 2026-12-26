@@ -41,6 +41,7 @@
  * pressed leaves the DOM.
  */
 
+import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Zap, ChevronDown, ChevronRight, X as XIcon, LayoutGrid } from 'lucide-react';
 import { appConfirm } from '@/components/ui/app-dialog';
@@ -75,6 +76,7 @@ function writeDismissed(key: string): void {
 }
 
 export function MakeItLive({ zone }: { zone: Zone }) {
+  const tx = useTranslations('builderLive');
   const setZoneWidget = useBuilderStore((s) => s.setZoneWidget);
   const templateId = useBuilderStore((s) => s.templateId);
   const templateDescription = useBuilderStore((s) => s.meta.description);
@@ -105,16 +107,14 @@ export function MakeItLive({ zone }: { zone: Zone }) {
     async (w: LiveWidget) => {
       const losing = zoneCopyPreview(zone);
       const ok = await appConfirm({
-        title: `Make this a ${w.label.toLowerCase()}?`,
+        title: tx(`title.${w.type}`),
         message:
-          `${w.blurb}\n\n` +
-          `This replaces the ${widgetLabel(zone.widgetType).toLowerCase()} here. ` +
-          (losing
-            ? `Its text “${losing}” is discarded.`
-            : 'Its settings are discarded.') +
-          ' Undo puts it back.',
+          `${tx(`blurb.${w.type}`)}\n\n` +
+          `${tx('replacesThis', { widget: widgetLabel(zone.widgetType) })} ` +
+          (losing ? tx('losesText', { text: losing }) : tx('losesSettings')) +
+          ` ${tx('undoBack')}`,
         tone: 'warn',
-        confirmLabel: `Make it a ${w.label.toLowerCase()}`,
+        confirmLabel: tx(`confirm.${w.type}`),
         cancelLabel: 'Keep it as it is',
       });
       if (!ok) return;
@@ -126,7 +126,7 @@ export function MakeItLive({ zone }: { zone: Zone }) {
       setOpen(false);
       window.setTimeout(() => toggleRef.current?.focus(), 0);
     },
-    [zone, setZoneWidget],
+    [zone, setZoneWidget, tx],
   );
 
   // Owner 2026-10-12: only on IMPORTED designs (a PDF/PPTX page turned into
@@ -140,13 +140,12 @@ export function MakeItLive({ zone }: { zone: Zone }) {
         <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2">
           <Zap className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-px" aria-hidden />
           <p className="flex-1 text-[11px] leading-relaxed text-amber-900">
-            This came in from an import and looks like it goes stale.{' '}
-            <span className="font-semibold">Make it live</span> and it keeps itself right.
+            {tx.rich('importHint', { b: (c) => <span className="font-semibold">{c}</span> })}
           </p>
           <button
             type="button"
             onClick={dismissHint}
-            aria-label="Dismiss this tip"
+            aria-label={tx('dismissThisTip')}
             className="shrink-0 rounded p-0.5 text-amber-700 hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
           >
             <XIcon className="w-3 h-3" aria-hidden />
@@ -163,7 +162,7 @@ export function MakeItLive({ zone }: { zone: Zone }) {
         className="w-full flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-2.5 py-2 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-400"
       >
         <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden />
-        <span className="flex-1 text-left">Make it live</span>
+        <span className="flex-1 text-left">{tx('makeItLive')}</span>
         {open
           ? <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden />
           : <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden />}
@@ -171,12 +170,11 @@ export function MakeItLive({ zone }: { zone: Zone }) {
 
       <div id={listId} hidden={!open}>
         <p className="px-0.5 pb-2 text-[11px] leading-relaxed text-slate-500">
-          Swap this zone for a widget that keeps itself current. It stays exactly
-          where it is, at the same size.
+          {tx('swapThisZoneForAWidget')}
         </p>
 
         {suggested.length > 0 && (
-          <ul aria-label="Suggested for what this says" className="space-y-1.5">
+          <ul aria-label={tx('suggestedForWhatThisSays')} className="space-y-1.5">
             {suggested.map((w) => (
               <LiveOptionButton key={w.type} option={w} onPick={apply} suggested />
             ))}
@@ -187,10 +185,10 @@ export function MakeItLive({ zone }: { zone: Zone }) {
           <>
             {suggested.length > 0 && (
               <p className="pt-3 pb-1.5 px-0.5 text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                Other live widgets
+                {tx('otherLiveWidgets')}
               </p>
             )}
-            <ul aria-label="Other live widgets" className="space-y-1.5">
+            <ul aria-label={tx('otherLiveWidgets')} className="space-y-1.5">
               {others.map((w) => (
                 <LiveOptionButton key={w.type} option={w} onPick={apply} />
               ))}
@@ -204,7 +202,7 @@ export function MakeItLive({ zone }: { zone: Zone }) {
           className="mt-2.5 w-full flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-400"
         >
           <LayoutGrid className="w-3.5 h-3.5 shrink-0" aria-hidden />
-          <span className="flex-1 text-left">Browse all widgets instead</span>
+          <span className="flex-1 text-left">{tx('browseAllWidgetsInstead')}</span>
         </button>
       </div>
     </div>
@@ -221,7 +219,9 @@ function LiveOptionButton({
   suggested?: boolean;
 }) {
   const descId = useId();
-  const because = (option as LiveSuggestion).because;
+  const tx = useTranslations('builderLive');
+  const matched = (option as LiveSuggestion).matched;
+  const because = matched ? tx(`because.${option.type}`, { matched }) : null;
   return (
     <li>
       <button
@@ -232,7 +232,7 @@ function LiveOptionButton({
         // name is the label plus both paragraphs run together, which is what a
         // screen reader would read out on focus. The blurb and the reason stay
         // announced, as the description.
-        aria-label={option.label}
+        aria-label={tx(`name.${option.type}`)}
         aria-describedby={descId}
         className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 ${
           suggested
@@ -240,10 +240,10 @@ function LiveOptionButton({
             : 'border-slate-200 bg-white hover:bg-slate-50'
         }`}
       >
-        <span className="block text-[11px] font-bold text-slate-800">{option.label}</span>
+        <span className="block text-[11px] font-bold text-slate-800">{tx(`name.${option.type}`)}</span>
         <span id={descId} className="block pt-0.5 text-[10px] leading-relaxed text-slate-500">
           {because ? <span className="block font-medium text-indigo-700">{because}</span> : null}
-          {option.blurb}
+          {tx(`blurb.${option.type}`)}
         </span>
       </button>
     </li>

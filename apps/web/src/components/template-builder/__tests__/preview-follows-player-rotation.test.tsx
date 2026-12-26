@@ -20,7 +20,7 @@ jest.mock('next/dynamic', () => () => {
   return Stub;
 });
 jest.mock('next-intl', () => ({
-  useTranslations: () => (key: string, values?: Record<string, unknown>) => (values ? `${key} ${JSON.stringify(values)}` : key),
+  useTranslations: () => Object.assign((key: string, values?: Record<string, unknown>) => (values ? `${key} ${JSON.stringify(values)}` : key), { rich: (key: string) => key }),
 }));
 
 import { TemplatePreviewModal } from '../TemplatePreviewModal';

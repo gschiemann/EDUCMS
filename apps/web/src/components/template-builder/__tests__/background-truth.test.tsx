@@ -23,7 +23,7 @@ jest.mock('next/dynamic', () => () => function WidgetPreviewStub() {
   return <span data-widget="true">widget</span>;
 });
 jest.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { rich: (key: string) => key }),
 }));
 jest.mock('@/components/ui/app-dialog', () => ({ appAlert: jest.fn(), appConfirm: jest.fn(), appPrompt: jest.fn() }));
 // Every data hook answers "nothing yet"; the panels under test read none of it.

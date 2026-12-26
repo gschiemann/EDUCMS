@@ -641,6 +641,7 @@ function tickerTextForEditor(cfg: any): string {
 }
 
 export function PropertiesPanel() {
+  const tx = useTranslations('builderProps');
   // Atomic selectors — the old `const { zones, selectedIds, updateZone,
   // meta } = useBuilderStore()` subscribed this component (1000+ lines,
   // 60+ form fields) to the ENTIRE store. Every keystroke in any input
@@ -793,9 +794,9 @@ export function PropertiesPanel() {
       <div className="p-5 text-xs text-slate-500 space-y-4">
         <div className="px-3 py-2 bg-indigo-50/50 text-indigo-700 rounded-lg font-semibold flex items-center gap-2">
            <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
-           {selectedIds.length} zones selected
+           {tx('zonesSelected', { count: selectedIds.length })}
         </div>
-        <p className="leading-relaxed opacity-90">Use the alignment buttons below to distribute the selection. Arrow keys nudge everything together (hold <kbd className="px-1 py-0.5 bg-slate-100 rounded text-[10px]">Shift</kbd> for 10&times; steps).</p>
+        <p className="leading-relaxed opacity-90">{tx.rich('multiHint', { key: () => <kbd className="px-1 py-0.5 bg-slate-100 rounded text-[10px]">Shift</kbd> })}</p>
         <MultiZoneChatEdit />
         <MultiAlignButtons />
       </div>
@@ -834,11 +835,11 @@ export function PropertiesPanel() {
     <div className="p-5 space-y-6 text-xs" data-properties-panel="true">
       {appInfo && <AppZoneSetup key={zone.id} zone={zone} />}
       <section className="space-y-3">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Zone</h3>
+        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">{tx('zone')}</h3>
 
         <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-semibold text-slate-500">Type</span>
+            <span className="text-[10px] font-semibold text-slate-500">{tx('type')}</span>
             <span className="px-2 py-1 bg-white rounded-md shadow-sm border border-slate-100 text-[10px] font-bold text-indigo-600">{widgetLabel(zone.widgetType)}</span>
           </div>
 
@@ -858,8 +859,8 @@ export function PropertiesPanel() {
               the Layers panel, not anything functional. 2026-09-13: editable. */}
           <div>
             <label htmlFor={nameId} className="block text-[10px] font-semibold text-slate-500 mb-1.5">
-              Name
-              <span className="ml-1.5 font-normal text-slate-500">— layer label, shown in the Layers tab</span>
+              {tx('name')}
+              <span className="ml-1.5 font-normal text-slate-500">{tx('layerLabelShownInTheLayers')}</span>
             </label>
             {/* 2026-05-29 — operator: the layer Name should NOT be editable
                 here. It's not content (editing it got confused with the
@@ -922,7 +923,7 @@ export function PropertiesPanel() {
           "I need this exactly 50% wide" case + the Align buttons.
           Operator: "why do we need the geometry section?" → hidden
           unless they explicitly expand it. */}
-      <CollapsibleSection title="Position & size (advanced)" defaultOpen={false}>
+      <CollapsibleSection title={tx('positionSizeAdvanced')} defaultOpen={false}>
         <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm space-y-4">
           {/* 2026-12-12 (owner-reported) — a locked layer does not move,
               resize or rotate. The store refuses the edit; these controls
@@ -935,7 +936,7 @@ export function PropertiesPanel() {
             </p>
           )}
           <div className="flex justify-end">
-            <div className="inline-flex bg-slate-100 rounded-md p-0.5" role="tablist" aria-label="Position & size unit">
+            <div className="inline-flex bg-slate-100 rounded-md p-0.5" role="tablist" aria-label={tx('positionSizeUnit')}>
               <button
                 type="button"
                 role="tab"
@@ -961,14 +962,14 @@ export function PropertiesPanel() {
             <div className="grid grid-cols-2 gap-3">
               <NumField id={xId} disabled={geometryLocked} disabledReason={lockedReason} label="X (%)" value={zone.x} onChange={(v) => set({ x: v })} min={0} max={100} />
               <NumField id={yId} disabled={geometryLocked} disabledReason={lockedReason} label="Y (%)" value={zone.y} onChange={(v) => set({ y: v })} min={0} max={100} />
-              <NumField id={wId} disabled={geometryLocked} disabledReason={lockedReason} label="Width (%)" value={zone.width} onChange={(v) => set({ width: v })} min={minZoneSize(zone.widgetType)} max={100} />
-              <NumField id={hId} disabled={geometryLocked} disabledReason={lockedReason} label="Height (%)" value={zone.height} onChange={(v) => set({ height: v })} min={minZoneSize(zone.widgetType)} max={100} />
+              <NumField id={wId} disabled={geometryLocked} disabledReason={lockedReason} label={tx('width')} value={zone.width} onChange={(v) => set({ width: v })} min={minZoneSize(zone.widgetType)} max={100} />
+              <NumField id={hId} disabled={geometryLocked} disabledReason={lockedReason} label={tx('height')} value={zone.height} onChange={(v) => set({ height: v })} min={minZoneSize(zone.widgetType)} max={100} />
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
               <NumField
                 id={xId}
-                label="X (px)"
+                label={tx('xPx')}
                 disabled={geometryLocked}
                 disabledReason={lockedReason}
                 value={Math.round((zone.x / 100) * meta.screenWidth)}
@@ -978,7 +979,7 @@ export function PropertiesPanel() {
               />
               <NumField
                 id={yId}
-                label="Y (px)"
+                label={tx('yPx')}
                 disabled={geometryLocked}
                 disabledReason={lockedReason}
                 value={Math.round((zone.y / 100) * meta.screenHeight)}
@@ -988,7 +989,7 @@ export function PropertiesPanel() {
               />
               <NumField
                 id={wId}
-                label="Width (px)"
+                label={tx('widthPx')}
                 disabled={geometryLocked}
                 disabledReason={lockedReason}
                 value={Math.round((zone.width / 100) * meta.screenWidth)}
@@ -998,7 +999,7 @@ export function PropertiesPanel() {
               />
               <NumField
                 id={hId}
-                label="Height (px)"
+                label={tx('heightPx')}
                 disabled={geometryLocked}
                 disabledReason={lockedReason}
                 value={Math.round((zone.height / 100) * meta.screenHeight)}
@@ -1011,18 +1012,18 @@ export function PropertiesPanel() {
 
           <div className="text-[10px] text-slate-500 font-medium text-center bg-white py-1.5 rounded-md border border-slate-100/50">
             {posUnit === '%'
-              ? <>Rendered: ~{pixelW}&times;{pixelH}px at {meta.screenWidth}&times;{meta.screenHeight}</>
-              : <>{(zone.width).toFixed(1)}% &times; {(zone.height).toFixed(1)}% of {meta.screenWidth}&times;{meta.screenHeight} canvas</>}
+              ? <>{tx('renderedPxAt', { pixelW, pixelH, screenWidth: meta.screenWidth, screenHeight: meta.screenHeight })}</>
+              : <>{tx('ofCanvas', { width: (zone.width).toFixed(1), height: (zone.height).toFixed(1), screenWidth: meta.screenWidth, screenHeight: meta.screenHeight })}</>}
           </div>
 
           <div className="pt-2 border-t border-slate-200/50 flex justify-center gap-1">
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align left" onClick={() => set(alignZone(zone, 'left', meta))}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center horz" onClick={() => set(alignZone(zone, 'centerX', meta))}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align right" onClick={() => set(alignZone(zone, 'right', meta))}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label={tx('alignLeft')} onClick={() => set(alignZone(zone, 'left', meta))}><AlignLeft className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label={tx('centerHorz')} onClick={() => set(alignZone(zone, 'centerX', meta))}><AlignCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label={tx('alignRight')} onClick={() => set(alignZone(zone, 'right', meta))}><AlignRight className="w-4 h-4" aria-hidden /></IconBtn>
             <div className="w-px h-6 bg-slate-200/60 mx-1.5 self-center" />
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align top" onClick={() => set(alignZone(zone, 'top', meta))}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Center vert" onClick={() => set(alignZone(zone, 'centerY', meta))}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
-            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label="Align bottom" onClick={() => set(alignZone(zone, 'bottom', meta))}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label={tx('alignTop')} onClick={() => set(alignZone(zone, 'top', meta))}><AlignStartVertical className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label={tx('centerVert')} onClick={() => set(alignZone(zone, 'centerY', meta))}><AlignVerticalJustifyCenter className="w-4 h-4" aria-hidden /></IconBtn>
+            <IconBtn disabled={geometryLocked} disabledReason={lockedReason} label={tx('alignBottom')} onClick={() => set(alignZone(zone, 'bottom', meta))}><AlignEndVertical className="w-4 h-4" aria-hidden /></IconBtn>
           </div>
 
           <div className="flex gap-2">
@@ -1032,7 +1033,7 @@ export function PropertiesPanel() {
               onClick={() => set({ x: 0, y: 0, width: 100, height: 100 })}
               className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
             >
-              Fill Canvas
+              {tx('fillCanvas')}
             </button>
             <button type="button"
               disabled={geometryLocked}
@@ -1040,7 +1041,7 @@ export function PropertiesPanel() {
               onClick={() => set(fitHeightGeometry(zone))}
               className="flex-1 px-2 py-2 text-[10px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 font-semibold text-slate-600 transition-all shadow-sm active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
             >
-              Fit Height
+              {tx('fitHeight')}
             </button>
           </div>
 
@@ -1057,7 +1058,7 @@ export function PropertiesPanel() {
           <div className="pt-2 border-t border-slate-200/50 grid grid-cols-2 gap-3">
             <NumField
               id={`${xId}-rot`}
-              label="Rotation (°)"
+              label={tx('rotation')}
               disabled={geometryLocked}
               disabledReason={lockedReason}
               value={typeof (zone.defaultConfig as Record<string, unknown> | null | undefined)?._zoneRotation === 'number' ? (zone.defaultConfig as Record<string, number>)._zoneRotation : 0}
@@ -1071,7 +1072,7 @@ export function PropertiesPanel() {
             />
             <NumField
               id={`${xId}-opa`}
-              label="Opacity (0–1)"
+              label={tx('opacity01')}
               value={typeof (zone.defaultConfig as Record<string, unknown> | null | undefined)?._zoneOpacity === 'number' ? (zone.defaultConfig as Record<string, number>)._zoneOpacity : 1}
               onChange={(v) => {
                 const next = Math.max(0, Math.min(1, Number(v)));
@@ -1093,6 +1094,7 @@ export function PropertiesPanel() {
 // POS_LIVE_TYPES, isPosCapableZone, DATA_CONSUMER_TYPES: lib/live-data/template-live-data.ts.
 
 function TemplateProperties() {
+  const tx = useTranslations('builderProps');
   // Atomic selectors — see PropertiesPanel above.
   const meta = useBuilderStore((s) => s.meta);
   const setMeta = useBuilderStore((s) => s.setMeta);
@@ -1116,10 +1118,10 @@ function TemplateProperties() {
   return (
     <div className="p-5 space-y-6 text-xs">
       <section className="space-y-3">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Template Info</h3>
+        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">{tx('templateInfo')}</h3>
         <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm space-y-3">
           <div>
-            <label htmlFor={nameId} className="block text-[10px] font-semibold text-slate-500 mb-1.5">Name</label>
+            <label htmlFor={nameId} className="block text-[10px] font-semibold text-slate-500 mb-1.5">{tx('name')}</label>
             <input
               id={nameId}
               type="text"
@@ -1131,7 +1133,7 @@ function TemplateProperties() {
             />
           </div>
           <div>
-            <label htmlFor={descId} className="block text-[10px] font-semibold text-slate-500 mb-1.5">Description</label>
+            <label htmlFor={descId} className="block text-[10px] font-semibold text-slate-500 mb-1.5">{tx('description')}</label>
             <textarea
               id={descId}
               rows={2}
@@ -1146,15 +1148,15 @@ function TemplateProperties() {
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Canvas Resolution</h3>
+        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">{tx('canvasResolution')}</h3>
         <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100 shadow-sm">
           <div className="grid grid-cols-2 gap-3">
             {/* One supported range (lib/canvas-size.ts), shared with create and
                 Adapt. A typed size outside it is refused, never clamped; a stored
                 one outside it is kept until the operator types a new value. */}
-            <NumField id={widthId} label="Width (px)" value={meta.screenWidth} onChange={(v) => setMeta({ screenWidth: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
+            <NumField id={widthId} label={tx('widthPx')} value={meta.screenWidth} onChange={(v) => setMeta({ screenWidth: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
               outOfRangeMessage={tPanel('canvasSizeOutOfRange', { min: CANVAS_SIZE_MIN, max: CANVAS_SIZE_MAX, current: meta.screenWidth })} />
-            <NumField id={heightId} label="Height (px)" value={meta.screenHeight} onChange={(v) => setMeta({ screenHeight: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
+            <NumField id={heightId} label={tx('heightPx')} value={meta.screenHeight} onChange={(v) => setMeta({ screenHeight: Math.round(v) })} min={CANVAS_SIZE_MIN} max={CANVAS_SIZE_MAX} step={10}
               outOfRangeMessage={tPanel('canvasSizeOutOfRange', { min: CANVAS_SIZE_MIN, max: CANVAS_SIZE_MAX, current: meta.screenHeight })} />
           </div>
         </div>
@@ -1173,7 +1175,7 @@ function TemplateProperties() {
           mostly redundant. Kept as a small status row + manual
           override (rare: operator wants to disable for testing). */}
       <section className="space-y-2">
-        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">Interactive (touch) mode</h3>
+        <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1">{tx('interactiveTouchMode')}</h3>
         {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control
             ("A form label must have accessible text"): the checkbox IS
             correctly wrapped, but the visible text sits 2 levels deep
@@ -1273,6 +1275,7 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
    */
   outOfRangeMessage?: string;
 }) {
+  const tx = useTranslations('builderProps');
   // 2026-05-15 — buffered string state so we don't clamp / propagate
   // mid-typing values. Operator reported "typing custom template
   // size crashes the window": clearing the Width field momentarily
@@ -1344,7 +1347,7 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
       <div className="flex items-stretch gap-1.5">
         <button
           type="button"
-          aria-label={`Decrease ${label}`}
+          aria-label={tx('decrease', { label })}
           disabled={disabled}
           title={why}
           onClick={() => bump(-step)}
@@ -1379,7 +1382,7 @@ function NumField({ id, label, value, onChange, min, max, step = 1, disabled = f
         />
         <button
           type="button"
-          aria-label={`Increase ${label}`}
+          aria-label={tx('increase', { label })}
           disabled={disabled}
           title={why}
           onClick={() => bump(step)}
@@ -1449,6 +1452,7 @@ function TapActionTargetPicker({
   onChange: (v: string) => void;
   placeholder?: string;
 }) {
+  const tx = useTranslations('builderProps');
   // Pull data from existing hooks. Each only fires its query when the
   // picker actually needs it — `enabled` keys keep idle pickers from
   // wasting network round trips.
@@ -1494,7 +1498,7 @@ function TapActionTargetPicker({
           onChange={(e) => onChange(e.target.value)}
           className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
         >
-          <option value="">— Pick a template —</option>
+          <option value="">{tx('pickATemplate')}</option>
           {list.map((t: any) => (
             <option key={t.id} value={t.id}>{t.name}</option>
           ))}
@@ -1505,7 +1509,7 @@ function TapActionTargetPicker({
             onClick={() => setShowAllTemplates(true)}
             className="mt-1 text-[10px] font-medium text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
           >
-            Show all templates ({allCustom.length})
+            {tx('showAllTemplates', { count: allCustom.length })}
           </button>
         )}
       </>
@@ -1524,7 +1528,7 @@ function TapActionTargetPicker({
         onChange={(e) => onChange(e.target.value)}
         className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
       >
-        <option value="">— Pick an asset —</option>
+        <option value="">{tx('pickAnAsset')}</option>
         {list.map((a: any) => (
           <option key={a.id} value={a.id}>
             {(a.originalName || a.fileName || a.id)} {a.mimeType ? `· ${a.mimeType.split('/')[0]}` : ''}
@@ -1563,10 +1567,10 @@ function TapActionTargetPicker({
         }`}
       />
       {urlState === 'valid' && (
-        <p className="text-[10px] text-emerald-700 mt-1">✓ Valid URL</p>
+        <p className="text-[10px] text-emerald-700 mt-1">{tx('validUrl')}</p>
       )}
       {urlState === 'invalid' && (
-        <p className="text-[10px] text-rose-700 mt-1">Not a valid http:// or https:// URL</p>
+        <p className="text-[10px] text-rose-700 mt-1">{tx('notAValidHttpOrHttps')}</p>
       )}
     </>
   );
@@ -1651,6 +1655,7 @@ function TapActionEditor({
   zone: { id: string; touchAction?: TouchActionConfig | null };
   updateZone: (id: string, patch: any, commit?: boolean) => void;
 }) {
+  const tx = useTranslations('builderProps');
   const isTouchEnabled = useBuilderStore((s) => s.isTouchEnabled);
   const setTouchEnabled = useBuilderStore((s) => s.setTouchEnabled);
   const tPages = useTranslations('builderPages');
@@ -1670,7 +1675,7 @@ function TapActionEditor({
     return (
       <section className="space-y-3">
         <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1 flex items-center gap-1.5">
-          <Hand className="w-3 h-3" /> Tap action
+          <Hand className="w-3 h-3" />{' '}{tx('tapAction')}
         </h3>
         <button
           type="button"
@@ -1681,7 +1686,7 @@ function TapActionEditor({
             <Sparkles className="w-3 h-3" /> {tPages('interactive')}
           </div>
           <div className="text-[10px] text-indigo-700/70 leading-relaxed">
-            Turn on touch mode to let visitors tap zones — open a URL, play a video, request help, jump to another page.
+            {tx('turnOnTouchModeToLet')}
           </div>
         </button>
       </section>
@@ -1708,25 +1713,25 @@ function TapActionEditor({
   return (
     <section className="space-y-3">
       <h3 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest pl-1 flex items-center gap-1.5">
-        <Hand className="w-3 h-3" /> Tap action
+        <Hand className="w-3 h-3" />{' '}{tx('tapAction')}
         {action && (
           <span className="ml-1 inline-flex items-center gap-1 text-[9px] font-bold text-emerald-600 normal-case tracking-normal">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            ON
+            {tx('on')}
           </span>
         )}
       </h3>
       <div className="bg-indigo-50/40 rounded-xl p-3 border border-indigo-100 space-y-3">
         <div className="text-[11px] text-slate-700 leading-snug">
-          When a visitor taps this zone…
+          {tx('whenAVisitorTapsThisZone')}
         </div>
         <div>
           <label htmlFor={actionTypeId} className="block text-[10px] font-semibold text-slate-500 mb-1.5">
-            Do this
+            {tx('doThis')}
           </label>
           <select
             id={actionTypeId}
-            aria-label="Tap action — do this when a visitor taps this zone"
+            aria-label={tx('tapActionDoThisWhenA')}
             value={action?.type ?? ''}
             onChange={(e) => {
               const v = e.target.value;
@@ -1735,7 +1740,7 @@ function TapActionEditor({
             }}
             className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
           >
-            <option value="">— No action (display only) —</option>
+            <option value="">{tx('noActionDisplayOnly')}</option>
             {ACTION_DEFS.map((d) => (
               <option key={d.type} value={d.type}>{d.label}</option>
             ))}
@@ -1751,7 +1756,7 @@ function TapActionEditor({
         {def?.needsTarget && (
           <div>
             <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">
-              {def.targetLabel ?? 'Target'}
+              {def.targetLabel ?? tx('target')}
             </label>
             {/* Phase D2 — smart pickers for goto-scene / goto-template /
                 asset actions. UX review found the v1 free-text UUID
@@ -1778,7 +1783,7 @@ function TapActionEditor({
               onChange={(e) => setAction({ ...(action as any), openInNewTab: e.target.checked })}
               className="w-3.5 h-3.5 accent-indigo-500"
             />
-            Open in a new browser tab instead of an overlay
+            {tx('openInANewBrowserTab')}
           </label>
         )}
         {action?.type === 'play-video' && (
@@ -1789,7 +1794,7 @@ function TapActionEditor({
               onChange={(e) => setAction({ ...(action as any), returnOnEnd: e.target.checked })}
               className="w-3.5 h-3.5 accent-indigo-500"
             />
-            Return to this page when the video ends
+            {tx('returnToThisPageWhenThe')}
           </label>
         )}
         {action?.type === 'goto-template' && (
@@ -1797,41 +1802,41 @@ function TapActionEditor({
             {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control.
                 action.type gates make these branches mutually exclusive, so a
                 static id can't collide with another instance in the DOM. */}
-            <label htmlFor="pp-action-transition" className="block text-[10px] font-semibold text-slate-500 mb-1.5">Transition</label>
+            <label htmlFor="pp-action-transition" className="block text-[10px] font-semibold text-slate-500 mb-1.5">{tx('transition')}</label>
             <select
               id="pp-action-transition"
               value={(action as any).transition ?? 'cut'}
               onChange={(e) => setAction({ ...(action as any), transition: e.target.value })}
               className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
             >
-              <option value="cut">Cut (instant)</option>
-              <option value="fade">Fade (smooth)</option>
+              <option value="cut">{tx('cutInstant')}</option>
+              <option value="fade">{tx('fadeSmooth')}</option>
             </select>
           </div>
         )}
         {action?.type === 'webhook' && (
           <div>
-            <label htmlFor="pp-action-webhook-method" className="block text-[10px] font-semibold text-slate-500 mb-1.5">Method</label>
+            <label htmlFor="pp-action-webhook-method" className="block text-[10px] font-semibold text-slate-500 mb-1.5">{tx('method')}</label>
             <select
               id="pp-action-webhook-method"
               value={(action as any).method ?? 'POST'}
               onChange={(e) => setAction({ ...(action as any), method: e.target.value })}
               className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
             >
-              <option value="POST">POST (with payload)</option>
-              <option value="GET">GET</option>
+              <option value="POST">{tx('postWithPayload')}</option>
+              <option value="GET">{tx('get')}</option>
             </select>
           </div>
         )}
         {action?.type === 'request-help' && (
           <div>
-            <label htmlFor="pp-action-request-help-body" className="block text-[10px] font-semibold text-slate-500 mb-1.5">Notification body</label>
+            <label htmlFor="pp-action-request-help-body" className="block text-[10px] font-semibold text-slate-500 mb-1.5">{tx('notificationBody')}</label>
             <input
               id="pp-action-request-help-body"
               type="text"
               value={(action as any).body ?? ''}
               onChange={(e) => setAction({ ...(action as any), body: e.target.value })}
-              placeholder="What admins should see — e.g. 'Visitor needs assistance at lobby kiosk'"
+              placeholder={tx('whatAdminsShouldSeeEG')}
               className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
             />
           </div>
@@ -1897,6 +1902,7 @@ export function distributeEvenly(
 }
 
 function MultiAlignButtons() {
+  const tx = useTranslations('builderProps');
   const zones = useBuilderStore((s) => s.zones);
   const selectedIds = useBuilderStore((s) => s.selectedIds);
   const updateZones = useBuilderStore((s) => s.updateZones);
@@ -1949,33 +1955,33 @@ function MultiAlignButtons() {
         </p>
       )}
       <div className="flex gap-2">
-        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('left')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Left</button>
-        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('centerX')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Center X</button>
-        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('right')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Right</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('left')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>{tx('left')}</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('centerX')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>{tx('centerX')}</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('right')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>{tx('right')}</button>
       </div>
       <div className="flex gap-2">
-        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('top')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Top</button>
-        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('centerY')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Center Y</button>
-        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('bottom')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>Bottom</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('top')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>{tx('top')}</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('centerY')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>{tx('centerY')}</button>
+        <button type="button" disabled={allLocked} title={allLocked ? lockNote ?? undefined : undefined} onClick={() => runAlign('bottom')} className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}>{tx('bottom')}</button>
       </div>
       <div className="flex gap-2">
         <button
           type="button"
           disabled={!canDistribute || allLocked}
-          title={allLocked ? lockNote ?? undefined : canDistribute ? 'Equalize horizontal gaps between the selected zones' : 'Select 3 or more zones to distribute'}
+          title={allLocked ? lockNote ?? undefined : canDistribute ? tx('equalizeHorizontalGapsBetweenTheSelected') : tx('select3OrMoreZonesTo')}
           onClick={() => runDistribute('h')}
           className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}
         >
-          Distribute H
+          {tx('distributeH')}
         </button>
         <button
           type="button"
           disabled={!canDistribute || allLocked}
-          title={allLocked ? lockNote ?? undefined : canDistribute ? 'Equalize vertical gaps between the selected zones' : 'Select 3 or more zones to distribute'}
+          title={allLocked ? lockNote ?? undefined : canDistribute ? tx('equalizeVerticalGapsBetweenTheSelected') : tx('select3OrMoreZonesTo')}
           onClick={() => runDistribute('v')}
           className={`${btnClass} disabled:opacity-40 disabled:pointer-events-none`}
         >
-          Distribute V
+          {tx('distributeV')}
         </button>
       </div>
     </div>
@@ -2162,6 +2168,7 @@ function CtsLiveCard({
 // passes it. Tests mount it directly to prove the LOGO font/color controls and
 // the converted list/schedule editors fire through to a config write.
 export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any }) {
+  const tx = useTranslations('builderProps');
   const tTouch = useTranslations('touchBuild');
   const tPanel = useTranslations('builderPanel');
   // The template's pages, for a Button list row's "Opens page" (2026-12-02).
@@ -2674,7 +2681,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
             defaultContext={cfg.content || cfg.title || ''}
             onPick={(text) => setField({ content: text, title: text })}
             buttonClassName="inline-flex items-center gap-1 text-[11px] font-bold text-white bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 px-2.5 py-1 rounded shadow-sm transition-all"
-            buttonLabel="✨ Generate"
+            buttonLabel={tx('generate')}
           />
         </div>
       );
@@ -2696,30 +2703,30 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // CrayonBanner, SlabHero, BriefMemo) live under the TEXT widget
       // type and read `c.title` instead of `c.content`. Mirror BOTH so
       // the same text shows on legacy + v2 renderers without retyping.
-      fields.push(<TextAreaField key="content" label="Text" value={cfg.content || cfg.title || ''} placeholder="Your headline…" onChange={(v) => setField({ content: v, title: v })} rows={3} />);
+      fields.push(<TextAreaField key="content" label="Text" value={cfg.content || cfg.title || ''} placeholder={tx('yourHeadline')} onChange={(v) => setField({ content: v, title: v })} rows={3} />);
       // Banner themes often use a subtitle too. Expose it for shape
       // themes where the widget renders both lines. v2 Headlines also
       // read `subtitle`, so this field doubles as the v2 dek.
       if (isShapeTheme || cfg.variant) {
-        fields.push(<TextField key="subtitle" label="Subtitle (optional)" value={cfg.subtitle || ''} placeholder="Today is going to be amazing" onChange={(v) => setField({ subtitle: v })} />);
+        fields.push(<TextField key="subtitle" label={tx('subtitleOptional')} value={cfg.subtitle || ''} placeholder={tx('todayIsGoingToBeAmazing')} onChange={(v) => setField({ subtitle: v })} />);
       }
       // v2 HEADLINE_* extras — only surface when a variant is selected
       // so vanilla TEXT widgets keep their lean editor.
       if (cfg.variant && String(cfg.variant).startsWith('headline-')) {
-        fields.push(<TextField key="eyebrow" label="Eyebrow (optional)" value={cfg.eyebrow || ''} placeholder="BREAKING" onChange={(v) => setField({ eyebrow: v })} />);
-        fields.push(<TextField key="byline" label="Byline (optional)" value={cfg.byline || ''} placeholder="Editorial Staff" onChange={(v) => setField({ byline: v })} />);
-        fields.push(<TextField key="date" label="Date (optional)" value={cfg.date || ''} placeholder="May 3, 2026" onChange={(v) => setField({ date: v })} />);
+        fields.push(<TextField key="eyebrow" label={tx('eyebrowOptional')} value={cfg.eyebrow || ''} placeholder={tx('breaking')} onChange={(v) => setField({ eyebrow: v })} />);
+        fields.push(<TextField key="byline" label={tx('bylineOptional')} value={cfg.byline || ''} placeholder={tx('editorialStaff')} onChange={(v) => setField({ byline: v })} />);
+        fields.push(<TextField key="date" label={tx('dateOptional')} value={cfg.date || ''} placeholder={tx('may32026')} onChange={(v) => setField({ date: v })} />);
       }
       if (!isShapeTheme) {
         // Owner-reported bug (2026-12-12): this select wrote only `alignment`
         // while the bottom bar wrote `textAlign` (which the canvas, Preview and
         // screens draw with !important). Both read and write every alias now.
-        fields.push(<SelectField key="alignment" label="Alignment" value={textWidgetAlignment(cfg)} options={[['left','Left'],['center','Center'],['right','Right']]} onChange={(v) => setField(textWidgetAlignmentPatch(v as TextWidgetAlignment))} />);
+        fields.push(<SelectField key="alignment" label={tx('alignment')} value={textWidgetAlignment(cfg)} options={[['left',tx('left')],['center',tx('center')],['right',tx('right')]]} onChange={(v) => setField(textWidgetAlignmentPatch(v as TextWidgetAlignment))} />);
         // Font family picker — Google Fonts catalog (curated to the
         // top design-tool fonts so the dropdown isn't 1000 entries).
         // Inherits from the template theme by default; override sets
         // a one-off CSS font-family on this zone.
-        fields.push(<FontFamilyField key="fontFamily" label="Font" value={cfg.fontFamily || ''} onChange={(v) => setField({ fontFamily: v })} />);
+        fields.push(<FontFamilyField key="fontFamily" label={tx('font')} value={cfg.fontFamily || ''} onChange={(v) => setField({ fontFamily: v })} />);
         // Font size — Canva-style hybrid: −/+ stepper buttons for
         // common bumps, numeric input for precision, dropdown for
         // common preset sizes. Px units across the board.
@@ -2730,7 +2737,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         fields.push(
           <FontSizeField
             key="fontSize"
-            label="Font size"
+            label={tx('fontSize')}
             value={cfg.fontSize ?? null}
             onChange={(v) => setField({ fontSize: v })}
             getMeasuredSize={() => measureZoneFontSize(zone.id)}
@@ -2759,11 +2766,11 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
             onChange={(v) => setField({ lineHeight: v })}
           />
         );
-        fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#1e293b'} onChange={(v) => setField({ color: v })} />);
+        fields.push(<ColorField key="color" label={tx('textColor')} value={cfg.color || '#1e293b'} onChange={(v) => setField({ color: v })} />);
         fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || 'transparent'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
       }
       if (zone.widgetType === 'RICH_TEXT') {
-        fields.push(<TextAreaField key="html" label="HTML (advanced)" value={cfg.html || ''} placeholder="<p>Custom HTML…</p>" onChange={(v) => setField({ html: v })} rows={4} />);
+        fields.push(<TextAreaField key="html" label={tx('htmlAdvanced')} value={cfg.html || ''} placeholder="<p>Custom HTML…</p>" onChange={(v) => setField({ html: v })} rows={4} />);
       }
       break;
     case 'ANNOUNCEMENT':
@@ -2824,7 +2831,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // 2026-05-03 — write BOTH `staffName` (legacy widget reads this)
       // AND `name` (v2 StaffWidgets read this) so picking a v2
       // staff variant doesn't show a blank name on the canvas.
-      fields.push(<TextField key="staffName" label="Name" value={cfg.staffName || cfg.name || ''} placeholder="Mrs. Johnson" onChange={(v) => setField({ staffName: v, name: v })} />);
+      fields.push(<TextField key="staffName" label={tx('name')} value={cfg.staffName || cfg.name || ''} placeholder="Mrs. Johnson" onChange={(v) => setField({ staffName: v, name: v })} />);
       fields.push(<TextField key="role" label="Role" value={cfg.role || ''} placeholder="Teacher of the Week" onChange={(v) => setField({ role: v })} />);
       fields.push(<TextAreaField key="bio" label="Bio" value={cfg.bio || ''} placeholder="One-liner about them…" onChange={(v) => setField({ bio: v })} rows={3} />);
       fields.push(<AssetPickerField key="photoUrl" label="Photo" value={cfg.photoUrl || ''} kind="image" onChange={(v) => setField({ photoUrl: v })} />);
@@ -2834,14 +2841,14 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(
         <SelectField
           key="mode"
-          label="Countdown type"
+          label={tx('countdownType')}
           value={mode}
-          options={[['date', 'Single date (e.g. Field Trip)'], ['recurring', 'Recurring schedule (e.g. Lunch periods)']]}
+          options={[['date', tx('singleDateEGFieldTrip')], ['recurring', tx('recurringScheduleEGLunchPeriods')]]}
           onChange={(v) => setField({ mode: v })}
         />
       );
       if (mode === 'date') {
-        fields.push(<TextField key="label" label="Label" value={cfg.label || ''} placeholder="Field Trip in" onChange={(v) => setField({ label: v })} />);
+        fields.push(<TextField key="label" label={tx('label')} value={cfg.label || ''} placeholder={tx('fieldTripIn')} onChange={(v) => setField({ label: v })} />);
         // 2026-05-04 — Date + Time picker (was just date earlier).
         // Operator: "if we are going to give hour countdowns we
         // should be able to set date and time for the countdown".
@@ -2883,33 +2890,33 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
                 carries its own precise aria-label instead (axe-core:
                 "Form elements must have labels"). */}
             <div className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Target date &amp; time
+              {tx('targetDateTime')}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <PanelDateField
                   id="pp-target-date"
-                  ariaLabel="Target date"
+                  ariaLabel={tx('targetDate')}
                   value={datePart}
                   onChange={(v) => setTarget(v, timePart)}
                   nativeClassName="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm font-mono focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                 />
-                <div className="text-[10px] text-slate-500 mt-1 leading-tight">Date</div>
+                <div className="text-[10px] text-slate-500 mt-1 leading-tight">{tx('date')}</div>
               </div>
               <div>
                 <PanelTimeField
                   id="pp-target-time"
-                  ariaLabel="Target time (optional, defaults to midnight)"
+                  ariaLabel={tx('targetTimeOptionalDefaultsToMidnight')}
                   value={timePart}
                   onChange={(v) => setTarget(datePart, v)}
                   disabled={!datePart}
                   nativeClassName="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm font-mono focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none disabled:bg-slate-50 disabled:text-slate-400"
                 />
-                <div className="text-[10px] text-slate-500 mt-1 leading-tight">Time (optional, defaults to midnight)</div>
+                <div className="text-[10px] text-slate-500 mt-1 leading-tight">{tx('timeOptionalDefaultsToMidnight')}</div>
               </div>
             </div>
             <div className="text-[10px] text-slate-500 leading-relaxed pt-0.5">
-              Times are stored as wall-clock (no timezone offset) so the countdown ends when the SCREEN&apos;s local clock hits this date/time. If you set &quot;May 12, 3pm&quot; the screen counts down to 3pm in its own timezone ({(() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'detected from browser'; } catch { return 'detected from browser'; } })()}). Single-number countdowns show calendar days (May 4 → May 12 = 8); multi-unit countdowns (DAYS HRS MIN SEC) show precise time remaining.
+              {tx('wallClockNote', { zone: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return ''; } })() || tx('zoneFromBrowser') })}
             </div>
           </div>,
         );
@@ -2917,14 +2924,14 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         // read `c.eyebrow` for the small line above the headline. Without
         // this field the legacy editor only writes `label`, leaving the
         // eyebrow stuck on its default ("COUNTDOWN").
-        fields.push(<TextField key="eyebrow" label="Eyebrow text (optional)" value={cfg.eyebrow || ''} placeholder="COUNTDOWN" onChange={(v) => setField({ eyebrow: v })} />);
+        fields.push(<TextField key="eyebrow" label={tx('eyebrowTextOptional')} value={cfg.eyebrow || ''} placeholder={tx('countdown')} onChange={(v) => setField({ eyebrow: v })} />);
         // v2 widgets also accept `c.staticDays` as a fallback when the
         // target date is empty/in-the-past, so the canvas preview shows
         // a sensible number instead of 0/0/0/0 in templates the editor
         // hasn't filled yet. Optional integer.
-        fields.push(<TextField key="staticDays" label="Fallback days (preview only)" value={cfg.staticDays != null ? String(cfg.staticDays) : ''} placeholder="12" onChange={(v) => setField({ staticDays: v.trim() === '' ? undefined : parseInt(v) || undefined })} />);
+        fields.push(<TextField key="staticDays" label={tx('fallbackDaysPreviewOnly')} value={cfg.staticDays != null ? String(cfg.staticDays) : ''} placeholder="12" onChange={(v) => setField({ staticDays: v.trim() === '' ? undefined : parseInt(v) || undefined })} />);
       } else {
-        fields.push(<TextField key="prefix" label="Prefix (optional)" value={cfg.prefix || ''} placeholder="Next lunch in" onChange={(v) => setField({ prefix: v })} />);
+        fields.push(<TextField key="prefix" label={tx('prefixOptional')} value={cfg.prefix || ''} placeholder={tx('nextLunchIn')} onChange={(v) => setField({ prefix: v })} />);
         fields.push(
           <PeriodsEditor
             key="periods"
@@ -2942,15 +2949,15 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       //   c.format24 (boolean)   — NOT c.format === '24h'
       // Mirror BOTH on every write so legacy + v2 variants render the
       // same selection. Legacy widgets ignore the v2-shaped extras.
-      fields.push(<SelectField key="format" label="Format" value={cfg.format || (cfg.format24 ? '24h' : '12h')} options={[['12h','12-hour'],['24h','24-hour']]} onChange={(v) => setField({ format: v, format24: v === '24h' })} />);
+      fields.push(<SelectField key="format" label={tx('format')} value={cfg.format || (cfg.format24 ? '24h' : '12h')} options={[['12h','12-hour'],['24h','24-hour']]} onChange={(v) => setField({ format: v, format24: v === '24h' })} />);
       // 2026-08-21 — was a free-text IANA input ("America/Chicago" by hand);
       // operator standard is now "pick the time zone and done".
-      fields.push(<SettingSelect key="timezone" label="Time zone" value={cfg.timezone || cfg.timeZone || ''} options={BOARD_TIMEZONES} onChange={(v) => setField({ timezone: v, timeZone: v })} />);
+      fields.push(<SettingSelect key="timezone" label={tx('timeZone')} value={cfg.timezone || cfg.timeZone || ''} options={BOARD_TIMEZONES} onChange={(v) => setField({ timezone: v, timeZone: v })} />);
       if (!isShapeTheme) {
         // showSeconds / showDays / bgColor are ignored by shape
         // themes (clock face is baked into the SVG).
-        fields.push(<ToggleField key="showSeconds" label="Show seconds" value={!!cfg.showSeconds} onChange={(v) => setField({ showSeconds: v })} />);
-        fields.push(<ToggleField key="showDays" label="Show day & date" value={cfg.showDays !== false} onChange={(v) => setField({ showDays: v })} />);
+        fields.push(<ToggleField key="showSeconds" label={tx('showSeconds')} value={!!cfg.showSeconds} onChange={(v) => setField({ showSeconds: v })} />);
+        fields.push(<ToggleField key="showDays" label={tx('showDayDate')} value={cfg.showDays !== false} onChange={(v) => setField({ showDays: v })} />);
         // Date display style — operator: "i want the date as just the
         // day name, not the full long date". `dateFormat` writes into
         // the ClockWidget renderer (and the v2 themed clocks fall
@@ -2960,10 +2967,10 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         // 'weekday' = Monday
         // 'numeric' = 5/25/2026
         // 'iso' = 2026-05-25
-        fields.push(<SelectField key="dateFormat" label="Date format" value={cfg.dateFormat || 'long'} options={[['long','Monday, May 25, 2026'],['short','Mon, May 25'],['weekday','Monday'],['numeric','5/25/2026'],['iso','2026-05-25']]} onChange={(v) => setField({ dateFormat: v })} />);
+        fields.push(<SelectField key="dateFormat" label={tx('dateFormat')} value={cfg.dateFormat || 'long'} options={[['long',tx('mondayMay252026')],['short',tx('monMay25')],['weekday',tx('monday')],['numeric','5/25/2026'],['iso','2026-05-25']]} onChange={(v) => setField({ dateFormat: v })} />);
         // Optional eyebrow text — v2 widgets show this above the time
         // when set ("HOMEROOM IN", "BELL @", etc.). Legacy widgets ignore.
-        fields.push(<TextField key="label" label="Eyebrow (optional)" value={cfg.label || ''} placeholder="" onChange={(v) => setField({ label: v })} />);
+        fields.push(<TextField key="label" label={tx('eyebrowOptional')} value={cfg.label || ''} placeholder="" onChange={(v) => setField({ label: v })} />);
         fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || 'transparent'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
       }
       break;
@@ -2993,37 +3000,37 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           onChange={(v) => setField({ location: v, zipCode: undefined })}
         />,
       );
-      fields.push(<SelectField key="units" label="Units" value={weatherUnits} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ units: v })} />);
-      fields.push(<SelectField key="forecastDays" label="Forecast days" value={String(cfg.forecastDays || (cfg.variant === 'weather-outlook' ? 5 : 1))} options={[["1","Current weather"],["2","2 days"],["3","3 days"],["4","4 days"],["5","5 days"]]} onChange={v => setField({ forecastDays: Number(v), variant: Number(v) > 1 ? 'weather-outlook' : undefined, theme: undefined })} />);
+      fields.push(<SelectField key="units" label={tx('units')} value={weatherUnits} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ units: v })} />);
+      fields.push(<SelectField key="forecastDays" label={tx('forecastDays')} value={String(cfg.forecastDays || (cfg.variant === 'weather-outlook' ? 5 : 1))} options={[["1",tx('currentWeather')],["2","2 days"],["3","3 days"],["4","4 days"],["5","5 days"]]} onChange={v => setField({ forecastDays: Number(v), variant: Number(v) > 1 ? 'weather-outlook' : undefined, theme: undefined })} />);
       if (Number(cfg.forecastDays) >= 2 || cfg.variant === 'weather-outlook') {
         const setForecast = (patch: Record<string, unknown>) => {
           const current = useBuilderStore.getState().zones.find(z => z.id === zone.id)?.defaultConfig || cfg;
           updateZone(zone.id, { defaultConfig: { ...current, ...patch } }, true);
         };
         const transparent = forecastIsTransparent(cfg);
-        fields.push(<SelectField key="forecastLayout" label="Forecast layout" value={cfg.forecastLayout || 'auto'} options={FORECAST_LAYOUTS} onChange={v => setForecast({ forecastLayout: v })} />);
-        fields.push(<ToggleField key="forecastTransparent" label="Transparent background" value={transparent} onChange={v => setForecast({ forecastTransparent: v })} />);
+        fields.push(<SelectField key="forecastLayout" label={tx('forecastLayout')} value={cfg.forecastLayout || 'auto'} options={FORECAST_LAYOUTS} onChange={v => setForecast({ forecastLayout: v })} />);
+        fields.push(<ToggleField key="forecastTransparent" label={tx('transparentBackground')} value={transparent} onChange={v => setForecast({ forecastTransparent: v })} />);
         fields.push(<details key="forecastAppearance" className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold">Appearance</summary><div className="mt-3 space-y-3">
           {!transparent && <ColorField label="Background" value={cfg.bgColor || cfg.style?.bgColor || '#102b3c'} onChange={v => setForecast({ bgColor: v })} />}
           <ColorField label="Text" value={cfg.textColor || cfg.style?.textColor || '#f1f7f9'} onChange={v => setForecast({ textColor: v, color: undefined })} />
           <ColorField label="Accent" value={cfg.accentColor || '#8ec9e4'} allowTransparent onChange={v => setForecast({ accentColor: v, forecastIconColor: v })} />
-          <details><summary className="cursor-pointer text-xs font-semibold">More colors &amp; opacity</summary><div className="mt-3 space-y-3">
-            <ColorField label="High temperatures" value={cfg.forecastHighColor || cfg.textColor || '#f1f7f9'} onChange={v => setForecast({ forecastHighColor: v })} />
-            <ColorField label="Low temperatures" value={cfg.forecastLowColor || cfg.textColor || '#f1f7f9'} onChange={v => setForecast({ forecastLowColor: v })} />
-            <ColorField label="Weather icons" value={cfg.forecastIconColor || cfg.accentColor || '#b3dcf0'} onChange={v => setForecast({ forecastIconColor: v })} />
-            <ColorField label="Dates, labels & source" value={cfg.forecastDetailColor || cfg.textColor || '#f1f7f9'} onChange={v => setForecast({ forecastDetailColor: v })} />
-            {!transparent && <><NumField id="forecast-background-opacity" label="Background opacity · %" value={cfg.forecastBackgroundOpacity ?? 100} min={0} max={100} onChange={v => setForecast({ forecastBackgroundOpacity: v })} />
-            <ColorField label="Day cards" value={cfg.forecastCardColor || '#ffffff'} onChange={v => setForecast({ forecastCardColor: v })} />
-            <NumField id="forecast-card-opacity" label="Day card opacity · %" value={cfg.forecastCardOpacity ?? 5} min={0} max={100} onChange={v => setForecast({ forecastCardOpacity: v })} /></>}
+          <details><summary className="cursor-pointer text-xs font-semibold">{tx('moreColorsOpacity')}</summary><div className="mt-3 space-y-3">
+            <ColorField label={tx('highTemperatures')} value={cfg.forecastHighColor || cfg.textColor || '#f1f7f9'} onChange={v => setForecast({ forecastHighColor: v })} />
+            <ColorField label={tx('lowTemperatures')} value={cfg.forecastLowColor || cfg.textColor || '#f1f7f9'} onChange={v => setForecast({ forecastLowColor: v })} />
+            <ColorField label={tx('weatherIcons')} value={cfg.forecastIconColor || cfg.accentColor || '#b3dcf0'} onChange={v => setForecast({ forecastIconColor: v })} />
+            <ColorField label={tx('datesLabelsSource')} value={cfg.forecastDetailColor || cfg.textColor || '#f1f7f9'} onChange={v => setForecast({ forecastDetailColor: v })} />
+            {!transparent && <><NumField id="forecast-background-opacity" label={tx('backgroundOpacity')} value={cfg.forecastBackgroundOpacity ?? 100} min={0} max={100} onChange={v => setForecast({ forecastBackgroundOpacity: v })} />
+            <ColorField label={tx('dayCards')} value={cfg.forecastCardColor || '#ffffff'} onChange={v => setForecast({ forecastCardColor: v })} />
+            <NumField id="forecast-card-opacity" label={tx('dayCardOpacity')} value={cfg.forecastCardOpacity ?? 5} min={0} max={100} onChange={v => setForecast({ forecastCardOpacity: v })} /></>}
           </div></details>
         </div></details>);
-        fields.push(<SelectField key="forecastTextArea" label="Text to format" value={FORECAST_TEXT_AREAS.some(([id]) => id === activeForecastTextArea) ? activeForecastTextArea! : 'forecastHigh'} options={FORECAST_TEXT_AREAS} onChange={v => useBuilderStore.getState().setActiveFieldName(v)} />);
-        fields.push(<p key="forecast-text-help" className="text-xs text-slate-500">Text fits automatically. To change a font, size or color, select text on the canvas or above and use the floating text toolbar.</p>);
-        fields.push(<details key="forecastLabels" className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold">Heading &amp; location label</summary><div className="mt-3 space-y-3">
-          <StyleableField fieldName="forecastHeading" styles={cfg._styles} label="Forecast heading" value={cfg.forecastHeading ?? `${cfg.forecastDays || 5}-day outlook`} onChange={v => setForecast({ forecastHeading: v })} />
-          <StyleableField fieldName="forecastLocationLabel" styles={cfg._styles} label="Location label (optional)" value={cfg.forecastLocationLabel || ''} placeholder="Use live location name" onChange={v => setForecast({ forecastLocationLabel: v })} />
+        fields.push(<SelectField key="forecastTextArea" label={tx('textToFormat')} value={FORECAST_TEXT_AREAS.some(([id]) => id === activeForecastTextArea) ? activeForecastTextArea! : 'forecastHigh'} options={FORECAST_TEXT_AREAS} onChange={v => useBuilderStore.getState().setActiveFieldName(v)} />);
+        fields.push(<p key="forecast-text-help" className="text-xs text-slate-500">{tx('textFitsAutomaticallyToChangeA')}</p>);
+        fields.push(<details key="forecastLabels" className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold">{tx('headingLocationLabel')}</summary><div className="mt-3 space-y-3">
+          <StyleableField fieldName="forecastHeading" styles={cfg._styles} label={tx('forecastHeading')} value={cfg.forecastHeading ?? `${cfg.forecastDays || 5}-day outlook`} onChange={v => setForecast({ forecastHeading: v })} />
+          <StyleableField fieldName="forecastLocationLabel" styles={cfg._styles} label={tx('locationLabelOptional')} value={cfg.forecastLocationLabel || ''} placeholder={tx('useLiveLocationName')} onChange={v => setForecast({ forecastLocationLabel: v })} />
         </div></details>);
-        fields.push(<p key="forecast-note" className="text-[10px] text-slate-500">U.S. forecast · National Weather Service. Layout adapts to the widget size.</p>);
+        fields.push(<p key="forecast-note" className="text-[10px] text-slate-500">{tx('uSForecastNationalWeatherService')}</p>);
         break;
       }
       fields.push(
@@ -3039,7 +3046,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     case 'TICKER': {
       const tickerText = tickerTextForEditor(cfg);
       const msgs = tickerText.split('\n');
-      const label = `Messages (one per line) — ${msgs.filter(Boolean).length} saved`;
+      const label = tx('messagesOnePerLineSaved', { count: msgs.filter(Boolean).length });
       // AI-assist appends a fresh ticker line. Operator picks → we
       // append to whatever they already have so a Welcome / Hours /
       // Wifi / Promo line stack builds up naturally.
@@ -3054,7 +3061,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
               setField({ text: next, messages: next.split('\n') });
             }}
             buttonClassName="inline-flex items-center gap-1 text-[11px] font-bold text-white bg-violet-600 hover:bg-violet-700 px-2.5 py-1 rounded shadow-sm"
-            buttonLabel="+ Generate"
+            buttonLabel={tx('generate2')}
           />
         </div>
       );
@@ -3063,9 +3070,9 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // before typing the next message). Filter happens only on save,
       // not on every keystroke. We keep trailing empty as-is too;
       // saving an all-empty doesn't hurt anything.
-      fields.push(<TextAreaField key="messages" label={label} value={tickerText} placeholder="Welcome back!" onChange={(v) => setField({ text: v, messages: v.split('\n') })} rows={6} />);
-      fields.push(<SelectField key="speed" label="Speed" value={cfg.speed || 'medium'} options={[['slow','Slow'],['medium','Medium'],['fast','Fast']]} onChange={(v) => setField({ speed: v })} />);
-      fields.push(<ToggleField key="scrollEnabled" label="Animate scroll" value={cfg.scrollEnabled !== false} onChange={(v) => setField({ scrollEnabled: v })} />);
+      fields.push(<TextAreaField key="messages" label={label} value={tickerText} placeholder={tx('welcomeBack')} onChange={(v) => setField({ text: v, messages: v.split('\n') })} rows={6} />);
+      fields.push(<SelectField key="speed" label={tx('speed')} value={cfg.speed || 'medium'} options={[['slow',tx('slow')],['medium',tx('medium')],['fast',tx('fast')]]} onChange={(v) => setField({ speed: v })} />);
+      fields.push(<ToggleField key="scrollEnabled" label={tx('animateScroll')} value={cfg.scrollEnabled !== false} onChange={(v) => setField({ scrollEnabled: v })} />);
       // 2026-05-02 — operator: "Ticker: text size + ticker dimensions
       // not adjustable" + "Toolbar font/size/color controls for ticker
       // missing." The renderer (WidgetRenderer.TickerWidget) hard-codes
@@ -3076,17 +3083,17 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // controls to those cfg keys gives the operator real control
       // without rewriting the widget. (Ticker height = zone height,
       // which is already adjustable via the canvas resize handles.)
-      fields.push(<FontFamilyField key="fontFamily" label="Font" value={cfg.fontFamily || ''} onChange={(v) => setField({ fontFamily: v })} />);
+      fields.push(<FontFamilyField key="fontFamily" label={tx('font')} value={cfg.fontFamily || ''} onChange={(v) => setField({ fontFamily: v })} />);
       fields.push(
         <FontSizeField
           key="fontSize"
-          label="Font size"
+          label={tx('fontSize')}
           value={cfg.fontSize ?? null}
           onChange={(v) => setField({ fontSize: v })}
           getMeasuredSize={() => measureZoneFontSize(zone.id)}
         />,
       );
-      fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#fbbf24'} onChange={(v) => setField({ color: v })} />);
+      fields.push(<ColorField key="color" label={tx('textColor')} value={cfg.color || '#fbbf24'} onChange={(v) => setField({ color: v })} />);
       // 2026-05-04 — operator: "i tried a ticker and no way tpo change
       // the background on a ticker". v2 ticker renderers read
       // config.style.bgColor; resolveTickerStyle() in TickerWidgets.tsx
@@ -3094,13 +3101,13 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // works against any of the 5 ticker variants. Empty string clears
       // the override and falls through to brand surface (if branded) /
       // widget default.
-      fields.push(<ColorField key="bgColor" label="Background color" value={cfg.bgColor || ''} onChange={(v) => setField({ bgColor: v })} />);
+      fields.push(<ColorField key="bgColor" label={tx('backgroundColor')} value={cfg.bgColor || ''} onChange={(v) => setField({ bgColor: v })} />);
       // 2026-05-03 — v2 TICKER_* variants (NeonLed, PaperPress, CrayonTrain,
       // GlassFlow, OpsFeed) read `c.stamp` for the eyebrow/category badge
       // ("LIVE", "EXTRA", "FEED") and `c.separator` for what divides
       // messages on screen. Both optional; legacy widgets ignore.
-      fields.push(<TextField key="stamp" label="Eyebrow stamp (optional)" value={cfg.stamp || ''} placeholder="LIVE" onChange={(v) => setField({ stamp: v })} />);
-      fields.push(<TextField key="separator" label="Message separator" value={cfg.separator || ''} placeholder="•" onChange={(v) => setField({ separator: v })} />);
+      fields.push(<TextField key="stamp" label={tx('eyebrowStampOptional')} value={cfg.stamp || ''} placeholder={tx('live')} onChange={(v) => setField({ stamp: v })} />);
+      fields.push(<TextField key="separator" label={tx('messageSeparator')} value={cfg.separator || ''} placeholder="•" onChange={(v) => setField({ separator: v })} />);
       break;
     }
     case 'CALENDAR':
@@ -3114,7 +3121,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // those fields PLUS a per-event color (the pipe editor had none) and
       // accepts a legacy array OR JSON string, so back-compat is automatic.
       fields.push(<ListItemsEditor key="events" label="Events" itemNoun="event" help="Each row is one event. Date + title are the essentials; time, location, and tag show on themed calendars." value={cfg.events} onChange={(v) => setField({ events: v })} newItem={{ date: '', title: '', time: '', location: '', tag: '', color: '' }} fields={[
-        { key: 'date', label: 'Date', type: 'text', placeholder: 'TUE 04' },
+        { key: 'date', label: tx('date'), type: 'text', placeholder: 'TUE 04' },
         { key: 'title', label: 'Title', type: 'text', placeholder: 'Spring Concert' },
         { key: 'time', label: 'Time', type: 'text', placeholder: '7:00 PM' },
         { key: 'location', label: 'Location', type: 'text', placeholder: 'Auditorium' },
@@ -3244,11 +3251,11 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // the same chain the toolbar's text-style controls would write
       // to, so the two stay in sync.
       if (!isShapeTheme) {
-        fields.push(<FontFamilyField key="fontFamily" label="Font" value={cfg.fontFamily || ''} onChange={(v) => setField({ fontFamily: v })} />);
+        fields.push(<FontFamilyField key="fontFamily" label={tx('font')} value={cfg.fontFamily || ''} onChange={(v) => setField({ fontFamily: v })} />);
         fields.push(
           <FontSizeField
             key="fontSize"
-            label="Font size"
+            label={tx('fontSize')}
             value={cfg.fontSize ?? null}
             onChange={(v) => setField({ fontSize: v })}
             getMeasuredSize={() => measureZoneFontSize(zone.id)}
@@ -3291,7 +3298,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         }
         fields.push(<ToggleField key="hidden" label="Hidden network" value={!!cfg.hidden} onChange={(v) => setField({ hidden: v })} />);
       } else if (qrMode === 'contact') {
-        fields.push(<TextField key="contactName" label="Name" value={cfg.contactName || ''} placeholder="Jane Doe" onChange={(v) => setField({ contactName: v })} />);
+        fields.push(<TextField key="contactName" label={tx('name')} value={cfg.contactName || ''} placeholder="Jane Doe" onChange={(v) => setField({ contactName: v })} />);
         fields.push(<TextField key="contactPhone" label="Phone" value={cfg.contactPhone || ''} placeholder="+1 555 010 4477" onChange={(v) => setField({ contactPhone: v })} />);
         fields.push(<TextField key="contactEmail" label="Email" value={cfg.contactEmail || ''} placeholder="jane@school.edu" onChange={(v) => setField({ contactEmail: v })} />);
         fields.push(<TextField key="contactOrg" label="Organisation" value={cfg.contactOrg || ''} placeholder="Springfield Elementary" onChange={(v) => setField({ contactOrg: v })} />);
@@ -3341,7 +3348,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<NumField key="minRating" id="greviews-min-rating" label="Only show reviews of this many stars or more" value={typeof cfg.minRating === 'number' ? cfg.minRating : 4} min={0} max={5} onChange={(v: number) => setField({ minRating: v })} />);
       fields.push(<SelectField key="layout" label="Layout" value={cfg.layout === 'list' ? 'list' : 'carousel'} options={[['carousel', 'One at a time (rotates)'], ['list', 'Stacked list']]} onChange={(v) => setField({ layout: v })} />);
       fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || '#0f1115'} onChange={(v) => setField({ bgColor: v })} />);
-      fields.push(<ColorField key="textColor" label="Text color" value={cfg.textColor || ''} onChange={(v) => setField({ textColor: v })} allowTransparent />);
+      fields.push(<ColorField key="textColor" label={tx('textColor')} value={cfg.textColor || ''} onChange={(v) => setField({ textColor: v })} allowTransparent />);
       fields.push(<ColorField key="accentColor" label="Star color" value={cfg.accentColor || '#FBBC04'} onChange={(v) => setField({ accentColor: v })} />);
       break;
     }
@@ -3356,12 +3363,12 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // back-compat is automatic; onChange always emits a real array.
       fields.push(<ListItemsEditor key="stats" label="Stats" itemNoun="stat" help="Each card is one big number with a label underneath. Up to 5 show." value={cfg.stats} onChange={(v) => setField({ stats: v })} newItem={{ value: '', label: '' }} fields={[
         { key: 'value', label: 'Big number', type: 'text', placeholder: '97%' },
-        { key: 'label', label: 'Label', type: 'text', placeholder: 'Attendance' },
+        { key: 'label', label: tx('label'), type: 'text', placeholder: 'Attendance' },
       ]} />);
       break;
     case 'MENU_ITEM':
       fields.push(<TextField key="itemName" label="Item name" value={cfg.itemName || ''} placeholder="Today's Special" onChange={(v) => setField({ itemName: v })} />);
-      fields.push(<TextAreaField key="description" label="Description" value={cfg.description || ''} placeholder="Fresh, seasonal, made from scratch." onChange={(v) => setField({ description: v })} rows={3} />);
+      fields.push(<TextAreaField key="description" label={tx('description')} value={cfg.description || ''} placeholder="Fresh, seasonal, made from scratch." onChange={(v) => setField({ description: v })} rows={3} />);
       fields.push(<TextField key="price" label="Price" value={cfg.price || ''} placeholder="$4.50" onChange={(v) => setField({ price: v })} />);
       fields.push(<TextField key="allergens" label="Allergens (comma separated)" value={Array.isArray(cfg.allergens) ? cfg.allergens.join(', ') : ''} placeholder="V, GF" onChange={(v) => setField({ allergens: v.split(',').map(s => s.trim()).filter(Boolean) })} />);
       break;
@@ -3533,7 +3540,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         if (cfg.label !== undefined) {
           fields.push(
             <div key="label" data-field-section="label">
-              <TextField label="Label" value={cfg.label || ''} placeholder="Label" onChange={(v) => setField({ label: v })} />
+              <TextField label={tx('label')} value={cfg.label || ''} placeholder={tx('label')} onChange={(v) => setField({ label: v })} />
             </div>,
           );
         }
@@ -3575,7 +3582,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           );
         }
         // Full style set — every aspect editable.
-        fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
+        fields.push(<ColorField key="color" label={tx('textColor')} value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
         fields.push(<ColorField key="accentColor" label="Accent color" value={cfg.accentColor || '#fbbf24'} onChange={(v) => setField({ accentColor: v })} />);
         fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || 'transparent'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
         // Seed the unset value from the MEASURED rendered px (not a flat 48)
@@ -3584,7 +3591,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         // (operator: "when I hit the plus it should increase the size").
         fields.push(<NumField key="fontSize" id="sb-fontSize" label="Font size (px)" value={typeof cfg.fontSize === 'number' ? cfg.fontSize : (measureZoneFontSize(zone.id) ?? 48)} onChange={(v) => setField({ fontSize: v })} min={8} max={480} step={2} />);
         fields.push(<SelectField key="fontWeight" label="Font weight" value={String(cfg.fontWeight ?? 800)} options={[['400', 'Regular'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra-bold'], ['900', 'Black']]} onChange={(v) => setField({ fontWeight: parseInt(v) })} />);
-        fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left', 'Left'], ['center', 'Center'], ['right', 'Right']]} onChange={(v) => setField({ align: v })} />);
+        fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left', tx('left')], ['center', tx('center')], ['right', tx('right')]]} onChange={(v) => setField({ align: v })} />);
         break;
       }
       // ── CTS RIBBON WIDGETS — Colorado Time Systems live feed + ops controls
@@ -3660,13 +3667,13 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
             break;
           case 'scoreboard-cts-score-home':
             fields.push(ctsBanner('Home team score only — live from the CTS console.'));
-            fields.push(<TextField key="homeAbbrev" label="Label" value={cfg.homeAbbrev || 'HOME'} placeholder="EAGLES" onChange={(v) => setField({ homeAbbrev: v })} />);
+            fields.push(<TextField key="homeAbbrev" label={tx('label')} value={cfg.homeAbbrev || 'HOME'} placeholder="EAGLES" onChange={(v) => setField({ homeAbbrev: v })} />);
             fields.push(<ColorField key="homeColor" label="Label color" value={cfg.homeColor || '#93c5fd'} onChange={(v) => setField({ homeColor: v })} />);
             fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || '#0f172a'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
             break;
           case 'scoreboard-cts-score-away':
             fields.push(ctsBanner('Away team score only — live from the CTS console.'));
-            fields.push(<TextField key="awayAbbrev" label="Label" value={cfg.awayAbbrev || 'AWAY'} placeholder="COUGARS" onChange={(v) => setField({ awayAbbrev: v })} />);
+            fields.push(<TextField key="awayAbbrev" label={tx('label')} value={cfg.awayAbbrev || 'AWAY'} placeholder="COUGARS" onChange={(v) => setField({ awayAbbrev: v })} />);
             fields.push(<ColorField key="awayColor" label="Label color" value={cfg.awayColor || '#fca5a5'} onChange={(v) => setField({ awayColor: v })} />);
             fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || '#0f172a'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
             break;
@@ -3935,22 +3942,22 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // HonorRollWidget reads cfg.students as { name, reason }[] (max 5).
       // ListItemsEditor accepts a parsed array OR a legacy JSON string.
       fields.push(<ListItemsEditor key="students" label="Students" itemNoun="student" help="Each row is one honoree — their name and the reason. Up to 5 show." value={cfg.students} onChange={(v) => setField({ students: v })} newItem={{ name: '', reason: '' }} fields={[
-        { key: 'name', label: 'Name', type: 'text', placeholder: 'Jordan Lee' },
+        { key: 'name', label: tx('name'), type: 'text', placeholder: 'Jordan Lee' },
         { key: 'reason', label: 'Reason', type: 'text', placeholder: 'Perfect attendance' },
       ]} />);
       break;
     case 'LOGO':
-      fields.push(<TextField key="initials" label="Initials" value={cfg.initials || ''} placeholder="SE" onChange={(v) => setField({ initials: v })} />);
-      fields.push(<TextField key="schoolName" label="School name (optional)" value={cfg.schoolName || ''} placeholder="Sunnyside Elementary" onChange={(v) => setField({ schoolName: v })} />);
+      fields.push(<TextField key="initials" label={tx('initials')} value={cfg.initials || ''} placeholder="SE" onChange={(v) => setField({ initials: v })} />);
+      fields.push(<TextField key="schoolName" label={tx('schoolNameOptional')} value={cfg.schoolName || ''} placeholder="Sunnyside Elementary" onChange={(v) => setField({ schoolName: v })} />);
       // 2026-05-03 — v2 LOGO_* variants read `c.logoUrl` not `assetUrl`.
       // Mirror BOTH so legacy + v2 see the same picked image. Renderer
       // priority: image first, then mascot/emoji fallback.
-      fields.push(<AssetPickerField key="assetUrl" label="Logo image (optional)" value={cfg.assetUrl || cfg.logoUrl || ''} kind="image" onChange={(v) => { void setMediaField(v, 'image'); }} />);
+      fields.push(<AssetPickerField key="assetUrl" label={tx('logoImageOptional')} value={cfg.assetUrl || cfg.logoUrl || ''} kind="image" onChange={(v) => { void setMediaField(v, 'image'); }} />);
       // v2 extras — tagline, established year, mascot emoji. Optional;
       // legacy widget ignores them silently.
-      fields.push(<TextField key="tagline" label="Tagline (optional)" value={cfg.tagline || ''} placeholder="Home of the Eagles" onChange={(v) => setField({ tagline: v })} />);
-      fields.push(<TextField key="established" label="Established (optional)" value={cfg.established || ''} placeholder="EST. 1924" onChange={(v) => setField({ established: v })} />);
-      fields.push(<TextField key="mascot" label="Mascot emoji (optional)" value={cfg.mascot || ''} placeholder="🦅" onChange={(v) => setField({ mascot: v })} />);
+      fields.push(<TextField key="tagline" label={tx('taglineOptional')} value={cfg.tagline || ''} placeholder={tx('homeOfTheEagles')} onChange={(v) => setField({ tagline: v })} />);
+      fields.push(<TextField key="established" label={tx('establishedOptional')} value={cfg.established || ''} placeholder={tx('est1924')} onChange={(v) => setField({ established: v })} />);
+      fields.push(<TextField key="mascot" label={tx('mascotEmojiOptional')} value={cfg.mascot || ''} placeholder="🦅" onChange={(v) => setField({ mascot: v })} />);
       break;
     case 'PHOTO_NEON':
     case 'PHOTO_PAPER':
@@ -3984,7 +3991,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // every legacy/themed carousel that already reads them.
       const currentMs = cfg.intervalMs || cfg.rotateMs || (cfg.intervalSec ? cfg.intervalSec * 1000 : 5000);
       const currentSec = Math.max(1, Math.round(currentMs / 1000));
-      fields.push(<TextField key="title" label="Caption" value={cfg.title || ''} placeholder="Photo Gallery" onChange={(v) => setField({ title: v })} />);
+      fields.push(<TextField key="title" label={tx('caption')} value={cfg.title || ''} placeholder={tx('photoGallery')} onChange={(v) => setField({ title: v })} />);
       fields.push(<PhotoPlaybackFields key="playback" seconds={String(currentSec)} transition={cfg.transition || 'fade'} fit={resolveCarouselFit(cfg)}
         onSeconds={(v) => { const seconds = Math.max(1, parseInt(v) || 5); setField({ intervalSec: seconds, intervalMs: seconds * 1000, rotateMs: seconds * 1000 }); }}
         onTransition={(transition) => setField({ transition })} onFit={(fitMode) => setField({ fitMode })} />);
@@ -3992,34 +3999,34 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // the asset url list into the structured shape so v2 carousel
       // variants render the same images plus an empty caption (which
       // legacy carousel variants never showed anyway).
-      fields.push(<AssetListPickerField key="urls" label="Photos" value={(cfg.urls || cfg.assetUrls || []) as string[]} kind="image" onChange={(v) => setField({ urls: v, assetUrls: undefined, photos: v.map((url) => ({ url, caption: '' })) })} />);
+      fields.push(<AssetListPickerField key="urls" label={tx('photos')} value={(cfg.urls || cfg.assetUrls || []) as string[]} kind="image" onChange={(v) => setField({ urls: v, assetUrls: undefined, photos: v.map((url) => ({ url, caption: '' })) })} />);
       break;
     }
     case 'IMAGE':
-      fields.push(<AssetPickerField key="assetUrl" label="Image" value={cfg.assetUrl || cfg.imageUrl || ''} kind="image" onChange={(v) => { void setMediaField(v, 'image'); }} />);
-      fields.push(<SelectField key="fitMode" label="Fit" value={cfg.fit || cfg.fitMode || 'contain'} options={[['contain','Show whole image'],['cover','Fill frame (crop)']]} onChange={(v) => setField({ fit: v, fitMode: v })} />);
+      fields.push(<AssetPickerField key="assetUrl" label={tx('image')} value={cfg.assetUrl || cfg.imageUrl || ''} kind="image" onChange={(v) => { void setMediaField(v, 'image'); }} />);
+      fields.push(<SelectField key="fitMode" label={tx('fit')} value={cfg.fit || cfg.fitMode || 'contain'} options={[['contain',tx('showWholeImage')],['cover',tx('fillFrameCrop')]]} onChange={(v) => setField({ fit: v, fitMode: v })} />);
       // Opacity + corner radius (moved here from the removed floating pill —
       // ImageWidget reads cfg.opacity + cfg.borderRadius).
-      fields.push(<NumField key="opacity" id="img-opacity" label="Opacity (0–1)" value={typeof cfg.opacity === 'number' ? cfg.opacity : 1} onChange={(v) => setField({ opacity: v })} min={0} max={1} step={0.05} />);
-      fields.push(<NumField key="borderRadius" id="img-radius" label="Corner radius (px)" value={typeof cfg.borderRadius === 'number' ? cfg.borderRadius : 0} onChange={(v) => setField({ borderRadius: v })} min={0} max={120} step={1} />);
+      fields.push(<NumField key="opacity" id="img-opacity" label={tx('opacity01')} value={typeof cfg.opacity === 'number' ? cfg.opacity : 1} onChange={(v) => setField({ opacity: v })} min={0} max={1} step={0.05} />);
+      fields.push(<NumField key="borderRadius" id="img-radius" label={tx('cornerRadiusPx')} value={typeof cfg.borderRadius === 'number' ? cfg.borderRadius : 0} onChange={(v) => setField({ borderRadius: v })} min={0} max={120} step={1} />);
       // Owner-reported bug (2026-12-12, B23): this field used to write
       // `assetName` — the classic editor's FILE-name key — and the image never
       // read it. The description is `alt`; "decorative" is its own switch
       // (`altDecorative` → alt=""), so neither is ever confused with the file
       // name. Text an older template saved into `assetName` is shown (and
       // rendered) unless it looks like a file name — widgets/image-alt.ts.
-      fields.push(<TextField key="alt" label={tPanel('altText')} value={authoredImageAlt(cfg)} placeholder="School logo" disabled={cfg.altDecorative === true} onChange={(v) => setField({ alt: v })} />);
+      fields.push(<TextField key="alt" label={tPanel('altText')} value={authoredImageAlt(cfg)} placeholder={tx('schoolLogo')} disabled={cfg.altDecorative === true} onChange={(v) => setField({ alt: v })} />);
       fields.push(<ToggleField key="altDecorative" label={tPanel('altDecorative')} value={cfg.altDecorative === true} onChange={(v) => setField({ altDecorative: v, alt: authoredImageAlt(cfg) })} />);
       if (cfg.altDecorative === true) fields.push(<p key="altDecorativeHint" className="text-[10px] text-slate-400 leading-tight -mt-1">{tPanel('altDecorativeHint')}</p>);
       break;
     case 'VIDEO':
-      fields.push(<AssetPickerField key="assetUrl" label="Video" value={cfg.assetUrl || cfg.url || ''} kind="video" onChange={(v) => { void setMediaField(v, 'video'); }} />);
-      fields.push(<SelectField key="fitMode" label="Fit" value={cfg.fit || cfg.fitMode || 'cover'} options={[['contain','Show whole video'],['cover','Fill frame (crop)']]} onChange={(v) => setField({ fit: v, fitMode: v })} />);
-      fields.push(<NumField key="opacity" id="vid-opacity" label="Opacity (0–1)" value={typeof cfg.opacity === 'number' ? cfg.opacity : 1} onChange={(v) => setField({ opacity: v })} min={0} max={1} step={0.05} />);
-      fields.push(<NumField key="borderRadius" id="vid-radius" label="Corner radius (px)" value={typeof cfg.borderRadius === 'number' ? cfg.borderRadius : 0} onChange={(v) => setField({ borderRadius: v })} min={0} max={120} step={1} />);
-      fields.push(<ToggleField key="autoplay" label="Autoplay" value={cfg.autoplay !== false} onChange={(v) => setField({ autoplay: v })} />);
-      fields.push(<ToggleField key="loop" label="Loop" value={cfg.loop !== false} onChange={(v) => setField({ loop: v })} />);
-      fields.push(<ToggleField key="muted" label="Muted" value={cfg.muted !== false} onChange={(v) => setField({ muted: v })} />);
+      fields.push(<AssetPickerField key="assetUrl" label={tx('video')} value={cfg.assetUrl || cfg.url || ''} kind="video" onChange={(v) => { void setMediaField(v, 'video'); }} />);
+      fields.push(<SelectField key="fitMode" label={tx('fit')} value={cfg.fit || cfg.fitMode || 'cover'} options={[['contain',tx('showWholeVideo')],['cover',tx('fillFrameCrop')]]} onChange={(v) => setField({ fit: v, fitMode: v })} />);
+      fields.push(<NumField key="opacity" id="vid-opacity" label={tx('opacity01')} value={typeof cfg.opacity === 'number' ? cfg.opacity : 1} onChange={(v) => setField({ opacity: v })} min={0} max={1} step={0.05} />);
+      fields.push(<NumField key="borderRadius" id="vid-radius" label={tx('cornerRadiusPx')} value={typeof cfg.borderRadius === 'number' ? cfg.borderRadius : 0} onChange={(v) => setField({ borderRadius: v })} min={0} max={120} step={1} />);
+      fields.push(<ToggleField key="autoplay" label={tx('autoplay')} value={cfg.autoplay !== false} onChange={(v) => setField({ autoplay: v })} />);
+      fields.push(<ToggleField key="loop" label={tx('loop')} value={cfg.loop !== false} onChange={(v) => setField({ loop: v })} />);
+      fields.push(<ToggleField key="muted" label={tx('muted')} value={cfg.muted !== false} onChange={(v) => setField({ muted: v })} />);
       break;
     case 'VIDEO_CAROUSEL':
       // 2026-05-09 — operator: "rotate should only be for pictures
@@ -4033,15 +4040,15 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // Multi-clip is the carousel's whole purpose; loop the WHOLE
       // PLAYLIST (last clip → first clip) is the only meaningful
       // loop and it's on by default.
-      fields.push(<TextField key="title" label="Caption (editor only)" value={cfg.title || ''} placeholder="Promo Reel" onChange={(v) => setField({ title: v })} />);
-      fields.push(<SelectField key="transition" label="Transition between clips" value={cfg.transition || 'fade'} options={[['fade','Fade'],['slide-left','Slide left'],['slide-right','Slide right'],['slide-up','Slide up'],['cut','Cut (no animation)']]} onChange={(v) => setField({ transition: v })} />);
-      fields.push(<SelectField key="fitMode" label="Video fit" value={cfg.fitMode || 'fill'} options={[['fill','Fill screen (no crop)'],['contain','Fit (bars)'],['cover','Fill (crop)']]} onChange={(v) => setField({ fitMode: v })} />);
-      fields.push(<AssetListPickerField key="urls" label="Videos" value={(cfg.assetUrls || cfg.urls || []) as string[]} kind="video" onChange={(v) => setField({ assetUrls: v, urls: v })} />);
-      fields.push(<ToggleField key="muted" label="Muted (required for autoplay)" value={cfg.muted !== false} onChange={(v) => setField({ muted: v })} />);
+      fields.push(<TextField key="title" label={tx('captionEditorOnly')} value={cfg.title || ''} placeholder={tx('promoReel')} onChange={(v) => setField({ title: v })} />);
+      fields.push(<SelectField key="transition" label={tx('transitionBetweenClips')} value={cfg.transition || 'fade'} options={[['fade',tx('fade')],['slide-left',tx('slideLeft')],['slide-right',tx('slideRight')],['slide-up',tx('slideUp')],['cut',tx('cutNoAnimation')]]} onChange={(v) => setField({ transition: v })} />);
+      fields.push(<SelectField key="fitMode" label={tx('videoFit')} value={cfg.fitMode || 'fill'} options={[['fill',tx('fillScreenNoCrop')],['contain',tx('fitBars')],['cover',tx('fillCrop')]]} onChange={(v) => setField({ fitMode: v })} />);
+      fields.push(<AssetListPickerField key="urls" label={tx('videos')} value={(cfg.assetUrls || cfg.urls || []) as string[]} kind="video" onChange={(v) => setField({ assetUrls: v, urls: v })} />);
+      fields.push(<ToggleField key="muted" label={tx('mutedRequiredForAutoplay')} value={cfg.muted !== false} onChange={(v) => setField({ muted: v })} />);
       break;
     case 'WEBPAGE':
-      fields.push(<TextField key="url" label="Web page URL" value={cfg.url || cfg.embedUrl || ''} placeholder="https://example.com" onChange={(v) => setField({ url: v, embedUrl: undefined })} />);
-      fields.push(<TextField key="refreshIntervalMs" label="Auto-refresh every (ms, 0 = never)" value={String(cfg.refreshIntervalMs ?? 0)} placeholder="0" onChange={(v) => setField({ refreshIntervalMs: parseInt(v) || 0 })} />);
+      fields.push(<TextField key="url" label={tx('webPageUrl')} value={cfg.url || cfg.embedUrl || ''} placeholder={tx('httpsExampleCom')} onChange={(v) => setField({ url: v, embedUrl: undefined })} />);
+      fields.push(<TextField key="refreshIntervalMs" label={tx('autoRefreshEveryMs0Never')} value={String(cfg.refreshIntervalMs ?? 0)} placeholder="0" onChange={(v) => setField({ refreshIntervalMs: parseInt(v) || 0 })} />);
       break;
 
     case 'TOUCH_POINT': {
@@ -4206,13 +4213,13 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         fields.push(<SelectField key="newsLayout" label="Look" value={cfg.newsLayout || 'front-page'} options={NEWSROOM_LAYOUTS.map(v => [v[0], v[1]])} onChange={v => setNewsField({ newsLayout: v })} />);
         fields.push(<TextField key="newsLocation" label="Local news · ZIP or city" value={cfg.newsLocation ?? ''} onChange={v => setNewsField({ newsLocation: v })} />);
         fields.push(<div key="coverage" className="space-y-2">{NEWSROOM_SCOPES.map(([id, label]) => <ToggleField key={id} label={label} value={coverage.includes(id)} onChange={on => setNewsField({ coverage: on ? [...coverage, id] : coverage.filter(s => s !== id) })} />)}</div>);
-        if (cfg.newsLayout === 'banner') fields.push(<SelectField key="scrollSpeed" label="Scroll speed" value={cfg.scrollSpeed || 'normal'} options={[["slow","Slow"],["normal","Normal"],["fast","Fast"]]} onChange={v => setNewsField({ scrollSpeed: v })} />);
+        if (cfg.newsLayout === 'banner') fields.push(<SelectField key="scrollSpeed" label="Scroll speed" value={cfg.scrollSpeed || 'normal'} options={[["slow",tx('slow')],["normal","Normal"],["fast",tx('fast')]]} onChange={v => setNewsField({ scrollSpeed: v })} />);
         else fields.push(<NumField key="intervalSec" id="newsroom-interval" label="Seconds per headline" value={cfg.intervalSec || 12} min={5} max={120} onChange={v => setNewsField({ intervalSec: v })} />);
         fields.push(<details key="publishers" className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold">News sources · {selected.length ? `${selected.length} selected` : 'Automatic variety'}</summary><p className="text-xs text-slate-500 my-3">Choose outlets, or leave all unchecked for automatic variety. Availability depends on current coverage. Publisher selection does not grant rights to their photographs.</p>{NEWSROOM_PUBLISHERS.map(([id, label]) => <ToggleField key={id} label={label} value={selected.includes(id)} onChange={on => setNewsField({ publishers: on ? [...selected, id] : selected.filter(s => s !== id) })} />)}</details>);
-        fields.push(<SelectField key="newsTextArea" label="Text to format" value={NEWSROOM_TEXT_AREAS.some(([id]) => id === activeForecastTextArea) ? activeForecastTextArea! : 'headline'} options={NEWSROOM_TEXT_AREAS} onChange={v => useBuilderStore.getState().setActiveFieldName(v)} />);
+        fields.push(<SelectField key="newsTextArea" label={tx('textToFormat')} value={NEWSROOM_TEXT_AREAS.some(([id]) => id === activeForecastTextArea) ? activeForecastTextArea! : 'headline'} options={NEWSROOM_TEXT_AREAS} onChange={v => useBuilderStore.getState().setActiveFieldName(v)} />);
         fields.push(<details key="newsAppearance" className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold">Appearance</summary><div className="mt-3 space-y-3">
           <ColorField label="Background" value={cfg.bgColor || palette.background} allowTransparent onChange={v => setNewsField({ bgColor: v })} />
-          <NumField id="news-opacity" label="Background opacity · %" value={cfg.backgroundOpacity ?? 100} min={0} max={100} onChange={v => setNewsField({ backgroundOpacity: v })} />
+          <NumField id="news-opacity" label={tx('backgroundOpacity')} value={cfg.backgroundOpacity ?? 100} min={0} max={100} onChange={v => setNewsField({ backgroundOpacity: v })} />
           <ColorField label="Text" value={cfg.textColor || palette.text} onChange={v => setNewsField({ textColor: v, color: undefined })} />
           <ColorField label="Accent" value={cfg.accentColor || palette.accent} onChange={v => setNewsField({ accentColor: v })} />
           <TextField label="Edition line" value={cfg.strapline ?? 'Your world. In focus.'} onChange={v => setNewsField({ strapline: v })} />
@@ -4429,7 +4436,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         <NumField
           key="opacity"
           id="dec-opacity"
-          label="Opacity (0–1)"
+          label={tx('opacity01')}
           value={typeof cfg.opacity === 'number' ? cfg.opacity : 1}
           onChange={(val) => setField({ opacity: val })}
           min={0}
@@ -4506,7 +4513,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           <NumField
             key="radius"
             id="shape-radius"
-            label="Corner radius (px)"
+            label={tx('cornerRadiusPx')}
             value={typeof cfg.radius === 'number' ? cfg.radius : 12}
             onChange={(val) => setField({ radius: val })}
             min={0}
@@ -4519,7 +4526,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         <NumField
           key="opacity"
           id="shape-opacity"
-          label="Opacity (0–1)"
+          label={tx('opacity01')}
           value={typeof cfg.opacity === 'number' ? cfg.opacity : 1}
           onChange={(val) => setField({ opacity: val })}
           min={0}
@@ -4563,7 +4570,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         <NumField
           key="opacity"
           id="icon-opacity"
-          label="Opacity (0–1)"
+          label={tx('opacity01')}
           value={typeof cfg.opacity === 'number' ? cfg.opacity : 1}
           onChange={(val) => setField({ opacity: val })}
           min={0}
@@ -4633,23 +4640,23 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
 
       fields.push(SH('weather', 'Weather'));
       fields.push(<SmartLocationField key="weatherLocation" value={cfg.weatherLocation || ''} onChange={(v) => setField({ weatherLocation: v })} />);
-      fields.push(<SelectField key="weatherUnits" label="Units" value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
+      fields.push(<SelectField key="weatherUnits" label={tx('units')} value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
 
       fields.push(SH('announcement', 'Big announcement (center cloud)'));
       fields.push(<TextField key="announcementLabel" label="Small label" value={cfg.announcementLabel || ''} placeholder="Big News" onChange={(v) => setField({ announcementLabel: v })} />);
       fields.push(<TextAreaField key="announcementMessage" label="Message" value={cfg.announcementMessage || ''} placeholder="Book Fair starts Monday!" onChange={(v) => setField({ announcementMessage: v })} />);
 
       fields.push(SH('countdown', 'Countdown — auto-counts down to a date'));
-      fields.push(<TextField key="countdownLabel" label="Label (e.g. Spring Break in, Winter Break in, Graduation in)" value={cfg.countdownLabel || ''} placeholder="Field Trip in" onChange={(v) => setField({ countdownLabel: v })} />);
+      fields.push(<TextField key="countdownLabel" label="Label (e.g. Spring Break in, Winter Break in, Graduation in)" value={cfg.countdownLabel || ''} placeholder={tx('fieldTripIn')} onChange={(v) => setField({ countdownLabel: v })} />);
       fields.push(
         <div key="countdownDate" className="space-y-1">
           {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control.
               Static id safe: duplicated per widget type, mutually exclusive
               rendering (see the clock-timezone block above). */}
-          <label htmlFor="pp-countdown-date" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Target date</label>
+          <label htmlFor="pp-countdown-date" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{tx('targetDate')}</label>
           <PanelDateField
             id="pp-countdown-date"
-            ariaLabel="Target date"
+            ariaLabel={tx('targetDate')}
             value={cfg.countdownDate || ''}
             onChange={(v) => setField({ countdownDate: v })}
             nativeClassName="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm font-mono focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
@@ -4659,7 +4666,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
 
       fields.push(SH('teacher', 'Teacher of the Week (polaroid)'));
       fields.push(<TextField key="teacherRole" label="Caption above (the washi tape)" value={cfg.teacherRole || ''} placeholder="Teacher of the Week" onChange={(v) => setField({ teacherRole: v })} />);
-      fields.push(<TextField key="teacherName" label="Name" value={cfg.teacherName || ''} placeholder="Mrs. Johnson" onChange={(v) => setField({ teacherName: v })} />);
+      fields.push(<TextField key="teacherName" label={tx('name')} value={cfg.teacherName || ''} placeholder="Mrs. Johnson" onChange={(v) => setField({ teacherName: v })} />);
       fields.push(<AssetPickerField key="teacherPhotoUrl" label="Upload photo (recommended)" value={cfg.teacherPhotoUrl || ''} kind="image" onChange={(v) => setField({ teacherPhotoUrl: v })} />);
       fields.push(
         <div key="teacherGender" className="space-y-1">
@@ -4779,10 +4786,10 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control.
               Static id safe: duplicated per widget type, mutually exclusive
               rendering (see the clock-timezone block above). */}
-          <label htmlFor="pp-countdown-date" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Target date</label>
+          <label htmlFor="pp-countdown-date" className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{tx('targetDate')}</label>
           <PanelDateField
             id="pp-countdown-date"
-            ariaLabel="Target date"
+            ariaLabel={tx('targetDate')}
             value={cfg.countdownDate || ''}
             onChange={(v) => setField({ countdownDate: v })}
             nativeClassName="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm font-mono focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
@@ -4847,7 +4854,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<StyleableField key="greetingSubtitle" fieldName="greetingSubtitle" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Subtitle" value={cfg.greetingSubtitle || ''} placeholder={D.greetingSubtitle} onChange={(v) => setField({ greetingSubtitle: v })} />);
 
       fields.push(SH('scoreboard', 'Game of the week'));
-      fields.push(<StyleableField key="scoreboardTag" fieldName="scoreboardTag" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.scoreboardTag || ''} placeholder={D.scoreboardTag} onChange={(v) => setField({ scoreboardTag: v })} />);
+      fields.push(<StyleableField key="scoreboardTag" fieldName="scoreboardTag" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.scoreboardTag || ''} placeholder={D.scoreboardTag} onChange={(v) => setField({ scoreboardTag: v })} />);
       fields.push(<StyleableField key="scoreboardSport" fieldName="scoreboardSport" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Sport / division" value={cfg.scoreboardSport || ''} placeholder={D.scoreboardSport} onChange={(v) => setField({ scoreboardSport: v })} />);
       fields.push(<StyleableField key="homeTeam" fieldName="homeTeam" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Home team" value={cfg.homeTeam || ''} placeholder={D.homeTeam} onChange={(v) => setField({ homeTeam: v })} />);
       fields.push(<StyleableField key="homeAbbr" fieldName="homeAbbr" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Home crest (3 letters)" value={cfg.homeAbbr || ''} placeholder={D.homeAbbr} onChange={(v) => setField({ homeAbbr: v })} />);
@@ -4862,7 +4869,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<StyleableField key="clockCaption" fieldName="clockCaption" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Clock caption (manual override)" value={cfg.clockCaption || ''} placeholder={D.clockCaption} onChange={(v) => setField({ clockCaption: v })} />);
       // 2026-05-07 — current-hour forecast (MET Norway). Manual overrides below.
       fields.push(<SmartLocationField key="weatherLocation" value={cfg.weatherLocation || ''} onChange={(v) => setField({ weatherLocation: v })} />);
-      fields.push(<SelectField key="weatherUnits" label="Units" value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
+      fields.push(<SelectField key="weatherUnits" label={tx('units')} value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
       fields.push(<StyleableField key="weatherTemp" fieldName="weatherTemp" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Weather temp (manual override)" value={cfg.weatherTemp || ''} placeholder={D.weatherTemp} onChange={(v) => setField({ weatherTemp: v })} />);
       fields.push(<StyleableField key="weatherCondition" fieldName="weatherCondition" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Weather condition (manual override)" value={cfg.weatherCondition || ''} placeholder={D.weatherCondition} onChange={(v) => setField({ weatherCondition: v })} />);
       fields.push(<StyleableField key="recordValue" fieldName="recordValue" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Season record" value={cfg.recordValue || ''} placeholder={D.recordValue} onChange={(v) => setField({ recordValue: v })} />);
@@ -4871,8 +4878,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<StyleableField key="attendanceCaption" fieldName="attendanceCaption" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Attendance caption" value={cfg.attendanceCaption || ''} placeholder={D.attendanceCaption} onChange={(v) => setField({ attendanceCaption: v })} />);
 
       fields.push(SH('teacher', 'Coach / Teacher of the week'));
-      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
-      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Name" value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
+      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
+      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('name')} value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
       fields.push(<StyleableField key="teacherGrade" fieldName="teacherGrade" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Role / subject" value={cfg.teacherGrade || ''} placeholder={D.teacherGrade} onChange={(v) => setField({ teacherGrade: v })} />);
       fields.push(<StyleableAreaField key="teacherQuote" fieldName="teacherQuote" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Quote" value={cfg.teacherQuote || ''} placeholder={D.teacherQuote} rows={3} onChange={(v) => setField({ teacherQuote: v })} />);
       fields.push(<StyleableField key="teacherNumber" fieldName="teacherNumber" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Jersey number" value={String(cfg.teacherNumber ?? '')} placeholder={String(D.teacherNumber)} onChange={(v) => setField({ teacherNumber: v })} />);
@@ -4885,7 +4892,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
 
       fields.push(SH('countdown', 'Countdown card'));
       fields.push(<StyleableField key="countdownValue" fieldName="countdownValue" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Days number" value={String(cfg.countdownValue ?? '')} placeholder={String(D.countdownValue)} onChange={(v) => setField({ countdownValue: v })} />);
-      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
+      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
       fields.push(<StyleableField key="countdownSub" fieldName="countdownSub" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Subtext" value={cfg.countdownSub || ''} placeholder={D.countdownSub} onChange={(v) => setField({ countdownSub: v })} />);
 
       fields.push(SH('events', 'Bottom schedule strip'));
@@ -4929,14 +4936,14 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
 
       fields.push(SH('weather', 'Forecast panel — live data'));
       fields.push(<SmartLocationField key="weatherLocation" value={cfg.weatherLocation || ''} onChange={(v) => setField({ weatherLocation: v })} />);
-      fields.push(<SelectField key="weatherUnits" label="Units" value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
+      fields.push(<SelectField key="weatherUnits" label={tx('units')} value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
       fields.push(<StyleableField key="weatherTemp" fieldName="weatherTemp" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Temperature (manual override)" value={cfg.weatherTemp || ''} placeholder={D.weatherTemp} onChange={(v) => setField({ weatherTemp: v })} />);
       fields.push(<StyleableField key="weatherCondition" fieldName="weatherCondition" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Condition (manual override)" value={cfg.weatherCondition || ''} placeholder={D.weatherCondition} onChange={(v) => setField({ weatherCondition: v })} />);
 
       fields.push(SH('teacher', 'Featured guest / Teacher of the week'));
       fields.push(<StyleableField key="teacherPortraitTag" fieldName="teacherPortraitTag" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Portrait caption" value={cfg.teacherPortraitTag || ''} placeholder={D.teacherPortraitTag} onChange={(v) => setField({ teacherPortraitTag: v })} />);
-      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
-      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Name" value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
+      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
+      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('name')} value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
       fields.push(<StyleableField key="teacherGrade" fieldName="teacherGrade" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Role / subject" value={cfg.teacherGrade || ''} placeholder={D.teacherGrade} onChange={(v) => setField({ teacherGrade: v })} />);
       fields.push(<StyleableAreaField key="teacherQuote" fieldName="teacherQuote" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Quote" value={cfg.teacherQuote || ''} placeholder={D.teacherQuote} rows={3} onChange={(v) => setField({ teacherQuote: v })} />);
 
@@ -4954,7 +4961,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       }
 
       fields.push(SH('countdown', 'Countdown'));
-      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
+      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
       fields.push(<StyleableField key="countdownValue" fieldName="countdownValue" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Number" value={String(cfg.countdownValue ?? '')} placeholder={String(D.countdownValue)} onChange={(v) => setField({ countdownValue: v })} />);
       fields.push(<StyleableField key="countdownUnit" fieldName="countdownUnit" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Unit" value={cfg.countdownUnit || ''} placeholder={D.countdownUnit} onChange={(v) => setField({ countdownUnit: v })} />);
 
@@ -4991,12 +4998,12 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
 
       fields.push(SH('weather', 'TODAY card — live data'));
       fields.push(<SmartLocationField key="weatherLocation" value={cfg.weatherLocation || ''} onChange={(v) => setField({ weatherLocation: v })} />);
-      fields.push(<SelectField key="weatherUnits" label="Units" value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
+      fields.push(<SelectField key="weatherUnits" label={tx('units')} value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
       fields.push(<StyleableField key="weatherTemp" fieldName="weatherTemp" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Temp (manual override)" value={cfg.weatherTemp || ''} placeholder={D.weatherTemp} onChange={(v) => setField({ weatherTemp: v })} />);
       fields.push(<StyleableField key="weatherCondition" fieldName="weatherCondition" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Condition (manual override)" value={cfg.weatherCondition || ''} placeholder={D.weatherCondition} onChange={(v) => setField({ weatherCondition: v })} />);
 
       fields.push(SH('countdown', 'Graduation countdown'));
-      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
+      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
       fields.push(<StyleableField key="countdownValue" fieldName="countdownValue" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Number" value={String(cfg.countdownValue ?? '')} placeholder={String(D.countdownValue)} onChange={(v) => setField({ countdownValue: v })} />);
       fields.push(<StyleableField key="countdownUnit" fieldName="countdownUnit" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Unit / sub" value={cfg.countdownUnit || ''} placeholder={D.countdownUnit} onChange={(v) => setField({ countdownUnit: v })} />);
 
@@ -5009,7 +5016,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(SH('teacher', 'Featured portrait'));
       fields.push(<StyleableField key="teacherPhotoTag" fieldName="teacherPhotoTag" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Portrait slug" value={cfg.teacherPhotoTag || ''} placeholder={D.teacherPhotoTag} onChange={(v) => setField({ teacherPhotoTag: v })} />);
       fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Kicker" value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
-      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Name" value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
+      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('name')} value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
       fields.push(<StyleableField key="teacherGrade" fieldName="teacherGrade" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Role / subject" value={cfg.teacherGrade || ''} placeholder={D.teacherGrade} onChange={(v) => setField({ teacherGrade: v })} />);
       fields.push(<StyleableAreaField key="teacherQuote" fieldName="teacherQuote" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Pull quote" value={cfg.teacherQuote || ''} placeholder={D.teacherQuote} rows={3} onChange={(v) => setField({ teacherQuote: v })} />);
       fields.push(<StyleableField key="teacherByline" fieldName="teacherByline" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Byline" value={cfg.teacherByline || ''} placeholder={D.teacherByline} onChange={(v) => setField({ teacherByline: v })} />);
@@ -5042,7 +5049,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<StyleableField key="clockTime" fieldName="clockTime" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Topbar clock (manual override)" value={cfg.clockTime || ''} placeholder={D.clockTime} onChange={(v) => setField({ clockTime: v })} />);
       // Live weather — feeds both the topbar pair and the [weatherd] stat box.
       fields.push(<SmartLocationField key="weatherLocation" value={cfg.weatherLocation || ''} onChange={(v) => setField({ weatherLocation: v })} />);
-      fields.push(<SelectField key="weatherUnits" label="Units" value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
+      fields.push(<SelectField key="weatherUnits" label={tx('units')} value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
       fields.push(<StyleableField key="weatherTemp" fieldName="weatherTemp" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Topbar temp (manual override)" value={cfg.weatherTemp || ''} placeholder={D.weatherTemp} onChange={(v) => setField({ weatherTemp: v })} />);
       fields.push(<StyleableField key="weatherCondition" fieldName="weatherCondition" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Topbar condition (manual override)" value={cfg.weatherCondition || ''} placeholder={D.weatherCondition} onChange={(v) => setField({ weatherCondition: v })} />);
 
@@ -5064,7 +5071,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
 
       fields.push(SH('teacher', 'whoami --featured teacher card'));
       fields.push(<StyleableField key="teacherCmd" fieldName="teacherCmd" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Command" value={cfg.teacherCmd || ''} placeholder={D.teacherCmd} onChange={(v) => setField({ teacherCmd: v })} />);
-      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Name" value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
+      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('name')} value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
       fields.push(<StyleableField key="teacherRole" fieldName="teacherRole" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Role" value={cfg.teacherRole || ''} placeholder={D.teacherRole} onChange={(v) => setField({ teacherRole: v })} />);
       fields.push(<StyleableField key="teacherRoom" fieldName="teacherRoom" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Room" value={cfg.teacherRoom || ''} placeholder={D.teacherRoom} onChange={(v) => setField({ teacherRoom: v })} />);
       fields.push(<StyleableField key="teacherYears" fieldName="teacherYears" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Years" value={cfg.teacherYears || ''} placeholder={D.teacherYears} onChange={(v) => setField({ teacherYears: v })} />);
@@ -5079,7 +5086,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
 
       fields.push(SH('countdown', '[ countdown ] box'));
       fields.push(<StyleableField key="countdownValue" fieldName="countdownValue" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Number" value={String(cfg.countdownValue ?? '')} placeholder={String(D.countdownValue)} onChange={(v) => setField({ countdownValue: v })} />);
-      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
+      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
       fields.push(<StyleableField key="countdownSub" fieldName="countdownSub" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Sub" value={cfg.countdownSub || ''} placeholder={D.countdownSub} onChange={(v) => setField({ countdownSub: v })} />);
 
       fields.push(SH('events', 'cron -l /var/school/events (3 rows)'));
@@ -5118,7 +5125,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<StyleableAreaField key="greetingSubtitle" fieldName="greetingSubtitle" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Subtitle" value={cfg.greetingSubtitle || ''} placeholder={D.greetingSubtitle} rows={2} onChange={(v) => setField({ greetingSubtitle: v })} />);
       // Current-hour forecast (MET Norway). Manual overrides below.
       fields.push(<SmartLocationField key="weatherLocation" value={cfg.weatherLocation || ''} onChange={(v) => setField({ weatherLocation: v })} />);
-      fields.push(<SelectField key="weatherUnits" label="Units" value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
+      fields.push(<SelectField key="weatherUnits" label={tx('units')} value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
       fields.push(<StyleableField key="weatherTemp" fieldName="weatherTemp" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Outside temp (manual override)" value={cfg.weatherTemp || ''} placeholder={D.weatherTemp} onChange={(v) => setField({ weatherTemp: v })} />);
       fields.push(<StyleableField key="weatherCondition" fieldName="weatherCondition" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Conditions (manual override)" value={cfg.weatherCondition || ''} placeholder={D.weatherCondition} onChange={(v) => setField({ weatherCondition: v })} />);
       fields.push(<StyleableField key="weatherStatus" fieldName="weatherStatus" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Status badge" value={cfg.weatherStatus || ''} placeholder={D.weatherStatus} onChange={(v) => setField({ weatherStatus: v })} />);
@@ -5136,8 +5143,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       }
 
       fields.push(SH('teacher', 'Flight crew spotlight'));
-      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
-      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Name" value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
+      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
+      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('name')} value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
       fields.push(<StyleableField key="teacherMeta" fieldName="teacherMeta" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Meta" value={cfg.teacherMeta || ''} placeholder={D.teacherMeta} onChange={(v) => setField({ teacherMeta: v })} />);
       fields.push(<StyleableAreaField key="teacherQuote" fieldName="teacherQuote" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Quote" value={cfg.teacherQuote || ''} placeholder={D.teacherQuote} rows={3} onChange={(v) => setField({ teacherQuote: v })} />);
       fields.push(<StyleableField key="teacherNum" fieldName="teacherNum" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Portrait big number" value={cfg.teacherNum || ''} placeholder={D.teacherNum} onChange={(v) => setField({ teacherNum: v })} />);
@@ -5149,7 +5156,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<StyleableField key="announcementDate" fieldName="announcementDate" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="When" value={cfg.announcementDate || ''} placeholder={D.announcementDate} onChange={(v) => setField({ announcementDate: v })} />);
 
       fields.push(SH('countdown', 'Next-leg countdown'));
-      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
+      fields.push(<StyleableField key="countdownLabel" fieldName="countdownLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.countdownLabel || ''} placeholder={D.countdownLabel} onChange={(v) => setField({ countdownLabel: v })} />);
       fields.push(<StyleableField key="countdownValue" fieldName="countdownValue" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Value" value={String(cfg.countdownValue ?? '')} placeholder={String(D.countdownValue)} onChange={(v) => setField({ countdownValue: v })} />);
       fields.push(<StyleableField key="countdownSub" fieldName="countdownSub" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Sub" value={cfg.countdownSub || ''} placeholder={D.countdownSub} onChange={(v) => setField({ countdownSub: v })} />);
 
@@ -5171,7 +5178,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<StyleableField key="clockTime" fieldName="clockTime" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Time nav (manual override)" value={cfg.clockTime || ''} placeholder={D.clockTime} onChange={(v) => setField({ clockTime: v })} />);
       // Live weather — Gallery renders a single "Clear, 46°" string.
       fields.push(<SmartLocationField key="weatherLocation" value={cfg.weatherLocation || ''} onChange={(v) => setField({ weatherLocation: v })} />);
-      fields.push(<SelectField key="weatherUnits" label="Units" value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
+      fields.push(<SelectField key="weatherUnits" label={tx('units')} value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
       fields.push(<StyleableField key="weatherCondition" fieldName="weatherCondition" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Weather nav (manual override)" value={cfg.weatherCondition || ''} placeholder={D.weatherCondition} onChange={(v) => setField({ weatherCondition: v })} />);
 
       fields.push(SH('greeting', 'Plaque (italic accent word)'));
@@ -5204,8 +5211,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
 
       fields.push(SH('teacher', 'Artist statement / teacher feature'));
       fields.push(<StyleableField key="teacherTag" fieldName="teacherTag" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Plate tag" value={cfg.teacherTag || ''} placeholder={D.teacherTag} onChange={(v) => setField({ teacherTag: v })} />);
-      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
-      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Name" value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
+      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
+      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('name')} value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
       fields.push(<StyleableField key="teacherMeta" fieldName="teacherMeta" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Meta" value={cfg.teacherMeta || ''} placeholder={D.teacherMeta} onChange={(v) => setField({ teacherMeta: v })} />);
       fields.push(<StyleableAreaField key="teacherQuote" fieldName="teacherQuote" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Statement" value={cfg.teacherQuote || ''} placeholder={D.teacherQuote} rows={3} onChange={(v) => setField({ teacherQuote: v })} />);
       fields.push(<StyleableField key="teacherByline" fieldName="teacherByline" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Byline" value={cfg.teacherByline || ''} placeholder={D.teacherByline} onChange={(v) => setField({ teacherByline: v })} />);
@@ -5264,7 +5271,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // and units; renderer uses the shared MET Norway forecast.
       // Manual overrides below win if operator types into them.
       fields.push(<SmartLocationField key="weatherLocation" value={cfg.weatherLocation || ''} onChange={(v) => setField({ weatherLocation: v })} />);
-      fields.push(<SelectField key="weatherUnits" label="Units" value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
+      fields.push(<SelectField key="weatherUnits" label={tx('units')} value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
       fields.push(<StyleableField key="weatherTemp" fieldName="weatherTemp" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Weather temp (manual override)" value={cfg.weatherTemp || ''} placeholder={D.weatherTemp} onChange={(v) => setField({ weatherTemp: v })} />);
       fields.push(<StyleableField key="weatherCondition" fieldName="weatherCondition" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Weather condition (manual override)" value={cfg.weatherCondition || ''} placeholder={D.weatherCondition} onChange={(v) => setField({ weatherCondition: v })} />);
       fields.push(<StyleableField key="attendanceValue" fieldName="attendanceValue" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Attendance" value={cfg.attendanceValue || ''} placeholder={D.attendanceValue} onChange={(v) => setField({ attendanceValue: v })} />);
@@ -5285,8 +5292,8 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
 
       fields.push(SH('teacher', 'Sheet A-03 faculty profile'));
       fields.push(<StyleableField key="teacherNum" fieldName="teacherNum" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Number" value={cfg.teacherNum || ''} placeholder={D.teacherNum} onChange={(v) => setField({ teacherNum: v })} />);
-      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
-      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Name" value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
+      fields.push(<StyleableField key="teacherLabel" fieldName="teacherLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.teacherLabel || ''} placeholder={D.teacherLabel} onChange={(v) => setField({ teacherLabel: v })} />);
+      fields.push(<StyleableField key="teacherName" fieldName="teacherName" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('name')} value={cfg.teacherName || ''} placeholder={D.teacherName} onChange={(v) => setField({ teacherName: v })} />);
       fields.push(<StyleableField key="teacherMeta" fieldName="teacherMeta" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Meta" value={cfg.teacherMeta || ''} placeholder={D.teacherMeta} onChange={(v) => setField({ teacherMeta: v })} />);
       fields.push(<StyleableAreaField key="teacherQuote" fieldName="teacherQuote" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Quote" value={cfg.teacherQuote || ''} placeholder={D.teacherQuote} rows={3} onChange={(v) => setField({ teacherQuote: v })} />);
 
@@ -5348,12 +5355,12 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<StyleableField key="announcementDate" fieldName="announcementDate" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="When" value={cfg.announcementDate || ''} placeholder={D.announcementDate} onChange={(v) => setField({ announcementDate: v })} />);
 
       fields.push(SH('clock', 'Floating clock — live data'));
-      fields.push(<StyleableField key="clockLabel" fieldName="clockLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Label" value={cfg.clockLabel || ''} placeholder={D.clockLabel} onChange={(v) => setField({ clockLabel: v })} />);
+      fields.push(<StyleableField key="clockLabel" fieldName="clockLabel" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label={tx('label')} value={cfg.clockLabel || ''} placeholder={D.clockLabel} onChange={(v) => setField({ clockLabel: v })} />);
       fields.push(<SelectField key="clockTimezone" label="Timezone" value={cfg.clockTimezone || ''} options={US_TIMEZONE_OPTIONS as unknown as Array<[string, string]>} onChange={(v) => setField({ clockTimezone: v })} />);
       fields.push(<StyleableField key="clockTime" fieldName="clockTime" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Time (manual override)" value={cfg.clockTime || ''} placeholder={D.clockTime} onChange={(v) => setField({ clockTime: v })} />);
       // Live weather — Zine renders the full 'tue · apr 21 · 46° · clear' lowercase string.
       fields.push(<SmartLocationField key="weatherLocation" value={cfg.weatherLocation || ''} onChange={(v) => setField({ weatherLocation: v })} />);
-      fields.push(<SelectField key="weatherUnits" label="Units" value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
+      fields.push(<SelectField key="weatherUnits" label={tx('units')} value={cfg.weatherUnits || 'imperial'} options={[['imperial','°F'],['metric','°C']]} onChange={(v) => setField({ weatherUnits: v })} />);
       fields.push(<StyleableField key="weatherCondition" fieldName="weatherCondition" styles={cfg.__styles} onStylesChange={(s) => setField({ __styles: s })} label="Date/weather line (manual override)" value={cfg.weatherCondition || ''} placeholder={D.weatherCondition} onChange={(v) => setField({ weatherCondition: v })} />);
 
       fields.push(SH('ticker', 'xeroxwire ticker'));
@@ -5441,7 +5448,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         />,
       );
       fields.push(<TextField key="channelName" label="Channel name (override)" value={cfg.channelName || ''} placeholder="ESPN" onChange={(v) => setField({ channelName: v })} />);
-      fields.push(<ToggleField key="muted" label="Muted" value={cfg.muted !== false} onChange={(v) => setField({ muted: v })} />);
+      fields.push(<ToggleField key="muted" label={tx('muted')} value={cfg.muted !== false} onChange={(v) => setField({ muted: v })} />);
       // §19 orphan fields (2026-09-11, found by check-widget-truth CHECK 2).
       // FitnessLiveTVWidget renders BOTH of these and neither had an editor:
       // `accentColor` drives the status chip + accent ring, and `provider`
@@ -5597,39 +5604,39 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       const team = zone.widgetType === 'SCORE_HOME' ? 'home' : 'away';
       if (elementReadsGame) fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
       fields.push(<TextField key="placeholder" label={`Sample / fallback ${team} score`} value={cfg.placeholder || ''} placeholder="24" onChange={(v) => setField({ placeholder: v })} />);
-      fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
+      fields.push(<ColorField key="color" label={tx('textColor')} value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color (glow / underline)" value={cfg.accentColor || ''} onChange={(v) => setField({ accentColor: v })} allowTransparent />);
       fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || 'transparent'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
       fields.push(<NumField key="fontSize" id={`${team}-fontSize`} label="Font size (px)" value={typeof cfg.fontSize === 'number' ? cfg.fontSize : 128} onChange={(v) => setField({ fontSize: v })} min={16} max={480} step={2} />);
       fields.push(<SelectField key="fontWeight" label="Font weight" value={String(cfg.fontWeight ?? 900)} options={[['400','Regular'],['600','Semibold'],['700','Bold'],['800','Extra-bold'],['900','Black']]} onChange={(v) => setField({ fontWeight: parseInt(v) })} />);
-      fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left','Left'],['center','Center'],['right','Right']]} onChange={(v) => setField({ align: v })} />);
+      fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left',tx('left')],['center',tx('center')],['right',tx('right')]]} onChange={(v) => setField({ align: v })} />);
       break;
     }
     case 'GAME_CLOCK': {
       if (elementReadsGame) fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
       fields.push(<TextField key="placeholder" label="Sample / fallback clock (no live game)" value={cfg.placeholder || ''} placeholder="07:42" onChange={(v) => setField({ placeholder: v })} />);
-      fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
+      fields.push(<ColorField key="color" label={tx('textColor')} value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color (low-time flash)" value={cfg.accentColor || ''} onChange={(v) => setField({ accentColor: v })} allowTransparent />);
       fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || 'transparent'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
       fields.push(<NumField key="fontSize" id="gc-fontSize" label="Font size (px)" value={typeof cfg.fontSize === 'number' ? cfg.fontSize : 96} onChange={(v) => setField({ fontSize: v })} min={16} max={480} step={2} />);
       fields.push(<SelectField key="fontWeight" label="Font weight" value={String(cfg.fontWeight ?? 800)} options={[['400','Regular'],['600','Semibold'],['700','Bold'],['800','Extra-bold'],['900','Black']]} onChange={(v) => setField({ fontWeight: parseInt(v) })} />);
-      fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left','Left'],['center','Center'],['right','Right']]} onChange={(v) => setField({ align: v })} />);
+      fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left',tx('left')],['center',tx('center')],['right',tx('right')]]} onChange={(v) => setField({ align: v })} />);
       break;
     }
     case 'GAME_SEGMENT': {
       if (elementReadsGame) fields.push(<CtsLiveCard key="cts" variantOrType={zone.widgetType} cfg={cfg} setField={setField} />);
       fields.push(<TextField key="placeholder" label="Sample / fallback period" value={cfg.placeholder || ''} placeholder="Q3" onChange={(v) => setField({ placeholder: v })} />);
       fields.push(<TextField key="label" label="Label prefix (optional)" value={cfg.label || ''} placeholder="Period" onChange={(v) => setField({ label: v })} />);
-      fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
+      fields.push(<ColorField key="color" label={tx('textColor')} value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color" value={cfg.accentColor || ''} onChange={(v) => setField({ accentColor: v })} allowTransparent />);
       fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || 'transparent'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
       fields.push(<NumField key="fontSize" id="gs-fontSize" label="Font size (px)" value={typeof cfg.fontSize === 'number' ? cfg.fontSize : 64} onChange={(v) => setField({ fontSize: v })} min={12} max={320} step={2} />);
       fields.push(<SelectField key="fontWeight" label="Font weight" value={String(cfg.fontWeight ?? 700)} options={[['400','Regular'],['600','Semibold'],['700','Bold'],['800','Extra-bold'],['900','Black']]} onChange={(v) => setField({ fontWeight: parseInt(v) })} />);
-      fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left','Left'],['center','Center'],['right','Right']]} onChange={(v) => setField({ align: v })} />);
+      fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left',tx('left')],['center',tx('center')],['right',tx('right')]]} onChange={(v) => setField({ align: v })} />);
       break;
     }
     case 'GAME_STAT': {
-      fields.push(<TextField key="label" label="Label" value={cfg.label || ''} placeholder="Down" onChange={(v) => setField({ label: v })} />);
+      fields.push(<TextField key="label" label={tx('label')} value={cfg.label || ''} placeholder="Down" onChange={(v) => setField({ label: v })} />);
       fields.push(<TextField key="placeholder" label="Sample / fallback value" value={cfg.placeholder || ''} placeholder="2" onChange={(v) => setField({ placeholder: v })} />);
       if (elementReadsGame) {
         // CTS on → bind to a REAL CTS feed field via the catalog picker
@@ -5659,12 +5666,12 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           ['awayTimeouts','timeouts — away'],
         ]} onChange={(v) => setField({ statKey: v })} />);
       }
-      fields.push(<ColorField key="color" label="Text color" value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
+      fields.push(<ColorField key="color" label={tx('textColor')} value={cfg.color || '#ffffff'} onChange={(v) => setField({ color: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color" value={cfg.accentColor || ''} onChange={(v) => setField({ accentColor: v })} allowTransparent />);
       fields.push(<ColorField key="bgColor" label="Background" value={cfg.bgColor || 'transparent'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
       fields.push(<NumField key="fontSize" id="gst-fontSize" label="Font size (px)" value={typeof cfg.fontSize === 'number' ? cfg.fontSize : 56} onChange={(v) => setField({ fontSize: v })} min={12} max={320} step={2} />);
       fields.push(<SelectField key="fontWeight" label="Font weight" value={String(cfg.fontWeight ?? 700)} options={[['400','Regular'],['600','Semibold'],['700','Bold'],['800','Extra-bold'],['900','Black']]} onChange={(v) => setField({ fontWeight: parseInt(v) })} />);
-      fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left','Left'],['center','Center'],['right','Right']]} onChange={(v) => setField({ align: v })} />);
+      fields.push(<SelectField key="align" label="Align" value={String(cfg.align || 'center')} options={[['left',tx('left')],['center',tx('center')],['right',tx('right')]]} onChange={(v) => setField({ align: v })} />);
       break;
     }
     // 2026-07-01 — swim/dive sport split flagship widgets (operator:
@@ -5756,7 +5763,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         { key: 'paceDelta', label: 'Pace delta (optional)', type: 'text', placeholder: '-0.12' },
       ]} />);
       fields.push(<ColorField key="headerColor" label="Header text color" value={cfg.headerColor || '#fbbf24'} onChange={(v) => setField({ headerColor: v })} />);
-      fields.push(<ColorField key="textColor" label="Text color" value={cfg.textColor || '#ffffff'} onChange={(v) => setField({ textColor: v })} />);
+      fields.push(<ColorField key="textColor" label={tx('textColor')} value={cfg.textColor || '#ffffff'} onChange={(v) => setField({ textColor: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color (length chips, header border)" value={cfg.accentColor || '#38bdf8'} onChange={(v) => setField({ accentColor: v })} />);
       fields.push(<ColorField key="panelColor" label="Row / panel background" value={cfg.panelColor || '#0c1830'} onChange={(v) => setField({ panelColor: v })} allowTransparent />);
       fields.push(<ColorField key="bgColor" label="Scene background" value={cfg.bgColor || '#050b16'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
@@ -5772,7 +5779,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<ToggleField key="recordBroken" label="Flash “RECORD!” (record just broken)" value={!!cfg.recordBroken} onChange={(v) => setField({ recordBroken: v })} />);
       fields.push(<ColorField key="accentColor" label="Accent color (reference state)" value={cfg.accentColor || '#fbbf24'} onChange={(v) => setField({ accentColor: v })} />);
       fields.push(<ColorField key="recordBrokenColor" label="Record-broken flash color" value={cfg.recordBrokenColor || '#22c55e'} onChange={(v) => setField({ recordBrokenColor: v })} />);
-      fields.push(<ColorField key="textColor" label="Text color" value={cfg.textColor || '#ffffff'} onChange={(v) => setField({ textColor: v })} />);
+      fields.push(<ColorField key="textColor" label={tx('textColor')} value={cfg.textColor || '#ffffff'} onChange={(v) => setField({ textColor: v })} />);
       fields.push(<ColorField key="panelColor" label="Bar background" value={cfg.panelColor || '#0c1830'} onChange={(v) => setField({ panelColor: v })} allowTransparent />);
       fields.push(<ColorField key="bgColor" label="Scene background (usually transparent to sit over another board)" value={cfg.bgColor || 'transparent'} onChange={(v) => setField({ bgColor: v })} allowTransparent />);
       break;
@@ -5844,7 +5851,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
           would clone the same id into every creative. Field shapes match
           FitnessAdCreative (imageUrl / videoUrl / advertiser / headline). */}
       fields.push(<ListItemsEditor key="creatives" label="Creatives" itemNoun="creative" help="Each creative is one ad in the rotation. Upload an image or paste a video URL." value={cfg.creatives} onChange={(v) => setField({ creatives: v })} makeNewItem={() => ({ id: `cr_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, imageUrl: '', videoUrl: '', advertiser: '', headline: '' })} fields={[
-        { key: 'imageUrl', label: 'Image', type: 'image' },
+        { key: 'imageUrl', label: tx('image'), type: 'image' },
         { key: 'videoUrl', label: 'Video URL (takes precedence over image)', type: 'text', placeholder: 'https://example.com/spot.mp4' },
         { key: 'advertiser', label: 'Advertiser name', type: 'text', placeholder: 'Your Brand' },
         { key: 'headline', label: 'Headline (shown when no image/video)', type: 'text', placeholder: 'New Member Special · 50% off' },
@@ -5932,15 +5939,15 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
               setField({ quotes: [...existing, { text }] });
             }}
             buttonClassName="inline-flex items-center gap-1 text-[11px] font-bold text-white bg-violet-600 hover:bg-violet-700 px-2.5 py-1 rounded shadow-sm"
-            buttonLabel="+ Generate"
+            buttonLabel={tx('generate2')}
           />
         </div>
       );
       fields.push(<SettingNumber key="rotationMs" label="Rotate every (seconds)" value={String((cfg.rotationMs || 12000) / 1000)} min={2} max={300} onChange={(v) => setField({ rotationMs: Math.round((parseFloat(v) || 12.0) * 1000) })} />);
       fields.push(<ColorPickerField key="accentColor" label="Accent color" value={cfg.accentColor || '#39ff14'} onChange={(v) => setField({ accentColor: v })} />);
       fields.push(<ToggleField key="showAuthor" label="Show author name" value={cfg.showAuthor !== false} onChange={(v) => setField({ showAuthor: v })} />);
-      fields.push(<SelectField key="transitionStyle" label="Transition" value={cfg.transitionStyle || 'crossfade'} options={[['crossfade','Crossfade'],['typewriter','Typewriter'],['slide','Slide']]} onChange={(v) => setField({ transitionStyle: v })} />);
-      fields.push(<SelectField key="align" label="Text alignment" value={cfg.align || 'center'} options={[['center','Center'],['left','Left']]} onChange={(v) => setField({ align: v })} />);
+      fields.push(<SelectField key="transitionStyle" label={tx('transition')} value={cfg.transitionStyle || 'crossfade'} options={[['crossfade','Crossfade'],['typewriter','Typewriter'],['slide','Slide']]} onChange={(v) => setField({ transitionStyle: v })} />);
+      fields.push(<SelectField key="align" label="Text alignment" value={cfg.align || 'center'} options={[['center',tx('center')],['left',tx('left')]]} onChange={(v) => setField({ align: v })} />);
       fields.push(<SelectField key="bgStyle" label="Background style" value={cfg.bgStyle || 'gradient'} options={[['solid','Solid color'],['gradient','Gradient'],['photo-overlay','Photo with overlay']]} onChange={(v) => setField({ bgStyle: v })} />);
       fields.push(<ListItemsEditor key="quotes" label="Quotes" itemNoun="quote" help="Each row is one quote in the rotation. The AI button above appends here too." value={cfg.quotes} onChange={(v) => setField({ quotes: v })} newItem={{ text: '', author: '' }} fields={[
         { key: 'text', label: 'Quote', type: 'textarea', placeholder: 'The only bad workout is the one that didn’t happen.' },
@@ -6039,9 +6046,9 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
         // shouldn't need to hand-edit JSON to update a price.
         fields.push(<ColorPickerField key="accentColor" label="Accent color" value={cfg.accentColor || '#e8b94a'} onChange={(v) => setField({ accentColor: v })} />);
         fields.push(<ListItemsEditor key="items" label="Menu items" itemNoun="item" help="Each row is one dish. Edit the name, price, and description right here — no code." value={cfg.items} onChange={(v) => setField({ items: v })} newItem={{ name: 'New item', price: '$0.00', desc: '', emoji: '', dietary: '' }} fields={[
-          { key: 'name', label: 'Name', type: 'text', placeholder: 'Classic Burger' },
+          { key: 'name', label: tx('name'), type: 'text', placeholder: 'Classic Burger' },
           { key: 'price', label: 'Price', type: 'price', placeholder: '$8.50' },
-          { key: 'desc', label: 'Description', type: 'textarea', placeholder: 'Aged cheddar, house sauce, brioche bun' },
+          { key: 'desc', label: tx('description'), type: 'textarea', placeholder: 'Aged cheddar, house sauce, brioche bun' },
           { key: 'emoji', label: 'Photo / emoji', type: 'image' },
           { key: 'dietary', label: 'Dietary tags', type: 'text', placeholder: 'GF, V' },
         ]} />);
@@ -6101,7 +6108,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<TextField key="columns" label="Columns (1-2)" value={String(cfg.columns || 2)} placeholder="2" onChange={(v) => setField({ columns: parseInt(v) || 2 })} />);
       if (!cfg.posSync) {
         fields.push(<ListItemsEditor key="cocktails" label="Cocktails" itemNoun="cocktail" help="Each row is one cocktail." value={cfg.cocktails} onChange={(v) => setField({ cocktails: v })} newItem={{ name: 'New Cocktail', ingredients: '', note: '', price: '$12', garnish: '', featured: false }} fields={[
-          { key: 'name', label: 'Name', type: 'text', placeholder: 'Old Fashioned' },
+          { key: 'name', label: tx('name'), type: 'text', placeholder: 'Old Fashioned' },
           { key: 'ingredients', label: 'Ingredients', type: 'textarea', placeholder: 'Bourbon, bitters, sugar, orange' },
           { key: 'note', label: 'Note', type: 'text', placeholder: 'House favorite' },
           { key: 'price', label: 'Price', type: 'price', placeholder: '$12' },
@@ -6134,7 +6141,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       }
       fields.push(<TextField key="columns" label="Columns" value={String(cfg.columns || 4)} placeholder="4" onChange={(v) => setField({ columns: parseInt(v) || 4 })} />);
       fields.push(<ToggleField key="showSaleBadges" label="Show sale badges" value={cfg.showSaleBadges !== false} onChange={(v) => setField({ showSaleBadges: v })} />);
-      fields.push(<ColorPickerField key="bgColor" label="Background color" value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
+      fields.push(<ColorPickerField key="bgColor" label={tx('backgroundColor')} value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
       fields.push(<ColorPickerField key="inkColor" label="Headline + body ink" value={cfg.inkColor || '#1a1411'} onChange={(v) => setField({ inkColor: v })} />);
       fields.push(<ColorPickerField key="accentColor" label="Sale badge + price accent" value={cfg.accentColor || '#9a2d2d'} onChange={(v) => setField({ accentColor: v })} />);
       break;
@@ -6165,7 +6172,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<TextField key="headline" label="Headline / store name" value={cfg.headline || ''} placeholder="Welcome." onChange={(v) => setField({ headline: v })} />);
       fields.push(<TextField key="subhead" label="Subhead" value={cfg.subhead || ''} placeholder="Step inside · A new season is here." onChange={(v) => setField({ subhead: v })} />);
       fields.push(<SelectField key="statusOverride" label="Open / closed pill" value={cfg.statusOverride || 'auto'} options={[['auto','Auto-detect from hours'],['open','Force OPEN NOW'],['closed','Force CLOSED']]} onChange={(v) => setField({ statusOverride: v })} />);
-      fields.push(<ColorPickerField key="bgColor" label="Background color" value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
+      fields.push(<ColorPickerField key="bgColor" label={tx('backgroundColor')} value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
       fields.push(<ColorPickerField key="inkColor" label="Body ink color" value={cfg.inkColor || '#1a1411'} onChange={(v) => setField({ inkColor: v })} />);
       fields.push(<ColorPickerField key="accentColor" label="Headline + open pill accent" value={cfg.accentColor || '#9a2d2d'} onChange={(v) => setField({ accentColor: v })} />);
       // G4 (§19) — replaced the openHoursJson TextArea with a 7-row
@@ -6189,7 +6196,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<AssetPickerField key="imageUrl" label="Product image" value={cfg.imageUrl || ''} kind="image" onChange={(v) => setField({ imageUrl: v })} />);
       fields.push(<TextField key="emoji" label="Emoji fallback when no image" value={cfg.emoji || ''} placeholder="coat" onChange={(v) => setField({ emoji: v })} />);
       fields.push(<ColorPickerField key="swatchColor" label="Emoji panel swatch color" value={cfg.swatchColor || '#dccfb8'} onChange={(v) => setField({ swatchColor: v })} />);
-      fields.push(<ColorPickerField key="bgColor" label="Background color" value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
+      fields.push(<ColorPickerField key="bgColor" label={tx('backgroundColor')} value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
       fields.push(<ColorPickerField key="inkColor" label="Body ink color" value={cfg.inkColor || '#1a1411'} onChange={(v) => setField({ inkColor: v })} />);
       fields.push(<ColorPickerField key="accentColor" label="Price + starburst accent" value={cfg.accentColor || '#9a2d2d'} onChange={(v) => setField({ accentColor: v })} />);
       fields.push(<StringListEditor key="sellingPoints" label="Selling points" itemNoun="point" maxItems={3} placeholder="Hand-finished in Italy" help="Up to 3 short bullets shown beside the price." value={cfg.sellingPoints} onChange={(v) => setField({ sellingPoints: v })} />);
@@ -6201,7 +6208,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<TextField key="endsAt" label="Sale ends at (ISO 8601 timestamp)" value={cfg.endsAt || ''} placeholder="2026-05-15T23:59:00-05:00" onChange={(v) => setField({ endsAt: v })} />);
       fields.push(<TextField key="finishedMessage" label="Message when timer expires" value={cfg.finishedMessage || ''} placeholder="Sale now live · Step inside" onChange={(v) => setField({ finishedMessage: v })} />);
       fields.push(<TextField key="fineprint" label="Fine print line (under digits)" value={cfg.fineprint || ''} placeholder="Online and in-store · while supplies last" onChange={(v) => setField({ fineprint: v })} />);
-      fields.push(<ColorPickerField key="bgColor" label="Background color" value={cfg.bgColor || '#1a1411'} onChange={(v) => setField({ bgColor: v })} />);
+      fields.push(<ColorPickerField key="bgColor" label={tx('backgroundColor')} value={cfg.bgColor || '#1a1411'} onChange={(v) => setField({ bgColor: v })} />);
       fields.push(<ColorPickerField key="inkColor" label="Body ink color" value={cfg.inkColor || '#faf6f1'} onChange={(v) => setField({ inkColor: v })} />);
       fields.push(<ColorPickerField key="accentColor" label="Digit / eyebrow accent" value={cfg.accentColor || '#c9a66b'} onChange={(v) => setField({ accentColor: v })} />);
       break;
@@ -6214,7 +6221,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<TextField key="qrFootnote" label="Footnote below QR" value={cfg.qrFootnote || ''} placeholder="or visit yourstore.com/rewards" onChange={(v) => setField({ qrFootnote: v })} />);
       fields.push(<TextField key="qrUrl" label="Link the QR code opens" value={cfg.qrUrl || ''} placeholder="yourstore.com/rewards" onChange={(v) => setField({ qrUrl: v })} />);
       fields.push(<AssetPickerField key="qrImageUrl" label="QR image (optional, replaces the generated code)" value={cfg.qrImageUrl || ''} kind="image" onChange={(v) => setField({ qrImageUrl: v })} />);
-      fields.push(<ColorPickerField key="bgColor" label="Background color" value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
+      fields.push(<ColorPickerField key="bgColor" label={tx('backgroundColor')} value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
       fields.push(<ColorPickerField key="inkColor" label="Body ink color" value={cfg.inkColor || '#1a1411'} onChange={(v) => setField({ inkColor: v })} />);
       fields.push(<ColorPickerField key="accentColor" label="Eyebrow + perks accent" value={cfg.accentColor || '#9a2d2d'} onChange={(v) => setField({ accentColor: v })} />);
       fields.push(<StringListEditor key="perks" label="Perks" itemNoun="perk" maxItems={3} placeholder="Free to join" help="Up to 3 short loyalty perks." value={cfg.perks} onChange={(v) => setField({ perks: v })} />);
@@ -6223,7 +6230,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     case 'RETAIL_WAYFINDING_MAP': {
       fields.push(<TextField key="heading" label="Heading" value={cfg.heading || ''} placeholder="Store Directory" onChange={(v) => setField({ heading: v })} />);
       fields.push(<TextField key="subheading" label="Subheading" value={cfg.subheading || ''} placeholder="Find your aisle" onChange={(v) => setField({ subheading: v })} />);
-      fields.push(<ColorPickerField key="bgColor" label="Background color" value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
+      fields.push(<ColorPickerField key="bgColor" label={tx('backgroundColor')} value={cfg.bgColor || '#faf6f1'} onChange={(v) => setField({ bgColor: v })} />);
       fields.push(<ColorPickerField key="inkColor" label="Outline + label ink" value={cfg.inkColor || '#1a1411'} onChange={(v) => setField({ inkColor: v })} />);
       fields.push(<ColorPickerField key="accentColor" label="Highlight + pin accent" value={cfg.accentColor || '#9a2d2d'} onChange={(v) => setField({ accentColor: v })} />);
       // G4 (§19) — replaced the youAreHereJson TextArea with two number
@@ -6233,7 +6240,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       // legacy JSON string for back-compat.
       fields.push(<YouAreHereField key="youAreHere" label="“You are here” marker" value={cfg.youAreHere} onChange={(v) => setField({ youAreHere: v })} />);
       fields.push(<ListItemsEditor key="departments" label="Departments" itemNoun="department" help="Each tile is a department on the map. x / y / width / height are 0–100 percentages of the map area." value={cfg.departments} onChange={(v) => setField({ departments: v })} newItem={{ name: '', x: 6, y: 12, width: 38, height: 30, color: '#e8dcc8', emoji: '', highlight: false }} fields={[
-        { key: 'name', label: 'Name', type: 'text', placeholder: 'Womens' },
+        { key: 'name', label: tx('name'), type: 'text', placeholder: 'Womens' },
         { key: 'emoji', label: 'Emoji', type: 'text', placeholder: '👗' },
         { key: 'color', label: 'Tile color', type: 'color' },
         { key: 'x', label: 'X (0–100)', type: 'number' },
@@ -6310,7 +6317,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<ColorPickerField key="accentColor" label="Accent color (codes)" value={cfg.accentColor || '#7a1f1f'} onChange={(v) => setField({ accentColor: v })} />);
       fields.push(<ListItemsEditor key="entries" label="Legend entries" itemNoun="entry" help="Leave empty to use the built-in defaults (Vegan, GF, etc.). Each row is one dietary code." value={cfg.entries} onChange={(v) => setField({ entries: v })} newItem={{ code: '', label: '', emoji: '' }} fields={[
         { key: 'code', label: 'Code', type: 'text', placeholder: 'GF' },
-        { key: 'label', label: 'Label', type: 'text', placeholder: 'Gluten-free' },
+        { key: 'label', label: tx('label'), type: 'text', placeholder: 'Gluten-free' },
         { key: 'emoji', label: 'Icon emoji', type: 'text', placeholder: '🌾' },
       ]} />);
       break;
@@ -6491,7 +6498,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       fields.push(<AssetPickerField key="mapImageUrl" label="Map image" kind="image" value={cfg.mapImageUrl || ''} onChange={(v) => setField({ mapImageUrl: v })} />);
       fields.push(<TextField key="alt" label="Map alt text (for screen readers)" value={cfg.alt || ''} placeholder="Wayfinding map" onChange={(v) => setField({ alt: v })} />);
       fields.push(<ListItemsEditor key="hotspots" label="Hotspots" itemNoun="hotspot" help={tTouch('hotspotsHelp')} value={cfg.hotspots} onChange={(v) => setField({ hotspots: v })} newItem={{ label: '', x: 50, y: 50, roomId: '' }} fields={[
-        { key: 'label', label: 'Label', type: 'text', placeholder: 'Main office' },
+        { key: 'label', label: tx('label'), type: 'text', placeholder: 'Main office' },
         { key: 'x', label: 'X (0–100%)', type: 'number', placeholder: '50' },
         { key: 'y', label: 'Y (0–100%)', type: 'number', placeholder: '50' },
         { key: 'roomId', label: tTouch('revealLabel'), type: 'select', options: pinReveal },
@@ -6559,7 +6566,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
             if (cfg.variant === 'airport-conditions') fields.push(<TextField key="airport-code" label="Airport code (blank = all U.S. notices)" value={cfg.airport || ''} placeholder="SFO" onChange={v=>setField({airport:v.toUpperCase().slice(0,4)})}/>);
             fields.push(<SelectField key="public-data-layout" label="Layout" value={cfg.dataLayout || 'auto'} options={PUBLIC_DATA_LAYOUTS} onChange={v=>setField({dataLayout:v})}/>);
             fields.push(<StyleableField key="public-data-title" fieldName="title" styles={cfg._styles} label="Heading" value={cfg.title ?? (cfg.variant === 'traffic-cam' ? 'Road conditions' : cfg.variant === 'air-quality' ? 'Air quality' : cfg.variant === 'airport-conditions' ? 'Airport conditions' : cfg.variant === 'parking-availability' ? 'Parking nearby' : 'Next departures')} onChange={v=>setField({title:v})}/>);
-            fields.push(<SelectField key="public-data-text" label="Text to format" value={PUBLIC_DATA_TEXT_AREAS.some(([id])=>id===activeForecastTextArea)?activeForecastTextArea!:'dataValue'} options={PUBLIC_DATA_TEXT_AREAS} onChange={v=>useBuilderStore.getState().setActiveFieldName(v)}/>);
+            fields.push(<SelectField key="public-data-text" label={tx('textToFormat')} value={PUBLIC_DATA_TEXT_AREAS.some(([id])=>id===activeForecastTextArea)?activeForecastTextArea!:'dataValue'} options={PUBLIC_DATA_TEXT_AREAS} onChange={v=>useBuilderStore.getState().setActiveFieldName(v)}/>);
             fields.push(<p key="public-data-text-help" className="text-xs text-slate-500">Use the floating text toolbar to format the selected text. Resize normally; layout adapts. Source values update automatically.</p>);
           }
         }
@@ -7057,23 +7064,23 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
     if (!alreadyStyleable && !MEDIA_ONLY.has(zone.widgetType)) {
       fields.push(
         <div key="_uts-hdr" className="pt-3 pb-1 px-1 text-[10px] font-bold text-indigo-500 uppercase tracking-widest border-b border-slate-200">
-          Text style — make it your brand
+          {tx('textStyleMakeItYourBrand')}
         </div>,
       );
       if (!isV2Widget) {
-        fields.push(<FontFamilyField key="_uts-font" label="Font" value={cfg.fontFamily || ''} onChange={(v) => setField({ fontFamily: v })} />);
+        fields.push(<FontFamilyField key="_uts-font" label={tx('font')} value={cfg.fontFamily || ''} onChange={(v) => setField({ fontFamily: v })} />);
       }
       fields.push(
         <FontSizeField
           key="_uts-size"
-          label="Font size"
+          label={tx('fontSize')}
           value={typeof cfg.fontSize === 'number' && Number.isFinite(cfg.fontSize) ? cfg.fontSize : null}
           onChange={(v) => setField({ fontSize: v })}
           getMeasuredSize={() => measureZoneFontSize(zone.id)}
         />,
       );
       if (!isV2Widget) {
-        fields.push(<ColorField key="_uts-color" label="Text color" value={cfg.color || ''} onChange={(v) => setField({ color: v })} allowTransparent />);
+        fields.push(<ColorField key="_uts-color" label={tx('textColor')} value={cfg.color || ''} onChange={(v) => setField({ color: v })} allowTransparent />);
       }
       fields.push(
         <FormatToggles
@@ -8033,6 +8040,7 @@ export function TemplateBackdropPicker({
   onPick: (bg: { bgColor?: string; bgGradient?: string; bgImage?: string }) => void;
   variant?: 'panel' | 'modal';
 }) {
+  const tx = useTranslations('builderProps');
   const { data: templates } = useTemplateBackdrops();
   const groups = (() => {
     const seen = new Set<string>();
@@ -8080,7 +8088,7 @@ export function TemplateBackdropPicker({
                 type="button"
                 onClick={() => onPick(s)}
                 title={s.name}
-                aria-label={`Use backdrop from ${s.name}`}
+                aria-label={tx('useBackdropFrom', { name: s.name })}
                 aria-pressed={isCurrent(s)}
                 className={`group relative aspect-square rounded-md transition-all hover:scale-105 hover:z-10 ${isCurrent(s) ? 'ring-2 ring-indigo-500 ring-offset-1' : 'border border-slate-200/60'}`}
                 style={{ background: bg }}
@@ -8103,14 +8111,14 @@ export function TemplateBackdropPicker({
       {/* Section heading for the swatch grid — not a form label
           (the swatches are buttons, not inputs). */}
       <div className="block text-[10px] font-semibold text-slate-500 mb-1.5">
-        Pick from the library <span className="text-slate-400 font-normal">({total} backdrops)</span>
+        {tx('pickFromTheLibrary')}{' '}<span className="text-slate-400 font-normal">{tx('backdrops', { total })}</span>
       </div>
       <div className={`space-y-3 ${maxH} overflow-y-auto p-2 rounded-lg bg-white border border-slate-200/60`}>
-        {renderGroup('Gradients', groups.gradients)}
-        {renderGroup('Solid colors', groups.solids)}
+        {renderGroup(tx('gradients'), groups.gradients)}
+        {renderGroup(tx('solidColors'), groups.solids)}
         {renderGroup('Images', groups.images)}
       </div>
-      <p className="mt-1 text-[10px] text-slate-400">Every distinct backdrop from the template catalog. Click to apply — operator-typed values above stay as overrides.</p>
+      <p className="mt-1 text-[10px] text-slate-400">{tx('everyDistinctBackdropFromTheTemplate')}</p>
     </div>
   );
 }
@@ -8172,6 +8180,7 @@ const FONT_SIZE_PRESETS = [12, 14, 16, 18, 20, 24, 32, 40, 48, 56, 64, 72, 96, 1
  * px headline now goes to 146 px, not 50.
  */
 export function FontSizeField({ label, value, onChange, getMeasuredSize }: { label: string; value: number | null; onChange: (v: number | undefined) => void; getMeasuredSize?: () => number | null }) {
+  const tx = useTranslations('builderProps');
   const current = typeof value === 'number' && Number.isFinite(value) ? value : null;
   const [measured, setMeasured] = useState<number | null>(null);
 
@@ -8206,7 +8215,7 @@ export function FontSizeField({ label, value, onChange, getMeasuredSize }: { lab
         <button
           type="button"
           onClick={() => bump(-2)}
-          aria-label="Decrease font size"
+          aria-label={tx('decreaseFontSize')}
           className="px-3 rounded-lg bg-white border border-slate-200/60 text-xs font-bold text-slate-600 hover:bg-slate-50 active:bg-slate-100 transition-colors shadow-sm"
         >
           −
@@ -8220,7 +8229,7 @@ export function FontSizeField({ label, value, onChange, getMeasuredSize }: { lab
           // Show the actual rendered size as the placeholder when no
           // explicit override exists — gives the operator a visible
           // anchor for what they're stepping from.
-          placeholder={measured ? `${measured}` : 'auto'}
+          placeholder={measured ? `${measured}` : tx('auto')}
           onChange={(e) => {
             const n = parseInt(e.target.value, 10);
             onChange(Number.isFinite(n) ? n : undefined);
@@ -8231,7 +8240,7 @@ export function FontSizeField({ label, value, onChange, getMeasuredSize }: { lab
         <button
           type="button"
           onClick={() => bump(2)}
-          aria-label="Increase font size"
+          aria-label={tx('increaseFontSize')}
           className="px-3 rounded-lg bg-white border border-slate-200/60 text-xs font-bold text-slate-600 hover:bg-slate-50 active:bg-slate-100 transition-colors shadow-sm"
         >
           +
@@ -8243,9 +8252,9 @@ export function FontSizeField({ label, value, onChange, getMeasuredSize }: { lab
             onChange(Number.isFinite(n) ? n : undefined);
           }}
           className="flex-1 px-2 py-2 rounded-lg bg-white border border-slate-200/60 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-indigo-400 transition-all shadow-sm cursor-pointer"
-          aria-label={`${label} preset`}
+          aria-label={tx('preset', { label })}
         >
-          <option value="">Preset…</option>
+          <option value="">{tx('preset2')}</option>
           {FONT_SIZE_PRESETS.map((s) => (
             <option key={s} value={s}>{s}px</option>
           ))}
@@ -8519,6 +8528,7 @@ export function FormatToggles({
   strikethrough: boolean;
   onChange: (patch: Record<string, boolean>) => void;
 }) {
+  const tx = useTranslations('builderProps');
   const btn = (
     on: boolean,
     label: string,
@@ -8547,12 +8557,12 @@ export function FormatToggles({
       {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control:
           heads 4 toggle <button>s (each carries its own aria-label), not
           one control. */}
-      <div className="block text-[10px] font-semibold text-slate-500 mb-1.5">Format</div>
+      <div className="block text-[10px] font-semibold text-slate-500 mb-1.5">{tx('format')}</div>
       <div className="flex gap-1">
-        {btn(bold,          'Bold (Ctrl/⌘ + B)',                'B', { fontWeight: 800 },                              () => onChange({ bold: !bold }))}
-        {btn(italic,        'Italic (Ctrl/⌘ + I)',              'I', { fontStyle: 'italic', fontWeight: 600 },         () => onChange({ italic: !italic }))}
-        {btn(underline,     'Underline (Ctrl/⌘ + U)',           'U', { textDecoration: 'underline', fontWeight: 600 }, () => onChange({ underline: !underline }))}
-        {btn(strikethrough, 'Strikethrough (Ctrl/⌘ + Shift + X)','S', { textDecoration: 'line-through', fontWeight: 600 }, () => onChange({ strikethrough: !strikethrough }))}
+        {btn(bold,          tx('boldCtrlB'),                'B', { fontWeight: 800 },                              () => onChange({ bold: !bold }))}
+        {btn(italic,        tx('italicCtrlI'),              'I', { fontStyle: 'italic', fontWeight: 600 },         () => onChange({ italic: !italic }))}
+        {btn(underline,     tx('underlineCtrlU'),           'U', { textDecoration: 'underline', fontWeight: 600 }, () => onChange({ underline: !underline }))}
+        {btn(strikethrough, tx('strikethroughCtrlShiftX'),'S', { textDecoration: 'line-through', fontWeight: 600 }, () => onChange({ strikethrough: !strikethrough }))}
       </div>
     </div>
   );
@@ -8561,12 +8571,13 @@ export function FormatToggles({
 /** Line-height slider. Canva range: 0.5x to 2.5x. Step 0.05 gives
  *  fine control without overwhelming the UI. */
 function LineHeightField({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const tx = useTranslations('builderProps');
   // a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control.
   const id = useId();
   return (
     <div>
       <div className="flex items-center justify-between mb-1.5">
-        <label htmlFor={id} className="text-[10px] font-semibold text-slate-500">Line height</label>
+        <label htmlFor={id} className="text-[10px] font-semibold text-slate-500">{tx('lineHeight')}</label>
         <span className="text-[10px] font-mono text-slate-500">{value.toFixed(2)}×</span>
       </div>
       <input
@@ -8577,7 +8588,7 @@ function LineHeightField({ value, onChange }: { value: number; onChange: (v: num
         step={0.05}
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value))}
-        aria-label="Line height multiplier"
+        aria-label={tx('lineHeightMultiplier')}
         className="w-full accent-indigo-600"
       />
     </div>
@@ -8607,25 +8618,26 @@ export function ColorField({ label, value, onChange, allowTransparent }: { label
 // results costs 48 tiny chunks, not the whole set). Results capped so the
 // panel stays snappy on a phone.
 function IconPickerField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const tx = useTranslations('builderProps');
   const [query, setQuery] = useState('');
   const results = searchIconNames(query, 48);
   const current = isValidIconName(value) ? value : undefined;
   return (
     <div>
       <label className="block text-[10px] font-semibold text-slate-500 mb-1.5">
-        Icon{current ? <span className="ml-1.5 font-mono text-slate-400">— {current}</span> : null}
+        {tx('icon')}{current ? <span className="ml-1.5 font-mono text-slate-400">— {current}</span> : null}
       </label>
       <input
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search icons (star, trophy, pizza…)"
+        placeholder={tx('searchIconsStarTrophyPizza')}
         className="w-full px-2 py-1.5 mb-1.5 text-xs rounded border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-        aria-label="Search icons"
+        aria-label={tx('searchIcons')}
       />
       <div className="grid grid-cols-6 gap-1 max-h-44 overflow-y-auto rounded border border-slate-100 bg-slate-50/50 p-1.5">
         {results.length === 0 ? (
-          <p className="col-span-6 text-[10px] text-slate-400 italic py-3 text-center">No icons match.</p>
+          <p className="col-span-6 text-[10px] text-slate-400 italic py-3 text-center">{tx('noIconsMatch')}</p>
         ) : (
           results.map((name) => (
             <button
@@ -8665,6 +8677,7 @@ function IconPickerField({ value, onChange }: { value: string; onChange: (v: str
  * read config.photos[i].url so the assetUrl write was dead-code.
  */
 function PhotosArrayField({ value, onChange }: { value: Array<{ url?: string; caption?: string }>; onChange: (v: Array<{ url?: string; caption?: string }>) => void }) {
+  const tx = useTranslations('builderProps');
   const [pickerOpen, setPickerOpen] = useState<number | null>(null);
   const remove = (i: number) => onChange(value.filter((_, idx) => idx !== i));
   const moveUp = (i: number) => {
@@ -8687,7 +8700,7 @@ function PhotosArrayField({ value, onChange }: { value: Array<{ url?: string; ca
     <div>
       {/* a11y wave (2026-08-24) — jsx-a11y/label-has-associated-control:
           heads a dynamic photo list, not one control. */}
-      <div className="block text-[10px] font-semibold text-slate-500 mb-1.5">Photos</div>
+      <div className="block text-[10px] font-semibold text-slate-500 mb-1.5">{tx('photos')}</div>
       <div className="space-y-2">
         {value.length === 0 && (
           <p className="text-[11px] text-slate-400 italic">No photos yet — click + below to add. Each photo can have an optional caption (e.g. &ldquo;Recess!&rdquo; / &ldquo;Reading Buddies&rdquo;).</p>

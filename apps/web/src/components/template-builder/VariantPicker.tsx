@@ -211,6 +211,7 @@ export interface VariantPickerProps {
 }
 
 export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
+  const tx = useTranslations('builderWidgets');
   const zones          = useBuilderStore(s => s.zones);
   const selectedIds    = useBuilderStore(s => s.selectedIds);
   const updateZone     = useBuilderStore(s => s.updateZone);
@@ -270,7 +271,7 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
   // operator's language (touchEngage.comingSoonRow); the rest are catalog text.
   const tEngage = useTranslations('touchEngage');
   const catLabel = (c?: { id: string; label: string }) =>
-    !c ? '' : c.id === COMING_SOON_CATEGORY.id ? tEngage('comingSoonRow') : c.label;
+    !c ? '' : c.id === COMING_SOON_CATEGORY.id ? tEngage('comingSoonRow') : tx(`categoryName.${c.id}`);
 
   // Everything this tenant is allowed to see, before any operator filter.
   const visible = useMemo(
@@ -416,8 +417,8 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
               type="search"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search widgets…"
-              aria-label="Search widgets"
+              placeholder={tx('searchWidgets')}
+              aria-label={tx('searchWidgets2')}
               className="w-full pl-7 pr-2 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-400"
             />
           </div>
@@ -433,7 +434,7 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden />
-            Filters
+            {tx('filters')}
             {activeFilters > 0 && (
               <span className="ml-0.5 rounded-full bg-white/25 px-1.5 leading-4">{activeFilters}</span>
             )}
@@ -443,26 +444,26 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
         {filtersOpen && (
           <div id="widget-filters" className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 space-y-2.5">
             <FilterAxis
-              label="Category"
+              label={tx('category')}
               value={category}
               onChange={(v) => { setCategory(v); setTypeFilter(null); }}
               options={rows.filter(r => r.cat.id === category || categoryIdsWithItems.has(r.cat.id)).map(r => ({ id: r.cat.id, label: catLabel(r.cat) }))}
-              allLabel="Everything"
+              allLabel={tx('everything')}
             />
             {styleOptions.length > 1 && (
-              <FilterAxis label="Look" value={style} onChange={setStyle} options={styleOptions} allLabel="Any look" />
+              <FilterAxis label={tx('look')} value={style} onChange={setStyle} options={styleOptions.map(o => ({ id: o.id, label: tx(`styleName.${o.id}`) }))} allLabel={tx('anyLook')} />
             )}
             {placeOptions.length > 1 && (
-              <FilterAxis label="Where it goes" value={place} onChange={setPlace} options={placeOptions} allLabel="Anywhere" />
+              <FilterAxis label={tx('whereItGoes')} value={place} onChange={setPlace} options={placeOptions.map(o => ({ id: o.id, label: tx(`placeName.${o.id}`) }))} allLabel={tx('anywhere')} />
             )}
             {/* K-12 ONLY, and only when the industry is genuinely KNOWN. */}
             {isK12 && (
               <FilterAxis
-                label="School level"
+                label={tx('schoolLevel')}
                 value={level}
                 onChange={setLevel}
-                options={[{ id: 'Elementary', label: 'Elementary' }, { id: 'Middle', label: 'Middle' }, { id: 'High', label: 'High' }]}
-                allLabel="All grades"
+                options={[{ id: 'Elementary', label: tx('elementary') }, { id: 'Middle', label: tx('middle') }, { id: 'High', label: tx('high') }]}
+                allLabel={tx('allGrades')}
               />
             )}
             {activeFilters > 0 && (
@@ -471,7 +472,7 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
                 onClick={resetAll}
                 className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-400 rounded px-1"
               >
-                <RotateCcw className="w-3 h-3" aria-hidden /> Clear filters
+                <RotateCcw className="w-3 h-3" aria-hidden />{' '}{tx('clearFilters')}
               </button>
             )}
           </div>
@@ -481,15 +482,15 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
         {selected && (
           selectedIsPlaceholder ? (
             <p className="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-md px-2 py-1.5">
-              Your board is still empty — pick any widget below and it drops straight into the blank area.
+              {tx('yourBoardIsStillEmptyPick')}
             </p>
           ) : (
-            <div role="group" aria-label="What happens when you click a widget" className="flex items-center gap-1">
-              <ModeButton active={!replaceMode} onClick={() => setReplaceMode(false)} label="Add to board" />
+            <div role="group" aria-label={tx('whatHappensWhenYouClickA')} className="flex items-center gap-1">
+              <ModeButton active={!replaceMode} onClick={() => setReplaceMode(false)} label={tx('addToBoard')} />
               <ModeButton
                 active={replaceMode}
                 onClick={() => setReplaceMode(true)}
-                label={`Replace “${selectedName}”`}
+                label={tx('replace', { selectedName })}
                 danger
               />
             </div>
@@ -504,10 +505,10 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
             <div className="flex items-center justify-between gap-2 mb-2">
               <h3 className="text-xs font-bold text-slate-700 truncate">
                 {typeFilter
-                  ? `${friendlyTypeLabel(typeFilter)} styles`
+                  ? tx('styles', { typeFilter: friendlyTypeLabel(typeFilter) })
                   : (category !== 'ALL'
-                      ? (catLabel([...WIDGET_CATEGORIES, COMING_SOON_CATEGORY, OTHER_CATEGORY].find(c => c.id === category)) || 'Results')
-                      : 'Results')}
+                      ? (catLabel([...WIDGET_CATEGORIES, COMING_SOON_CATEGORY, OTHER_CATEGORY].find(c => c.id === category)) || tx('results'))
+                      : tx('results'))}
                 <span className="ml-1.5 font-medium text-slate-400">{results.length}</span>
               </h3>
               <button
@@ -515,7 +516,7 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
                 onClick={resetAll}
                 className="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-400"
               >
-                <X className="w-3 h-3" aria-hidden /> All widgets
+                <X className="w-3 h-3" aria-hidden />{' '}{tx('allWidgets')}
               </button>
             </div>
             {results.length === 0 ? (
@@ -534,8 +535,8 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
         ) : (
           <div className="space-y-5">
             <Section
-              title={selectedIsPlaceholder ? 'Start here' : 'Most used'}
-              blurb="The handful most boards actually start with."
+              title={selectedIsPlaceholder ? tx('startHere') : tx('mostUsed')}
+              blurb={tx('theHandfulMostBoardsActuallyStart')}
               count={curated.length}
             >
               <TileGrid
@@ -552,8 +553,8 @@ export function VariantPicker({ replaceZoneId }: VariantPickerProps = {}) {
                 says so on every tile. Only for an occupied zone. */}
             {restyleOptions.length > 1 && selected && (
               <Section
-                title={`Restyle “${selectedName}”`}
-                blurb="These swap this widget's look. They replace it — they don't add another."
+                title={tx('restyle', { selectedName })}
+                blurb={tx('theseSwapThisWidgetsLookThey')}
                 count={restyleOptions.length}
                 onSeeAll={restyleOptions.length > ROW_TILES ? () => setTypeFilter(String(selected.widgetType)) : undefined}
               >
@@ -660,6 +661,7 @@ function Section({
   onSeeAll?: () => void;
   children: ReactNode;
 }) {
+  const tx = useTranslations('builderWidgets');
   return (
     <section>
       <div className="flex items-end justify-between gap-2 mb-1.5">
@@ -676,7 +678,7 @@ function Section({
             onClick={onSeeAll}
             className="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-600 hover:text-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 rounded px-1 py-0.5"
           >
-            See all <ChevronRight className="w-3 h-3" aria-hidden />
+            {tx('seeAll')}{' '}<ChevronRight className="w-3 h-3" aria-hidden />
           </button>
         )}
       </div>
@@ -725,20 +727,21 @@ function TileGrid({
  * brand-new template dead-ended on an empty grid.
  */
 function EmptyResults({ onReset, search }: { onReset: () => void; search: string }) {
+  const tx = useTranslations('builderWidgets');
   return (
     <div className="text-center py-10 px-4">
       <p className="text-xs font-semibold text-slate-600">
-        {search.trim() ? `Nothing matches “${search.trim()}”.` : 'Nothing matches those filters.'}
+        {search.trim() ? tx('nothingMatches', { search: search.trim() }) : tx('nothingMatchesThoseFilters')}
       </p>
       <p className="text-[11px] text-slate-500 mt-1">
-        Your library still has plenty in it — this combination just came up empty.
+        {tx('yourLibraryStillHasPlentyIn')}
       </p>
       <button
         type="button"
         onClick={onReset}
         className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-600 text-white text-[11px] font-semibold hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-400"
       >
-        <RotateCcw className="w-3.5 h-3.5" aria-hidden /> Show all widgets
+        <RotateCcw className="w-3.5 h-3.5" aria-hidden />{' '}{tx('showAllWidgets')}
       </button>
     </div>
   );
@@ -771,6 +774,7 @@ function VariantTile({
    */
   dragId: string;
 }) {
+  const tx = useTranslations('builderWidgets');
   const Render = variant.render;
   const name = friendlyVariantName(variant);
 
@@ -787,9 +791,9 @@ function VariantTile({
   });
 
   const actionLabel =
-    action === 'replace' ? `Replace “${zoneName}” with ${name}`
-    : action === 'fill' ? `Add ${name} to your empty board`
-    : `Add ${name}`;
+    action === 'replace' ? tx('replaceWith', { zoneName, name })
+    : action === 'fill' ? tx('addToYourEmptyBoard', { name })
+    : tx('add', { name });
   const tEngage = useTranslations('touchEngage');
   const comingSoon = isComingSoonVariant(variant.id);
 
@@ -841,12 +845,12 @@ function VariantTile({
       </div>
       {action === 'replace' && (
         <div className="absolute top-1.5 left-1.5 bg-amber-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow pointer-events-none">
-          REPLACES
+          {tx('replaces')}
         </div>
       )}
       {active && (
         <div className="absolute top-1.5 right-1.5 bg-indigo-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow pointer-events-none">
-          ACTIVE
+          {tx('active')}
         </div>
       )}
     </div>
@@ -875,7 +879,7 @@ type LayoutPreset = {
 
 // Rects are 0-100 percentage-space, top-left origin. Margins kept at 0
 // so the layout fills the canvas; operator can resize per-zone after.
-const LAYOUT_PRESETS: LayoutPreset[] = [
+export const LAYOUT_PRESETS: LayoutPreset[] = [
   {
     id: 'one',
     label: '1 zone',
@@ -935,6 +939,7 @@ const LAYOUT_PRESETS: LayoutPreset[] = [
 ];
 
 function QuickLayoutsSection() {
+  const tx = useTranslations('builderWidgets');
   const applyLayout = useBuilderStore((s) => s.applyLayout);
   const zones = useBuilderStore((s) => s.zones);
   // M0-6 — a Quick Layout only replaces the scene the operator is editing
@@ -953,11 +958,10 @@ function QuickLayoutsSection() {
 
   const onPick = async (preset: LayoutPreset) => {
     if (hasRealContent) {
-      const scoped = sceneCount > 1 ? ' on this page' : '';
       const ok = await appConfirm({
-        title: `Apply "${preset.label}" layout?`,
-        message: `This will replace your current ${doomed.length} zone${doomed.length === 1 ? '' : 's'}${scoped} with ${preset.rects.length} new one${preset.rects.length === 1 ? '' : 's'} — your existing content will be removed. You can undo with Cmd/Ctrl+Z.`,
-        confirmLabel: 'Apply layout',
+        title: tx('applyLayout', { label: tx(`layout.${preset.id}.label`) }),
+        message: tx(sceneCount > 1 ? 'applyLayoutPageBody' : 'applyLayoutBody', { count: doomed.length, next: preset.rects.length }),
+        confirmLabel: tx('applyLayout2'),
         tone: 'warn',
       });
       if (!ok) return;
@@ -975,7 +979,7 @@ function QuickLayoutsSection() {
         aria-expanded={open}
       >
         <span className="flex items-center gap-1.5">
-          <span aria-hidden>▦</span> Quick layouts
+          <span aria-hidden>▦</span>{' '}{tx('quickLayouts')}
         </span>
         <span className="text-slate-400 text-[10px]">{open ? '−' : '+'}</span>
       </button>
@@ -986,7 +990,7 @@ function QuickLayoutsSection() {
               key={preset.id}
               type="button"
               onClick={() => onPick(preset)}
-              title={preset.desc}
+              title={tx(`layout.${preset.id}.desc`)}
               className="group p-2 rounded-md border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50 transition-colors text-left focus:outline-none focus:ring-2 focus:ring-indigo-400"
             >
               {/* SVG diagram — visual preview of the rect arrangement */}
@@ -1012,7 +1016,7 @@ function QuickLayoutsSection() {
                 ))}
               </svg>
               <div className="mt-1 text-[10px] font-semibold text-slate-700 group-hover:text-indigo-700 truncate">
-                {preset.label}
+                {tx(`layout.${preset.id}.label`)}
               </div>
             </button>
           ))}
