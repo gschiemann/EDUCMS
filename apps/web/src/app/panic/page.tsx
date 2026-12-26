@@ -412,6 +412,27 @@ export default function MobilePanicPage() {
   // the event was resolved (rather than the screen silently flipping
   // out of the triggered view).
   const [justCleared, setJustCleared] = useState(false);
+  /** The pending return to the panel after "All Clear". */
+  const allClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 2026-12-26 — the list is read by the poll and after an all-clear, and
+  // answers can arrive out of order. One to an OLDER request than the last one
+  // applied is dropped (null). A list with an alert in it takes back an
+  // "All Clear" still on the screen.
+  const activeReads = useRef({ asked: 0, applied: 0 });
+  const readAndApplyActive = async (c: PanicCredential, stillWanted: () => boolean = () => true): Promise<ActiveAlert[] | null> => {
+    const read = ++activeReads.current.asked;
+    const alerts = await readActive(c);
+    if (!stillWanted() || read < activeReads.current.applied) return null;
+    activeReads.current.applied = read;
+    setActiveAlerts(alerts);
+    if (alerts.length > 0 && allClearTimer.current) {
+      clearTimeout(allClearTimer.current);
+      allClearTimer.current = null;
+      setJustCleared(false);
+    }
+    return alerts;
+  };
 
   // Poll /emergency/status while sitting on the 'triggered' or
   // 'idle-with-active-emergency' screen so the mobile app mirrors
@@ -439,9 +460,8 @@ export default function MobilePanicPage() {
         // moment a targeted alert was sent. 4s < the 5s poll interval, so a
         // stalled poll is aborted before the next one fires — no pile-up of
         // hung requests.
-        const alerts = await readActive(readWith);
-        if (cancelled) return;
-        setActiveAlerts(alerts);
+        const alerts = await readAndApplyActive(readWith, () => !cancelled);
+        if (!alerts) return;
         const sent = firedRef.current;
         if (phase !== 'triggered' || !sent) return;
         // An alert raised above is not the one sent from here, wherever it shows.
@@ -471,12 +491,13 @@ export default function MobilePanicPage() {
           firedRef.current = null;
           setOthersOn(others);
           announce(t('emergency.panic.sentEndedOthersOn', { others }));
-        } else {
+        } else if (!allClearTimer.current) {
           // Admin cleared it. Flash All Clear, then return to idle so
           // staff can re-fire if they need to.
           setJustCleared(true);
           announce(t('emergency.panic.annAllClear'));
-          setTimeout(() => {
+          allClearTimer.current = setTimeout(() => {
+            allClearTimer.current = null;
             if (cancelled) return;
             setPhase('idle');
             setFiredType(null);
@@ -501,7 +522,13 @@ export default function MobilePanicPage() {
     const poll = setInterval(check, 5000);
     const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => { cancelled = true; clearInterval(poll); document.removeEventListener('visibilitychange', onVisible); };
+    return () => {
+      cancelled = true;
+      clearInterval(poll);
+      if (allClearTimer.current) clearTimeout(allClearTimer.current);
+      allClearTimer.current = null;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
     // `t` is deliberately NOT a dependency (i18n X7, 2026-08-25). It is only
     // read inside `check()` at announce time, so it always sees the current
     // translator; adding it would tear down and restart the 5s all-clear poll
@@ -610,7 +637,7 @@ export default function MobilePanicPage() {
           ? { scope, replacedId, alertId: current.alertId, isDrill: current.isDrill === true }
           : null;
       let fresh: ActiveAlert[] | null = null;
-      try { if (credential) { fresh = await readActive(credential); setActiveAlerts(fresh); } } catch { /* next poll */ }
+      try { if (credential) fresh = await readAndApplyActive(credential); } catch { /* next poll */ }
       // The re-read failed: show the alert the 409 named in place of the one
       // it replaced, so the sheet matches the message (the next poll that
       // succeeds replaces it).
@@ -640,8 +667,8 @@ export default function MobilePanicPage() {
       // list cannot be read, from the refusal itself.
       const raisedAbove = { tenantId: result.raisedById ?? null, tenantName: result.raisedByName ?? null };
       let fresh: ActiveAlert[] | null = null;
-      try { if (credential) fresh = await readActive(credential); } catch { /* next poll */ }
-      setActiveAlerts((prev) => fresh ?? prev?.map((a) => (alertKey(a) === alertKey(alert) ? { ...a, raisedAbove } : a)) ?? prev);
+      try { if (credential) fresh = await readAndApplyActive(credential); } catch { /* next poll */ }
+      if (!fresh) setActiveAlerts((prev) => prev?.map((a) => (alertKey(a) === alertKey(alert) ? { ...a, raisedAbove } : a)) ?? prev);
       return { ok: false, error: raisedAboveLine(t, raisedAbove.tenantName), raisedAbove };
     }
     if (!result?.success && result?.code === 'ALERT_RAISER_UNKNOWN') {
@@ -661,7 +688,7 @@ export default function MobilePanicPage() {
     if (alert.scopeType === 'tenant') tenantOverrideIdRef.current = undefined;
     supersededRef.current = null;
     // Re-read now so the list (and the lock it describes) updates at once.
-    try { if (credential) setActiveAlerts(await readActive(credential)); } catch { /* next poll */ }
+    try { if (credential) await readAndApplyActive(credential); } catch { /* next poll */ }
     return { ok: true };
   };
 
