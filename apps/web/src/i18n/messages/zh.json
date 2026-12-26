@@ -50,8 +50,8 @@
     "triggerAria": "触发紧急警报",
     "setUp": "设置警报",
     "setUpAria": "设置紧急警报",
-    "setUpTitle": "请先设置紧急警报内容，触发按钮才能安全使用",
-    "notConfiguredTitle": "尚未配置紧急内容 — 请先完成设置，触发按钮才能安全使用",
+    "setUpTitle": "设置紧急警报以及每种警报显示的内容",
+    "notConfiguredTitle": "设置紧急警报以及每种警报显示的内容",
     "types": {
       "hold": {
         "name": "原地留守",

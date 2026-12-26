@@ -50,8 +50,8 @@
     "triggerAria": "Activar emergencia",
     "setUp": "Configurar alertas",
     "setUpAria": "Configurar alertas de emergencia",
-    "setUpTitle": "Configura las alertas de emergencia para que el botón de activación sea seguro de usar",
-    "notConfiguredTitle": "Aún no hay contenido de emergencia configurado — configúralo para que el botón de activación sea seguro de usar",
+    "setUpTitle": "Configura las alertas de emergencia y lo que muestra cada una",
+    "notConfiguredTitle": "Configura las alertas de emergencia y lo que muestra cada una",
     "types": {
       "hold": {
         "name": "Alto",

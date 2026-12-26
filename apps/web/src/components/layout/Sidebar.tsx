@@ -10,7 +10,7 @@ import { fullName as userFullName, initials as userInitials } from '@/lib/user-d
 import { ShieldAlert, LayoutDashboard, MonitorPlay, Folders, Settings, Upload, LayoutTemplate, LogOut, X, Crown, ClipboardCheck, Map, Trophy, UtensilsCrossed, Tag, Megaphone, UserRound } from 'lucide-react';
 import { canSeeSettings } from '@/components/settings/shell/registry';
 import { hasPanicAuthority } from '@/lib/emergency-capability';
-import { showsAlertTrigger } from '@/lib/emergency-content';
+import { showsAlertSetup, showsAlertTrigger } from '@/lib/emergency-content';
 import { EmergencyTriggerModal } from '../emergency/EmergencyTriggerModal';
 import { usePendingAssets, useSubmissions, useTenantBranding } from '@/hooks/use-api';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
@@ -49,10 +49,11 @@ export function Sidebar() {
   const drillOnly = useEmergencyDrillOnly();
   // 2026-05-25 — operator: "we dont show the emergency button by
   // default unless you enable the emergency content, becuase then
-  // you could trigger something that doesnt exist." If the school has
-  // content of its own for ANY alert type, the trigger shows; if none
-  // (a brand-new school), a small "Set up alerts" link takes its place —
-  // the dead button becomes a setup nudge.
+  // you could trigger something that doesnt exist." Since 2026-10-26 every
+  // alert type has standard wording, so nothing is missing on a new school:
+  // the trigger shows wherever alerts are on (2026-12-25), and a small
+  // "Set up alerts" link stands under it until the school has content of
+  // its own.
   // 2026-12-02 — "any" means all six types and their portrait twins
   // (`hasAlertContent`); it used to be Lockdown, Weather and Evacuate only,
   // so a school with only Hold, Secure or Medical saw "Set up alerts". And
@@ -559,7 +560,9 @@ export function Sidebar() {
 
               2026-05-25 — hidden by default when no emergency content
               has been configured, replaced by a small "Set up alerts"
-              link that points to the configure page.
+              link that points to the configure page. 2026-12-25 — only
+              where alerts are switched off; elsewhere the trigger shows and
+              the link stands under it.
               2026-09-21 correction: the original justification here
               ("a trigger would push empty content — screens go to the
               override view but show nothing") is NOT what happens. The
@@ -568,8 +571,8 @@ export function Sidebar() {
               board with a generic "<TYPE> PROTOCOL ACTIVE" message, and
               /panic is not gated at all. This gate is a setup nudge for
               a brand-new tenant, not a safety mechanism.
-              Once ANY type (of six, landscape or portrait) is set, the real trigger replaces
-              the setup link. ALWAYS rendered when an emergency is
+              Once ANY type (of six, landscape or portrait) is set, the
+              setup link goes. ALWAYS rendered when an emergency is
               already active (it becomes "Emergency Active" status
               instead of a trigger) regardless of config state. */}
           {/* CAPABILITY, NOT ROLE (2026-12-02). This was
@@ -595,7 +598,9 @@ export function Sidebar() {
                   <ShieldAlert className="w-3.5 h-3.5" />
                   {drillOnly ? t('emergency.drill.inProgress') : t('emergency.active')}
                 </div>
-              ) : showsAlertTrigger(tenantInfo, canSeeSettings(user?.role)) ? (
+              ) : (
+              <div className="flex flex-col items-start gap-2">
+              {showsAlertTrigger(tenantInfo, canSeeSettings(user?.role)) && (
                 <button
                   type="button"
                   data-testid="sidebar-emergency-trigger"
@@ -609,7 +614,8 @@ export function Sidebar() {
                   <ShieldAlert className="w-3.5 h-3.5" />
                   {t('emergency.trigger')}
                 </button>
-              ) : (
+              )}
+              {showsAlertSetup(tenantInfo, canSeeSettings(user?.role)) && (
                 <Link
                   href={`/${sidebarSchoolId}/settings/emergency`}
                   data-testid="sidebar-emergency-setup"
@@ -619,6 +625,8 @@ export function Sidebar() {
                   <ShieldAlert className="w-3.5 h-3.5" />
                   {t('emergency.setUp')}
                 </Link>
+              )}
+              </div>
               )}
             </div>
           )}

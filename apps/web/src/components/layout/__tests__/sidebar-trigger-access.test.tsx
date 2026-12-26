@@ -113,11 +113,27 @@ describe('"has alert content" counts all six types and their portrait twins', ()
     expect(setupLink()).toBeNull();
   });
 
-  it('an administrator of a school with no content of its own sees "Set up alerts"', () => {
-    mockTenant = {};
+  it('an administrator of a new school sees the trigger, with "Set up alerts" beside it', () => {
+    mockTenant = { emergencyEnabledEffective: true, panicLockdownPlaylistId: null };
     seed(ADMIN);
     render(<Sidebar />);
+    expect(trigger()).toBeInTheDocument();
     expect(setupLink()).toHaveAttribute('href', '/school-1/settings/emergency');
+  });
+
+  it('an administrator still has the trigger when the tenant answer is missing', () => {
+    mockTenant = undefined;
+    seed(ADMIN);
+    render(<Sidebar />);
+    expect(trigger()).toBeInTheDocument();
+    expect(setupLink()).toBeNull();
+  });
+
+  it('where alerts are switched off and nothing is set up, only "Set up alerts" shows', () => {
+    mockTenant = { emergencyEnabledEffective: false };
+    seed(ADMIN);
+    render(<Sidebar />);
+    expect(setupLink()).toBeInTheDocument();
     expect(trigger()).toBeNull();
   });
 

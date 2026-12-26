@@ -1,9 +1,9 @@
 /**
  * Has this school set up its own alert content? — ONE answer for the chrome.
  *
- * The Sidebar (desktop) and the TopToolbar (phone) show the red trigger once
- * the school has its own content for an alert type, and a "Set up alerts"
- * link before that (a setup nudge, not a safety mechanism: the manifest's
+ * The Sidebar (desktop) and the TopToolbar (phone) show the red trigger
+ * wherever alerts are on, and a "Set up alerts" link until the school has
+ * content of its own (a setup nudge, not a safety mechanism: the manifest's
  * fallback board shows every type's standard wording, and /panic is never
  * gated on this).
  *
@@ -45,14 +45,29 @@ export function hasAlertContent(tenant: unknown): boolean {
 }
 
 /**
- * The chrome's choice: the red trigger, or the "Set up alerts" link?
+ * Does the chrome show the red trigger to someone with alert authority?
  *
- * The link is a nudge for someone who can act on it. Delegated staff (alert
- * authority without an administrator role) cannot open Emergency settings, so
- * for them the link was a dead end in place of a trigger the server would
- * honour — and every type already shows its standard wording without content
- * of its own. They get the trigger.
+ * Yes, unless the server said alerts are switched OFF here and nothing is set
+ * up. Every type shows its standard wording without content of its own, so a
+ * new school's alert is delivered from day one (2026-12-25). Before that the
+ * trigger waited for a content playlist, and the only thing that created one
+ * on a new school was opening Emergency settings: its administrator had no
+ * button until that visit. A tenant answer that is missing or failed shows
+ * the trigger too: not knowing must not take it away.
+ *
+ * Delegated staff cannot switch alerts on, and the server honours their alert
+ * either way, so they always get the trigger.
  */
 export function showsAlertTrigger(tenant: unknown, canSetUpAlerts: boolean): boolean {
-  return !canSetUpAlerts || hasAlertContent(tenant);
+  if (!canSetUpAlerts || hasAlertContent(tenant)) return true;
+  return (tenant as { emergencyEnabledEffective?: unknown } | null | undefined)?.emergencyEnabledEffective !== false;
+}
+
+/**
+ * The "Set up alerts" link: a nudge for someone who can act on it, while the
+ * school has no content of its own. It stands beside the trigger, never in
+ * its place (except where alerts are off, when it is the only one shown).
+ */
+export function showsAlertSetup(tenant: unknown, canSetUpAlerts: boolean): boolean {
+  return canSetUpAlerts && !!tenant && !hasAlertContent(tenant);
 }

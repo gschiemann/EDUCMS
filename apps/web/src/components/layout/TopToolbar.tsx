@@ -2,10 +2,10 @@
 
 import { useAppStore } from '@/lib/store';
 import { hasPanicAuthority } from '@/lib/emergency-capability';
-import { showsAlertTrigger } from '@/lib/emergency-content';
+import { showsAlertSetup, showsAlertTrigger } from '@/lib/emergency-content';
 import { canSeeSettings } from '@/components/settings/shell/registry';
 import { fullName as userFullName, initials as userInitials } from '@/lib/user-display';
-import { ShieldAlert, LogOut, Menu, UserCog, Fingerprint, UserRound } from 'lucide-react';
+import { ShieldAlert, SlidersHorizontal, LogOut, Menu, UserCog, Fingerprint, UserRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { LanguageMenuRows } from './LanguageMenu';
 import Link from 'next/link';
@@ -34,11 +34,9 @@ export function TopToolbar() {
   const topToolbarTenantCopy = useTenantCopy();
   const params = useParams<{ schoolId?: string }>();
   const schoolId = params?.schoolId || '';
-  // Mirror the Sidebar's gate: only ARM the trigger once the tenant has
-  // wired at least one emergency playlist. No content → a "set up alerts"
-  // nudge. (2026-09-21: NOT because a trigger "would push empty content" —
-  // the manifest's bulletproof fallback locks every screen to a plain red
-  // board with a generic message, and /panic is never gated. See Sidebar.)
+  // Mirror the Sidebar's gate: the trigger shows wherever alerts are on
+  // (every type has standard wording, so an alert is delivered with no content
+  // set up); the "set up alerts" nudge shows until there is content.
   const { data: tenantInfo } = useTenantStatus();
   // A practice drill is worded as one (launch QA U16). Reads what the page
   // already has — no query of its own.
@@ -46,7 +44,7 @@ export function TopToolbar() {
   // 2026-12-02 — all six types and their portrait twins count, and delegated
   // staff (who cannot open Emergency settings) always get the trigger. The
   // one rule, shared with the Sidebar: @/lib/emergency-content.
-  const hasEmergencyContent = showsAlertTrigger(tenantInfo, canSeeSettings(user?.role));
+  const showTrigger = showsAlertTrigger(tenantInfo, canSeeSettings(user?.role));
   const logout = useAppStore((state) => state.logout);
   const toggleMobileSidebar = useAppStore((state) => state.toggleMobileSidebar);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -56,6 +54,9 @@ export function TopToolbar() {
   // Which mobile shell this browser gets. `shellLoaded` gates every v1/classic
   // branch below so the header never paints one and swaps to the other.
   const { shell, loaded: shellLoaded } = useMobileShell();
+  // Beside the trigger only where the header has room: the classic phone
+  // header does not, and its menu (the Sidebar) carries the same link.
+  const showSetup = showsAlertSetup(tenantInfo, canSeeSettings(user?.role)) && (!showTrigger || (shellLoaded && shell === 'v1'));
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -174,8 +175,8 @@ export function TopToolbar() {
                 • active   → pulsing "Emergency Active" status
                 • armed    → red trigger button → opens EmergencyTriggerModal
                             (the same typed-confirm modal the Sidebar uses)
-                • no setup → "set up alerts" nudge so we never arm a trigger
-                            that would broadcast empty content. */}
+                • no content of its own → a "set up alerts" link beside the
+                            trigger (alone where alerts are switched off). */}
           {/* CAPABILITY, NOT ROLE (2026-09-01 — mobile design package §10:
               "Emergency discovery follows `canTriggerPanic`, not administrator
               role"). This was `<RoleGate allowedRoles={['admin']}>`, which hid
@@ -185,7 +186,18 @@ export function TopToolbar() {
               the phone's navigation refused to show them the way in. `mounted`
               gates the read so SSR and the first client paint agree. */}
           {mounted && hasPanicAuthority(user) && (
-            <div className="md:hidden">
+            <div className="md:hidden flex items-center gap-2">
+              {!isEmergencyActive && showSetup && (
+                <Link
+                  href={`/${schoolId}/settings/emergency`}
+                  aria-label={t('emergency.setUpAria')}
+                  title={t('emergency.setUpTitle')}
+                  className="inline-flex items-center justify-center w-11 h-11 rounded-xl text-slate-500 hover:bg-slate-50 transition-colors"
+                >
+                  {/* Never the trigger's own icon: the two stand side by side. */}
+                  <SlidersHorizontal className="w-5 h-5" aria-hidden />
+                </Link>
+              )}
               {isEmergencyActive ? (
                 // A DRILL says so (launch QA U16): indigo, "Drill in progress",
                 // never the red live pill. Wording only.
@@ -200,7 +212,7 @@ export function TopToolbar() {
                   <ShieldAlert className="w-4 h-4" aria-hidden />
                   <span className="hidden sm:inline">{drillOnly ? t('emergency.drill.inProgress') : t('emergency.active')}</span>
                 </span>
-              ) : hasEmergencyContent ? (
+              ) : showTrigger ? (
                 // §6.3: "It opens the safe trigger surface; it never triggers
                 // directly." v1 routes to /panic — the immersive M17 surface
                 // with the 3-second hold, hidden app navigation and (since
@@ -227,16 +239,7 @@ export function TopToolbar() {
                     <span className="hidden sm:inline">{t('emergency.trigger')}</span>
                   </button>
                 )
-              ) : (
-                <Link
-                  href={`/${schoolId}/settings/emergency`}
-                  aria-label={t('emergency.setUpAria')}
-                  title={t('emergency.setUpTitle')}
-                  className="inline-flex items-center justify-center w-11 h-11 rounded-xl text-rose-500 hover:bg-rose-50 transition-colors"
-                >
-                  <ShieldAlert className="w-5 h-5" aria-hidden />
-                </Link>
-              )}
+              ) : null}
             </div>
           )}
 
