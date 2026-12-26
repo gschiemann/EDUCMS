@@ -89,6 +89,25 @@ describe('CustomerConsoleService.list', () => {
   });
 });
 
+describe('a plan whose end date has passed', () => {
+  it('reads "ended" in the list and on the customer page, on its end date, in the passed-date list', async () => {
+    const { svc, db } = setup();
+    const lic = db.s.licenses.find((l) => l.tenantId === ORG_A)!;
+    // The end date decides, whatever later renewal date was typed.
+    Object.assign(lic, { expiresAt: new Date('2026-12-24T00:00:00Z'), renewalDate: new Date('2027-06-01T00:00:00Z') });
+    const now = new Date('2026-12-25T00:00:00Z');
+    const out = await svc.list(parseListQuery({ renewal: 'overdue' }), now);
+    expect(out.rows).toEqual([expect.objectContaining({ id: ORG_A, status: 'ended', renewalDate: '2026-12-24T00:00:00.000Z', expiresAt: '2026-12-24T00:00:00.000Z' })]);
+    expect((await svc.detail(ORG_A, now)).status).toBe('ended');
+  });
+
+  it('a live card subscription between two periods is nobody’s follow-up', async () => {
+    const { svc, db } = setup();
+    Object.assign(db.s.licenses.find((l) => l.tenantId === ORG_CARD)!, { currentPeriodEnd: new Date('2026-12-24T00:00:00Z') });
+    expect((await svc.list(parseListQuery({ renewal: 'overdue' }), new Date('2026-12-25T00:00:00Z'))).total).toBe(0);
+  });
+});
+
 describe('CustomerConsoleService.detail', () => {
   it('refuses a location id — a school is not a customer', async () => {
     const { svc } = setup();

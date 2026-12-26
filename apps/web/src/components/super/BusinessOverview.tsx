@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import {
   ArrowRight,
   Building2,
+  CalendarX2,
   CircleAlert,
   FileText,
   Monitor,
@@ -65,10 +66,18 @@ export function BusinessOverview({
     pageSize: 5,
     seats: "over",
   });
+  // The end date (or the typed renewal date) has passed, oldest first; then what ends within 30 days.
+  const ended = useCustomerList({
+    ...DEFAULT_FILTERS,
+    pageSize: 5,
+    renewal: "overdue",
+    sort: "renewal",
+  });
   const renewal = useCustomerList({
     ...DEFAULT_FILTERS,
     pageSize: 5,
     renewal: "due30",
+    sort: "renewal",
   });
   const stats = [
     {
@@ -93,6 +102,13 @@ export function BusinessOverview({
       tone: "text-rose-600 bg-rose-50",
     },
     {
+      label: "plansEnded",
+      value: ended.data?.total,
+      icon: CalendarX2,
+      href: "/super/customers?renewal=overdue",
+      tone: "text-rose-600 bg-rose-50",
+    },
+    {
       label: "renewing",
       value: renewal.data?.total,
       icon: ShieldCheck,
@@ -104,25 +120,44 @@ export function BusinessOverview({
     key: string;
     rows: CustomerRow[];
     error: boolean;
+    loading: boolean;
     href: string;
+    /** What each row says about its date. */
+    note?: (c: CustomerRow) => string;
   }> = [
+    {
+      key: "endedTasks",
+      rows: ended.data?.rows ?? [],
+      error: ended.isError,
+      loading: ended.isLoading,
+      href: "/super/customers?renewal=overdue",
+      note: (c) =>
+        t("endedOn", { date: formatDate(c.renewalDate, locale) }),
+    },
     {
       key: "paymentTasks",
       rows: overdue.data?.rows ?? [],
       error: overdue.isError,
+      loading: overdue.isLoading,
       href: "/super/customers?status=past_due",
     },
     {
       key: "capacityTasks",
       rows: capacity.data?.rows ?? [],
       error: capacity.isError,
+      loading: capacity.isLoading,
       href: "/super/customers?seats=over",
     },
     {
       key: "renewalTasks",
       rows: renewal.data?.rows ?? [],
       error: renewal.isError,
+      loading: renewal.isLoading,
       href: "/super/customers?renewal=due30",
+      note: (c) =>
+        t(c.expiresAt ? "endsOn" : "renewsOn", {
+          date: formatDate(c.renewalDate, locale),
+        }),
     },
   ];
   return (
@@ -150,12 +185,12 @@ export function BusinessOverview({
           {t("newCustomer")}
         </Link>
       </header>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         {stats.map(({ label, value, icon: Icon, href, tone }) => (
           <Link
             key={label}
             href={href}
-            className="rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:border-indigo-300 sm:p-5"
+            className="rounded-2xl border border-slate-200 bg-white p-4 transition-colors last:col-span-2 hover:border-indigo-300 sm:p-5 xl:last:col-span-1"
           >
             <div className="mb-4 flex items-center justify-between">
               <span className={`rounded-xl p-2 ${tone}`}>
@@ -284,13 +319,20 @@ export function BusinessOverview({
                   </p>
                 ) : task.rows.length ? (
                   <ul className="mt-2 space-y-1">
-                    {task.rows.slice(0, 3).map((c) => (
+                    {task.rows.slice(0, task.note ? 5 : 3).map((c) => (
                       <li key={c.id}>
                         <Link
                           href={`/super/customers/${c.id}`}
                           className="flex min-h-9 items-center justify-between gap-3 rounded-lg text-sm hover:text-indigo-700"
                         >
-                          <span className="truncate">{c.name}</span>
+                          <span className="min-w-0">
+                            <span className="block truncate">{c.name}</span>
+                            {task.note ? (
+                              <span className="block text-xs text-slate-500">
+                                {task.note(c)}
+                              </span>
+                            ) : null}
+                          </span>
                           <ArrowRight
                             className="h-4 w-4 shrink-0 text-slate-400"
                             aria-hidden
@@ -301,7 +343,7 @@ export function BusinessOverview({
                   </ul>
                 ) : (
                   <p className="mt-2 text-sm text-slate-400">
-                    {all.isLoading ? t("loading") : t("allClear")}
+                    {task.loading ? t("loading") : t("allClear")}
                   </p>
                 )}
               </div>
