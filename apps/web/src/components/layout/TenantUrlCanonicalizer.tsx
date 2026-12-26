@@ -13,8 +13,9 @@ import { canonicalTenantPath, type TenantUrlIdentity } from '@/lib/tenant-url';
  * `useTenant()` is GET /tenants — the TOKEN's tenant, not the URL's — and
  * `useAccessibleTenants()` is the same list the account switcher already holds
  * (same query key, so this mounts no extra request and no poller). A URL whose
- * first segment names another tenant in that list is somewhere the user is
- * allowed to be and is never touched.
+ * first segment names another tenant in that list is never touched here:
+ * `SessionFollowsAddress`, which wraps the shell this sits in, switches the
+ * session to that organization instead.
  */
 export function TenantUrlCanonicalizer() {
   const router = useRouter();

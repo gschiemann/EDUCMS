@@ -7316,7 +7316,8 @@
     "kindOther": "其他支持访问"
   },
   "switcher": {
-    "needsAccess": "需要客户批准"
+    "needsAccess": "需要客户批准",
+    "couldNotOpen": "无法打开该组织。你仍在 {name}。"
   },
   "bugReporter": {
     "open": "报告问题",

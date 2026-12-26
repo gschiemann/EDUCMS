@@ -15,6 +15,10 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ schoolId: 'riot-cle' }),
 }));
 jest.mock('@/components/layout/TenantUrlCanonicalizer', () => ({ TenantUrlCanonicalizer: () => null }));
+// Covered by session-follows-address.test.tsx; it needs a router and a QueryClient.
+jest.mock('@/components/layout/SessionFollowsAddress', () => ({
+  SessionFollowsAddress: ({ children }: { children: React.ReactNode }) => children,
+}));
 
 // The chrome's dozen data hooks are not what this proves.
 jest.mock('@/components/layout/DashboardLayout', () => ({
