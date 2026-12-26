@@ -106,7 +106,7 @@ export function usePlaylistWords() {
       const w = d.worstNames;
       const names = w.length > 2 ? `${w[0]} +${w.length - 1}` : new Intl.ListFormat(lang, { type: 'conjunction' }).format(w);
       const line = (m: OpsMessage | undefined, text: string | null | undefined) =>
-        m ? translate(m.key, { ...m.values, names }) : text ?? null;
+        m ? translate(m.key, { ...m.values, names, named: w.length }) : text ?? null;
       return { label: line(d.messages?.label, d.label) ?? '', sub: line(d.messages?.sub, d.sub), detail: line(d.messages?.detail, d.detail) };
     };
     return { say, day, days, clock, ago, exact, reach, schedule, status, delivery };

@@ -1045,6 +1045,7 @@ function ScheduleDialogForm({
             </p>
           )}
           <Step4Publish
+            finishLabel={tDialogs('saveSchedule')}
             activate={activate}
             setActivate={setActivate}
             startDate={startDate}

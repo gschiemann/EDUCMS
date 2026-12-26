@@ -373,7 +373,9 @@ export function ScreenLocationAtlas({
                         {row.screen.name || t("screens.atlas.screenFallback")}
                       </span>
                       <span className="block text-[11px] text-slate-500">
-                        {row.status.label}
+                        {row.status.messages?.label
+                          ? t(row.status.messages.label.key, row.status.messages.label.values)
+                          : row.status.label}
                       </span>
                     </button>
                   ))}

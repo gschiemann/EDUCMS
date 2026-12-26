@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import { Play, Plus, Clock, Loader2, Trash2, Save, GripVertical, Image as ImageIcon, Video, Music, Globe, File, Calendar, CalendarDays, Power, Eye, LayoutTemplate, Pencil, Monitor, Layers, ChevronRight, ChevronLeft, Tv2, Wifi, WifiOff, ArrowLeft, Smartphone, FolderOpen, Home, CheckSquare, Search, Settings, Upload, AlertCircle, Download, Usb, Check, RefreshCw, Building2 } from 'lucide-react';
 import { useUIStore } from '@/store/ui-store';
 import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
@@ -964,6 +965,8 @@ export default function ClassicPlaylistsPage({
   initialPlaylistId,
 }: ClassicPlaylistsPageProps = {}) {
   const tx = useTranslations('playlistsPage.editor');
+  const uiLocale = useLocale();
+  const dateLocale = uiLocale !== 'en' && isAppLocale(uiLocale) ? LOCALE_HTML_LANG[uiLocale] : undefined;
   const words = usePlaylistWords();
   const t = useTranslations();
   const embedded = !!embedPlaylistId;
@@ -2673,7 +2676,7 @@ export default function ClassicPlaylistsPage({
                                 </span>
                               )}
                               <span className="bg-slate-100 text-slate-500 px-2 py-0.5 rounded">
-                                {tx('since', { toLocaleDateString: new Date(sched.startTime).toLocaleDateString() })}
+                                {tx('since', { toLocaleDateString: new Date(sched.startTime).toLocaleDateString(dateLocale) })}
                               </span>
                               {/* Partly paused is its own state and has to be
                                   said, or the amber dot is the only clue. The

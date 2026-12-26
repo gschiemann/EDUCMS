@@ -651,6 +651,10 @@ function nameList(names: string[]): string {
   return `${names[0]} +${names.length - 1}`;
 }
 
+/** "G43 is / has", "G43 and Lobby TV are / have". */
+const verb = (names: string[], one: 'is' | 'has'): string =>
+  names.length > 1 ? (one === 'is' ? 'are' : 'have') : one;
+
 /**
  * Roll a target list up to one honest line (§11).
  *
@@ -697,7 +701,7 @@ export function summarizeDelivery(
         state: 'playback-issue', tone: 'bad',
         label: `${nameList(worstNames)}: playback problem`,
         sub: null,
-        detail: `${nameList(worstNames)} is reachable, but its latest report shows missing or choppy content.`,
+        detail: `${nameList(worstNames)} ${verb(worstNames, 'is')} reachable, but ${worstNames.length > 1 ? 'their' : 'its'} latest report shows missing or choppy content.`,
         clause: `${nameList(worstNames)} reported a playback problem.`,
         acknowledged, total, worstNames,
         messages: deliveryWords('playbackIssue', null, 'playbackIssueDetail'),
@@ -719,8 +723,8 @@ export function summarizeDelivery(
         tone: 'bad',
         label: `${nameList(worstNames)}: no picture`,
         sub: `${total - worstNames.length} of ${total} reporting playback`,
-        detail: `${nameList(worstNames)} is reachable but has not reported playback recently.`,
-        clause: `${nameList(worstNames)} has not reported playback recently.`,
+        detail: `${nameList(worstNames)} ${verb(worstNames, 'is')} reachable but ${verb(worstNames, 'has')} not reported playback recently.`,
+        clause: `${nameList(worstNames)} ${verb(worstNames, 'has')} not reported playback recently.`,
         acknowledged, total, worstNames,
         messages: deliveryWords('noPicture', 'reporting', 'noPictureDetail', { count: total - worstNames.length, total }),
       };
@@ -730,8 +734,8 @@ export function summarizeDelivery(
         tone: 'warn',
         label: `${nameList(worstNames)}: not updated`,
         sub: `${acknowledged} of ${total} received`,
-        detail: `${nameList(worstNames)} has not received the latest update.`,
-        clause: `${nameList(worstNames)} has not received the latest update.`,
+        detail: `${nameList(worstNames)} ${verb(worstNames, 'has')} not received the latest update.`,
+        clause: `${nameList(worstNames)} ${verb(worstNames, 'has')} not received the latest update.`,
         acknowledged, total, worstNames,
         messages: deliveryWords('notUpdated', 'received', 'notUpdatedDetail', { count: acknowledged, total }),
       };
@@ -752,9 +756,9 @@ export function summarizeDelivery(
         tone: 'muted',
         label: worstNames.length === total
           ? 'Waiting for playback report'
-          : `${nameList(worstNames)} has not reported back`,
+          : `${nameList(worstNames)} ${verb(worstNames, 'has')} not reported back`,
         detail: 'These screens have not reported enough to confirm the update.',
-        clause: `${nameList(worstNames)} has not reported back yet.`,
+        clause: `${nameList(worstNames)} ${verb(worstNames, 'has')} not reported back yet.`,
         acknowledged, total, worstNames,
         messages: deliveryWords(worstNames.length === total ? 'waitingAll' : 'waitingSome', null, 'waitingDetail'),
       };

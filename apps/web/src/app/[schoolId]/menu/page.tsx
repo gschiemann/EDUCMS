@@ -35,7 +35,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MenuReachPanel } from '@/components/menu/MenuReachPanel';
 import {
   UtensilsCrossed, Loader2, Search, Store,
-  EyeOff, Tags, AlertCircle, Settings as SettingsIcon,
+  EyeOff, Tags, AlertCircle, ChevronDown, Settings as SettingsIcon,
 } from 'lucide-react';
 import { appAlert } from '@/components/ui/app-dialog';
 import {
@@ -217,11 +217,12 @@ export default function MenuConsolePage() {
                 <select
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="pl-9 pr-8 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-400 cursor-pointer"
+                  className="appearance-none pl-9 pr-8 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-400 cursor-pointer"
                 >
                   <option value="">{t('menuPage.allCategories')}</option>
                   {categories.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
+                <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden />
               </div>
             )}
             {locations.length > 1 && (
@@ -231,11 +232,12 @@ export default function MenuConsolePage() {
                   value={bulkScope}
                   onChange={(e) => setBulkScope(e.target.value)}
                   title={t('menuPage.bulkScopeTooltip')}
-                  className="pl-9 pr-8 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-400 cursor-pointer"
+                  className="appearance-none pl-9 pr-8 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-400 cursor-pointer"
                 >
                   <option value="">{t('menuPage.bulkAllLocations')}</option>
                   {locations.map((l) => <option key={l.id} value={l.id}>{t('menuPage.bulkToLocation', { name: l.name })}</option>)}
                 </select>
+                <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden />
               </div>
             )}
             <div className="flex items-center gap-3 text-[11px] text-slate-400 ml-auto">

@@ -5480,7 +5480,7 @@ export function GalleryCard({
           </p>
         )}
 
-        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+        <div className="mt-auto flex items-center justify-between gap-1.5 pt-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="inline-flex items-center gap-1 truncate text-[11px] font-medium text-slate-500">
               <Monitor className="h-3 w-3 shrink-0 text-slate-400" aria-hidden />
@@ -5506,7 +5506,8 @@ export function GalleryCard({
               onClick={(e) => { e.stopPropagation(); onDelete(); }}
               aria-label={tx('delete', { name: template.name })}
               title={tx('deleteTemplate')}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-rose-500 motion-reduce:transition-none"
+              // -ml-2.5: the button's empty left edge is the label's room ("Horizontal").
+              className="-ml-2.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-rose-500 motion-reduce:transition-none"
             >
               <Trash2 className="h-4 w-4" aria-hidden />
             </button>

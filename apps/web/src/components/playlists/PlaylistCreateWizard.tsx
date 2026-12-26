@@ -918,6 +918,11 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
   // zero days. Review used to render "No days picked" beside a confident
   // "Create Playlist". Now it blocks.
   const reachBlocked = isReachBlocked(reach);
+  // The last button's words; the publishing step names that button.
+  const finishLabel = fleetPublish ? tx('createPublish')
+    : willSubmitForReview ? tx('createSendForReview')
+      : blastRadius.screenCount > 0 ? tx('createPlaylist')
+        : usbDestination && canUsb ? tUsb('createForUsb') : tx('createWontDisplayYet');
 
   // ─── Step navigation gates ─────────────────────────────────────────
 
@@ -1914,6 +1919,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
             <Step4Publish
               activate={effectiveActivate}
               companyPublish={fleetPublish}
+              finishLabel={finishLabel}
               setActivate={setActivateImmediately}
               startDate={schedStartDate}
               setStartDate={setSchedStartDate}
@@ -2050,11 +2056,7 @@ export function PlaylistCreateWizard({ open, onClose, onCreated, initialAssetIds
                         real, useful outcome — but the button must not imply
                         it went live. (willSubmitForReview already implies
                         ≥1 screen, so those two never collide.) */}
-                    {fleetPublish ? tx('createPublish') : willSubmitForReview
-                      ? tx('createSendForReview')
-                      : blastRadius.screenCount === 0
-                        ? (usbDestination && canUsb ? tUsb('createForUsb') : tx('createWontDisplayYet'))
-                        : tx('createPlaylist')}
+                    {finishLabel}
                   </>
                 )}
               </button>
@@ -3745,6 +3747,7 @@ export function Step4Publish({
   screensPicked,
   optimizationNotice,
   companyPublish,
+  finishLabel,
 }: {
   activate: boolean;
   setActivate: (b: boolean) => void;
@@ -3761,6 +3764,8 @@ export function Step4Publish({
   screensPicked: number;
   optimizationNotice?: string | null;
   companyPublish?: boolean;
+  /** What the button that finishes this reads: the sentence names it. */
+  finishLabel: string;
 }) {
   const tx = useTranslations('playlistsPage.create');
   const tc = useTranslations('companyPublish');
@@ -3807,7 +3812,7 @@ export function Step4Publish({
           <div className="flex-1">
             <p className="text-sm font-bold text-slate-800">{tx('activateImmediately2')}</p>
             <p className="text-xs text-slate-500 mt-0.5">
-              {tx('startsTheMomentYouClickCreate')}
+              {tx('startsTheMomentYouClickCreate', { button: finishLabel })}
             </p>
             {activate && (
               <div className="flex flex-wrap mt-2">
