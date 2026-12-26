@@ -723,6 +723,23 @@
         "openai": "Activa todo: textos, diseño de pantallas e imágenes con IA.",
         "google": "Activa todo: textos, diseño de pantallas e imágenes con IA.",
         "anthropic": "Solo escribe textos y conversa. Esta clave no genera imágenes con IA y el diseño de pantallas se haría con Claude, por eso recomendamos OpenAI o Google."
+      },
+      "catalog": {
+        "description": {
+          "anthropic": "Recomendado.",
+          "openai": "Úsalo si ya tienes una cuenta de OpenAI.",
+          "google": "El más económico. Plan gratuito amplio."
+        },
+        "tier": {
+          "standard": "Estándar",
+          "balanced": "Equilibrado",
+          "premium": "Premium"
+        },
+        "tagline": {
+          "standard": "Lo mejor para textos y avisos del día a día.",
+          "balanced": "Mejor para textos más largos.",
+          "premium": "Lo mejor para diseños de plantillas creados con IA."
+        }
       }
     },
     "aiVoice": {
@@ -9761,6 +9778,10 @@
       "staff_none": "Elige quién puede enviar alertas en Ajustes → Equipo.",
       "exercise": "Haz un simulacro para que la primera alerta real nunca sea la primera vez.",
       "delivery_fallback": "No tienes que hacer nada: VenueOS está vigilando el canal instantáneo."
+    },
+    "drillContent": {
+      "none": "Ningún tipo de alerta tiene contenido propio de simulacro: un simulacro muestra el contenido real. El mensaje estándar lleva la marca DRILL; tus imágenes y videos se reproducen tal como son.",
+      "some": "{count} de {total} tipos de alerta tienen contenido propio de simulacro; los demás usan su contenido real. El mensaje estándar lleva la marca DRILL; tus imágenes y videos se reproducen tal como son."
     }
   },
   "ledPoster": {

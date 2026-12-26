@@ -723,6 +723,23 @@
         "openai": "Turns on everything: copy, board design and AI images.",
         "google": "Turns on everything: copy, board design and AI images.",
         "anthropic": "Writes copy and chats only. No AI images on this key, and board design runs on Claude, so we recommend OpenAI or Google."
+      },
+      "catalog": {
+        "description": {
+          "anthropic": "Recommended.",
+          "openai": "Use if you already have an OpenAI account.",
+          "google": "Cheapest. Generous free tier."
+        },
+        "tier": {
+          "standard": "Standard",
+          "balanced": "Balanced",
+          "premium": "Premium"
+        },
+        "tagline": {
+          "standard": "Best for everyday copy and announcements.",
+          "balanced": "Better for longer copy.",
+          "premium": "Best for AI-generated template designs."
+        }
       }
     },
     "aiVoice": {
@@ -9761,6 +9778,10 @@
       "staff_none": "Choose who can send alerts in Settings → Team.",
       "exercise": "Run a drill so the first real alert is never the first time.",
       "delivery_fallback": "Nothing to do — VenueOS is watching the instant channel."
+    },
+    "drillContent": {
+      "none": "No alert type has drill content of its own — a drill shows the live content. The standard message is marked DRILL; your own pictures and videos play as they are.",
+      "some": "{count} of {total} alert types have their own drill content; the rest drill with their live content. The standard message is marked DRILL; your own pictures and videos play as they are."
     }
   },
   "ledPoster": {

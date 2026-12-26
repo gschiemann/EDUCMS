@@ -723,6 +723,23 @@
         "openai": "开启全部功能：文案、屏幕设计和 AI 图片。",
         "google": "开启全部功能：文案、屏幕设计和 AI 图片。",
         "anthropic": "仅用于撰写文案和对话。此密钥不能生成 AI 图片，屏幕设计将由 Claude 完成，因此我们推荐 OpenAI 或 Google。"
+      },
+      "catalog": {
+        "description": {
+          "anthropic": "推荐。",
+          "openai": "如果您已有 OpenAI 账户，请选择它。",
+          "google": "最便宜，免费额度充足。"
+        },
+        "tier": {
+          "standard": "标准",
+          "balanced": "均衡",
+          "premium": "高级"
+        },
+        "tagline": {
+          "standard": "最适合日常文案和通知。",
+          "balanced": "更适合较长的文案。",
+          "premium": "最适合用 AI 生成模板设计。"
+        }
       }
     },
     "aiVoice": {
@@ -9761,6 +9778,10 @@
       "staff_none": "请在“设置 → 团队”中选择谁可以发送警报。",
       "exercise": "进行一次演习，让第一次真实警报不再是第一次使用。",
       "delivery_fallback": "无需操作——VenueOS 正在监控即时通道。"
+    },
+    "drillContent": {
+      "none": "还没有任何警报类型设置专用的演习内容，演习时会显示真实内容。标准消息会标注 DRILL；您自己的图片和视频按原样播放。",
+      "some": "{total} 种警报类型中有 {count} 种设置了专用的演习内容，其余在演习时使用真实内容。标准消息会标注 DRILL；您自己的图片和视频按原样播放。"
     }
   },
   "ledPoster": {

@@ -244,7 +244,14 @@ export function EmergencyReadinessCard() {
             <span className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
             <div className="min-w-0 text-sm">
               <span className="font-bold text-slate-800">{t('emergencyReadiness.drillLine')}:</span>{' '}
-              <span className="text-slate-600">{data.drillContent.detail}</span>
+              <span className="text-slate-600">
+                {data.drillContent.typesWithDrillContent === 0
+                  ? t('emergencyReadiness.drillContent.none')
+                  : t('emergencyReadiness.drillContent.some', {
+                      count: data.drillContent.typesWithDrillContent,
+                      total: data.drillContent.typesTotal,
+                    })}
+              </span>
             </div>
           </li>
         ) : null}

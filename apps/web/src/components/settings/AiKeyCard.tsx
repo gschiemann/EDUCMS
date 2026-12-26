@@ -31,6 +31,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useSettingsSave } from '@/components/settings/shell/SettingsShellContext';
 import { apiFetch } from '@/lib/api-client';
 import { aiAddonPrice, billingPlansHref } from '@/lib/ai-plan';
+import { localizeAiProviders } from './aiProviderCopy';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { Sparkles, Key, Loader2, Check, AlertCircle, Trash2, Eye, EyeOff } from 'lucide-react';
 
@@ -136,7 +137,9 @@ export function AiKeyCard({
   const params = useParams<{ schoolId?: string | string[] }>();
   const schoolId = Array.isArray(params?.schoolId) ? params.schoolId[0] : params?.schoolId;
   const [status, setStatus] = useState<AiKeyStatus | null>(null);
-  const [catalog, setCatalog] = useState<AiProviderInfo[] | null>(null);
+  const [apiCatalog, setCatalog] = useState<AiProviderInfo[] | null>(null);
+  // The API's English, said in the reader's language.
+  const catalog = apiCatalog && localizeAiProviders(apiCatalog, t);
   const [loading, setLoading] = useState(true);
   const [provider, setProvider] = useState<ProviderId>('openai');
   const [model, setModel] = useState<string>('');
