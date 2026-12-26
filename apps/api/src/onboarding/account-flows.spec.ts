@@ -160,6 +160,8 @@ describe('inviting', () => {
     const owner = await w.person('venueos', AppRole.SUPER_ADMIN);
     const console_ = new CustomerConsoleService({ client: w.db } as any, w.auth, {} as any, {} as any);
     const token = (await console_.issueStarterLink('shop', owner.id)).url.split('/claim-account/')[1];
+    // It was made a minute ago: nobody opens a link in the second it was made.
+    await w.db.userInvite.updateMany({ where: { tenantId: 'shop' }, data: { createdAt: new Date(Date.now() - 60_000) } });
 
     const first: any = await console_.claim(token);
     await expect(console_.claimPreview(token)).resolves.toMatchObject({ organizationName: 'shop' });
