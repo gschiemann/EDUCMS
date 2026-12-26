@@ -6,6 +6,9 @@
 import React from 'react';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { __setTestLocale } from '../../../../../../test-mocks/next-intl';
+import es from '@/i18n/messages/es.json';
+import zh from '@/i18n/messages/zh.json';
 
 const TIERS = [
   { id: 'MONTHLY', name: 'Monthly', blurb: '', monthlyPriceCents: 2500, annualPriceCents: null, features: [], recommended: false },
@@ -211,4 +214,26 @@ it('CARD: the existing Stripe checkout is still offered', async () => {
   expect(screen.getByText('$60.00', { selector: 'strong' })).toBeInTheDocument();
   expect(within(screen.getByTestId('rail')).getByText('Payment service')).toBeInTheDocument();
   expect(screen.getByText(/handled securely by Stripe/)).toBeInTheDocument();
+});
+
+it.each([
+  ['es', es, 'Anual', '10 dic 2026'],
+  ['zh', zh, '年付', '2026年12月10日'],
+] as const)('%s: the plan name and the date it ended are in the page language', async (locale, messages, plan, date) => {
+  const spy = jest.spyOn(Date.prototype, 'toLocaleDateString');
+  __setTestLocale(locale, messages);
+  try {
+    account = { billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: null, expiresAt: '2026-12-10T00:00:00.000Z', invoices: [] };
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-25T12:00:00Z'));
+    renderPage();
+    expect(await screen.findByTestId('plan-ended')).toHaveTextContent(date);
+    expect(screen.getAllByText(plan).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Annual')).toBeNull();
+    // es-US is month-first in some browsers, so the page must not ask for it.
+    expect(spy.mock.calls.map((c) => c[0])).not.toContain('es-US');
+    now.mockRestore();
+  } finally {
+    spy.mockRestore();
+    __setTestLocale('en');
+  }
 });
