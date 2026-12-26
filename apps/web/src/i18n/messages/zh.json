@@ -4816,7 +4816,7 @@
       "create": "创建",
       "cancel": "取消",
       "allFilesRoot": "全部文件（根目录）",
-      "noFoldersYetCloseAndCreate": "还没有文件夹。请关闭并在侧边栏中创建。",
+      "noFoldersYetCloseAndCreate": "还没有文件夹。请使用“新建文件夹”创建一个。",
       "noFoldersMatch": "没有与“{query}”匹配的文件夹。",
       "selectedAllFilesRoot": "已选择：全部文件（根目录）",
       "selected": "已选择：{name}",
@@ -5541,8 +5541,8 @@
       "copyBoth": "{videos, plural, other {# 个视频}}和 {images, plural, other {# 张图片}}",
       "copyVideos": "{videos, plural, other {# 个视频}}",
       "copyImages": "{images, plural, other {# 张图片}}",
-      "copyNeeded": "{files}需要为所选{screens, plural, other {屏幕}}准备 1080p 播放副本。我们会在播放前自动准备。4K 版本仍可用于 4K 屏幕。",
-      "copyMayBeNeeded": "{files}可能需要为所选{screens, plural, other {屏幕}}准备 1080p 播放副本。我们会在播放前自动准备。4K 版本仍可用于 4K 屏幕。"
+      "copyNeeded": "{files}{total, plural, other {需要}}为所选{screens, plural, other {屏幕}}准备 1080p 播放副本。我们会在播放前自动准备。4K 版本仍可用于 4K 屏幕。",
+      "copyMayBeNeeded": "{files}{total, plural, other {可能需要}}为所选{screens, plural, other {屏幕}}准备 1080p 播放副本。我们会在播放前自动准备。4K 版本仍可用于 4K 屏幕。"
     },
     "workspace": {
       "tabs": {
@@ -9658,7 +9658,8 @@
       "services": "礼拜",
       "sermons": "讲道",
       "giving": "奉献",
-      "template": "模板"
+      "template": "模板",
+      "custom": "自定义"
     },
     "holiday": {
       "all": "所有节日",

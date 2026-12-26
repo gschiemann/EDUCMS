@@ -1,3 +1,4 @@
+import { createTestTranslator } from '../../../../test-mocks/next-intl';
 import { publicationOptimizationNotice } from '../publish-media-notice';
 
 describe('publish-time optimization notice', () => {
@@ -20,5 +21,17 @@ describe('publish-time optimization notice', () => {
       '1080p': { url: 'https://example.com/1080.mp4', sha256: 'a'.repeat(64), size: 1000 },
     } } };
     expect(publicationOptimizationNotice([ready], [{ resolution: '1920 x 1080' }])).toBeNull();
+  });
+
+  it.each([
+    [[image], '1 image needs a 1080p playback copy'],
+    [[video], '1 video needs a 1080p playback copy'],
+    [[image, image], '2 images need a 1080p playback copy'],
+    [[video, image], '1 video and 1 image need a 1080p playback copy'],
+  ])('agrees the verb with the number of files', (assets, words) => {
+    const screens = [{ resolution: '1920 x 1080' }];
+    expect(publicationOptimizationNotice(assets, screens)).toContain(words);
+    const say = createTestTranslator('playlistsPage.reach');
+    expect(publicationOptimizationNotice(assets, screens, say)).toContain(words);
   });
 });

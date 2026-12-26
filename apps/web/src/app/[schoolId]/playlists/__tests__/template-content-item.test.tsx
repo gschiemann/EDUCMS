@@ -81,7 +81,7 @@ describe('a template playlist\'s content reads like an item', () => {
     expect(row).toHaveTextContent('Game Day Portrait');
     expect(row).toHaveTextContent('Portrait');
     expect(row).toHaveTextContent('1080×1920');
-    expect(row).toHaveTextContent('SPORTS');
+    expect(row).toHaveTextContent('Sports');
     expect(row).toHaveTextContent('Template');
     expect(rtl.getByRole('button', { name: /Edit template/ })).toBeInTheDocument();
     // The saved artwork, not the bare "Template" fallback tile.

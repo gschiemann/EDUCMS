@@ -5,6 +5,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import { Play, Plus, Clock, Loader2, Trash2, Save, GripVertical, Image as ImageIcon, Video, Music, Globe, File, Calendar, CalendarDays, Power, Eye, LayoutTemplate, Pencil, Monitor, Layers, ChevronRight, ChevronLeft, Tv2, Wifi, WifiOff, ArrowLeft, Smartphone, FolderOpen, Home, CheckSquare, Search, Settings, Upload, AlertCircle, Download, Usb, Check, RefreshCw, Building2 } from 'lucide-react';
 import { useUIStore } from '@/store/ui-store';
+import { useTenantCopy } from '@/hooks/use-tenant-copy';
+import { categoryName } from '@/lib/template-category';
 import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
 import { PlaylistPreviewThumb, derivePlaylistContentLabel, type TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
 import { AddTemplateSlideButton, TemplateSlidePicker, TemplateSlidePreview, isTemplateSlide, newTemplateSlideItem, playlistItemPayload } from '@/components/playlists/TemplateSlideParts';
@@ -297,7 +299,7 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
       <div
         {...(isViewer ? {} : attributes)}
         title={isViewer ? 'Read-only — viewer role' : undefined}
-        className={`playlist-item-card flex items-center gap-1.5 md:gap-3 p-2 md:p-3.5 ${isViewer ? 'cursor-not-allowed opacity-90' : ''}`}
+        className={`playlist-item-card flex flex-wrap md:flex-nowrap items-center gap-1.5 md:gap-3 p-2 md:p-3.5 ${isViewer ? 'cursor-not-allowed opacity-90' : ''}`}
         style={{
           // Suppress iOS Safari's text selection + long-press
           // context menu on the row chrome. The duration <input>
@@ -345,7 +347,7 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
         </button>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
-            <p className="text-xs font-medium text-slate-700 truncate" title={name}>{name}</p>
+            <p className="text-xs font-medium text-slate-700 line-clamp-2 break-all md:block md:truncate" title={name}>{name}</p>
             {/* Encode grade (2026-09-24) — the row-level half of the
                 publish-time warning: an amber/red video carries a small mark
                 beside its name. Hover for the reasons; tap for the details
@@ -379,6 +381,11 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
               : item.asset?.mimeType}
           </p>
         </div>
+        {/* A phone has no room for name and controls on one line: the name
+            was cut to four letters. The controls take the second line there;
+            from md up this box is not there (`contents`) and the row is as
+            it was. */}
+        <div className="w-full flex items-center justify-end gap-1.5 md:contents">
         {/* Duration input + side-controls. data-allow-small-input
             opts this number field out of the global 16px iOS-zoom
             floor so it can stay compact in the row — the field
@@ -448,6 +455,7 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
         >
           <Trash2 className="w-4 h-4" aria-hidden />
         </button>
+        </div>
       </div>
       {notPlaying && (
         // The phone placement of the mark above: its own full-width line.
@@ -969,6 +977,8 @@ export default function ClassicPlaylistsPage({
   const dateLocale = uiLocale !== 'en' && isAppLocale(uiLocale) ? LOCALE_HTML_LANG[uiLocale] : undefined;
   const words = usePlaylistWords();
   const t = useTranslations();
+  const tTemplates = useTranslations('templatesPage');
+  const templateCategories = useTenantCopy().templateCategories;
   const embedded = !!embedPlaylistId;
   const playlistsQuery = usePlaylists();
   const { data: playlists, isLoading, isError, refetch } = playlistsQuery;
@@ -2385,7 +2395,7 @@ export default function ClassicPlaylistsPage({
                           {selectedPlaylist.template.screenWidth || 1920}×{selectedPlaylist.template.screenHeight || 1080}
                         </span>
                         {selectedPlaylist.template.category && (
-                          <StatusPill tone="info" className="uppercase tracking-wider">{selectedPlaylist.template.category}</StatusPill>
+                          <StatusPill tone="info" className="uppercase tracking-wider">{categoryName(tTemplates, selectedPlaylist.template.category, templateCategories)}</StatusPill>
                         )}
                         {selectedPlaylist.template.isTouchEnabled && (
                           <StatusPill tone="neutral">{t('playlistsPage.templateItemTouch')}</StatusPill>

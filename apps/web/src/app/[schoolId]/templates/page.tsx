@@ -5,6 +5,7 @@
 "use client";
 
 import { CANVAS_SIZE_MAX, CANVAS_SIZE_MIN, clampCanvasSize } from '@/lib/canvas-size';
+import { categoryDisplayName, categoryName, categoryTabLabel } from '@/lib/template-category';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import '@/components/widgets/variants-register'; // Boot-time registration for custom themes
@@ -625,29 +626,6 @@ export function sortTemplates<T extends {
     default:
       return out.sort((a, b) => time(b.updatedAt) - time(a.updatedAt));
   }
-}
-
-/**
- * A category tab's word in the reader's language. The tab sets are per vertical
- * and carry English labels (packages/api-types); a label the catalogue does not
- * know — a category somebody else named — is shown as it came.
- */
-type TemplatesT = { (key: string): string; has(key: string): boolean };
-function categoryTabLabel(t: unknown, label: string): string {
-  const say = t as TemplatesT;
-  const key = `tab.${label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
-  return say.has(key) ? say(key) : label;
-}
-
-/**
- * Readable fallback for a raw category key (`MEMBER_EDUCATION` →
- * `Member education`). Only used when the caller hasn't resolved the
- * tenant's own vertical-aware label — never as a substitute for it.
- */
-function categoryDisplayName(key: string): string {
-  const s = (key || '').replace(/_/g, ' ').trim().toLowerCase();
-  if (!s) return 'Template';
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 // ─────────────────────────────────────────────────────
@@ -2195,7 +2173,7 @@ export default function TemplatesPage() {
     const cats = (tenantCopy.templateCategories && tenantCopy.templateCategories.length > 0)
       ? tenantCopy.templateCategories
       : CATEGORY_TABS;
-    return categoryTabLabel(tTpl, cats.find((c) => c.key === key)?.label || categoryDisplayName(key));
+    return categoryName(tTpl, key, cats);
   };
 
   /** Everything the gallery needs to render one tenant-owned card. */

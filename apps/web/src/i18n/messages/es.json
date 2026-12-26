@@ -4816,7 +4816,7 @@
       "create": "Crear",
       "cancel": "Cancelar",
       "allFilesRoot": "Todos los archivos (raíz)",
-      "noFoldersYetCloseAndCreate": "Aún no hay carpetas. Cierra y crea una en la barra lateral.",
+      "noFoldersYetCloseAndCreate": "Aún no hay carpetas. Usa “Nueva carpeta” para crear una.",
       "noFoldersMatch": "Ninguna carpeta coincide con «{query}».",
       "selectedAllFilesRoot": "Elegida: Todos los archivos (raíz)",
       "selected": "Elegida: {name}",
@@ -5541,8 +5541,8 @@
       "copyBoth": "{videos, plural, one {# video} other {# videos}} y {images, plural, one {# imagen} other {# imágenes}}",
       "copyVideos": "{videos, plural, one {# video} other {# videos}}",
       "copyImages": "{images, plural, one {# imagen} other {# imágenes}}",
-      "copyNeeded": "{files}: hace falta una copia de reproducción de 1080p para {screens, plural, one {la pantalla elegida} other {las pantallas elegidas}}. La prepararemos automáticamente antes de reproducir. La versión 4K sigue disponible para las pantallas 4K.",
-      "copyMayBeNeeded": "{files}: puede hacer falta una copia de reproducción de 1080p para {screens, plural, one {la pantalla elegida} other {las pantallas elegidas}}. La prepararemos automáticamente antes de reproducir. La versión 4K sigue disponible para las pantallas 4K."
+      "copyNeeded": "{files}: {total, plural, one {hace falta una copia} other {hacen falta copias}} de reproducción de 1080p para {screens, plural, one {la pantalla elegida} other {las pantallas elegidas}}. Lo haremos automáticamente antes de reproducir. La versión 4K sigue disponible para las pantallas 4K.",
+      "copyMayBeNeeded": "{files}: {total, plural, one {puede hacer falta una copia} other {pueden hacer falta copias}} de reproducción de 1080p para {screens, plural, one {la pantalla elegida} other {las pantallas elegidas}}. Lo haremos automáticamente antes de reproducir. La versión 4K sigue disponible para las pantallas 4K."
     },
     "workspace": {
       "tabs": {
@@ -9658,7 +9658,8 @@
       "services": "Servicios religiosos",
       "sermons": "Sermones",
       "giving": "Donaciones",
-      "template": "Plantilla"
+      "template": "Plantilla",
+      "custom": "Personalizada"
     },
     "holiday": {
       "all": "Todos los días festivos",

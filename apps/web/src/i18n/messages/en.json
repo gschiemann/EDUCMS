@@ -4816,7 +4816,7 @@
       "create": "Create",
       "cancel": "Cancel",
       "allFilesRoot": "All Files (root)",
-      "noFoldersYetCloseAndCreate": "No folders yet. Close and create one in the sidebar.",
+      "noFoldersYetCloseAndCreate": "No folders yet. Use “New folder” to create one.",
       "noFoldersMatch": "No folders match “{query}”.",
       "selectedAllFilesRoot": "Selected: All Files (root)",
       "selected": "Selected: {name}",
@@ -5541,8 +5541,8 @@
       "copyBoth": "{videos, plural, one {# video} other {# videos}} and {images, plural, one {# image} other {# images}}",
       "copyVideos": "{videos, plural, one {# video} other {# videos}}",
       "copyImages": "{images, plural, one {# image} other {# images}}",
-      "copyNeeded": "{files} need a 1080p playback copy for your selected {screens, plural, one {screen} other {screens}}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens.",
-      "copyMayBeNeeded": "{files} may need a 1080p playback copy for your selected {screens, plural, one {screen} other {screens}}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens."
+      "copyNeeded": "{files} {total, plural, one {needs} other {need}} a 1080p playback copy for your selected {screens, plural, one {screen} other {screens}}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens.",
+      "copyMayBeNeeded": "{files} {total, plural, other {may need}} a 1080p playback copy for your selected {screens, plural, one {screen} other {screens}}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens."
     },
     "workspace": {
       "tabs": {
@@ -9658,7 +9658,8 @@
       "services": "Services",
       "sermons": "Sermons",
       "giving": "Giving",
-      "template": "Template"
+      "template": "Template",
+      "custom": "Custom"
     },
     "holiday": {
       "all": "All holidays",
