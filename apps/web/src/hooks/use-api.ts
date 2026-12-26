@@ -4092,6 +4092,7 @@ export interface PublishToFleetResult {
   }>;
 }
 export function usePublishToFleet() {
+  const tCopy = useTranslations('playbackCopy');
   return useMutation<PublishToFleetResult, Error, { playlistId: string; screenIds: string[] }>({
     // PublishToLocationsModal renders the failure inline at full size, and it
     // runs inside a z-[10000] modal the toast layer sits under anyway.
@@ -4100,6 +4101,9 @@ export function usePublishToFleet() {
       apiFetch(`/playlists/${playlistId}/publish-to-fleet`, {
         method: 'POST',
         body: JSON.stringify({ screenIds }),
+      }).catch((e: unknown) => {
+        // A file that waits for review is named in the reader's language.
+        throw withPlaybackCopyText(tCopy, e);
       }),
   });
 }
