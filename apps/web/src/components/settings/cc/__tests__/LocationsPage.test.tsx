@@ -64,7 +64,7 @@ it('names the primary account as a location when there are no children', async (
   ).toBeInTheDocument();
   // Archiving is explained rather than implied.
   expect(
-    screen.getByText('Removing a location hides it and signs its people out. A location with paired screens cannot be removed.'),
+    screen.getByText('Removing a location hides it and signs its people out; they can no longer sign in. A location with paired screens cannot be removed.'),
   ).toBeInTheDocument();
 });
 
