@@ -4599,6 +4599,8 @@
     "conflictResolution": "Conflict Resolution",
     "conflictReplace": "Removes existing content scheduled to this hardware.",
     "conflictAppend": "Will play sequentially alongside existing scheduled playlists.",
+    "conflictReplaceAll": "Replace All",
+    "conflictCombine": "Append (Combine)",
     "mutePlayback": "Mute Playback",
     "saving": "Saving…",
     "save": "Save",

@@ -4599,6 +4599,8 @@
     "conflictResolution": "冲突处理",
     "conflictReplace": "移除已排期到该设备的现有内容。",
     "conflictAppend": "将与已排期的播放列表按顺序依次播放。",
+    "conflictReplaceAll": "全部替换",
+    "conflictCombine": "追加（合并）",
     "mutePlayback": "静音播放",
     "saving": "正在保存…",
     "save": "保存",

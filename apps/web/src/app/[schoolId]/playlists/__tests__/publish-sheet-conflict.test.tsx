@@ -34,6 +34,7 @@ const GROUPS = [{ id: 'g1', name: 'Lobby Wall', screens: SCREENS.slice(0, 2) }];
 const PLAYLISTS = [
   { id: 'p1', name: 'Fall Assembly', items: [], isActive: false },
   { id: 'p2', name: 'Kings Portrait', items: [], isActive: true },
+  { id: 'p3', name: 'Lunch Board', items: [], isActive: false, template: { id: 't1', name: 'Lunch Board', screenWidth: 1920, screenHeight: 1080 } },
 ];
 
 const SCHEDULES = [
@@ -94,10 +95,10 @@ jest.mock('@/store/ui-store', () => ({
 import PlaylistsPage from '../ClassicPlaylistsPage';
 
 /** Open Fall Assembly → Schedules → Add Schedule → the sheet. */
-async function openPublishSheet() {
+async function openPublishSheet(playlist = 'Fall Assembly') {
   render(<PlaylistsPage />);
   await act(async () => {
-    fireEvent.click(rtl.getByRole('button', { name: 'Open playlist Fall Assembly' }));
+    fireEvent.click(rtl.getByRole('button', { name: `Open playlist ${playlist}` }));
   });
   await act(async () => {
     fireEvent.click(rtl.getByRole('button', { name: 'Schedules' }));
@@ -206,5 +207,25 @@ describe('Publish to Screens — a scheduled publish onto an always-on playlist'
     await publishScheduledTo('Cafeteria');
     await waitFor(() => expect(appChooseMock).toHaveBeenCalled());
     expect(createScheduleSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('Publish to Screens — a board cannot be combined', () => {
+  it('a board offers no choice and is published as a replacement', async () => {
+    const sheet = await openPublishSheet('Lunch Board');
+    expect(sheet.queryByRole('button', { name: 'Append (Combine)' })).toBeNull();
+    expect(sheet.queryByRole('button', { name: 'Replace All' })).toBeNull();
+    await publishTo(sheet, 'Cafeteria');
+    await waitFor(() => expect(createScheduleSpy).toHaveBeenCalled());
+    expect(createScheduleSpy.mock.calls[0][0]).toMatchObject({ playlistId: 'p3', mode: 'replace' });
+  });
+
+  it('a media playlist keeps both choices', async () => {
+    const sheet = await openPublishSheet();
+    expect(sheet.getByRole('button', { name: 'Replace All' })).toBeInTheDocument();
+    fireEvent.click(sheet.getByRole('button', { name: 'Append (Combine)' }));
+    await publishTo(sheet, 'Cafeteria');
+    await waitFor(() => expect(createScheduleSpy).toHaveBeenCalled());
+    expect(createScheduleSpy.mock.calls[0][0]).toMatchObject({ playlistId: 'p1', mode: 'append' });
   });
 });

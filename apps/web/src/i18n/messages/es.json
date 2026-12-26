@@ -4599,6 +4599,8 @@
     "conflictResolution": "Resolución de conflictos",
     "conflictReplace": "Elimina el contenido ya programado en este equipo.",
     "conflictAppend": "Se reproducirá en secuencia junto con las listas ya programadas.",
+    "conflictReplaceAll": "Reemplazar todo",
+    "conflictCombine": "Añadir (combinar)",
     "mutePlayback": "Silenciar reproducción",
     "saving": "Guardando…",
     "save": "Guardar",
