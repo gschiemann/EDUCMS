@@ -26,6 +26,8 @@ database schema.
 | #522, alert page: finish a sign-in without leaving it | The alert page. Needs a review by a different vendor's model and a drill on one screen; the steps are in its description |
 | #380, #384 | Player changes on the alert path. They need a drill |
 
+The owner approved #522 in writing on 2026-12-25; it is in the release with the approved changes, below.
+
 ## Owed
 
 - **A review by a different vendor's model** of the releases above. One vendor's model wrote and read
@@ -59,17 +61,19 @@ found was fixed in batches, one pull request each:
 | #527 | A release read that never comes back no longer holds the update check |
 | #529 | Day parts and schedules, invoice billing (one payment gives 12 months), set-up, guide and help |
 | the one that adds this section | Languages; a plan that has ended is visible to the owner and to the customer; a location with paired screens is not removed; a district's Activity lists its schools' alerts; the link in alert e-mails |
+| The release with the approved changes (branch `claude/owner-yes-train`) | The alert changes with #522, sign-in (#525), setting up a customer nobody has signed in to yet, and four more outside services in Annex B of the DPA |
 
-Built and tested, not merged; each waits for the owner's written go (local branches on the lead's
-machine unless a number is given):
+The owner approved these in writing on 2026-12-25. They are one release, a merge commit each, so one
+part can be reverted alone:
 
-- `claude/alert-names-its-reach`, `claude/all-clear-says-what-ended`, `claude/drill-shows-the-instruction`:
-  the alert dialog, the alert page and the drill board. Alert path: they also need a second
-  vendor's review and a drill.
-- `claude/session-follows-address`: which organization a signed-in person works in when they open
-  an address.
+- `claude/alert-bundle-2`: the alert dialog, the alert page (with #522), the drill board, and which
+  organization a signed-in person works in when they open an address. Alert path: a second vendor's
+  review comes before the release, and a drill on one screen is owed; the steps are in #522.
+- `claude/sign-in-hardening` (#525): sign-in codes and wrong passwords.
 - `claude/unclaimed-customer-setup`: setting up a customer that has no administrator yet.
-- #522 (in the table above), #525 (sign-in) and #528 (a screen reads its manifest once more after a failed read).
+
+Built and tested, not merged; it waits for the owner's written go: #528 (a screen reads its manifest
+once more after a failed read).
 
 Held back on purpose: `claude/live-menu-on-screens` (a menu widget's live feed on a real screen).
 It was confirmed in a browser, and it waits for two follow-ups in the same area.
