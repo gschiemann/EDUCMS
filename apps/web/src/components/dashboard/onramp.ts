@@ -14,8 +14,9 @@
  *
  * What each role can do is the API's own gate, not a guess:
  *   - pair a screen: POST /screens/pair — admins only;
- *   - publish live: schedules go live for admins; an Editor's schedule is a
- *     draft until an admin approves the submission (schedules.controller);
+ *   - publish live: admins, and Editors unless the organization has "require
+ *     approval" on: then an Editor's schedule is a draft until an admin
+ *     approves the submission (schedules.controller);
  *   - edit a board / upload / create a playlist: admins and Editors;
  *   - branding scrape + adopt: admins only (branding.controller);
  *   - a Viewer (RESTRICTED_VIEWER) is read-only: no onramp at all.
@@ -49,6 +50,8 @@ export interface OnrampInput {
   screensCount: number;
   /** Any schedule that is live (isActive !== false). */
   hasLiveSchedule: boolean;
+  /** The organization's "require approval before content goes live". */
+  approvalRequired: boolean;
   /** Submissions this person has sent for review. */
   submissionsCount: number;
   /**
@@ -84,12 +87,13 @@ export function onrampSteps(input: OnrampInput): OnrampStep[] {
   const profile: OnrampStep[] =
     input.hasName === undefined ? [] : [{ id: 'profile', done: input.hasName, href: `${tenantBase}/account` }];
 
+  const publish: OnrampStep = { id: 'publish', done: input.hasLiveSchedule, href: `${tenantBase}/playlists` };
+
   if (editor) {
-    return [
-      board,
-      { id: 'submit', done: input.submissionsCount > 0, href: `${tenantBase}/playlists` },
-      ...profile,
-    ];
+    const last: OnrampStep = input.approvalRequired
+      ? { id: 'submit', done: input.submissionsCount > 0, href: `${tenantBase}/playlists` }
+      : publish;
+    return [board, last, ...profile];
   }
 
   const steps: OnrampStep[] = [];
@@ -98,7 +102,7 @@ export function onrampSteps(input: OnrampInput): OnrampStep[] {
   }
   steps.push(board);
   steps.push({ id: 'pair', done: input.screensCount > 0, href: `${tenantBase}/screens` });
-  steps.push({ id: 'publish', done: input.hasLiveSchedule, href: `${tenantBase}/playlists` });
+  steps.push(publish);
   steps.push(...profile);
   return steps;
 }

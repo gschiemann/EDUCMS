@@ -26,6 +26,7 @@ const base: OnrampInput = {
   hasOwnContent: false,
   screensCount: 0,
   hasLiveSchedule: false,
+  approvalRequired: false,
   submissionsCount: 0,
 };
 
@@ -55,7 +56,7 @@ describe('<DashboardOnramp />', () => {
   });
 
   it('an Editor sees no pairing step', () => {
-    render(<DashboardOnramp steps={onrampSteps({ ...base, role: 'CONTRIBUTOR' })} onDismiss={() => {}} />);
+    render(<DashboardOnramp steps={onrampSteps({ ...base, role: 'CONTRIBUTOR', approvalRequired: true })} onDismiss={() => {}} />);
     expect(screen.queryByTestId('onramp-step-pair')).toBeNull();
     expect(screen.getByTestId('onramp-step-submit')).toBeTruthy();
   });
