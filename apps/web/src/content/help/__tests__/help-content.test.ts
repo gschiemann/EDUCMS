@@ -54,7 +54,7 @@ describe('help articles — copy that must stay true', () => {
   });
 
   // Settings is six areas since 2026-10-26 (Organization · Emergency · Team ·
-  // Connections · Plan & billing · Advanced), and each person's own sign-in
+  // Connections · Plan & billing · Support & API), and each person's own sign-in
   // lives in My account. An article that still names a retired place sends
   // the reader looking for a page name that is no longer on screen.
   it('names only Settings places that exist (six areas + My account)', () => {
@@ -69,6 +69,7 @@ describe('help articles — copy that must stay true', () => {
       /Settings → Point of Sale/,
       /Settings → Billing\b/,
       /Settings → Support access/,
+      /Settings → Advanced/,
       /Panic Button Integrations/,
       /Personas y acceso/,
       /Mi seguridad/,
@@ -78,6 +79,15 @@ describe('help articles — copy that must stay true', () => {
     for (const a of articles) {
       for (const re of retired) expect({ slug: a.slug, retired: String(re), found: re.test(a.body) }).toEqual({ slug: a.slug, retired: String(re), found: false });
     }
+  });
+
+  it('links only to pages: headings carry no ids, so an in-page # link goes nowhere', () => {
+    for (const a of articles) expect({ slug: a.slug, found: /\]\(#/.test(a.body) }).toEqual({ slug: a.slug, found: false });
+  });
+
+  it('offers no card payment, free trial or self-service sign-up (customers are invoiced)', () => {
+    const notSold = /stripe-hosted|card payments are taken|free trial|at sign-up|alojadas por Stripe|Stripe 托管/i;
+    for (const a of articles) expect({ slug: a.slug, found: notSold.test(a.body) }).toEqual({ slug: a.slug, found: false });
   });
 
   it('never says an alert type with no content of its own sends nothing (every type has a standard message)', () => {

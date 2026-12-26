@@ -8226,7 +8226,7 @@
         },
         "billing": {
           "name": "Billing",
-          "description": "Invoices, POs, upgrading, canceling."
+          "description": "Invoices, purchase orders and renewals."
         },
         "itSecurity": {
           "name": "IT & Security",

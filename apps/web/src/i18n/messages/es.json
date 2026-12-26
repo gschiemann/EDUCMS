@@ -8226,7 +8226,7 @@
         },
         "billing": {
           "name": "Facturación",
-          "description": "Facturas, órdenes de compra, cambios de plan y cancelaciones."
+          "description": "Facturas, órdenes de compra y renovaciones."
         },
         "itSecurity": {
           "name": "TI y seguridad",
