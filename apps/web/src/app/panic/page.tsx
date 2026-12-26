@@ -150,8 +150,10 @@ const PAGE_STYLE: React.CSSProperties = {
   background:
     'radial-gradient(135% 90% at 50% -10%, #16203b 0%, #0b1124 46%, #070a13 100%)',
 };
+// drill-palette (globals.css): indigo on this page only ever means drill, so it
+// never follows an organisation's colour. The sheets are drawn inside this root.
 const PAGE_CLS =
-  'fixed top-0 right-0 bottom-0 left-0 text-white flex flex-col overscroll-none select-none';
+  'drill-palette fixed top-0 right-0 bottom-0 left-0 text-white flex flex-col overscroll-none select-none';
 
 // ── The idle panel's four shapes (2026-11-23; see @/hooks/use-panic-layout) ──
 // Every class string is a module-level literal so Tailwind sees it whole. The

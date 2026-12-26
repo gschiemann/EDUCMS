@@ -366,6 +366,48 @@ async function drillInk(page: Page) {
   return out;
 }
 
+/** Computed colours as [r, g, b, alpha], whatever notation the engine reports them in. */
+const paint = (locator: Locator, props: string[]) =>
+  locator.evaluate((el, names) => {
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    const style = getComputedStyle(el);
+    return names.map((name) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = style.getPropertyValue(name);
+      ctx.fillRect(0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+    });
+  }, props);
+const near = (seen: number[], wanted: number[], what: string) =>
+  seen.forEach((v, i) => expect.soft(Math.abs(v - wanted[i]), `${what}: ${seen} is not ${wanted}`).toBeLessThanOrEqual(3));
+/** Contrast of a control's outline against the ground right beside it, from the pixels. */
+async function outline(page: Page, el: Locator) {
+  const still = await page.addStyleTag({ content: '*{animation:none!important;transition:none!important}' });
+  const b = await box(el);
+  // A column down through the middle of the top edge: ground, line, inside.
+  const png = await page.screenshot({ clip: { x: Math.round(b.left + b.width / 2), y: Math.round(b.top) - 3, width: 1, height: 7 } });
+  await still.evaluate((node) => (node as Element).remove());
+  return page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    const px = ctx.getImageData(0, 0, 1, bitmap.height).data;
+    const lums: number[] = [];
+    for (let i = 0; i < px.length; i += 4) {
+      const [r, g, bl] = [px[i], px[i + 1], px[i + 2]].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      lums.push(0.2126 * r + 0.7152 * g + 0.0722 * bl);
+    }
+    const ratios = lums.map((l) => (Math.max(l, lums[0]) + 0.05) / (Math.min(l, lums[0]) + 0.05));
+    return Math.round(Math.max(...ratios) * 100) / 100;
+  }, png.toString('base64'));
+}
+const INDIGO = {
+  200: [199, 210, 254, 255], 500: [99, 102, 241, 255], 600: [79, 70, 229, 255], 700: [67, 56, 202, 255], 950: [30, 27, 75, 255],
+};
+
 test.describe('the alert view: its controls are on screen', () => {
   const VIEWS = [
     { name: 'live', alerts: [LIVE], control: 'emergency-overlay-terminate' },
@@ -406,6 +448,9 @@ test.describe('the alert view: its controls are on screen', () => {
             expect.soft(part.ratio, part.name).toBeGreaterThanOrEqual(part.name.includes('icon') ? 3 : 4.5);
             expect.soft(part.ink[2], `${part.name}: not the red tone`).toBeGreaterThanOrEqual(part.ink[0]);
           }
+          const line = await outline(page, page.getByTestId('emergency-overlay-send-another'));
+          console.log(`[drill] ${size.width}x${size.height} outline`, line);
+          expect.soft(line, 'the outline of "Send another alert"').toBeGreaterThanOrEqual(3);
         }
         // Nothing was taken away to make room.
         await expect(page.locator('#emergency-overlay-desc')).toBeVisible();
@@ -415,17 +460,76 @@ test.describe('the alert view: its controls are on screen', () => {
     }
   }
 
-  // The view's ground follows the organisation's own colour; the labels must read on any.
+  // Indigo MEANS drill: it is the same at every organisation, whatever its own
+  // colour. At a red one, a brand-coloured drill looked like a live alert.
   for (const [name, colour] of [['red', '#b91c1c'], ['yellow', '#facc15'], ['teal', '#0f766e']]) {
-    test(`a drill at an organisation whose colour is ${name}: the labels read`, async ({ page }) => {
+    test(`a drill at an organisation whose colour is ${name}: indigo, and the labels read`, async ({ page }) => {
       await page.setViewportSize(SIZES[0]);
       await open(page, [DRILL], colour);
       await look(page, `view-1325x758-drill-brand-${name}`);
+      // The organisation's colour is in force on the page around it.
+      const brand = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand-primary').trim().toLowerCase());
+      expect(brand).toBe(colour);
+      const [ground, edge] = await paint(page.getByTestId('emergency-overlay'), ['background-color', 'border-top-color']);
+      near(ground, [...INDIGO[950].slice(0, 3), 230], 'the ground');
+      near(edge, INDIGO[500], 'the border');
+      near((await paint(page.getByTestId('emergency-overlay-terminate'), ['background-color']))[0], INDIGO[600], 'the all-clear button');
+      near((await paint(page.getByTestId('sidebar-emergency-pill'), ['background-color']))[0], INDIGO[600], 'the menu mark');
+      near((await paint(page.getByTestId('toolbar-emergency-pill'), ['background-color']))[0], INDIGO[600], 'the phone mark');
+      near((await paint(page.getByTestId('toolbar-emergency-strip'), ['background-color']))[0], INDIGO[700], 'the phone strip');
       const seen = await drillInk(page);
-      console.log(`[drill] ${name}`, JSON.stringify(seen));
+      const line = await outline(page, page.getByTestId('emergency-overlay-send-another'));
+      console.log(`[drill] ${name}`, JSON.stringify(seen), 'outline', line);
       for (const part of seen) expect.soft(part.ratio, part.name).toBeGreaterThanOrEqual(part.name.includes('icon') ? 3 : 4.5);
+      expect.soft(line, 'the outline of "Send another alert"').toBeGreaterThanOrEqual(3);
+      // The dialog in drill mode, opened from here.
+      await page.getByTestId('emergency-overlay-send-another').click();
+      await page.getByTestId('emergency-mode-drill').click();
+      const dialog = page.getByTestId('emergency-trigger-dialog');
+      await expect(dialog).toContainText('DRILL');
+      expect(await dialog.evaluate((el) => getComputedStyle(el).getPropertyValue('--color-indigo-500').trim())).toBe('#6366f1');
+      await page.waitForTimeout(500); // its entrance is a fade
+      await look(page, `dialog-1325x758-drill-brand-${name}`);
     });
   }
+
+  test('a live alert at an organisation whose colour is red stays red, not indigo', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await open(page, [LIVE], '#b91c1c');
+    await look(page, 'view-1325x758-live-brand-red');
+    const [ground] = await paint(page.getByTestId('emergency-overlay'), ['background-color']);
+    expect(ground[0]).toBeGreaterThan(ground[2]);
+  });
+
+  test('/panic in drill mode is indigo, even with a red organisation’s colours on the page', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await open(page, [DRILL], '#b91c1c');
+    // Leaving the dashboard puts the default colours back. The red ones are put
+    // on the page again here: this page must not depend on that clean-up.
+    const red = await page.evaluate(() => Array.from(document.documentElement.style).filter((n) => n.startsWith('--brand-'))
+      .map((n) => [n, document.documentElement.style.getPropertyValue(n)]));
+    await page.getByTestId('toolbar-emergency-strip').locator('a').evaluate((a) => (a as HTMLElement).click());
+    await page.waitForURL(/\/panic/);
+    await page.getByTestId('emergency-mode-drill').click();
+    await expect(page.getByTestId('emergency-mode-switch')).toHaveAttribute('data-mode', 'drill');
+    await page.evaluate((vars) => vars.forEach(([n, v]) => document.documentElement.style.setProperty(n, v)), red);
+    const brand = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand-primary').trim().toLowerCase());
+    expect(brand).toBe('#b91c1c');
+    await page.waitForTimeout(400);
+    await look(page, 'panic-1325x758-drill-brand-red');
+    near((await paint(page.getByTestId('panic-hold-hint'), ['color']))[0], INDIGO[200], 'the hint');
+  });
+
+  test('the dashboard’s "Drill in progress" card is indigo at a red organisation', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await setUp(page, { alerts: [DRILL], colour: '#b91c1c' });
+    await page.goto(`/${SCHOOL.slug}/dashboard`, { waitUntil: 'domcontentloaded' });
+    const card = page.getByTestId('dashboard-drill-card');
+    await expect(card).toBeAttached({ timeout: 30_000 });
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand-primary').trim().toLowerCase())).toBe('#b91c1c');
+    near((await paint(card.locator('a'), ['color']))[0], INDIGO[700], 'the link on the card');
+    near((await paint(card, ['--tw-gradient-from']))[0], INDIGO[700], 'the card');
+  });
 
   test('1325x758, more alerts than fit: it scrolls by wheel and by keyboard to the control', async ({ page }) => {
     await page.setViewportSize(SIZES[0]);

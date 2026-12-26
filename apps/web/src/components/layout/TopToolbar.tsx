@@ -195,7 +195,7 @@ export function TopToolbar() {
                   data-drill={drillOnly ? 'true' : 'false'}
                   className={cn(
                     'inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-xl text-white text-xs font-bold animate-pulse',
-                    drillOnly ? 'bg-indigo-600' : 'bg-red-600',
+                    drillOnly ? 'drill-palette bg-indigo-600' : 'bg-red-600',
                   )}
                 >
                   <ShieldAlert className="w-4 h-4" aria-hidden />
@@ -361,7 +361,7 @@ export function TopToolbar() {
           data-drill={drillOnly ? 'true' : 'false'}
           className={cn(
             'sticky top-[73px] z-20 md:hidden text-white px-4 py-2 flex items-center gap-2',
-            drillOnly ? 'bg-indigo-700' : 'bg-red-700',
+            drillOnly ? 'drill-palette bg-indigo-700' : 'bg-red-700',
           )}
         >
           <ShieldAlert className="w-4 h-4 shrink-0 motion-safe:animate-pulse" aria-hidden />

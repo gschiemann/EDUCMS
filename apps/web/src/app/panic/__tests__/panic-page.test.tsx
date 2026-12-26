@@ -1343,9 +1343,9 @@ describe('8 — phone landscape and short portrait: one panel, four shapes', () 
   const DEVICE_STATUS = { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: TEACHER };
 
   // The panel's classes as they were before this change (claude/panic-short-screen):
-  // 'tall' must render exactly these.
+  // 'tall' must render exactly these. (drill-palette, later, only sets colours.)
   const TALL = {
-    root: 'fixed top-0 right-0 bottom-0 left-0 text-white flex flex-col overscroll-none select-none',
+    root: 'drill-palette fixed top-0 right-0 bottom-0 left-0 text-white flex flex-col overscroll-none select-none',
     header: 'flex justify-between items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-2',
     signInLine: 'mx-5 mb-1 flex items-center justify-center gap-2 rounded-xl bg-white/[0.04] ring-1 ring-white/10 px-3 py-2 text-[11px] font-semibold text-white/75',
     titleBlock: 'px-5 pb-1 text-center',

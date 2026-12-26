@@ -618,7 +618,7 @@ export function Sidebar() {
                   data-drill={drillOnly ? 'true' : 'false'}
                   className={cn(
                     'inline-flex px-5 py-2 rounded-full text-white text-xs font-bold items-center gap-1.5 shadow-md animate-pulse',
-                    drillOnly ? 'bg-indigo-600 shadow-indigo-600/20' : 'bg-red-600 shadow-red-600/20',
+                    drillOnly ? 'drill-palette bg-indigo-600 shadow-indigo-600/20' : 'bg-red-600 shadow-red-600/20',
                   )}
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />

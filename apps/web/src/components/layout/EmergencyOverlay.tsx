@@ -156,12 +156,11 @@ export function EmergencyOverlay() {
     setEmergencyDrillOnly(drillOnly);
   }, [drillOnly, setEmergencyDrillOnly]);
   useEffect(() => () => setEmergencyDrillOnly(null), [setEmergencyDrillOnly]);
-  // 2026-12-25 — DRILL_INK: the dashboard's indigo classes follow the
-  // organisation's own colour (globals.css), background and text alike, so
-  // indigo labels vanished into the drill view. Labels and icons use a fixed
-  // light tint instead.
+  // 2026-12-25 — indigo here MEANS drill, so the root carries `drill-palette`
+  // (globals.css): the same indigo at every organisation, whatever its colour.
+  // Labels and icons use one light tint of it, DRILL_INK.
   const tone = drillOnly
-    ? { root: 'bg-indigo-950/90 border-indigo-500', bar: 'bg-indigo-500', iconBg: 'bg-indigo-500/20', icon: DRILL_INK, desc: 'text-indigo-200', label: DRILL_INK, hint: 'text-indigo-200', ring: 'focus:ring-indigo-500', border: 'border-indigo-500/30', input: 'border-indigo-500/30', button: 'bg-indigo-600 hover:bg-indigo-700 disabled:hover:bg-indigo-600 hover:shadow-indigo-500/20', link: 'border-indigo-300/50 text-indigo-100 hover:bg-indigo-500/20', item: DRILL_INK, itemOn: 'rgba(99,102,241,0.30)', itemOnBorder: 'rgba(199,210,254,0.9)', itemOff: 'rgba(99,102,241,0.35)', selectText: 'text-indigo-200' }
+    ? { root: 'drill-palette bg-indigo-950/90 border-indigo-500', bar: 'bg-indigo-500', iconBg: 'bg-indigo-500/20', icon: DRILL_INK, desc: 'text-indigo-200', label: DRILL_INK, hint: 'text-indigo-200', ring: 'focus:ring-indigo-500', border: 'border-indigo-500/30', input: 'border-indigo-500/30', button: 'bg-indigo-600 hover:bg-indigo-700 disabled:hover:bg-indigo-600 hover:shadow-indigo-500/20', link: 'border-indigo-300/80 text-indigo-100 hover:bg-indigo-500/20', item: DRILL_INK, itemOn: 'rgba(99,102,241,0.30)', itemOnBorder: 'rgba(199,210,254,0.9)', itemOff: 'rgba(99,102,241,0.35)', selectText: 'text-indigo-200' }
     : { root: 'bg-red-950/90 border-red-500', bar: 'bg-red-500', iconBg: 'bg-red-500/20', icon: 'text-red-500', desc: 'text-red-200', label: 'text-red-400', hint: 'text-red-200', ring: 'focus:ring-red-500', border: 'border-red-500/30', input: 'border-red-500/30', button: 'bg-red-600 hover:bg-red-700 disabled:hover:bg-red-600 hover:shadow-red-500/20', link: 'border-red-300/50 text-red-100 hover:bg-red-500/20', item: 'text-red-300', itemOn: 'rgba(239,68,68,0.30)', itemOnBorder: 'rgba(254,202,202,0.9)', itemOff: 'rgba(239,68,68,0.35)', selectText: 'text-red-200' };
 
   // Nothing live any more (cleared from another device, or expired): let the

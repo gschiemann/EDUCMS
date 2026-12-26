@@ -330,7 +330,7 @@ export function EmergencyTriggerModal({ onClose, announceOutcome }: Props) {
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid="emergency-trigger-dialog"
-        className="w-full max-w-2xl max-h-[90dvh] rounded-2xl shadow-2xl border border-white/10 overflow-hidden flex flex-col text-white"
+        className={`${isDrill ? 'drill-palette ' : ''}w-full max-w-2xl max-h-[90dvh] rounded-2xl shadow-2xl border border-white/10 overflow-hidden flex flex-col text-white`}
         style={{ background: 'linear-gradient(180deg, #121a30 0%, #0b1020 100%)' }}
       >
         {/* Inside the dialog: with aria-modal, a screen reader may ignore a
