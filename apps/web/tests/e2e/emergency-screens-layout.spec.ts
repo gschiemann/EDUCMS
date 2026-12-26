@@ -125,6 +125,51 @@ const hit = (locator: Locator, edge: 'top' | 'bottom') =>
     return !!found && el.contains(found);
   }, edge);
 
+/**
+ * How dark the page's own paint is in a thin strip of the links area, just
+ * inside its upper or lower edge and left of the links: 0 = white. This is
+ * where the "there is more" shadow shows, read from the rendered pixels.
+ */
+async function edgeShade(page: Page, nav: Locator, edge: 'top' | 'bottom') {
+  const b = await box(nav);
+  const png = await page.screenshot({
+    clip: { x: Math.ceil(b.left) + 4, y: edge === 'top' ? Math.ceil(b.top) + 1 : Math.floor(b.bottom) - 4, width: 6, height: 3 },
+  });
+  return page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    const px = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    let darkest = 255;
+    for (let i = 0; i < px.length; i += 4) darkest = Math.min(darkest, px[i]);
+    return 255 - darkest;
+  }, png.toString('base64'));
+}
+
+/** The classic phone chrome opens the same menu as a drawer (the default one has no drawer). */
+const classicPhone = (page: Page) => page.addInitScript(() => localStorage.setItem('venueos_mobile_shell', 'classic'));
+async function openDrawer(page: Page) {
+  await page.locator('header button.md\\:hidden:has(svg.lucide-menu)').click({ timeout: 30_000 });
+  await expect(page.getByTestId('sidebar-emergency-trigger')).toBeInViewport({ ratio: 1 });
+}
+
+/** The page links' boxes, the links area, and how much of it is out of sight. */
+const menuLinks = (page: Page) =>
+  page.locator('aside nav').evaluate((nav) => {
+    const n = nav.getBoundingClientRect();
+    return {
+      top: n.top, bottom: n.bottom, hidden: nav.scrollHeight - nav.clientHeight,
+      links: Array.from(nav.querySelectorAll('a')).map((a) => {
+        const r = a.getBoundingClientRect();
+        return { name: a.textContent, top: r.top, bottom: r.bottom, height: r.height };
+      }),
+    };
+  });
+
 const SIZES = [
   { width: 1325, height: 758 },
   { width: 1280, height: 720 },
@@ -156,6 +201,24 @@ test.describe('the left menu: the Emergency button is whole', () => {
           expect.soft(await hit(control, 'top'), 'its upper edge').toBe(true);
           expect.soft(await hit(control, 'bottom'), 'its lower edge').toBe(true);
         }
+        // On the owner's laptop everything is there without scrolling; where
+        // it is not, the edge says that there is more.
+        const menu = await menuLinks(page);
+        expect(menu.links).toHaveLength(9);
+        for (const l of menu.links) expect.soft(l.height, `${l.name}: height`).toBeGreaterThanOrEqual(40);
+        if (size.height >= 758) {
+          for (const l of menu.links) {
+            expect.soft(l.top, `${l.name}: top`).toBeGreaterThanOrEqual(menu.top);
+            expect.soft(l.bottom, `${l.name}: bottom`).toBeLessThanOrEqual(menu.bottom);
+          }
+          expect.soft(menu.hidden).toBeLessThanOrEqual(0);
+        }
+        const nav = page.locator('aside nav');
+        const shade = await edgeShade(page, nav, 'bottom');
+        if (menu.hidden > 0) expect.soft(shade, 'more below').toBeGreaterThanOrEqual(8);
+        else expect.soft(shade, 'nothing below').toBeLessThanOrEqual(1);
+        console.log(`[menu] ${size.width}x${size.height} ${contentSet ? 'set' : 'unset'}: link ${menu.links[0].height} px, hidden ${menu.hidden}, to spare ${(card.top - (await box(contentSet ? button : link)).bottom).toFixed(1)}, shade ${shade}`);
+
         // Whatever does not fit scrolls: the last page link can be reached, and
         // the button has not moved for it.
         const before = await box(button);
@@ -168,6 +231,85 @@ test.describe('the left menu: the Emergency button is whole', () => {
       });
     }
   }
+});
+
+test.describe('the left menu: when the links do not fit', () => {
+  for (const size of [{ width: 1366, height: 650 }, { width: 390, height: 664 }]) {
+    test(`${size.width}x${size.height}: a shadow at the edge where more is hidden, and only there`, async ({ page }) => {
+      const phone = size.width < 768;
+      await page.setViewportSize(size);
+      if (phone) await classicPhone(page);
+      await setUp(page, { tenant: { panicLockdownPlaylistId: null } });
+      await page.goto(`/${SCHOOL.slug}/playlists`, { waitUntil: 'domcontentloaded' });
+      if (phone) await openDrawer(page);
+      const nav = page.locator('aside nav');
+      await expect(nav.locator('a')).toHaveCount(9, { timeout: 30_000 });
+      await expect(page.getByTestId('sidebar-emergency-trigger')).toBeInViewport({ ratio: 1 });
+      await page.waitForTimeout(500);
+      const menu = await menuLinks(page);
+      expect(menu.hidden).toBeGreaterThan(0);
+      for (const l of menu.links) expect.soft(l.height, `${l.name}: height`).toBeGreaterThanOrEqual(phone ? 44 : 40);
+      const edges = async () => ({ top: await edgeShade(page, nav, 'top'), bottom: await edgeShade(page, nav, 'bottom') });
+      const scrollTo = async (y: number) => {
+        await nav.evaluate((el, to) => { el.scrollTop = to; }, y);
+        await page.waitForTimeout(150);
+      };
+      await look(page, `menu-${size.width}x${size.height}-top`);
+      const start = await edges();
+      await scrollTo(menu.hidden / 2);
+      await look(page, `menu-${size.width}x${size.height}-middle`);
+      const middle = await edges();
+      await scrollTo(menu.hidden);
+      await look(page, `menu-${size.width}x${size.height}-end`);
+      const end = await edges();
+      console.log(`[menu] ${size.width}x${size.height}: link ${menu.links[0].height} px, hidden ${menu.hidden}, shades`, JSON.stringify({ start, middle, end }));
+      expect.soft(start.top).toBeLessThanOrEqual(1);
+      expect.soft(start.bottom).toBeGreaterThanOrEqual(8);
+      expect.soft(end.top).toBeGreaterThanOrEqual(8);
+      expect.soft(end.bottom).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test('390x844: the phone drawer keeps its own spacing', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await classicPhone(page);
+    await setUp(page);
+    await page.goto(`/${SCHOOL.slug}/playlists`, { waitUntil: 'domcontentloaded' });
+    await openDrawer(page);
+    await expect(page.locator('aside nav a')).toHaveCount(9, { timeout: 30_000 });
+    await page.waitForTimeout(500);
+    await look(page, 'menu-390x844-drawer');
+    for (const l of (await menuLinks(page)).links) expect.soft(l.height, `${l.name}: height`).toBeGreaterThanOrEqual(44);
+  });
+
+  test('1325x758, the owner: ten links and the set-up link fit too', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await setUp(page, { person: { role: 'SUPER_ADMIN' }, tenant: { panicLockdownPlaylistId: null } });
+    await page.goto(`/${SCHOOL.slug}/playlists`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('aside nav a')).toHaveCount(10, { timeout: 30_000 });
+    await page.waitForTimeout(300);
+    await look(page, 'menu-1325x758-owner');
+    expect((await menuLinks(page)).hidden).toBeLessThanOrEqual(0);
+    await expect(page.getByTestId('sidebar-emergency-setup')).toBeInViewport({ ratio: 1 });
+  });
+
+  test('1325x758 in Spanish: no label wraps and the alert controls are whole', async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: 'venueos_locale', value: 'es', url: baseURL! }]);
+    await page.setViewportSize(SIZES[0]);
+    await setUp(page, { tenant: { panicLockdownPlaylistId: null } });
+    await page.goto(`/${SCHOOL.slug}/playlists`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('aside nav')).toContainText('Pantallas', { timeout: 30_000 });
+    await page.waitForTimeout(500);
+    await look(page, 'menu-1325x758-es');
+    const menu = await menuLinks(page);
+    expect(menu.links).toHaveLength(9);
+    expect.soft(menu.hidden).toBeLessThanOrEqual(0);
+    expect.soft(new Set(menu.links.map((l) => l.height)).size, 'one line each').toBe(1);
+    for (const id of ['sidebar-emergency-trigger', 'sidebar-emergency-setup']) {
+      await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
+      expect.soft(await hit(page.getByTestId(id), 'bottom'), id).toBe(true);
+    }
+  });
 });
 
 test.describe('the alert view: its controls are on screen', () => {
