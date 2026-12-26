@@ -56,7 +56,7 @@ import Link from 'next/link';
 import { usePathname, useParams } from 'next/navigation';
 import { useEffect, useState, useMemo } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { isOnByDate } from '@cms/api-types';
+import { isPlayingNow, isTodays } from '@/components/dashboard/todaysSchedules';
 import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import { clockTime } from '@/lib/clock-time';
 import { canSeeSettings } from '@/components/settings/shell/registry';
@@ -168,8 +168,8 @@ export default function DashboardPage() {
   // Minute-clock for the header greeting + "live" scheduling match.
   // 2026-05-14 — was `useState(() => new Date())` which produced a
   // hydration mismatch (React error #418): the server's "now" vs
-  // the client's "now" differ, and any tile derived from `today` /
-  // `nowHM` rendered different HTML on each side. Prod smoke had
+  // the client's "now" differ, and any tile derived from the
+  // clock rendered different HTML on each side. Prod smoke had
   // been failing on all 7 tenant dashboards for 30+ commits because
   // of this. Fix: start `null` (matches between server + client),
   // populate in useEffect after hydration, fall back to safe
@@ -275,34 +275,14 @@ export default function DashboardPage() {
   // Today's schedule — filter by DOW, sort by start time. Aggregate
   // count is what scales; we only surface the first few rows as a
   // preview, everything else is on /schedules.
-  // `now === null` during the SSR/hydration phase (before the post-
-  // mount useEffect populates it). Use a neutral default so the
-  // rendered HTML matches between server and client — `today = -1`
-  // means "no day-of-week filter applies" (every active schedule
-  // passes), and `nowHM = ''` makes the empty-string compare to
-  // `>= '00:00'` always true → `liveNowCount` reflects total active
-  // schedules until the client populates `now` ~16ms later.
-  const today = now ? now.getDay() : -1;
-  const nowHM = now ? `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` : '';
-  // Schedule.daysOfWeek is a comma-joined string of day tokens
-  // ('Mon,Wed,Fri') — NOT a number[]. Map JS getDay() (Sun=0) to the
-  // matching token so the filter actually narrows to today's schedules.
-  // During SSR/hydration `today` is -1 → token '' → no filter applies
-  // (every active schedule passes), matching the prior neutral default.
-  const todayTok = today >= 0 ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][today] : '';
+  // `now === null` during the SSR/hydration phase (before the post-mount
+  // useEffect populates it): no clock is read then, so server and client render
+  // the same HTML. Every active schedule is listed and none is marked as playing.
   const todaysSchedules = useMemo(() => {
     return (schedules || [])
-      .filter((s: any) => {
-        if (s.isActive === false) return false;
-        // Booked for another date, or over: not today's.
-        if (now && !isOnByDate(s, now.getTime())) return false;
-        const days = String(s.daysOfWeek || '')
-          .split(',').map((d: string) => d.trim()).filter(Boolean);
-        if (days.length > 0 && todayTok && !days.includes(todayTok)) return false;
-        return true;
-      })
+      .filter((s: any) => s.isActive !== false && (!now || isTodays(s, now)))
       .sort((a: any, b: any) => String(a.timeStart || '').localeCompare(String(b.timeStart || '')));
-  }, [schedules, todayTok, now]);
+  }, [schedules, now]);
 
   // ── Today's Schedule, grouped (2026-08-31 operator ask) ─────────────
   // The same playlist scheduled across N devices in the same window is ONE
@@ -323,9 +303,10 @@ export default function DashboardPage() {
       const key = `${sched.playlistId || sched.name || sched.id}|${sched.timeStart || ''}|${sched.timeEnd || ''}`;
       let g = groups.get(key);
       if (!g) {
-        g = { key, sched, devices: [] as string[], portraitVotes: 0, totalVotes: 0 };
+        g = { key, sched, devices: [] as string[], portraitVotes: 0, totalVotes: 0, playing: false };
         groups.set(key, g);
       }
+      if (now && isPlayingNow(sched, now)) g.playing = true;
       const targets: any[] = sched.screenId
         ? [byId[sched.screenId]].filter(Boolean)
         : sched.screenGroupId
@@ -342,15 +323,12 @@ export default function DashboardPage() {
       ...g,
       portrait: g.totalVotes > 0 && g.portraitVotes * 2 > g.totalVotes,
     }));
-  }, [todaysSchedules, screens, t]);
+  }, [todaysSchedules, screens, now, t]);
 
-  const liveNowCount = useMemo(() => {
-    return todaysSchedules.filter((s: any) => {
-      const start = s.timeStart || '00:00';
-      const end = s.timeEnd || '23:59';
-      return nowHM >= start && nowHM <= end;
-    }).length;
-  }, [todaysSchedules, nowHM]);
+  const liveNowCount = useMemo(
+    () => (now ? todaysSchedules.filter((s: any) => isPlayingNow(s, now)).length : 0),
+    [todaysSchedules, now],
+  );
 
   const playlistById = useMemo(() => {
     const m: Record<string, any> = {};
@@ -377,14 +355,14 @@ export default function DashboardPage() {
           deviceCount: g.devices.length as number,
           timeStart: (sched.timeStart || '') as string,
           timeEnd: (sched.timeEnd || '') as string,
-          isActive: nowHM >= (sched.timeStart || '00:00') && nowHM <= (sched.timeEnd || '23:59'),
+          isActive: g.playing as boolean,
           previewUrl: imageUrlOfPreview(preview),
           preview: { name: pl?.name || sched.name || null, thumbnailUrl: preview.url, thumbnailKind: preview.kind, thumbnailTint: preview.tint, posterUrl: preview.posterUrl, templatePreview: preview.templatePreview, thumbnailFrames: preview.frames },
           portrait: !!g.portrait,
           playlistId: (sched.playlistId as string | undefined) || null,
         };
       }),
-    [groupedSchedules, playlistById, nowHM, t],
+    [groupedSchedules, playlistById, t],
   );
 
   const pendingAssets = useMemo(
@@ -1028,7 +1006,7 @@ export default function DashboardPage() {
               groupedSchedules.slice(0, 6).map((g: any) => {
                 const sched = g.sched;
                 const pl = playlistById[sched.playlistId];
-                const isActive = nowHM >= (sched.timeStart || '00:00') && nowHM <= (sched.timeEnd || '23:59');
+                const isActive = g.playing;
                 const preview = previewOf(pl);
                 const thumbDims = g.portrait ? 'w-9 h-14' : 'w-[72px] h-11';
                 const deviceLine = g.devices.slice(0, 3).join(' · ')
