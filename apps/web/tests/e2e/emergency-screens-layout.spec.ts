@@ -531,6 +531,138 @@ test.describe('the alert view: its controls are on screen', () => {
     near((await paint(card, ['--tw-gradient-from']))[0], INDIGO[700], 'the card');
   });
 
+  for (const kind of ['live', 'drill'] as const) {
+    test(`a ${kind} alert from above and the school's own: ending its own leaves the view up, also after a reload`, async ({ page }) => {
+      const isDrill = kind === 'drill';
+      await page.setViewportSize(SIZES[0]);
+      const above = tenantAlert({ alertId: 'ovr_d', type: 'WEATHER', isDrill, raisedAbove: { tenantId: DISTRICT.id, tenantName: DISTRICT.name } });
+      const world = await open(page, [tenantAlert({ isDrill }), above]);
+      await page.locator('#all-clear-input').fill('CLEAR');
+      await page.getByTestId('emergency-overlay-terminate').click();
+      await expect.poll(() => world.clears, { timeout: 10_000 }).toEqual(['ovr_1']);
+      const overlay = page.getByTestId('emergency-overlay');
+      const only = async () => {
+        await expect(overlay).toContainText(`Raised by ${DISTRICT.name}`, { timeout: 30_000 });
+        await expect(overlay).toHaveAttribute('data-drill', String(isDrill));
+        await expect(page.locator('#all-clear-input')).toHaveCount(0);
+      };
+      await only();
+      await page.waitForTimeout(1500);
+      await only();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await only();
+    });
+  }
+
+  /** Where the keyboard is: in the view (or in a dialog opened from it), or on the page behind. */
+  const focusAt = (page: Page) =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      const view = document.querySelector('[data-testid="emergency-overlay"]')!;
+      const name = el?.dataset.testid || el?.id || el?.getAttribute('aria-label') || el?.textContent?.trim().slice(0, 40) || el?.tagName || 'nothing';
+      return { inside: !!el && view.contains(el), name };
+    });
+  /** Tab `presses` times; every stop must be inside `scope`. Returns the stops. */
+  const tabRound = async (page: Page, presses: number, key = 'Tab', scope = '[data-testid="emergency-overlay"]') => {
+    const stops: string[] = [];
+    for (let i = 0; i < presses; i += 1) {
+      await page.keyboard.press(key);
+      const at = await focusAt(page);
+      stops.push(at.name);
+      expect.soft(await page.evaluate((sel) => !!document.querySelector(sel)?.contains(document.activeElement), scope), `${key} ${i + 1}: ${at.name}`).toBe(true);
+    }
+    return stops;
+  };
+
+  test('Tab and Shift+Tab stay in the alert view, and End still scrolls it', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await open(page, [
+      LIVE,
+      ...Array.from({ length: 7 }, (_, i) => tenantAlert({
+        alertId: `ovr_s${i}`, scopeType: 'device', scopeId: `s${i}`, targetName: `Screen ${i + 1}`, screenCount: 1, confirmedCount: 1,
+      })),
+    ]);
+    const forward = await tabRound(page, 24);
+    // Not a trap on one control: the CLEAR field and "Send another alert" are both reached.
+    expect(forward).toContain('all-clear-input');
+    expect(forward).toContain('emergency-overlay-send-another');
+    expect(await tabRound(page, 14, 'Shift+Tab')).toContain('all-clear-input');
+    const overlay = page.getByTestId('emergency-overlay');
+    await overlay.evaluate((el) => { el.scrollTop = 0; });
+    await page.locator('#all-clear-input').focus();
+    await page.keyboard.press('Shift+Tab');
+    await overlay.evaluate((el) => { el.scrollTop = 0; });
+    await page.keyboard.press('End');
+    await expect.poll(() => overlay.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  });
+
+  test('focus left on the page behind comes back into the alert view with one Tab', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await open(page, [LIVE]);
+    await page.locator('aside nav a').first().focus();
+    await tabRound(page, 3);
+    await page.locator('aside nav a').first().focus();
+    await tabRound(page, 1, 'Shift+Tab');
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await tabRound(page, 3);
+  });
+
+  test('only an alert from above: the keyboard starts and stays in the view', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await open(page, [FROM_ABOVE]);
+    expect((await focusAt(page)).inside).toBe(true);
+    const stops = await tabRound(page, 6);
+    expect(stops).toContain('emergency-overlay-send-another');
+    expect(stops).toContain('emergency-switch-to-raiser');
+  });
+
+  test('what is opened from the view keeps the keyboard, and gives it back', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await open(page, [LIVE]);
+    await page.getByTestId('emergency-overlay-send-another').click();
+    const dialog = '[data-testid="emergency-trigger-dialog"]';
+    await expect(page.locator(dialog)).toBeVisible();
+    await page.waitForTimeout(300);
+    const inDialog = await tabRound(page, 20, 'Tab', dialog);
+    expect(new Set(inDialog).size, 'one stop per press, none skipped').toBeGreaterThan(8);
+    await page.locator(`${dialog} button`, { hasText: 'Choose screens' }).click();
+    const picker = '[data-testid="emergency-target-picker"]';
+    await expect(page.locator(picker)).toBeVisible();
+    await tabRound(page, 12, 'Tab', picker);
+    await tabRound(page, 12, 'Shift+Tab', picker);
+    await page.keyboard.press('Escape');
+    await expect(page.locator(picker)).toHaveCount(0);
+    await expect(page.locator(dialog)).toBeVisible();
+    await tabRound(page, 2, 'Tab', dialog);
+    await page.keyboard.press('Escape');
+    await expect(page.locator(dialog)).toHaveCount(0);
+    await tabRound(page, 6);
+    await page.locator('#all-clear-input').fill('CLEAR');
+    await expect(page.getByTestId('emergency-overlay-terminate')).toBeEnabled();
+  });
+
+  test('an alert being written when another one starts: its dialog keeps the keyboard and still works', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    const world = await setUp(page);
+    await page.goto(`/${SCHOOL.slug}/playlists`, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('sidebar-emergency-trigger').click({ timeout: 30_000 });
+    const dialog = '[data-testid="emergency-trigger-dialog"]';
+    await expect(page.locator(dialog)).toBeVisible();
+    world.alerts = [LIVE];
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+    await expect(page.getByTestId('emergency-overlay')).toBeAttached({ timeout: 40_000 });
+    await look(page, 'dialog-open-when-alert-starts');
+    const onTop = await page.locator(dialog).evaluate((d) => {
+      const r = d.getBoundingClientRect();
+      return d.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+    console.log('[dialog on top of the view]', onTop);
+    if (onTop) {
+      await tabRound(page, 8, 'Tab', dialog);
+      await page.getByTestId('emergency-type-hold').click();
+    }
+  });
+
   test('1325x758, more alerts than fit: it scrolls by wheel and by keyboard to the control', async ({ page }) => {
     await page.setViewportSize(SIZES[0]);
     await open(page, [

@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { allClearEmergency } from '@/lib/emergency-send';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
+import { stepFocus } from '@/hooks/use-bottom-sheet';
 import { useTenantStatus } from '@/hooks/use-api';
 import { canSendAllClear, hasPanicAuthority } from '@/lib/emergency-capability';
 import { fetchActiveAlerts } from '@/lib/emergency-api';
@@ -56,6 +57,21 @@ const VIEW = {
 } as const;
 
 const DRILL_INK = 'text-[#eef2ff]';
+
+/**
+ * Is a dialog open on top of the alert view? One opened from it ("Send another
+ * alert", "Choose screens") is inside it and keeps Tab itself. One that was
+ * open on the page before counts only while it can be seen: an alert being
+ * written in the Emergency dialog stays usable, a covered dialog does not.
+ */
+function dialogOnTopOf(view: HTMLElement): boolean {
+  return Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).some((d) => {
+    if (d === view || d.contains(view)) return false;
+    if (view.contains(d)) return true;
+    const r = d.getBoundingClientRect();
+    return d.contains(document.elementFromPoint?.(r.left + r.width / 2, r.top + r.height / 2) ?? null);
+  });
+}
 
 export function EmergencyOverlay() {
   // P0-10 (mobile-UX audit 2026-05-29) — LIFE-SAFETY. The fixed
@@ -250,23 +266,19 @@ export function EmergencyOverlay() {
   useEffect(() => {
     // Focus the "type CLEAR" field on mount so an SR/keyboard operator
     // lands directly on the interactive element. Sighted operators
-    // can still click the rest of the overlay.
-    inputRef.current?.focus();
+    // can still click the rest of the overlay. Without that field (nothing
+    // here is this person's to end) the view itself takes the focus, unless
+    // they are in a dialog that is on top of it.
+    if (inputRef.current) inputRef.current.focus();
+    else if (overlayRef.current && !dialogOnTopOf(overlayRef.current)) overlayRef.current.focus();
+    // 2026-12-25 — every Tab is moved here, not only the one off the last
+    // control: Safari's Tab skips buttons, and focus that was on the covered
+    // page stayed there, where End and the arrow keys no longer scroll this.
     const trap = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return;
       const root = overlayRef.current;
-      if (!root) return;
-      const focusables = root.querySelectorAll<HTMLElement>(
-        'input, button, select, textarea, [href], [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (e.shiftKey && (document.activeElement === first || document.activeElement === root)) {
-        e.preventDefault(); last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault(); first.focus();
-      }
+      if (e.key !== 'Tab' || !root || dialogOnTopOf(root)) return;
+      e.preventDefault();
+      if (!stepFocus(root, e.shiftKey)) root.focus();
     };
     document.addEventListener('keydown', trap);
     return () => document.removeEventListener('keydown', trap);
@@ -436,9 +448,8 @@ export function EmergencyOverlay() {
         }).catch(() => null);
         if (remaining && remaining.length === 0) setEmergencyActive(false);
         // 2026-12-25 — this organisation's own alert ended, and one raised
-        // above it is still on the screens. The dashboard lock follows this
-        // organisation's own row and may come down now, so say it in a toast
-        // that outlives this overlay.
+        // above it is still on the screens. The view stays up for that one
+        // (GET /tenants reports it); say in a toast what ended and what did not.
         const stillOn = remaining?.find((a) => a.raisedAbove);
         if (stillOn) {
           toast.warning(
