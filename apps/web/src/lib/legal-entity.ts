@@ -50,8 +50,11 @@ export const LEGAL_CONTACTS = {
   sales: 'support@venue-os.app',
 } as const;
 
-/** Shown as "Last updated" on /terms, /privacy, /dpa, /ferpa, /coppa and /terms/eula. */
+/** Shown as "Last updated" on /terms, /privacy, /ferpa, /coppa and /terms/eula. */
 export const LEGAL_LAST_UPDATED = 'October 22, 2026';
+
+/** Shown as "Last updated" on /dpa, whose Annex B changes on its own. Never older than the date above. */
+export const DPA_LAST_UPDATED = 'December 25, 2026';
 
 export interface Subprocessor {
   name: string;
@@ -68,7 +71,9 @@ export interface Subprocessor {
  * 2026-10-29 (weather requests are proxied through our API to MET Norway /
  * the U.S. National Weather Service; no screen IP geolocation) (see
  * docs/research/2026-10-11-greg-decisions/02-legal-api-docs.md for the
- * evidence). Add a provider here BEFORE it receives customer data.
+ * evidence). 2026-12-25: added Google Fonts, website pictures, map pictures,
+ * and the ZIP code and news services; `outside-hosts.test.ts` names the code
+ * that calls each. Add a provider here BEFORE it receives customer data.
  */
 export const SUBPROCESSORS: readonly Subprocessor[] = [
   {
@@ -139,6 +144,13 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     when: 'When a weather location is resolved, or the primary address lookup is unavailable',
   },
   {
+    name: 'OpenStreetMap Foundation (map pictures)',
+    purpose:
+      'Map pictures on the dashboard, requested directly by the browser, which sends its IP address and the map area and zoom level being viewed',
+    location: 'Global',
+    when: 'When someone opens a map of screens or locations in the dashboard',
+  },
+  {
     name: 'U.S. Census Bureau Geocoder',
     purpose: 'Fallback address lookup (the address being looked up only)',
     location: 'United States',
@@ -155,6 +167,27 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     purpose: 'U.S. multi-day weather outlook using the configured coordinates, requested through our API',
     location: 'United States',
     when: 'When a U.S. forecast outlook widget is configured',
+  },
+  {
+    name: 'Zippopotam.us and the GDELT Project',
+    purpose:
+      'Finding the town for a ZIP code (Zippopotam.us, the ZIP code only) and news search (GDELT, the town and the chosen news websites), requested through our API',
+    location: 'Global',
+    when: 'When a news widget is used; the ZIP code or town only for local news',
+  },
+  {
+    name: 'Google Fonts',
+    purpose:
+      'Web fonts for designs and brand fonts, requested directly by the screen or browser, which sends its IP address and the names of the fonts',
+    location: 'Global',
+    when: 'When a design or brand that uses these fonts is shown on a screen or in the dashboard',
+  },
+  {
+    name: 'WordPress.com (website pictures)',
+    purpose:
+      'Preview pictures of websites added as content, requested directly by the browser, which sends its IP address and the web address of the website',
+    location: 'Global',
+    when: 'When the dashboard shows a preview of a website the Customer added',
   },
   {
     name: 'Pexels',

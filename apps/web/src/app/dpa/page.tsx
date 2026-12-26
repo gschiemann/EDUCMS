@@ -3,7 +3,7 @@ import { LegalPage } from '@/components/marketing/LegalPage';
 import {
   LEGAL_CONTACTS,
   LEGAL_ENTITY,
-  LEGAL_LAST_UPDATED,
+  DPA_LAST_UPDATED,
   SUBPROCESSORS,
 } from '@/lib/legal-entity';
 
@@ -22,7 +22,7 @@ export default function DpaPage() {
     <LegalPage
       title="Data processing addendum"
       subtitle="How VenueOS processes personal data on behalf of its customers — schools and businesses alike."
-      updated={LEGAL_LAST_UPDATED}
+      updated={DPA_LAST_UPDATED}
     >
       <p>
         This Data Processing Addendum (&quot;<strong>DPA</strong>&quot;) forms part of the{' '}
