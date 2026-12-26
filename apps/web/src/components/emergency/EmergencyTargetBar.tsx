@@ -56,7 +56,12 @@ export function EmergencyTargetBar({ target, onChoose, onReset, disabled, varian
       </div>
       <button
         type="button"
-        onClick={onChoose}
+        onClick={(e) => {
+          // Safari does not focus a clicked button; the picker gives the focus
+          // back to whatever had it.
+          e.currentTarget.focus();
+          onChoose();
+        }}
         disabled={disabled}
         className={`shrink-0 min-h-[44px] px-3 rounded-xl border text-xs font-bold disabled:opacity-40 focus:outline-none focus-visible:ring-2 ${light ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 focus-visible:ring-indigo-400' : 'bg-white/[0.06] border-white/15 text-white/90 hover:bg-white/[0.12] focus-visible:ring-white/60'}`}
         data-testid="emergency-choose-screens"

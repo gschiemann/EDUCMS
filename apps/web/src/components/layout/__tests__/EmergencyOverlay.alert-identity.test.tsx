@@ -20,7 +20,7 @@
  *     an id never share a key; a district clear that left locations in their
  *     own alert says so in a toast that outlives the overlay.
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const allClearEmergency = jest.fn();
@@ -56,6 +56,12 @@ jest.mock('sonner', () => ({
     info: jest.fn(),
   }),
   Toaster: () => null,
+}));
+// "Send another alert", reduced to what the view gets back from it.
+jest.mock('@/components/emergency/EmergencyTriggerModal', () => ({
+  EmergencyTriggerModal: ({ announceOutcome, onClose }: { announceOutcome: (text: string) => void; onClose: () => void }) => (
+    <button type="button" onClick={() => { announceOutcome('Sent: Hold on all 24 screens.'); onClose(); }}>send it</button>
+  ),
 }));
 
 import { EmergencyOverlay } from '@/components/layout/EmergencyOverlay';
@@ -445,9 +451,38 @@ describe('EmergencyOverlay — an alert raised by an organisation above (2026-12
     await terminate();
     expect(allClearEmergency).toHaveBeenCalledTimes(1);
     expect(allClearEmergency).toHaveBeenCalledWith(expect.objectContaining({ overrideId: 'ovr_hold' }));
-    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
-    expect(String(toastWarning.mock.calls[0][0])).toContain(NOT_YOURS);
+    // In the view itself: it stays up, and a toast would lie under it.
+    const note = await screen.findByTestId('emergency-own-ended');
+    expect(note).toHaveTextContent('Your alert has ended. Still on your screens:');
+    expect(note).toHaveTextContent(NOT_YOURS);
+    expect(screen.getAllByRole('status').filter((el) => el.textContent?.includes('Your alert has ended.'))).toHaveLength(1);
+    expect(toastWarning).not.toHaveBeenCalled();
     expect(useUIStore.getState().isEmergencyActive).toBe(true);
+    fireEvent.click(within(note).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('emergency-own-ended')).toBeNull();
+    expect(screen.getByTestId('emergency-overlay')).toHaveFocus();
+  });
+
+  it('the screen-reader text drops "Sent: …" once that alert has ended, and a new alert drops "Your alert has ended"', async () => {
+    fetchActiveAlerts.mockResolvedValueOnce([DISTRICT_ALERT]).mockResolvedValueOnce([HOLD, DISTRICT_ALERT]).mockResolvedValue([DISTRICT_ALERT]);
+    allClearEmergency.mockResolvedValue({ success: true });
+    await renderOverlay();
+    await screen.findByTestId('emergency-alert-raised-above');
+    const sendIt = async () => {
+      fireEvent.click(screen.getByTestId('emergency-overlay-send-another'));
+      await act(async () => { fireEvent.click(screen.getByText('send it')); });
+    };
+    await sendIt();
+    expect(screen.getByText('Sent: Hold on all 24 screens.')).toBeInTheDocument();
+    await screen.findByPlaceholderText('Type CLEAR');
+    expect(screen.getByText('Sent: Hold on all 24 screens.')).toBeInTheDocument();
+    typeClear();
+    await terminate();
+    await screen.findByTestId('emergency-own-ended');
+    expect(screen.queryByText(/^Sent:/)).toBeNull();
+    await sendIt();
+    expect(screen.queryByTestId('emergency-own-ended')).toBeNull();
+    expect(screen.getByText('Sent: Hold on all 24 screens.')).toBeInTheDocument();
   });
 
   it.each([true, false])('a refusal says who must end it, keeps the lock and takes the control away (list readable: %s)', async (readable) => {
