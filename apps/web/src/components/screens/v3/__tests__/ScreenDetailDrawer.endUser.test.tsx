@@ -10,6 +10,9 @@
 import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen as rtl, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { __setTestLocale } from '../../../../../test-mocks/next-intl';
+import es from '@/i18n/messages/es.json';
+import zh from '@/i18n/messages/zh.json';
 import { ScreenDetailDrawer } from '../ScreenDetailDrawer';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { buildScreenOps, type OpsScreen } from '../screenOps';
@@ -157,6 +160,18 @@ describe('ScreenDetailDrawer for an end user (2026-10-22)', () => {
     renderDrawer(screenRow({ status: 'OFFLINE', lastPingAt: ago(2 * HOUR) }));
     const dialog = rtl.getByRole('dialog');
     expect(within(dialog).getByTestId('screen-status-sentence')).toHaveTextContent('Offline · 2 hours');
+  });
+
+  it.each([['es', es, 'Sin conexión · 31 minutos'], ['zh', zh, '离线 · 31 分钟']])('how long it has been offline follows the page language (%s)', (locale, messages, line) => {
+    __setTestLocale(locale, messages as Record<string, unknown>);
+    try {
+      renderDrawer(screenRow({ status: 'OFFLINE', lastPingAt: ago(31 * 60_000) }));
+      expect(rtl.getByTestId('screen-status-sentence')).toHaveTextContent(line);
+      expect(rtl.getByRole('dialog')).not.toHaveTextContent(/minutes/);
+    } finally {
+      cleanup();
+      __setTestLocale('en');
+    }
   });
 
   it('an old, invisible video blip is never red on the Overview', () => {
