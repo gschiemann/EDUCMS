@@ -17,8 +17,26 @@ import { useTranslations } from 'next-intl';
 import { MonitorUp } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { useTenant } from '@/hooks/use-api';
-import { SettingsShellProvider } from '@/components/settings/shell/SettingsShellContext';
+import { SettingsKitScope } from '@/components/settings/shell/kit';
+import { SettingsLeavePrompt, SettingsSaveBar, useGuardLinks } from '@/components/settings/shell/SettingsSaveBar';
+import { SettingsShellProvider, useSettingsShell } from '@/components/settings/shell/SettingsShellContext';
 import { PlayerUpdatesPanel } from '@/components/settings/player/PlayerUpdatesPanel';
+
+/**
+ * What the panel registers beside its form: the versions the screens run, the
+ * rollout stage, the window. Inside Settings the shell draws it and the Save
+ * bar; this page has no shell, so it draws both.
+ */
+function PageDetails() {
+  const { page } = useSettingsShell();
+  useGuardLinks();
+  if (!page?.context) return null;
+  return (
+    <aside className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 md:p-6" data-testid="player-updates-details">
+      {page.context}
+    </aside>
+  );
+}
 
 export default function PlayerUpdatesPage() {
   const t = useTranslations('businessConsole');
@@ -48,11 +66,16 @@ export default function PlayerUpdatesPage() {
         ) : null}
       </header>
       {slug ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
-          <SettingsShellProvider>
-            <PlayerUpdatesPanel schoolId={slug} />
-          </SettingsShellProvider>
-        </div>
+        <SettingsShellProvider>
+          <SettingsKitScope className="pb-28 md:pb-0">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
+              <PlayerUpdatesPanel schoolId={slug} />
+            </div>
+            <SettingsSaveBar />
+            <PageDetails />
+            <SettingsLeavePrompt />
+          </SettingsKitScope>
+        </SettingsShellProvider>
       ) : (
         <p className="text-sm text-slate-600">{t('noOrganization')}</p>
       )}

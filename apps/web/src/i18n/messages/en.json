@@ -2191,6 +2191,7 @@
         "errStartFormat": "Start must be a 24-hour time (HH:MM).",
         "errEndFormat": "End must be a 24-hour time (HH:MM).",
         "errTimezone": "Time zone must be an IANA name, for example America/Chicago.",
+        "readFailed": "Could not load the update settings. Nothing has been changed.",
         "errReadBack": "The change was sent, but the saved state could not be read back. Reload before relying on it.",
         "errSaveFailed": "Couldn't save. Your input is still here.",
         "confirmAutoUpdateTitle": "Enable auto-update?",
@@ -10419,6 +10420,7 @@
       "scanFailed": "We couldn’t scan that website. Check the address and try again.",
       "notAnImage": "Please choose an image file (PNG, JPG, SVG, or WebP).",
       "logoTooLarge": "That logo is too large — the limit is 2 MB.",
+      "readFailed": "Could not read that file — try another.",
       "adoptFailed": "Couldn’t save your brand. Try again."
     },
     "confidence": {

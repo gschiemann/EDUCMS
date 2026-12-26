@@ -2191,6 +2191,7 @@
         "errStartFormat": "开始时间必须为 24 小时制（HH:MM）。",
         "errEndFormat": "结束时间必须为 24 小时制（HH:MM）。",
         "errTimezone": "时区必须是 IANA 名称，例如 America/Chicago。",
+        "readFailed": "无法加载更新设置。未作任何更改。",
         "errReadBack": "更改已发送，但无法重新读取已保存的状态。请刷新后再依赖该结果。",
         "errSaveFailed": "无法保存。你填写的内容仍在。",
         "confirmAutoUpdateTitle": "开启自动更新？",
@@ -10419,6 +10420,7 @@
       "scanFailed": "无法扫描该网站。请检查地址后重试。",
       "notAnImage": "请选择图片文件（PNG、JPG、SVG 或 WebP）。",
       "logoTooLarge": "该标志文件过大——上限为 2 MB。",
+      "readFailed": "无法读取该文件——请换一个试试。",
       "adoptFailed": "无法保存你的品牌，请重试。"
     },
     "confidence": {

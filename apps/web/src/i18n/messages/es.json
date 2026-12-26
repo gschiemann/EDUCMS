@@ -2191,6 +2191,7 @@
         "errStartFormat": "El inicio debe ser una hora de 24 horas (HH:MM).",
         "errEndFormat": "El fin debe ser una hora de 24 horas (HH:MM).",
         "errTimezone": "La zona horaria debe ser un nombre IANA, por ejemplo America/Chicago.",
+        "readFailed": "No se pudieron cargar los ajustes de actualización. No se ha cambiado nada.",
         "errReadBack": "El cambio se envió, pero no se pudo releer el estado guardado. Recargue antes de confiar en él.",
         "errSaveFailed": "No se pudo guardar. Lo que escribiste sigue aquí.",
         "confirmAutoUpdateTitle": "¿Activar la actualización automática?",
@@ -10419,6 +10420,7 @@
       "scanFailed": "No pudimos escanear ese sitio web. Revisa la dirección e inténtalo de nuevo.",
       "notAnImage": "Elige un archivo de imagen (PNG, JPG, SVG o WebP).",
       "logoTooLarge": "Ese logotipo es demasiado grande: el límite es de 2 MB.",
+      "readFailed": "No se pudo leer ese archivo: prueba con otro.",
       "adoptFailed": "No se pudo guardar tu marca. Inténtalo de nuevo."
     },
     "confidence": {
