@@ -213,6 +213,8 @@ export type ReachWarningKind = 'no-days' | 'empty-groups' | 'no-screens';
 export interface ReachWarning {
   kind: ReachWarningKind;
   message: string;
+  /** `message` as a `playlistsPage.reach` key, for the reader's language. */
+  words: { key: string; values?: Record<string, string> };
   /** Blocking warnings must disable the commit button, not just colour it. */
   blocking: boolean;
 }
@@ -249,6 +251,7 @@ export function reachWarnings(
       kind: 'no-days',
       blocking: true,
       message: `This will not appear on any screen — no days selected. Pick at least one day, or switch to ${sched.alwaysLabel ?? 'always-on'}.`,
+      words: { key: 'noDays', ...(sched.alwaysLabel ? { values: { always: sched.alwaysLabel } } : {}) },
     });
   }
 
@@ -261,6 +264,7 @@ export function reachWarnings(
         names.length === 1
           ? `${names[0]} has no screens — nothing will display there yet.`
           : `${names.join(', ')} have no screens — nothing will display there yet.`,
+      words: { key: names.length === 1 ? 'emptyOne' : 'emptyMany', values: { names: names.join(', ') } },
     });
   }
 
@@ -269,6 +273,7 @@ export function reachWarnings(
       kind: 'no-screens',
       blocking: false,
       message: 'This will not appear on any screen — no screens picked.',
+      words: { key: 'nothingPicked' },
     });
   }
 

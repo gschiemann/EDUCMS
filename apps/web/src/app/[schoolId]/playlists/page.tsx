@@ -49,6 +49,7 @@ import { PlaylistCreateWizard } from '@/components/playlists/PlaylistCreateWizar
 import { PublishToLocationsModal } from '@/components/playlists/PublishToLocationsModal';
 import { useUsbExport, UsbExportToast } from '@/components/playlists/UsbExport';
 import { PlaylistGalleryV2 } from '@/components/playlists/v2/PlaylistGalleryV2';
+import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
 import { startPlaylist } from '@/components/playlists/v1/startPlaylist';
 import { planStopOnScreen } from '@/components/playlists/v2/stopOnScreen';
 import type { TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
@@ -89,6 +90,7 @@ function dismissUsbMoved(): void {
 }
 
 export default function PlaylistsPage() {
+  const tx = useTranslations('playlistsPage.alerts');
   const params = useParams<{ schoolId: string }>();
   const router = useRouter();
   const schoolId = params?.schoolId || '';
@@ -112,6 +114,7 @@ export default function PlaylistsPage() {
   // Download to USB reports itself through the shared status line.
   const usb = useUsbExport();
   const tUsb = useTranslations('usbDelivery');
+  const { say } = usePlaylistWords();
   // False on the server, so hydration agrees; no effect and no local state.
   const usbMovedHint = useSyncExternalStore(subscribeUsbMoved, readUsbMoved, () => false);
   const [publishToLocationsOpen, setPublishToLocationsOpen] = useState(false);
@@ -241,9 +244,9 @@ export default function PlaylistsPage() {
 
   /** Download to USB — the shared implementation (folder on Chrome/Edge, else .zip). */
   const runUsbExport = useCallback(async (id: string) => {
-    const name = rows.find((r) => r.id === id)?.name ?? 'Playlist';
+    const name = rows.find((r) => r.id === id)?.name ?? tx('playlist');
     await usb.run({ playlistId: id, playlistName: name });
-  }, [rows, usb]);
+  }, [rows, usb, tx]);
 
   const rawById = useMemo(
     () => new Map<string, unknown>(playlists.map((p) => [p.id, p])),
@@ -268,11 +271,11 @@ export default function PlaylistsPage() {
   const handleRemove = useCallback(async (row: PlaylistSummaryRow) => {
     const ruleCount = schedules.filter((s) => s.playlistId === row.id).length;
     const failed = (err: unknown) => appAlert({
-      title: "Couldn't delete the playlist",
-      message: (err as { message?: string } | null)?.message || 'Refresh and try again.',
+      title: tx('couldntDeleteThePlaylist'),
+      message: (err as { message?: string } | null)?.message || tx('refreshAndTryAgain'),
       tone: 'danger',
     });
-    const decision = removePlaylistCopy(row, ruleCount);
+    const decision = removePlaylistCopy(row, ruleCount, { say });
     const ok = await appConfirm({
       title: decision.title,
       message: decision.message,
@@ -285,7 +288,7 @@ export default function PlaylistsPage() {
       return;
     } catch (err: any) {
       const serverDecision = !decision.inUse && err?.code === 'PLAYLIST_PUBLISHED'
-        ? removePlaylistCopyFromServer(row, ruleCount, err?.body?.reach)
+        ? removePlaylistCopyFromServer(row, ruleCount, err?.body?.reach, say)
         : null;
       if (!serverDecision) {
         await failed(err);
@@ -304,7 +307,7 @@ export default function PlaylistsPage() {
         await failed(again);
       }
     }
-  }, [schedules, deletePlaylist]);
+  }, [schedules, deletePlaylist, say, tx]);
 
   /**
    * Remove several playlists at once (Greg, 2026-09-28).
@@ -325,7 +328,7 @@ export default function PlaylistsPage() {
     // One playlist reads exactly as it always did.
     if (targets.length === 1) { await handleRemove(targets[0]); return; }
     const ruleCountOf = (id: string) => schedules.filter((s) => s.playlistId === id).length;
-    const decision = removePlaylistsCopy(targets, ruleCountOf);
+    const decision = removePlaylistsCopy(targets, ruleCountOf, say);
     const ok = await appConfirm({
       title: decision.title,
       message: decision.message,
@@ -338,13 +341,13 @@ export default function PlaylistsPage() {
     // playlists no longer hold the screen for ~15 s. A toast says it is under
     // way and when it is done; anything that did not go is named in a dialog.
     const n = targets.length;
-    const toastId = toast.loading(`Deleting ${n} playlists…`);
+    const toastId = toast.loading(tx('deletingPlaylists', { n }));
     void deletePlaylistsBatch
       .mutateAsync({ rows: targets, inUseIds: decision.inUseIds })
       .then(async (result) => {
-        const outcome = describeRemoveManyOutcome(n, result);
+        const outcome = describeRemoveManyOutcome(n, result, say);
         if (!outcome) {
-          toast.success(`Deleted ${n} playlists`, { id: toastId });
+          toast.success(tx('deletedPlaylists', { n }), { id: toastId });
           return;
         }
         toast.dismiss(toastId);
@@ -353,12 +356,12 @@ export default function PlaylistsPage() {
       .catch(async (err: unknown) => {
         toast.dismiss(toastId);
         await appAlert({
-          title: 'Couldn’t delete the playlists',
-          message: (err as { message?: string } | null)?.message || 'Refresh to see which ones were deleted.',
+          title: tx('couldntDeleteThePlaylists'),
+          message: (err as { message?: string } | null)?.message || tx('refreshToSeeWhichOnesWere'),
           tone: 'warn',
         });
       });
-  }, [schedules, handleRemove, deletePlaylistsBatch]);
+  }, [schedules, handleRemove, deletePlaylistsBatch, say, tx]);
 
   /** §8.4 — Duplicate. Creates a real copy (name, template, ordered items). */
   const handleDuplicate = useCallback(async (id: string) => {
@@ -394,12 +397,12 @@ export default function PlaylistsPage() {
       // back out (it is on no screen). If that fails too, it stays listed.
       if (copyId) await deletePlaylist.mutateAsync({ id: copyId, confirmInUse: false }).catch(() => {});
       await appAlert({
-        title: "Couldn't duplicate playlist",
-        message: err?.message || 'The copy was not created. Try again.',
+        title: tx('couldntDuplicatePlaylist'),
+        message: err?.message || tx('theCopyWasNotCreatedTry'),
         tone: 'danger',
       });
     }
-  }, [playlists, createPlaylist, saveItems, deletePlaylist, openWorkspace]);
+  }, [playlists, createPlaylist, saveItems, deletePlaylist, openWorkspace, tx]);
 
   // Hooks stay ABOVE the render below and never behind an early return.
   // (This page used to carry a skeleton + classic-view return gate, and a hook
@@ -424,12 +427,12 @@ export default function PlaylistsPage() {
       // The rule COUNT, the same way the workspace derives it — the row model
       // carries reach, not the number of publishing rules behind it.
       const ruleCount = schedules.filter((sc) => sc.playlistId === row.id).length;
-      const copy = pauseEverywhereCopy(row.name, row.reach, ruleCount);
+      const copy = pauseEverywhereCopy(row.name, row.reach, ruleCount, say);
       const ok = await appConfirm({
         title: copy.title,
         message: copy.message,
         confirmLabel: copy.confirmLabel,
-        cancelLabel: 'Cancel',
+        cancelLabel: tx('cancel'),
         tone: 'danger',
       });
       if (!ok) return;
@@ -475,12 +478,12 @@ export default function PlaylistsPage() {
       });
     } catch (err: any) {
       await appAlert({
-        title: next ? "Couldn't start this playlist" : "Couldn't stop this playlist",
-        message: err?.message || 'Refresh and try again.',
+        title: next ? tx('couldntStartThisPlaylist') : tx('couldntStopThisPlaylist'),
+        message: err?.message || tx('refreshAndTryAgain'),
         tone: 'danger',
       });
     }
-  }, [setPlaylistActive, schedules, setScreenActive, updateSchedule, toggleSchedule, playlistsQuery, schedulesQuery, screensQuery, groupsQuery, t]);
+  }, [setPlaylistActive, schedules, setScreenActive, updateSchedule, toggleSchedule, playlistsQuery, schedulesQuery, screensQuery, groupsQuery, t, tx]);
 
   /**
    * "Stop playing on <screen>" from the card's "On <screen>" panel — the same

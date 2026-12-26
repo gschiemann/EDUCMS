@@ -16,6 +16,7 @@ export function WizardMediaUpload({ folderId, folderName, onUploaded, onBusy }: 
   folderId: string | null; folderName: string;
   onUploaded: (asset: CompletedAsset) => void; onBusy: (busy: boolean) => void;
 }) {
+  const tx = useTranslations('playlistsPage.upload');
   const t = useTranslations();
   const problemText = useUploadProblemText();
   const [refused, setRefused] = useState<string[]>([]);
@@ -37,8 +38,8 @@ export function WizardMediaUpload({ folderId, folderName, onUploaded, onBusy }: 
     }
   }, [rows]);
 
-  return <div className="mb-4 rounded-xl border border-slate-200 p-3" aria-label="Upload playlist media">
-    <input ref={input} type="file" multiple accept={PLAYLIST_ACCEPT} className="hidden" aria-label="Choose playlist files" onChange={event => {
+  return <div className="mb-4 rounded-xl border border-slate-200 p-3" aria-label={tx('uploadPlaylistMedia')}>
+    <input ref={input} type="file" multiple accept={PLAYLIST_ACCEPT} className="hidden" aria-label={tx('choosePlaylistFiles')} onChange={event => {
       // Audio is refused here: a playlist would skip it on the screen.
       const chosen = Array.from(event.currentTarget.files ?? []);
       event.currentTarget.value = '';
@@ -72,7 +73,7 @@ export function WizardMediaUpload({ folderId, folderName, onUploaded, onBusy }: 
     {rows.length > 0 && <>
       <ul className="mt-3 space-y-2" aria-live="polite">
         {rows.map(row => <li key={row.id} className="break-words text-xs text-slate-600">
-          <span className="font-semibold">{row.file.name}</span> · {row.phase === 'uploading' ? `${row.progress}%` : row.phase === 'success' ? 'Added to playlist' : row.phase === 'pending-review' ? 'Added · pending review' : row.phase === 'processing' ? 'Checking file…' : row.phase === 'error' ? row.error : 'Queued'}
+          <span className="font-semibold">{row.file.name}</span> · {row.phase === 'uploading' ? `${row.progress}%` : row.phase === 'success' ? tx('addedToPlaylist') : row.phase === 'pending-review' ? tx('addedPendingReview') : row.phase === 'processing' ? tx('checkingFile') : row.phase === 'error' ? row.error : tx('queued')}
           {row.canRetry && <button type="button" className="ml-2 min-h-11 font-semibold text-indigo-700" onClick={() => jobs.retry(row)}>{t('assetsLib.retryUpload')}</button>}
         </li>)}
       </ul>

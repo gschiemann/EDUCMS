@@ -4,13 +4,14 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import { Play, Plus, Clock, Loader2, Trash2, Save, GripVertical, Image as ImageIcon, Video, Music, Globe, File, Calendar, CalendarDays, Power, Eye, LayoutTemplate, Pencil, Monitor, Layers, ChevronRight, ChevronLeft, Tv2, Wifi, WifiOff, ArrowLeft, Smartphone, FolderOpen, Home, CheckSquare, Search, Settings, Upload, AlertCircle, Download, Usb, Check, RefreshCw, Building2 } from 'lucide-react';
 import { useUIStore } from '@/store/ui-store';
+import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
 import { PlaylistPreviewThumb, derivePlaylistContentLabel, type TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
 import { AddTemplateSlideButton, TemplateSlidePicker, TemplateSlidePreview, isTemplateSlide, newTemplateSlideItem, playlistItemPayload } from '@/components/playlists/TemplateSlideParts';
 import { PlaylistCreateWizard, ScheduleWindowFields } from '@/components/playlists/PlaylistCreateWizard';
 import { PLAYLIST_ACCEPT, PLAYLIST_UPLOAD_KINDS, playlistCanPlay } from '@/components/playlists/playlistMedia';
 import { PublishToLocationsModal } from '@/components/playlists/PublishToLocationsModal';
 import {
-  describeDays, describeScreenConflicts, findScreenConflicts, formatClock, retryPublishPayload,
+  describeScreenConflicts, findScreenConflicts, retryPublishPayload,
   type OpsGroupRef, type OpsPlaylistRef, type OpsScheduleRef, type OpsScreenRef,
 } from '@/components/playlists/v1/playlistOps';
 import { ScheduleDialog } from '@/components/playlists/v1/PlaylistDialogs';
@@ -962,6 +963,8 @@ export default function ClassicPlaylistsPage({
   embedSection,
   initialPlaylistId,
 }: ClassicPlaylistsPageProps = {}) {
+  const tx = useTranslations('playlistsPage.editor');
+  const words = usePlaylistWords();
   const t = useTranslations();
   const embedded = !!embedPlaylistId;
   const playlistsQuery = usePlaylists();
@@ -1221,15 +1224,15 @@ export default function ClassicPlaylistsPage({
       await appAlert({
         title: t('playlistsPage.submittedForReview'),
         message: draftScheduleIds.length > 0
-          ? `Sent to your reviewer with ${draftScheduleIds.length} draft schedule${draftScheduleIds.length === 1 ? '' : 's'}. The schedule${draftScheduleIds.length === 1 ? '' : 's'} will activate automatically when they approve.`
-          : 'The reviewer(s) you picked will see it on their Reviews page. You’ll be notified once they approve or send it back.',
+          ? tx('sentToYourReviewerWithDraft', { count: draftScheduleIds.length })
+          : tx('theReviewersYouPickedWillSee'),
         tone: 'info',
-        confirmLabel: 'Got it',
+        confirmLabel: tx('gotIt'),
       });
     } catch (err: any) {
       await appAlert({
-        title: "Couldn't submit for review",
-        message: err.message || 'Something went wrong while creating the submission. Please try again.',
+        title: tx('couldntSubmitForReview'),
+        message: err.message || tx('somethingWentWrongWhileCreatingThe'),
         tone: 'danger',
       });
     }
@@ -1664,10 +1667,10 @@ export default function ClassicPlaylistsPage({
   const confirmDiscardChanges = async () => {
     if (!hasChanges) return true;
     return appConfirm({
-      title: 'Unsaved changes',
-      message: 'You have unsaved playlist changes. Discard them?',
-      confirmLabel: 'Discard',
-      cancelLabel: 'Keep editing',
+      title: tx('unsavedChanges'),
+      message: tx('youHaveUnsavedPlaylistChangesDiscard'),
+      confirmLabel: tx('discard'),
+      cancelLabel: tx('keepEditing'),
       tone: 'danger',
     });
   };
@@ -1989,10 +1992,10 @@ export default function ClassicPlaylistsPage({
           } catch (err) {
             console.error('[playlists] save-before-publish failed:', err);
             await appAlert({
-              title: "Couldn't save before publishing",
-              message: 'Your playlist edits failed to save, so we stopped before publishing. Reopen the editor, click Save, and try Publish again.',
+              title: tx('couldntSaveBeforePublishing'),
+              message: tx('yourPlaylistEditsFailedToSave'),
               tone: 'danger',
-              confirmLabel: 'Got it',
+              confirmLabel: tx('gotIt'),
             });
             return;
           }
@@ -2045,7 +2048,7 @@ export default function ClassicPlaylistsPage({
         console.error('[playlists] publish failed:', err);
         await appAlert({
           title: t('playlistsPage.publishError'),
-          message: err?.message || 'Some schedules may not have been created. Check the Schedules tab and republish any that are missing.',
+          message: err?.message || tx('someSchedulesMayNotHaveBeen'),
           tone: 'danger',
         });
       } finally {
@@ -2075,9 +2078,9 @@ export default function ClassicPlaylistsPage({
     () => reachWarnings(publishBlast, {
       windowed: schedMode === 'scheduled',
       days: schedDays,
-      alwaysLabel: '“Always (24/7)”',
+      alwaysLabel: tx('always247'),
     }),
-    [publishBlast, schedMode, schedDays],
+    [publishBlast, schedMode, schedDays, tx],
   );
   // P7: a windowed schedule with zero days runs zero days — block both
   // Publish AND Save (a zero-day draft is just as broken as a zero-day
@@ -2105,7 +2108,7 @@ export default function ClassicPlaylistsPage({
 
   const pickerCurrentFolderChildren = (folders || []).filter((f: any) => f.parentId === pickerFolderId);
   const pickerCurrentFolder = pickerFolderId ? (folders || []).find((f: any) => f.id === pickerFolderId) : null;
-  const pickerBreadcrumbs: { id: string | null; name: string }[] = [{ id: null, name: 'All Files' }];
+  const pickerBreadcrumbs: { id: string | null; name: string }[] = [{ id: null, name: tx('allFiles') }];
   if (pickerCurrentFolder) {
     const trail: any[] = [];
     let f = pickerCurrentFolder;
@@ -2260,15 +2263,15 @@ export default function ClassicPlaylistsPage({
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-bold tracking-tight text-slate-800">{selectedPlaylist.name}</h1>
                 <StatusPill tone={selectedPlaylist.template ? 'brand' : 'info'} className="uppercase tracking-wider">
-                  {derivePlaylistContentLabel(selectedPlaylist)}
+                  {t(`playlistsPage.kind.${derivePlaylistContentLabel(selectedPlaylist).split(' ')[0]}`)}
                 </StatusPill>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
                 {selectedPlaylist.template
-                  ? `${selectedPlaylist.template.screenWidth}x${selectedPlaylist.template.screenHeight} template`
-                  : `${localItems.length} slides · ${totalDur}`
+                  ? tx('xTemplate', { screenWidth: selectedPlaylist.template.screenWidth, screenHeight: selectedPlaylist.template.screenHeight })
+                  : tx('slides', { count: localItems.length, totalDur })
                 }
-                {playlistSchedules.length > 0 && ` · ${playlistSchedules.filter((s: any) => s.isActive).length} active schedule${playlistSchedules.filter((s: any) => s.isActive).length !== 1 ? 's' : ''}`}
+                {playlistSchedules.length > 0 && tx('activeSchedules', { count: playlistSchedules.filter((s: any) => s.isActive).length })}
               </p>
             </div>
           </div>
@@ -2288,7 +2291,7 @@ export default function ClassicPlaylistsPage({
                 <button
                   onClick={() => setShowPicker(true)}
                   disabled={isViewer}
-                  title={isViewer ? 'Read-only — viewer role' : undefined}
+                  title={isViewer ? tx('readOnlyViewerRole') : undefined}
                   className="px-3 py-2 md:py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Plus className="w-3.5 h-3.5" /> {t('playlistsPage.addMedia')}
@@ -2302,10 +2305,10 @@ export default function ClassicPlaylistsPage({
                   <button
                     onClick={handleSave}
                     disabled={saveItems.isPending || isViewer}
-                    title={isViewer ? 'Read-only — viewer role' : undefined}
+                    title={isViewer ? tx('readOnlyViewerRole') : undefined}
                     className="px-3 py-2 md:py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-1 whitespace-nowrap"
                   >
-                    <Save className="w-3.5 h-3.5" /> {saveItems.isPending ? 'Saving...' : 'Save'}
+                    <Save className="w-3.5 h-3.5" /> {saveItems.isPending ? tx('saving') : tx('save')}
                   </button>
                 )}
               </>
@@ -2319,10 +2322,10 @@ export default function ClassicPlaylistsPage({
               <button
                 onClick={() => setShowSubmitModal(true)}
                 disabled={isViewer}
-                title={isViewer ? 'Read-only — viewer role' : undefined}
+                title={isViewer ? tx('readOnlyViewerRole') : undefined}
                 className="px-3 py-2 md:py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-1 whitespace-nowrap shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <CheckSquare className="w-3.5 h-3.5" /> Submit for Review
+                <CheckSquare className="w-3.5 h-3.5" />{' '}{tx('submitForReview')}
               </button>
             )}
             {/* Greg, 2026-09-16: "i think we can get rid of the publish button
@@ -2336,10 +2339,10 @@ export default function ClassicPlaylistsPage({
         {/* Tabs — the workspace renders Content/Screens/Schedule. */}
         <div className={`${embedded ? 'hidden' : 'flex'} bg-slate-100 rounded-xl p-1 w-fit`}>
           <button onClick={() => setTab('editor')} className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${tab === 'editor' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}>
-            {selectedPlaylist.template ? 'Template' : 'Editor'}
+            {selectedPlaylist.template ? tx('template') : tx('editor')}
           </button>
           <button onClick={() => setTab('schedules')} className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${tab === 'schedules' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}>
-            Schedules {playlistSchedules.length > 0 && <span className="text-emerald-500 ml-0.5">({playlistSchedules.length})</span>}
+            {tx('schedules')}{' '}{playlistSchedules.length > 0 && <span className="text-emerald-500 ml-0.5">({playlistSchedules.length})</span>}
           </button>
         </div>
 
@@ -2432,7 +2435,7 @@ export default function ClassicPlaylistsPage({
                       <div className="flex items-center gap-2">
                         <Layers className="w-4 h-4 text-slate-400" />
                         <span className="text-xs font-bold text-slate-600">
-                          {selectedItemIds.size > 0 ? `${selectedItemIds.size} selected` : `${localItems.length} items`}
+                          {selectedItemIds.size > 0 ? tx('selected', { size: selectedItemIds.size }) : tx('items', { count: localItems.length })}
                         </span>
                       </div>
                     </div>
@@ -2486,7 +2489,7 @@ export default function ClassicPlaylistsPage({
                         defaultValue="10"
                         className="w-14 px-2 py-1 text-xs bg-slate-50 border border-slate-100 rounded-md text-center font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-400 focus:bg-white transition-all" 
                       />
-                      <span className="text-[10px] text-slate-400 font-semibold mr-1">sec</span>
+                      <span className="text-[10px] text-slate-400 font-semibold mr-1">{tx('sec')}</span>
                       <button
                         onClick={() => {
                           const el = document.getElementById('bulk-time-input') as HTMLInputElement;
@@ -2502,10 +2505,10 @@ export default function ClassicPlaylistsPage({
                           });
                         }}
                         disabled={isViewer}
-                        title={isViewer ? 'Read-only — viewer role' : undefined}
+                        title={isViewer ? tx('readOnlyViewerRole') : undefined}
                         className="px-3 py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-600 hover:text-white text-[10px] font-bold rounded-md transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        Apply
+                        {tx('apply')}
                       </button>
                     </div>
                   </div>
@@ -2529,7 +2532,7 @@ export default function ClassicPlaylistsPage({
                   <button
                     onClick={() => setShowPicker(true)}
                     disabled={isViewer}
-                    title={isViewer ? 'Read-only — viewer role' : undefined}
+                    title={isViewer ? tx('readOnlyViewerRole') : undefined}
                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Plus className="w-3.5 h-3.5" /> {t('playlistsPage.addMedia')}
@@ -2553,15 +2556,15 @@ export default function ClassicPlaylistsPage({
                 {playlistSchedules.length > 0 && (
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <p className="text-xs font-semibold text-slate-500">
-                      When this playlist plays
+                      {tx('whenThisPlaylistPlays')}
                     </p>
                     <button
                       onClick={() => setScheduleDialog({ open: true, schedule: null })}
                       disabled={isViewer}
-                      title={isViewer ? 'Read-only — viewer role' : undefined}
+                      title={isViewer ? tx('readOnlyViewerRole') : undefined}
                       className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Add schedule
+                      <Plus className="w-3.5 h-3.5" />{' '}{tx('addSchedule')}
                     </button>
                   </div>
                 )}
@@ -2586,10 +2589,10 @@ export default function ClassicPlaylistsPage({
                     <button
                       onClick={() => { setEditingScheduleId(null); setSchedTargets([]); setSchedMode('always'); setSchedMuted(true); setShowPublishModal(true); }}
                       disabled={isViewer}
-                      title={isViewer ? 'Read-only — viewer role' : undefined}
+                      title={isViewer ? tx('readOnlyViewerRole') : undefined}
                       className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Add Schedule
+                      <Plus className="w-3.5 h-3.5" />{' '}{tx('addSchedule2')}
                     </button>
                   </div>
                 ) : (
@@ -2612,13 +2615,13 @@ export default function ClassicPlaylistsPage({
                         <div className="flex items-start justify-between gap-4">
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 mb-1">
-                              <span className={`w-2 h-2 rounded-full ${win.allActive ? 'bg-emerald-500' : win.anyActive && win.pausedScreenCount > 0 ? 'bg-amber-400' : preparing ? 'bg-indigo-500 animate-pulse' : win.anyActive ? 'bg-emerald-500' : 'bg-slate-300'}`} title={win.allActive ? 'Running' : win.anyActive && win.pausedScreenCount > 0 ? `Paused on ${win.pausedScreenCount} of ${win.screenCount} screens` : preparing ? t('playlistsPage.preparingCopy') : win.anyActive ? 'Running' : 'Paused everywhere'} />
+                              <span className={`w-2 h-2 rounded-full ${win.allActive ? 'bg-emerald-500' : win.anyActive && win.pausedScreenCount > 0 ? 'bg-amber-400' : preparing ? 'bg-indigo-500 animate-pulse' : win.anyActive ? 'bg-emerald-500' : 'bg-slate-300'}`} title={win.allActive ? tx('running') : win.anyActive && win.pausedScreenCount > 0 ? tx('pausedOnOfScreens', { pausedScreenCount: win.pausedScreenCount, screenCount: win.screenCount }) : preparing ? t('playlistsPage.preparingCopy') : win.anyActive ? tx('running') : tx('pausedEverywhere')} />
                               <CalendarDays className="w-3.5 h-3.5 text-slate-400" />
                               <p className="text-sm font-bold text-slate-700">
-                                {describeDays(sched.daysOfWeek)}
+                                {words.days(sched.daysOfWeek)}
                                 {' · '}
                                 {sched.timeStart && sched.timeEnd
-                                  ? `${formatClock(sched.timeStart)}–${formatClock(sched.timeEnd)}`
+                                  ? `${words.clock(sched.timeStart)}–${words.clock(sched.timeEnd)}`
                                   : t('playlistsPage.allDay')}
                               </p>
                               {/* One card now stands for every rule that shares
@@ -2626,7 +2629,7 @@ export default function ClassicPlaylistsPage({
                                   Collapsing eleven rows into one must not hide
                                   the blast radius. */}
                               <span className="text-[11px] font-semibold text-slate-400 shrink-0">
-                                {win.screenCount} screen{win.screenCount === 1 ? '' : 's'}
+                                {tx('screens', { screenCount: win.screenCount })}
                               </span>
                             </div>
                             {/* Greg, 2026-09-16: "schedule is a new menu that just schedules the
@@ -2653,32 +2656,32 @@ export default function ClassicPlaylistsPage({
                                    row's setting would state one screen's choice
                                    as if it spoke for all of them — the same
                                    overclaim in a new place. Say it is mixed. */
-                                <span className="bg-slate-100 text-slate-500 px-2 py-0.5 rounded" title="Screens on this schedule do not all use the same audio setting. Edit the schedule to set one for all of them.">
-                                  Mixed audio
+                                <span className="bg-slate-100 text-slate-500 px-2 py-0.5 rounded" title={tx('screensOnThisScheduleDoNot')}>
+                                  {tx('mixedAudio')}
                                 </span>
                               ) : sched.mutedOverride === false ? (
                                 <span className="bg-amber-100 text-amber-700 px-2 py-0.5 rounded inline-flex items-center gap-1" title={t('playlistsPage.audioSoundOn')}>
-                                  ♪ Sound on
+                                  {tx('soundOn')}
                                 </span>
                               ) : sched.mutedOverride === true ? (
                                 <span className="bg-slate-200 text-slate-600 px-2 py-0.5 rounded inline-flex items-center gap-1" title={t('playlistsPage.audioSilent')}>
-                                  🔇 Muted
+                                  {tx('muted')}
                                 </span>
                               ) : (
                                 <span className="bg-slate-100 text-slate-500 px-2 py-0.5 rounded" title={t('playlistsPage.audioPerItem')}>
-                                  Per-video audio
+                                  {tx('perVideoAudio')}
                                 </span>
                               )}
                               <span className="bg-slate-100 text-slate-500 px-2 py-0.5 rounded">
-                                Since {new Date(sched.startTime).toLocaleDateString()}
+                                {tx('since', { toLocaleDateString: new Date(sched.startTime).toLocaleDateString() })}
                               </span>
                               {/* Partly paused is its own state and has to be
                                   said, or the amber dot is the only clue. The
                                   screen-by-screen switches live on the Screens
                                   tab, which is where this points. */}
                               {!win.allActive && win.anyActive && win.pausedScreenCount > 0 && (
-                                <span className="bg-amber-100 text-amber-700 px-2 py-0.5 rounded" title="Turn individual screens back on from the Screens tab.">
-                                  Paused on {win.pausedScreenCount} of {win.screenCount} screens
+                                <span className="bg-amber-100 text-amber-700 px-2 py-0.5 rounded" title={tx('turnIndividualScreensBackOnFrom')}>
+                                  {tx('pausedOnOfScreens', { pausedScreenCount: win.pausedScreenCount, screenCount: win.screenCount })}
                                 </span>
                               )}
                               {/* PREPARING 1080P, per window (rule 16). It says
@@ -2696,7 +2699,7 @@ export default function ClassicPlaylistsPage({
                               )}
                               {!win.anyActive && !preparing && !win.failedError && (
                                 <span className="bg-slate-200 text-slate-600 px-2 py-0.5 rounded">
-                                  Paused everywhere
+                                  {tx('pausedEverywhere')}
                                 </span>
                               )}
                             </div>
@@ -2715,7 +2718,7 @@ export default function ClassicPlaylistsPage({
                               onClick={() => setScheduleDialog({ open: true, schedule: sched, applyToIds: win.ids })}
                               disabled={isViewer}
                               className="p-1.5 rounded-lg text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                              title={isViewer ? 'Read-only — viewer role' : 'Edit schedule'}
+                              title={isViewer ? tx('readOnlyViewerRole') : tx('editSchedule')}
                             >
                               <Pencil className="w-4 h-4" />
                             </button>
@@ -2761,7 +2764,7 @@ export default function ClassicPlaylistsPage({
                                 disabled={isViewer || createSchedule.isPending}
                                 data-testid="window-retry"
                                 className="h-8 px-3 rounded-lg border border-amber-300 bg-white text-[12px] font-bold text-amber-800 hover:bg-amber-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                title={isViewer ? 'Read-only — viewer role' : t('playlistsPage.retryPublish')}
+                                title={isViewer ? tx('readOnlyViewerRole') : t('playlistsPage.retryPublish')}
                               >
                                 {createSchedule.isPending ? t('playlistsPage.retrying') : t('playlistsPage.retryPublish')}
                               </button>
@@ -2791,7 +2794,7 @@ export default function ClassicPlaylistsPage({
                               aria-label={preparing ? t('playlistsPage.stopCancelPublish') : undefined}
                               className={`p-1.5 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${win.allActive ? 'text-emerald-600 hover:bg-emerald-100' : preparing ? 'text-indigo-600 hover:bg-indigo-100' : 'text-slate-400 hover:bg-slate-100'}`}
                               title={isViewer
-                                ? 'Read-only — viewer role'
+                                ? tx('readOnlyViewerRole')
                                 : preparing
                                   ? t('playlistsPage.stopCancelPublish')
                                   : t(win.allActive ? 'playlistsPage.pauseScheduleOn' : 'playlistsPage.resumeScheduleOn', { count: win.screenCount })}
@@ -2805,15 +2808,15 @@ export default function ClassicPlaylistsPage({
                                 // card can stand for eleven rows.
                                 const ok = await appConfirm({
                                   title: t('playlistsPage.deleteScheduleTitle'),
-                                  message: `This stops the playlist on ${win.screenCount} screen${win.screenCount === 1 ? '' : 's'} at these times.`
+                                  message: tx('thisStopsThePlaylistOnScreens', { screenCount: win.screenCount })
                                     + (preparing ? ` ${t('playlistsPage.deleteScheduleCancelsCopy')}` : ''),
                                   tone: 'danger',
-                                  confirmLabel: 'Delete',
+                                  confirmLabel: tx('delete'),
                                 });
                                 if (ok) win.ids.forEach((id: string) => deleteSchedule.mutate(id));
                               }}
                               disabled={isViewer}
-                              title={isViewer ? 'Read-only — viewer role' : undefined}
+                              title={isViewer ? tx('readOnlyViewerRole') : undefined}
                               className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -2849,7 +2852,7 @@ export default function ClassicPlaylistsPage({
             aria-modal="true"
             aria-label={t('playlistsPage.chooseMedia')}
           >
-            <button className="absolute top-0 right-0 bottom-0 left-0 cursor-default" aria-label="Close dialog" onClick={() => setShowPicker(false)} />
+            <button className="absolute top-0 right-0 bottom-0 left-0 cursor-default" aria-label={tx('closeDialog')} onClick={() => setShowPicker(false)} />
             <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col relative z-10">
 
               {/* Modal Header — wraps on narrow phones so the action buttons
@@ -2861,7 +2864,7 @@ export default function ClassicPlaylistsPage({
               <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-2 bg-white z-10">
                 <div className="flex items-center gap-2 min-w-0">
                   <h3 className="text-base font-bold text-slate-800 truncate">{t('playlistsPage.chooseMedia')}</h3>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">{selectedPickerAssets.size} selected</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">{tx('selected', { size: selectedPickerAssets.size })}</span>
                 </div>
                 <div className="flex items-center gap-2 ml-auto shrink-0">
                   {/* Inline upload — keeps the operator inside the playlist they're building */}
@@ -2877,19 +2880,19 @@ export default function ClassicPlaylistsPage({
                     onClick={() => pickerFileInputRef.current?.click()}
                     disabled={isViewer}
                     className="px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    title={isViewer ? 'Read-only — viewer role' : 'Upload files into this folder without leaving the playlist'}
+                    title={isViewer ? tx('readOnlyViewerRole') : tx('uploadFilesIntoThisFolderWithout')}
                   >
-                    <Upload className="w-3.5 h-3.5" /> Upload
+                    <Upload className="w-3.5 h-3.5" />{' '}{tx('upload')}
                   </button>
                   <button onClick={() => setShowPicker(false)} className="px-3 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
-                    Cancel
+                    {tx('cancel')}
                   </button>
                   <button
                     onClick={handleBulkAddPickerAssets}
                     disabled={selectedPickerAssets.size === 0}
                     className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors shadow-sm"
                   >
-                    Add Selected
+                    {tx('addSelected')}
                   </button>
                 </div>
               </div>
@@ -2942,7 +2945,7 @@ export default function ClassicPlaylistsPage({
               >
                 {pickerDragOver && (
                   <div className="mb-4 px-4 py-3 rounded-lg border-2 border-dashed border-emerald-400 bg-white text-center text-xs font-bold text-emerald-700 flex items-center justify-center gap-2">
-                    <Upload className="w-4 h-4" /> Drop to upload into {pickerCurrentFolder?.name || 'this folder'}
+                    <Upload className="w-4 h-4" />{' '}{tx('dropToUploadInto')}{' '}{pickerCurrentFolder?.name || tx('thisFolder')}
                   </div>
                 )}
 
@@ -2975,7 +2978,7 @@ export default function ClassicPlaylistsPage({
                             onClick={() => setPickerUploads(prev => prev.filter(x => x.id !== u.id))}
                             className="text-[10px] font-bold text-slate-400 hover:text-slate-600 px-1.5 py-0.5"
                           >
-                            DISMISS
+                            {tx('dismiss')}
                           </button>
                         )}
                       </div>
@@ -2995,7 +2998,7 @@ export default function ClassicPlaylistsPage({
                         <FolderOpen className="w-6 h-6 text-amber-400 shrink-0" />
                         <div className="min-w-0">
                           <p className="text-[11px] font-bold text-slate-700 truncate">{f.name}</p>
-                          <p className="text-[9px] font-medium text-slate-400">{f._count?.assets || 0} items</p>
+                          <p className="text-[9px] font-medium text-slate-400">{tx('items2', { assets: f._count?.assets || 0 })}</p>
                         </div>
                       </button>
                     ))}
@@ -3081,11 +3084,11 @@ export default function ClassicPlaylistsPage({
         {/* ─── Submit for Review Modal (CONTRIBUTOR) ─── */}
         {showSubmitModal && (
           <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={t('playlistsPage.submitForReviewAria')}>
-            <button className="absolute inset-0 cursor-default" aria-label="Close dialog" onClick={() => setShowSubmitModal(false)} />
+            <button className="absolute inset-0 cursor-default" aria-label={tx('closeDialog')} onClick={() => setShowSubmitModal(false)} />
             <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md flex flex-col p-6 relative z-10">
               <h3 className="text-lg font-bold text-slate-800 mb-1">{t('playlistsPage.submitForReview')}</h3>
               <p className="text-sm text-slate-500 mb-5">
-                Send this playlist to an admin for approval. You&rsquo;ll get a notification when they approve or send feedback.
+                {tx('sendThisPlaylistToAnAdmin')}
               </p>
               <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">{t('playlistsPage.notifyReviewers')}</label>
               <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-200 mb-4">
@@ -3125,7 +3128,7 @@ export default function ClassicPlaylistsPage({
                   and ride along in the submission. Admin's approve
                   flips them live. Empty = admin picks on approval. */}
               <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                Where should it play? <span className="font-normal normal-case tracking-normal text-slate-400 lowercase">(optional — admin can pick)</span>
+                {tx('whereShouldItPlay')}{' '}<span className="font-normal normal-case tracking-normal text-slate-400 lowercase">{tx('optionalAdminCanPick')}</span>
               </label>
               <div className="max-h-32 overflow-y-auto rounded-lg border border-slate-200 mb-3">
                 {(!screens || screens.length === 0) && (!screenGroups || screenGroups.length === 0) ? (
@@ -3169,14 +3172,14 @@ export default function ClassicPlaylistsPage({
                       onClick={() => setSubmitSchedMode('always')}
                       className={`px-3 py-1 text-xs font-semibold rounded ${submitSchedMode === 'always' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
                     >
-                      Always
+                      {tx('always')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setSubmitSchedMode('scheduled')}
                       className={`px-3 py-1 text-xs font-semibold rounded ${submitSchedMode === 'scheduled' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
                     >
-                      Specific days / hours
+                      {tx('specificDaysHours')}
                     </button>
                   </div>
                   {submitSchedMode === 'scheduled' && (
@@ -3193,7 +3196,7 @@ export default function ClassicPlaylistsPage({
                                 : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                             }`}
                           >
-                            {day}
+                            {words.day(day)}
                           </button>
                         ))}
                       </div>
@@ -3247,15 +3250,15 @@ export default function ClassicPlaylistsPage({
                   onClick={() => setShowSubmitModal(false)}
                   className="flex-1 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-lg"
                 >
-                  Cancel
+                  {tx('cancel')}
                 </button>
                 <button
                   onClick={handleSubmitForReview}
                   disabled={createSubmission.isPending || submitReviewerIds.length === 0 || isViewer}
-                  title={isViewer ? 'Read-only — viewer role' : undefined}
+                  title={isViewer ? tx('readOnlyViewerRole') : undefined}
                   className="flex-1 px-4 py-2.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold rounded-lg shadow-sm"
                 >
-                  {createSubmission.isPending ? 'Submitting…' : 'Submit'}
+                  {createSubmission.isPending ? tx('submitting') : tx('submit')}
                 </button>
               </div>
               {submitReviewerIds.length === 0 && tenantAdmins.length > 0 && (
@@ -3284,8 +3287,8 @@ export default function ClassicPlaylistsPage({
                modal taller). Footer also has pb-[env(safe-area-inset-
                bottom)] so it sits above the iPhone home-indicator. */}
         {showPublishModal && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-end md:items-center justify-center md:p-4 overflow-hidden" role="dialog" aria-modal="true" aria-label="Publish to Screens">
-            <button className="absolute inset-0 cursor-default" aria-label="Close dialog" onClick={() => setShowPublishModal(false)} />
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-end md:items-center justify-center md:p-4 overflow-hidden" role="dialog" aria-modal="true" aria-label={tx('publishToScreens')}>
+            <button className="absolute inset-0 cursor-default" aria-label={tx('closeDialog')} onClick={() => setShowPublishModal(false)} />
             <div className="bg-white rounded-t-2xl md:rounded-2xl shadow-2xl w-full max-w-md flex flex-col max-h-[90dvh] relative z-10 pb-[env(safe-area-inset-bottom)] md:pb-0">
               {/* Drag handle hint on mobile — signals bottom-sheet */}
               <div className="md:hidden flex justify-center pt-2 pb-1" aria-hidden>
@@ -3295,7 +3298,7 @@ export default function ClassicPlaylistsPage({
               <div className="px-5 md:px-6 pt-4 md:pt-6 pb-3 border-b border-slate-100">
                 <h3 className="text-lg font-bold text-slate-800 mb-1">{t('playlistsPage.publishToScreens')}</h3>
                 <p className="text-sm text-slate-500">
-                  Schedule <span className="font-bold text-slate-800">{selectedPlaylist?.name}</span> to play on a screen or group.
+                  {tx('schedule')}{' '}<span className="font-bold text-slate-800">{selectedPlaylist?.name}</span>{' '}{tx('toPlayOnAScreenOr')}
                 </p>
               </div>
 
@@ -3309,7 +3312,7 @@ export default function ClassicPlaylistsPage({
                     <div key={`g-${g.id}`} className="flex flex-col">
                       <label className="flex items-center gap-2 px-1 py-1 hover:bg-slate-100 rounded cursor-pointer">
                         <input type="checkbox" checked={schedTargets.includes(`group-${g.id}`)} onChange={() => toggleTarget(`group-${g.id}`)} className="rounded border-slate-300 text-sky-600 focus:ring-sky-500" />
-                        <span className="font-semibold text-slate-700">{g.name} (Entire Group)</span>
+                        <span className="font-semibold text-slate-700">{tx('entireGroup', { name: g.name })}</span>
                       </label>
                       {g.screens && g.screens.length > 0 && (
                         <div className="ml-5 mt-1 flex flex-col gap-1 border-l-2 border-slate-200 pl-2">
@@ -3357,13 +3360,13 @@ export default function ClassicPlaylistsPage({
                     onClick={() => setSchedMode('always')}
                     className={`flex-1 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${schedMode === 'always' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
                   >
-                    Always (24/7)
+                    {tx('always2472')}
                   </button>
                   <button
                     onClick={() => setSchedMode('scheduled')}
                     className={`flex-1 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${schedMode === 'scheduled' ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
                   >
-                    Scheduled
+                    {tx('scheduled')}
                   </button>
                 </div>
               </div>
@@ -3411,14 +3414,14 @@ export default function ClassicPlaylistsPage({
                     onClick={() => setSchedMuted(true)}
                     className={`flex-1 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${schedMuted ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
                   >
-                    On (Mute videos)
+                    {tx('onMuteVideos')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setSchedMuted(false)}
                     className={`flex-1 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${!schedMuted ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'}`}
                   >
-                    Off (Play with sound)
+                    {tx('offPlayWithSound')}
                   </button>
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1.5 leading-tight">
@@ -3441,7 +3444,7 @@ export default function ClassicPlaylistsPage({
                     accent="indigo"
                     showQuickPicks
                     showDateHelp
-                    alwaysLabel="“Always (24/7)”"
+                    alwaysLabel={tx('always247')}
                     days={schedDays}
                     onToggleDay={(day) => setSchedDays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day])}
                     onSetDays={setSchedDays}
@@ -3469,7 +3472,7 @@ export default function ClassicPlaylistsPage({
                     picker above (P7). */}
                 {publishBlocked && (
                   <p className="text-[11px] font-semibold text-amber-700 mb-2 leading-snug" role="alert">
-                    Pick at least one day above — or switch to Always (24/7) — before publishing.
+                    {tx('pickAtLeastOneDayAbove')}
                   </p>
                 )}
                 <div className="flex items-center gap-2 md:gap-3">
@@ -3477,7 +3480,7 @@ export default function ClassicPlaylistsPage({
                   onClick={() => setShowPublishModal(false)}
                   className="flex-1 md:flex-initial px-4 py-2.5 text-slate-500 hover:text-slate-800 text-sm font-semibold rounded-lg hover:bg-slate-100 active:bg-slate-200"
                 >
-                  Cancel
+                  {tx('cancel')}
                 </button>
                 {/* Save = persist schedule as DRAFT (isActive:false).
                     Operator can stage a schedule ahead of time and flip
@@ -3489,7 +3492,7 @@ export default function ClassicPlaylistsPage({
                   disabled={schedTargets.length === 0 || publishSubmitting || isViewer || publishBlocked}
                   onClick={handleSaveDraft}
                   className="flex-1 md:flex-initial px-4 md:px-5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 text-sm font-bold rounded-lg shadow-sm flex items-center justify-center gap-2"
-                  title={isViewer ? t('playlistsPage.readOnlyViewer') : publishBlocked ? 'Pick at least one day, or switch to Always (24/7).' : t('playlistsPage.saveScheduleHint')}
+                  title={isViewer ? t('playlistsPage.readOnlyViewer') : publishBlocked ? tx('pickAtLeastOneDayOr') : t('playlistsPage.saveScheduleHint')}
                 >
                   {publishSubmitting ? (
                     <><Loader2 className="w-4 h-4 animate-spin" /> {t('playlistsPage.saving')}</>
@@ -3500,7 +3503,7 @@ export default function ClassicPlaylistsPage({
                 <button
                   disabled={schedTargets.length === 0 || publishSubmitting || isViewer || publishBlocked}
                   onClick={handlePublish}
-                  title={isViewer ? 'Read-only — viewer role' : publishBlocked ? 'Pick at least one day, or switch to Always (24/7).' : undefined}
+                  title={isViewer ? tx('readOnlyViewerRole') : publishBlocked ? tx('pickAtLeastOneDayOr') : undefined}
                   className="flex-1 md:flex-initial px-4 md:px-5 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold rounded-lg shadow-sm flex items-center justify-center gap-2"
                 >
                   {publishSubmitting ? (

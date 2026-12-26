@@ -318,7 +318,17 @@ export interface ScheduleStateResult {
   pillLabel: string;
   /** §8.2 Schedule cell. */
   summary: string;
+  /** `summary` as data, for `usePlaylistWords().schedule`. Absent for a server's own sentence. */
+  words?: ScheduleWords;
 }
+
+type WindowRef = Pick<OpsScheduleRef, 'daysOfWeek' | 'timeStart' | 'timeEnd'>;
+export type ScheduleWords =
+  | { kind: 'none' | 'always' | 'pausedEverywhere' | 'preparing' | 'over' }
+  | { kind: 'runningAt'; locations: number }
+  | { kind: 'ended'; ms: number }
+  | { kind: 'starts'; ms: number; timeStart: string | null }
+  | { kind: 'window'; window: WindowRef; extra: number };
 
 /**
  * Precedence (§4.1), highest first:
@@ -344,12 +354,13 @@ export function deriveScheduleState(
         state: 'ACTIVE',
         pillLabel: 'ACTIVE',
         summary: `Running at ${fleetLocations} ${fleetLocations === 1 ? 'location' : 'locations'}`,
+        words: { kind: 'runningAt', locations: fleetLocations },
       };
     }
     if (fleetLocations > 0) {
-      return { state: 'PAUSED', pillLabel: 'PAUSED', summary: 'Paused at every location' };
+      return { state: 'PAUSED', pillLabel: 'PAUSED', summary: 'Paused at every location', words: { kind: 'pausedEverywhere' } };
     }
-    return { state: 'UNASSIGNED', pillLabel: 'UNASSIGNED', summary: 'Not scheduled' };
+    return { state: 'UNASSIGNED', pillLabel: 'UNASSIGNED', summary: 'Not scheduled', words: { kind: 'none' } };
   }
 
   const failedMedia = schedules.find((s) => s.pendingMedia && s.pendingMediaError);
@@ -357,18 +368,19 @@ export function deriveScheduleState(
     return { state: 'PAUSED', pillLabel: 'MEDIA FAILED', summary: failedMedia.pendingMediaError! };
   }
   if (schedules.some((s) => s.pendingMedia)) {
-    return { state: 'SCHEDULED', pillLabel: 'PREPARING 1080P', summary: 'Preparing a playback copy; publishing starts automatically afterward' };
+    return { state: 'SCHEDULED', pillLabel: 'PREPARING 1080P', summary: 'Preparing a playback copy; publishing starts automatically afterward', words: { kind: 'preparing' } };
   }
 
   const enabled = schedules.filter((s) => s.isActive !== false);
   const eligible = enabled.filter((s) => isScheduleEligibleNow(s, now));
   if (eligible.length > 0 || fleetActive > 0) {
-    return { state: 'ACTIVE', pillLabel: 'ACTIVE', summary: describeWindows(eligible.length > 0 ? eligible : enabled) };
+    const running = eligible.length > 0 ? eligible : enabled;
+    return { state: 'ACTIVE', pillLabel: 'ACTIVE', summary: describeWindows(running), words: windowWords(running) };
   }
 
   const upcoming = enabled.filter((s) => hasFutureWindow(s, now));
   if (upcoming.length > 0) {
-    return { state: 'SCHEDULED', pillLabel: 'SCHEDULED', summary: describeNextStart(upcoming, now) };
+    return { state: 'SCHEDULED', pillLabel: 'SCHEDULED', summary: describeNextStart(upcoming, now), words: nextStartWords(upcoming, now) };
   }
 
   // Everything left is either switched off or past its end date.
@@ -382,9 +394,10 @@ export function deriveScheduleState(
       state: 'PAUSED',
       pillLabel: 'ENDED',
       summary: lastEnd ? `Ended ${formatShortDate(lastEnd)}` : 'No longer scheduled',
+      words: lastEnd ? { kind: 'ended', ms: lastEnd } : { kind: 'over' },
     };
   }
-  return { state: 'PAUSED', pillLabel: 'PAUSED', summary: describeWindows(schedules) };
+  return { state: 'PAUSED', pillLabel: 'PAUSED', summary: describeWindows(schedules), words: windowWords(schedules) };
 }
 
 /** "Always" / "Weekdays · 5:00 AM–10:00 PM" — the shape of a running window. */
@@ -402,17 +415,27 @@ export function describeWindows(schedules: OpsScheduleRef[]): string {
         ? `until ${formatClock(s.timeEnd)}`
         : '';
   const head = span ? `${days} · ${span}` : days;
-  // One window on ten screens is ten rows: count windows, not rows.
-  const extra = new Set(schedules.map((w) => [describeDays(w.daysOfWeek), w.timeStart || '', w.timeEnd || ''].join('|'))).size - 1;
+  const extra = otherWindows(schedules);
   return extra > 0 ? `${head} +${extra} more` : head;
+}
+
+/** One window on ten screens is ten rows: count windows, not rows. */
+function otherWindows(schedules: OpsScheduleRef[]): number {
+  return new Set(schedules.map((w) => [describeDays(w.daysOfWeek), w.timeStart || '', w.timeEnd || ''].join('|'))).size - 1;
+}
+
+/** `describeWindows` as data. */
+function windowWords(schedules: OpsScheduleRef[]): ScheduleWords {
+  if (schedules.length === 0) return { kind: 'none' };
+  const first = schedules.find((s) => s.timeStart || s.timeEnd || s.daysOfWeek);
+  if (!first) return { kind: 'always' };
+  const { daysOfWeek, timeStart, timeEnd } = first;
+  return { kind: 'window', window: { daysOfWeek, timeStart, timeEnd }, extra: otherWindows(schedules) };
 }
 
 /** "Starts Sep 2 · 4:00 PM" for a playlist whose window has not opened yet. */
 export function describeNextStart(schedules: OpsScheduleRef[], now: Date): string {
-  const future = schedules
-    .map((s) => ({ s, start: toMs(s.startTime) }))
-    .filter((x) => x.start !== null && (x.start as number) > now.getTime())
-    .sort((a, b) => (a.start as number) - (b.start as number))[0];
+  const future = nextToStart(schedules, now);
   if (future) {
     const when = formatShortDate(future.start as number);
     const at = future.s.timeStart ? ` · ${formatClock(future.s.timeStart)}` : '';
@@ -420,6 +443,21 @@ export function describeNextStart(schedules: OpsScheduleRef[], now: Date): strin
   }
   // In range, but today's window is closed — say when it next opens.
   return describeWindows(schedules);
+}
+
+function nextToStart(schedules: OpsScheduleRef[], now: Date) {
+  return schedules
+    .map((s) => ({ s, start: toMs(s.startTime) }))
+    .filter((x) => x.start !== null && (x.start as number) > now.getTime())
+    .sort((a, b) => (a.start as number) - (b.start as number))[0];
+}
+
+/** `describeNextStart` as data. */
+function nextStartWords(schedules: OpsScheduleRef[], now: Date): ScheduleWords {
+  const future = nextToStart(schedules, now);
+  return future
+    ? { kind: 'starts', ms: future.start as number, timeStart: future.s.timeStart ?? null }
+    : windowWords(schedules);
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -546,8 +584,20 @@ export interface DeliverySummary {
    * `label` / `sub` as catalogue references (2026-09-27, the downloading
    * summary). Components render `t(key, values)` when present.
    */
-  messages?: { label?: OpsMessage; sub?: OpsMessage };
+  messages?: { label?: OpsMessage; sub?: OpsMessage; detail?: OpsMessage };
 }
+
+/**
+ * Catalogue references for a rollup line. A sentence that names screens takes
+ * `{names}`, which `usePlaylistWords` adds from `worstNames` in the reader's
+ * language.
+ */
+const deliveryWords = (
+  label: string, sub?: string | null, detail?: string | null, values?: Record<string, number>,
+): NonNullable<DeliverySummary['messages']> => {
+  const ref = (key: string): OpsMessage => ({ key: `playlistsPage.words.delivery.${key}`, ...(values ? { values } : {}) });
+  return { label: ref(label), ...(sub ? { sub: ref(sub) } : {}), ...(detail ? { detail: ref(detail) } : {}) };
+};
 
 const NOT_PUBLISHED: DeliverySummary = {
   state: 'not-published',
@@ -558,6 +608,7 @@ const NOT_PUBLISHED: DeliverySummary = {
   acknowledged: 0,
   total: 0,
   worstNames: [],
+  messages: deliveryWords('notPublished'),
 };
 
 /**
@@ -576,6 +627,7 @@ const NOT_PLAYING: DeliverySummary = {
   acknowledged: 0,
   total: 0,
   worstNames: [],
+  messages: deliveryWords('notPlaying'),
 };
 
 /** §22.5 — a failed delivery read is never downgraded to a healthy gray. */
@@ -588,6 +640,7 @@ export const DELIVERY_UNAVAILABLE: DeliverySummary = {
   acknowledged: 0,
   total: 0,
   worstNames: [],
+  messages: deliveryWords('unavailable', null, 'unavailableDetail'),
 };
 
 /** "G43", "G43 and Lobby TV", "G43 +2" — names first, counts second. */
@@ -634,6 +687,7 @@ export function summarizeDelivery(
       detail: null,
       clause: null,
       acknowledged, total, worstNames,
+      messages: deliveryWords('sending', 'received', null, { count: acknowledged, total }),
     };
   }
 
@@ -646,6 +700,7 @@ export function summarizeDelivery(
         detail: `${nameList(worstNames)} is reachable, but its latest report shows missing or choppy content.`,
         clause: `${nameList(worstNames)} reported a playback problem.`,
         acknowledged, total, worstNames,
+        messages: deliveryWords('playbackIssue', null, 'playbackIssueDetail'),
       };
     case 'content-mismatch':
       return {
@@ -656,6 +711,7 @@ export function summarizeDelivery(
         detail: `${nameList(worstNames)} reported content that does not match what was published.`,
         clause: `${nameList(worstNames)} reported content that does not match what was published.`,
         acknowledged, total, worstNames,
+        messages: deliveryWords('mismatch', null, 'mismatchDetail'),
       };
     case 'no-picture':
       return {
@@ -666,6 +722,7 @@ export function summarizeDelivery(
         detail: `${nameList(worstNames)} is reachable but has not reported playback recently.`,
         clause: `${nameList(worstNames)} has not reported playback recently.`,
         acknowledged, total, worstNames,
+        messages: deliveryWords('noPicture', 'reporting', 'noPictureDetail', { count: total - worstNames.length, total }),
       };
     case 'not-updated':
       return {
@@ -676,6 +733,7 @@ export function summarizeDelivery(
         detail: `${nameList(worstNames)} has not received the latest update.`,
         clause: `${nameList(worstNames)} has not received the latest update.`,
         acknowledged, total, worstNames,
+        messages: deliveryWords('notUpdated', 'received', 'notUpdatedDetail', { count: acknowledged, total }),
       };
     case 'offline':
       return {
@@ -686,6 +744,7 @@ export function summarizeDelivery(
         detail: `${nameList(worstNames)} cannot be reached.`,
         clause: `${nameList(worstNames)} cannot be reached.`,
         acknowledged, total, worstNames,
+        messages: deliveryWords('offline', null, 'offlineDetail', { count: worstNames.length, total }),
       };
     case 'unknown':
       return {
@@ -697,6 +756,7 @@ export function summarizeDelivery(
         detail: 'These screens have not reported enough to confirm the update.',
         clause: `${nameList(worstNames)} has not reported back yet.`,
         acknowledged, total, worstNames,
+        messages: deliveryWords(worstNames.length === total ? 'waitingAll' : 'waitingSome', null, 'waitingDetail'),
       };
     case 'downloading':
       return summarizeDownloading(targets, { acknowledged, total, worstNames });
@@ -710,6 +770,7 @@ export function summarizeDelivery(
         detail: null,
         clause: null,
         acknowledged, total, worstNames: [],
+        messages: deliveryWords('updateReceived', 'onAll', null, { total }),
       };
   }
 }
@@ -1005,6 +1066,7 @@ export function deriveDeliveryFromScreens(
         label: 'Playback reported',
         sub: `on ${summary.total} of ${summary.total}`,
         tone: 'muted',
+        messages: deliveryWords('reported', 'onAll', null, { total: summary.total }),
       };
     }
   }
@@ -1030,6 +1092,8 @@ export interface PlaylistSummaryRow {
   reviewState: string | null;
   reach: PlaylistReach;
   scheduleSummary: string;
+  /** `scheduleSummary` as data (see ScheduleStateResult.words). */
+  scheduleWords?: ScheduleWords;
   updatedAt: string;
   sourceOwnership: SourceOwnership;
   /** Populated by the page from whichever delivery source is available. */
@@ -1119,6 +1183,7 @@ export function buildPlaylistRow(input: BuildRowInput): PlaylistSummaryRow {
     reviewState: null,
     reach,
     scheduleSummary: state.summary,
+    ...(state.words ? { scheduleWords: state.words } : {}),
     updatedAt: (playlist.updatedAt ? new Date(playlist.updatedAt) : new Date(0)).toISOString(),
     sourceOwnership: playlist.sourcePlaylistId ? 'hq' : 'own',
     delivery,
@@ -1735,6 +1800,12 @@ export function buildExceptionBanner(rows: PlaylistSummaryRow[]): ExceptionBanne
 }
 
 /**
+ * Says a `playlistsPage.words` sentence in the reader's language. The dialog
+ * copy below takes one; without it (tests, logs) the same sentence is English.
+ */
+export type PlaylistSay = (key: string, values?: Record<string, string | number>) => string;
+
+/**
  * §19.2 — the Pause everywhere confirmation must state the exact consequence
  * before it is committed. Numbers come from the rules themselves, never a
  * rounded "several screens".
@@ -1747,7 +1818,19 @@ export function pauseEverywhereCopy(
   // screens and locations, never "publishing rules" or "schedule priority".
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _ruleCount: number,
+  say?: PlaylistSay,
 ): { title: string; message: string; confirmLabel: string } {
+  if (say) {
+    return {
+      title: say('pause.title', { name }),
+      message: reach.screens <= 0
+        ? say('pause.message')
+        : reach.locations > 1
+          ? say('pause.messageLocations', { screens: reach.screens, locations: reach.locations })
+          : say('pause.messageScreens', { screens: reach.screens }),
+      confirmLabel: say('pause.confirm'),
+    };
+  }
   const screens = `${reach.screens} ${reach.screens === 1 ? 'screen' : 'screens'}`;
   // Rules that reach no screen yet (an empty group, a later start) have no
   // "on N screens" to state — never "on 0 screens".
@@ -1887,7 +1970,7 @@ export function removePlaylistCopy(
    * PLAYLIST_PUBLISHED `reach.copies`). Without it the count is inferred from
    * `reach.locations`, which is all the library knows.
    */
-  opts: { copies?: number } = {},
+  opts: { copies?: number; say?: PlaylistSay } = {},
 ): RemoveDecision {
   // Copies at other locations count as published (2026-09-26 review finding):
   // the server deletes every location's copy and its rules along with the
@@ -1901,6 +1984,19 @@ export function removePlaylistCopy(
   // undone" (no trash exists server-side; never promise a restore, §20.3).
   // No rules, no "available schedule", no "default content".
   const undo = "This can't be undone.";
+  if (opts.say) {
+    const { say } = opts;
+    const inUse = ruleCount > 0 || row.reach.screens > 0 || otherLocations > 0;
+    const which = !inUse ? 'unused'
+      : row.reach.screens > 0 ? (otherLocations > 0 ? 'both' : 'screens')
+        : otherLocations > 0 ? 'others' : 'noScreen';
+    return {
+      title: say('remove.title', { name: row.name }),
+      message: say(`remove.${which}`, { screens: row.reach.screens, others: otherLocations }),
+      confirmLabel: say('remove.confirm'),
+      inUse,
+    };
+  }
   if (ruleCount > 0 || row.reach.screens > 0 || otherLocations > 0) {
     const screens = row.reach.screens > 0
       ? `${row.reach.screens} ${row.reach.screens === 1 ? 'screen' : 'screens'}`
@@ -1938,6 +2034,7 @@ export function removePlaylistCopyFromServer(
   row: PlaylistSummaryRow,
   ruleCount: number,
   reach: unknown,
+  say?: PlaylistSay,
 ): RemoveDecision | null {
   if (!reach || typeof reach !== 'object') return null;
   const r = reach as Record<string, unknown>;
@@ -1952,7 +2049,7 @@ export function removePlaylistCopyFromServer(
       },
     },
     count(r.rules) ?? ruleCount,
-    { copies: count(r.copies) ?? undefined },
+    { copies: count(r.copies) ?? undefined, say },
   );
   return decision.inUse ? decision : null;
 }
@@ -1991,6 +2088,7 @@ export const REMOVE_MANY_NAMES_SHOWN = 6;
 export function removePlaylistsCopy(
   rows: PlaylistSummaryRow[],
   ruleCountOf: (id: string) => number,
+  say?: PlaylistSay,
 ): RemoveManyDecision {
   const inUseIds = new Set<string>();
   const screens = new Set<string>();
@@ -2004,11 +2102,22 @@ export function removePlaylistsCopy(
   const p = inUseIds.size;
 
   const shown = rows.slice(0, REMOVE_MANY_NAMES_SHOWN).map((r) => `• ${r.name}`);
-  const more = n > REMOVE_MANY_NAMES_SHOWN ? [`…and ${n - REMOVE_MANY_NAMES_SHOWN} more`] : [];
+  const more = n > REMOVE_MANY_NAMES_SHOWN ? [say ? say('removeMany.more', { n: n - REMOVE_MANY_NAMES_SHOWN }) : `…and ${n - REMOVE_MANY_NAMES_SHOWN} more`] : [];
 
   // One line of consequence (2026-10-05, Greg: "we over communicate"): how
   // many are published and to how many screens — no rule counts, no fallback
   // explanation. The names stay: they are what the operator checks.
+  if (say) {
+    const which = p === n ? (n === 2 ? 'both' : 'all') : 'some';
+    const line = p === 0 ? say('removeMany.none') : say('removeMany.published', { which, n: p, screens: screens.size });
+    return {
+      title: say('removeMany.title', { n }),
+      message: `${[...shown, ...more].join('\n')}\n\n${line} ${say('removeMany.undo')}`,
+      confirmLabel: say('removeMany.confirm', { n }),
+      inUseIds,
+      publishedCount: p,
+    };
+  }
   const published =
     p === 0
       ? 'None of them are on a screen.'
@@ -2079,8 +2188,18 @@ export async function removePlaylistsSequentially(
 export function describeRemoveManyOutcome(
   total: number,
   result: RemoveManyResult,
+  say?: PlaylistSay,
 ): { title: string; message: string } | null {
   if (result.failed.length === 0) return null;
+  if (say) {
+    const named = result.failed.slice(0, 6).map((f) => `• ${f.name} — ${
+      f.becamePublished ? say('removeMany.onItsOwn') : f.reason === 'try again' ? say('removeMany.tryAgain') : f.reason}`);
+    if (result.failed.length > 6) named.push(say('removeMany.more', { n: result.failed.length - 6 }));
+    return {
+      title: say('removeMany.outcomeTitle', { count: result.removed.length, total }),
+      message: `${say('removeMany.outcome', { n: result.failed.length })}\n\n${named.join('\n')}`,
+    };
+  }
   const lines = result.failed.slice(0, 6).map((f) => `• ${f.name} — ${f.reason}`);
   if (result.failed.length > 6) lines.push(`…and ${result.failed.length - 6} more`);
   return {

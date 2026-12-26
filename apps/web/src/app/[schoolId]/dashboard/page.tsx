@@ -783,7 +783,7 @@ export default function DashboardPage() {
               <div className="flex items-center gap-2 text-xs text-slate-600">
                 <Activity className="w-3.5 h-3.5 text-slate-400" />
                 <span className="font-semibold">{fleet.online.toLocaleString()}</span>
-                <span className="text-slate-500">{t('dashboard.fleetOnlineOf', { total: activeTotal.toLocaleString() })}</span>
+                <span className="text-slate-500">{t('dashboard.fleetOnlineOf', { total: activeTotal })}</span>
               </div>
             </>
           )}
@@ -840,7 +840,7 @@ export default function DashboardPage() {
           href={`${tenantBase}/screens`}
           label={t('dashboard.fleetHealth')}
           bigValue={activeTotal > 0 ? `${activePct.toFixed(activePct === 100 ? 0 : 1)}%` : '—'}
-          sub={`${fleet.online.toLocaleString()} ${t('dashboard.fleetOnlineOf', { total: activeTotal.toLocaleString() })}`}
+          sub={`${fleet.online.toLocaleString()} ${t('dashboard.fleetOnlineOf', { total: activeTotal })}`}
           tone={activeTotal === 0 ? 'slate' : activePct >= 99 ? 'emerald' : activePct >= 90 ? 'amber' : 'rose'}
           Icon={MonitorCheck}
           emptyText={
