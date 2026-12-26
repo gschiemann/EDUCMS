@@ -623,6 +623,20 @@ describe('a late all-clear for a group or a screen never ends the alert that rep
     expect(await emergencyMap(w)).toEqual(only([]));
   });
 
+  it('a screen of the group whose entry has no id does not hide the newer alert: 409, and both stay', async () => {
+    const w = makeWorld();
+    const { hold, lockdown } = await lateHold(w, 'group', GYM);
+    const lit = await emergencyMap(w);
+    w.overrides.get('gym-2')!.alertId = null;
+    const published = w.published.length;
+    let refused: any;
+    await w.emergency.clearEmergency(hold.overrideId, clear('group', GYM), schoolAdmin).catch((e: unknown) => { refused = e; });
+    expect(refused?.getStatus?.()).toBe(409);
+    expect(refused.body.currentAlert.alertId).toBe(lockdown.overrideId);
+    expect(w.published).toHaveLength(published);
+    expect(await emergencyMap(w)).toEqual(lit);
+  });
+
   it('nothing on at that target: the answer is what it was, and an alert at another target stays', async () => {
     const w = makeWorld();
     const lobby: any = await w.emergency.triggerEmergency(trigger('device', 'lobby', 'medical'), schoolAdmin);

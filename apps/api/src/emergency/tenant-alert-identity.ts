@@ -72,12 +72,13 @@ export function namedAlertId(overrideId: unknown): string | null {
 /**
  * May a trigger carry this id? It must be one an all-clear can name
  * (`namedAlertId`), and a plain path segment: it travels in the all-clear's
- * URL, where a `/`, a `.` or a space may not arrive as it was sent.
+ * URL, where a `/`, a `.` or a space may not arrive as it was sent. The length
+ * is the contract's own (`Id` in @cms/api-types).
  */
 export function isSendableAlertId(overrideId: unknown): boolean {
   return (
     typeof overrideId === 'string' &&
-    /^[A-Za-z0-9_-]{1,120}$/.test(overrideId) &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(overrideId) &&
     namedAlertId(overrideId) !== null
   );
 }

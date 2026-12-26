@@ -539,7 +539,7 @@ describe('an alert is never sent with an id an all-clear reads as "no id given"'
   const ids = [
     'clear_3f0e9a52-6d1c-4b7e-9a55-0c2f6c1d8e11', 'global_clear', ' clear_x ',
     // Not a plain path segment.
-    'a/b', '..', 'ovr 1', 'ovr_é', 'x'.repeat(121),
+    'a/b', '..', 'ovr 1', 'ovr_é', 'x'.repeat(129),
   ];
   const send = (scopeType: string, scopeId: string, overrideId: string, isDrill: boolean) =>
     ({ scopeType, scopeId, overridePayload: { type: 'lockdown', severity: 'CRITICAL', overrideId, ...(isDrill ? { isDrill } : {}) } }) as any;
@@ -568,7 +568,7 @@ describe('an alert is never sent with an id an all-clear reads as "no id given"'
   it('the ids this system mints pass, the scheduled drill’s included', () => {
     expect(isSendableAlertId(mintDrillOverrideId())).toBe(true);
     expect(isSendableAlertId('ovr_3f0e9a52-6d1c-4b7e-9a55-0c2f6c1d8e11')).toBe(true);
-    expect(isSendableAlertId('x'.repeat(120))).toBe(true);
+    expect(isSendableAlertId('x'.repeat(128))).toBe(true);
   });
 
   it.each(targets)('%s: an ordinary id still works', async (scopeType, scopeId) => {
