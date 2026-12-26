@@ -582,7 +582,8 @@
     "security": "安全",
     "requestInfo": "索取信息",
     "panicSignIn": "您正在登录以在此手机上使用紧急按钮。请勾选“保持登录状态”，让它随时待命。",
-    "mfaBackupMismatch": "备用码不匹配。每个备用码只能使用一次。"
+    "mfaBackupMismatch": "备用码不匹配。每个备用码只能使用一次。",
+    "brandTagline": "所有屏幕，所有场所，一个平台。"
   },
   "account": {
     "title": "我的账户",
@@ -1895,7 +1896,9 @@
         "roleRankRefused": "你只能分配低于自己的角色。请选择其他角色。",
         "hasOtherLocations": "此人还可使用其他地点。请让你所在组织的超级管理员来操作。",
         "inviteAddressLimit": "过去一小时内已向此邮箱发送多封邀请。请让对方使用最新的一封，或一小时后再试。",
-        "inviteDailyLimit": "你的组织一天内可发送的邀请已用完。请明天再试，或联系 VenueOS 支持团队。"
+        "inviteDailyLimit": "你的组织一天内可发送的邀请已用完。请明天再试，或联系 VenueOS 支持团队。",
+        "emailExample": "name@example.com",
+        "emailExampleSchool": "teacher@example.com"
       },
       "overview": {
         "readinessTitle": "配置就绪情况",
@@ -2016,7 +2019,8 @@
         "screensLabel": "屏幕",
         "screensHelp": "屏幕按地点管理。打开某个地点即可处理它的屏幕。",
         "manageScreens": "管理屏幕",
-        "requiresPrimaryAdmin": "主账户管理员"
+        "requiresPrimaryAdmin": "主账户管理员",
+        "nameExample": "市中心分部"
       },
       "integrations": {
         "editorTitle": "可连接的服务",
@@ -4134,8 +4138,8 @@
     "retryUpload": "重试上传",
     "uploadSelected": "上传 {count} 个文件",
     "title": "素材",
-    "subtitle": "{count} 个素材 — 拖入文件或点击上传",
-    "subtitleScope": "{assets} 个素材，分布在 {folders} 个文件夹",
+    "subtitle": "{count, plural, other {# 个素材}} — 拖入文件或点击上传",
+    "subtitleScope": "{assets, plural, other {# 个素材}}，分布在 {folders, plural, other {# 个文件夹}}",
     "storageUsed": "已用 {total}",
     "storageVideos": "视频 {size}（{count}）",
     "storageUsage": "存储：已用 {used} / {total}",
@@ -8449,7 +8453,10 @@
     "tryAgain": "重试",
     "companyLoading": "正在加载公司地点…",
     "pairQrAlt": "用手机配对屏幕的二维码",
-    "pairQrHint": "在手机上打开 <code>/pair</code> 并扫描此二维码。"
+    "pairQrHint": "在手机上打开 <code>/pair</code> 并扫描此二维码。",
+    "groupNeedsAttention": "{count, plural, other {# 台需要关注}}",
+    "groupAllCurrent": "所有屏幕均为最新",
+    "groupNoAction": "无需操作"
   },
   "templatesPage": {
     "summaryYours": "{count} 个模板 · {owned} 个属于你",
@@ -9829,7 +9836,41 @@
   "helpDrawer": {
     "playerApp": "获取播放器应用（APK）",
     "playerAppHint": "适用于 Android 显示屏或电视盒的安装包。",
-    "setUpInOneSitting": "一次完成{vertical, select, K12 {学校} RESTAURANT {餐厅} QSR {餐厅} GYM {健身房} FITNESS {健身房} RETAIL {门店} WORSHIP {教堂} HOSPITALITY {酒店} BAR {酒吧} HEALTHCARE {诊所} CORPORATE {办公室} FASHION {精品店} other {场馆}}的设置"
+    "setUpInOneSitting": "一次完成{vertical, select, K12 {学校} RESTAURANT {餐厅} QSR {餐厅} GYM {健身房} FITNESS {健身房} RETAIL {门店} WORSHIP {教堂} HOSPITALITY {酒店} BAR {酒吧} HEALTHCARE {诊所} CORPORATE {办公室} FASHION {精品店} other {场馆}}的设置",
+    "title": "帮助中心",
+    "open": "打开帮助",
+    "openHint": "帮助与文档",
+    "close": "关闭帮助",
+    "back": "返回",
+    "search": "搜索“配对屏幕”、“紧急”…",
+    "noMatch": "没有与“{query}”匹配的文章。",
+    "guide": "入门指南",
+    "guideSports": "VenueOS 体育指南",
+    "guideSportsLine": "设置并运行你的第一个比赛日",
+    "quickActions": "快捷操作",
+    "popular": "热门",
+    "topics": "按主题浏览",
+    "actPair": "配对屏幕",
+    "actGameDay": "运行比赛日",
+    "actPlaylist": "创建播放列表",
+    "actEmergency": "紧急设置",
+    "full": "完整帮助中心",
+    "contact": "联系支持",
+    "openFull": "在完整帮助中心打开",
+    "category": {
+      "aiStudio": "AI 工作室",
+      "billing": "账单",
+      "clever": "Clever",
+      "emergencySystem": "紧急系统",
+      "gettingStarted": "快速入门",
+      "itSecurity": "IT 与安全",
+      "integrations": "集成",
+      "sso": "单点登录",
+      "screens": "屏幕",
+      "sports": "体育",
+      "templates": "模板",
+      "other": "其他"
+    }
   },
   "touchEngage": {
     "smileyEyebrow": "快速反馈",
@@ -9932,7 +9973,10 @@
     "copyUnconfirmed": "无法确认副本“{name}”已保存：服务器回应之前连接已中断。没有重新发送任何内容。请再次检查，或打开副本查看其中的内容。",
     "restoreUnconfirmed": "无法确认该版本已恢复：服务器回应之前连接已中断。没有重新发送任何内容。请再次检查，查看服务器上保存的内容。",
     "checkAgain": "再次检查",
-    "openCopy": "打开副本"
+    "openCopy": "打开副本",
+    "leaveTitle": "有未保存的更改",
+    "leaveBody": "你有未保存的更改。要不保存就离开吗？",
+    "leave": "离开"
   },
   "builderRecovery": {
     "ageJustNow": "刚才",

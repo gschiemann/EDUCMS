@@ -582,7 +582,8 @@
     "security": "Seguridad",
     "requestInfo": "Solicitar información",
     "panicSignIn": "Está iniciando sesión para usar el botón de emergencia en este teléfono. Marque «Mantener la sesión iniciada» para que quede listo.",
-    "mfaBackupMismatch": "Ese código de respaldo no coincide. Cada código sirve una sola vez."
+    "mfaBackupMismatch": "Ese código de respaldo no coincide. Cada código sirve una sola vez.",
+    "brandTagline": "Todas las pantallas, todos los espacios: una sola plataforma."
   },
   "account": {
     "title": "Mi cuenta",
@@ -1895,7 +1896,9 @@
         "roleRankRefused": "Solo puedes asignar un rol inferior al tuyo. Elige otro rol.",
         "hasOtherLocations": "Esta persona también tiene acceso a otra ubicación. Pide a un Superadministrador de tu organización que lo haga.",
         "inviteAddressLimit": "En la última hora se enviaron varias invitaciones a esta dirección. Pide que usen la más reciente o inténtalo de nuevo en una hora.",
-        "inviteDailyLimit": "Tu organización ya envió todas las invitaciones que puede enviar en un día. Inténtalo de nuevo mañana o contacta con el soporte de VenueOS."
+        "inviteDailyLimit": "Tu organización ya envió todas las invitaciones que puede enviar en un día. Inténtalo de nuevo mañana o contacta con el soporte de VenueOS.",
+        "emailExample": "colega@tuempresa.com",
+        "emailExampleSchool": "docente@escuela.edu"
       },
       "overview": {
         "readinessTitle": "Preparación de la configuración",
@@ -2016,7 +2019,8 @@
         "screensLabel": "Pantallas",
         "screensHelp": "Las pantallas se gestionan por ubicación. Abre una ubicación para trabajar con sus pantallas.",
         "manageScreens": "Gestionar pantallas",
-        "requiresPrimaryAdmin": "Un administrador de la cuenta principal"
+        "requiresPrimaryAdmin": "Un administrador de la cuenta principal",
+        "nameExample": "Sede Centro"
       },
       "integrations": {
         "editorTitle": "Lo que puedes conectar",
@@ -4134,8 +4138,8 @@
     "retryUpload": "Reintentar subida",
     "uploadSelected": "Subir {count, plural, one {# archivo} other {# archivos}}",
     "title": "Medios",
-    "subtitle": "{count} archivos — arrastra o haz clic para subir",
-    "subtitleScope": "{assets} archivos en {folders} carpetas",
+    "subtitle": "{count, plural, one {# archivo} other {# archivos}} — arrastra o haz clic para subir",
+    "subtitleScope": "{assets, plural, one {# archivo} other {# archivos}} en {folders, plural, one {# carpeta} other {# carpetas}}",
     "storageUsed": "{total} en uso",
     "storageVideos": "vídeos {size} ({count})",
     "storageUsage": "Almacenamiento: {used} de {total}",
@@ -8449,7 +8453,10 @@
     "tryAgain": "Intentar de nuevo",
     "companyLoading": "Cargando ubicaciones de la empresa…",
     "pairQrAlt": "Código QR para vincular la pantalla con el teléfono",
-    "pairQrHint": "En tu teléfono, abre <code>/pair</code> y escanea este código."
+    "pairQrHint": "En tu teléfono, abre <code>/pair</code> y escanea este código.",
+    "groupNeedsAttention": "{count, plural, one {# requiere atención} other {# requieren atención}}",
+    "groupAllCurrent": "Todas las pantallas al día",
+    "groupNoAction": "No hay nada que hacer"
   },
   "templatesPage": {
     "summaryYours": "{count, plural, one {# plantilla} other {# plantillas}} · {owned, plural, one {# es tuya} other {# son tuyas}}",
@@ -9829,7 +9836,41 @@
   "helpDrawer": {
     "playerApp": "Obtener la app del reproductor (APK)",
     "playerAppHint": "El instalador para una pantalla Android o una TV box.",
-    "setUpInOneSitting": "Configura tu {vertical, select, K12 {escuela} RESTAURANT {restaurante} QSR {restaurante} GYM {gimnasio} FITNESS {gimnasio} RETAIL {tienda} WORSHIP {parroquia} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clínica} CORPORATE {oficina} FASHION {boutique} other {recinto}} de una sola vez"
+    "setUpInOneSitting": "Configura tu {vertical, select, K12 {escuela} RESTAURANT {restaurante} QSR {restaurante} GYM {gimnasio} FITNESS {gimnasio} RETAIL {tienda} WORSHIP {parroquia} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clínica} CORPORATE {oficina} FASHION {boutique} other {recinto}} de una sola vez",
+    "title": "Centro de ayuda",
+    "open": "Abrir la ayuda",
+    "openHint": "Ayuda y documentación",
+    "close": "Cerrar la ayuda",
+    "back": "Atrás",
+    "search": "Busca «vincular una pantalla», «emergencia»…",
+    "noMatch": "Ningún artículo coincide con «{query}».",
+    "guide": "Guía de primeros pasos",
+    "guideSports": "Guía deportiva de VenueOS",
+    "guideSportsLine": "Prepara y dirige tu primer día de partido",
+    "quickActions": "Acciones rápidas",
+    "popular": "Más leídos",
+    "topics": "Explorar por tema",
+    "actPair": "Vincular una pantalla",
+    "actGameDay": "Dirigir un día de partido",
+    "actPlaylist": "Crear una lista",
+    "actEmergency": "Configurar emergencias",
+    "full": "Centro de ayuda completo",
+    "contact": "Contactar con soporte",
+    "openFull": "Abrir en el centro de ayuda completo",
+    "category": {
+      "aiStudio": "Estudio de IA",
+      "billing": "Facturación",
+      "clever": "Clever",
+      "emergencySystem": "Sistema de emergencia",
+      "gettingStarted": "Primeros pasos",
+      "itSecurity": "TI y seguridad",
+      "integrations": "Integraciones",
+      "sso": "SSO",
+      "screens": "Pantallas",
+      "sports": "Deportes",
+      "templates": "Plantillas",
+      "other": "Otros"
+    }
   },
   "touchEngage": {
     "smileyEyebrow": "Opinión rápida",
@@ -9932,7 +9973,10 @@
     "copyUnconfirmed": "No pudimos confirmar que la copia “{name}” se guardó: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Comprueba de nuevo o abre la copia para ver lo que contiene.",
     "restoreUnconfirmed": "No pudimos confirmar que la versión se restauró: la conexión se cortó antes de que el servidor respondiera. No se ha vuelto a enviar nada. Comprueba de nuevo para ver lo que tiene el servidor.",
     "checkAgain": "Comprobar de nuevo",
-    "openCopy": "Abrir la copia"
+    "openCopy": "Abrir la copia",
+    "leaveTitle": "Cambios sin guardar",
+    "leaveBody": "Tienes cambios sin guardar. ¿Salir sin guardar?",
+    "leave": "Salir"
   },
   "builderRecovery": {
     "ageJustNow": "hace un momento",

@@ -625,7 +625,7 @@ export function PeopleAccessEditor({ ssoManageable, ssoHref, securityHref }: {
               <div>
                 <label htmlFor="people-email" className="block text-[12px] font-medium text-slate-700 mb-1">{t('settings.cc.people.emailAddress')}</label>
                 <input id="people-email" ref={inviteEmailRef} value={newEmail} onChange={(e) => setNewEmail(e.target.value)} type="email"
-                  placeholder={tenantCopy.vertical === 'K12' ? 'teacher@school.edu' : 'colleague@yourcompany.com'}
+                  placeholder={tenantCopy.vertical === 'K12' ? t('settings.cc.people.emailExampleSchool') : t('settings.cc.people.emailExample')}
                   className="w-full min-h-[44px] md:min-h-[42px] px-3 rounded-[9px] border border-slate-300 bg-white text-[13px]" />
               </div>
               <div>

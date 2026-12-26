@@ -2858,7 +2858,7 @@ function LoginContent() {
                       : passkeyStepAvailable && !codeFormOpen
                         ? t('mfaUsePasskeySub')
                         : useBackupCode ? t('mfaEnterBackup') : t('mfaEnterCode'))
-                  : brand.tagline}
+                  : brand.key === 'venueos' ? t('brandTagline') : brand.tagline}
           </p>
         </div>
 

@@ -582,7 +582,8 @@
     "security": "Security",
     "requestInfo": "Request info",
     "panicSignIn": "You’re signing in to use the emergency button on this phone. Tick “Keep me signed in” so it stays ready.",
-    "mfaBackupMismatch": "That backup code did not match. Each code works once."
+    "mfaBackupMismatch": "That backup code did not match. Each code works once.",
+    "brandTagline": "Every screen, every venue — one platform."
   },
   "account": {
     "title": "My account",
@@ -1895,7 +1896,9 @@
         "roleRankRefused": "You can only give a role below your own. Choose another role.",
         "hasOtherLocations": "This person also has access to another location. Ask a Super Admin in your organization to do this.",
         "inviteAddressLimit": "Several invitations went to this address in the last hour. Ask them to use the newest one, or try again in an hour.",
-        "inviteDailyLimit": "Your organization has sent as many invitations as it can in one day. Try again tomorrow, or contact VenueOS support."
+        "inviteDailyLimit": "Your organization has sent as many invitations as it can in one day. Try again tomorrow, or contact VenueOS support.",
+        "emailExample": "colleague@yourcompany.com",
+        "emailExampleSchool": "teacher@school.edu"
       },
       "overview": {
         "readinessTitle": "Configuration readiness",
@@ -2016,7 +2019,8 @@
         "screensLabel": "Screens",
         "screensHelp": "Screens are managed per location. Open a location to work on its screens.",
         "manageScreens": "Manage screens",
-        "requiresPrimaryAdmin": "A primary-account administrator"
+        "requiresPrimaryAdmin": "A primary-account administrator",
+        "nameExample": "Downtown Office"
       },
       "integrations": {
         "editorTitle": "What you can connect",
@@ -4134,8 +4138,8 @@
     "retryUpload": "Retry upload",
     "uploadSelected": "Upload {count, plural, one {# file} other {# files}}",
     "title": "Assets",
-    "subtitle": "{count} assets — drag files or click to upload",
-    "subtitleScope": "{assets} assets across {folders} folders",
+    "subtitle": "{count, plural, one {# asset} other {# assets}} — drag files or click to upload",
+    "subtitleScope": "{assets, plural, one {# asset} other {# assets}} across {folders, plural, one {# folder} other {# folders}}",
     "storageUsed": "{total} used",
     "storageVideos": "videos {size} ({count})",
     "storageUsage": "Storage: {used} of {total}",
@@ -8449,7 +8453,10 @@
     "tryAgain": "Try again",
     "companyLoading": "Loading company locations…",
     "pairQrAlt": "QR code to pair screen with phone",
-    "pairQrHint": "On your phone, open <code>/pair</code> and scan this code."
+    "pairQrHint": "On your phone, open <code>/pair</code> and scan this code.",
+    "groupNeedsAttention": "{count, plural, one {# needs attention} other {# need attention}}",
+    "groupAllCurrent": "All screens current",
+    "groupNoAction": "No action needed"
   },
   "templatesPage": {
     "summaryYours": "{count, plural, one {# template} other {# templates}} · {owned, plural, one {# is yours} other {# are yours}}",
@@ -9829,7 +9836,41 @@
   "helpDrawer": {
     "playerApp": "Get the player app (APK)",
     "playerAppHint": "The installer for an Android display or TV box.",
-    "setUpInOneSitting": "Set up your {vertical, select, K12 {school} RESTAURANT {restaurant} QSR {restaurant} GYM {gym} FITNESS {gym} RETAIL {store} WORSHIP {parish} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clinic} CORPORATE {office} FASHION {boutique} other {venue}} in one sitting"
+    "setUpInOneSitting": "Set up your {vertical, select, K12 {school} RESTAURANT {restaurant} QSR {restaurant} GYM {gym} FITNESS {gym} RETAIL {store} WORSHIP {parish} HOSPITALITY {hotel} BAR {bar} HEALTHCARE {clinic} CORPORATE {office} FASHION {boutique} other {venue}} in one sitting",
+    "title": "Help Center",
+    "open": "Open help",
+    "openHint": "Help and documentation",
+    "close": "Close help",
+    "back": "Back",
+    "search": "Search “pair a screen”, “emergency”…",
+    "noMatch": "No articles match “{query}”.",
+    "guide": "Getting Started Guide",
+    "guideSports": "VenueOS Sports Guide",
+    "guideSportsLine": "Set up + run your first game day",
+    "quickActions": "Quick actions",
+    "popular": "Popular",
+    "topics": "Browse by topic",
+    "actPair": "Pair a screen",
+    "actGameDay": "Run a game day",
+    "actPlaylist": "Build a playlist",
+    "actEmergency": "Emergency setup",
+    "full": "Full help center",
+    "contact": "Contact support",
+    "openFull": "Open in full help center",
+    "category": {
+      "aiStudio": "AI Studio",
+      "billing": "Billing",
+      "clever": "Clever",
+      "emergencySystem": "Emergency System",
+      "gettingStarted": "Getting Started",
+      "itSecurity": "IT & Security",
+      "integrations": "Integrations",
+      "sso": "SSO",
+      "screens": "Screens",
+      "sports": "Sports",
+      "templates": "Templates",
+      "other": "Other"
+    }
   },
   "touchEngage": {
     "smileyEyebrow": "Quick feedback",
@@ -9932,7 +9973,10 @@
     "copyUnconfirmed": "We could not confirm that the copy “{name}” was saved: the connection dropped before the server answered. Nothing has been sent again. Check again, or open the copy to see what it holds.",
     "restoreUnconfirmed": "We could not confirm that the version was restored: the connection dropped before the server answered. Nothing has been sent again. Check again to see what the server holds.",
     "checkAgain": "Check again",
-    "openCopy": "Open the copy"
+    "openCopy": "Open the copy",
+    "leaveTitle": "Unsaved changes",
+    "leaveBody": "You have unsaved changes. Leave without saving?",
+    "leave": "Leave"
   },
   "builderRecovery": {
     "ageJustNow": "a moment ago",
