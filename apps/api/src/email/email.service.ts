@@ -669,6 +669,9 @@ export class EmailService {
       // distinction on the durable row keeps us from over-claiming a
       // confident "SENT" for arbitrary recipients.
       const sent = await this.#dispatch(params);
+      // Nothing left the machine (no provider, not production): the row stays
+      // QUEUED with no sent time. The caller still carries on as before.
+      if (!sent) return 'SENT';
       await this.prisma.client.emailLog.update({
         where: { id: row.id },
         data: {
@@ -1008,7 +1011,7 @@ export class EmailService {
 
   async #dispatch(
     params: { to: string; subject: string; body: string; html?: string; kind: string },
-  ): Promise<{ status: 'SENT' | 'SENT_UNVERIFIED'; providerId: string | null }> {
+  ): Promise<{ status: 'SENT' | 'SENT_UNVERIFIED'; providerId: string | null } | null> {
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) {
       // Production fail-closed (2026-05-23 launch audit P0): in prod a
@@ -1020,8 +1023,8 @@ export class EmailService {
       // We throw so the caller (#enqueue + onboarding.service) marks the
       // email_log row FAILED and surfaces a real error to the UI.
       //
-      // Dev keeps the zero-config behavior: log + return success so local
-      // development doesn't require a Resend key.
+      // Dev keeps the zero-config behavior: log + return null (nothing sent,
+      // no error) so local development doesn't require a Resend key.
       const isProd = process.env.NODE_ENV === 'production';
       if (isProd) {
         const msg =
@@ -1034,7 +1037,7 @@ export class EmailService {
       // durable record (#enqueue already wrote it), so recovery is just
       // "set the env var + replay QUEUED rows" if we ever need to.
       this.logger.log(`[email stub:${params.kind}] to=${params.to} subject="${params.subject}" — set RESEND_API_KEY to actually send`);
-      return { status: 'SENT', providerId: null };
+      return null;
     }
 
     const from = resolveEmailFrom();
