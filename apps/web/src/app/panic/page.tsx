@@ -398,8 +398,7 @@ export default function MobilePanicPage() {
         // 2026-12-25 — the alert sent from here ended, but one an organisation
         // above raised is still on these screens: back to the panel, where it
         // is listed, and never "All Clear".
-        const ownEnded =
-          !!sent?.overrideId && isAllScreens(sent.target) && !alerts.some((a) => isSameAlert(a, sent) && !a.raisedAbove);
+        const ownEnded = !!sent?.overrideId && !alerts.some((a) => isSameAlert(a, sent) && !a.raisedAbove);
         if (phase === 'triggered' && ownEnded && alerts.some((a) => a.raisedAbove)) {
           setPhase('idle');
           setFiredType(null);

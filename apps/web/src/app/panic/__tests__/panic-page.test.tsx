@@ -685,11 +685,48 @@ describe('6b — an alert raised by an organisation above', () => {
       });
       // eslint-disable-next-line no-await-in-loop
       await flush();
+      // It shows for 2.5 s only: look after every poll, not at the end.
+      expect(document.body).not.toHaveTextContent(/all clear/i);
     }
     expect(screen.queryByText(/^All Clear$/i)).toBeNull();
     expect(screen.queryByText(/Broadcasted/i)).toBeNull();
     expect(lockdown()).toBeInTheDocument();
     expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+  });
+
+  it('the same for a one-screen alert sent from this phone: that screen goes back to the district’s, not to "All Clear"', async () => {
+    const LOBBY = { id: 's1', name: 'Lobby', location: null, tenantId: 't1', tenantName: 'Lincoln High', online: true };
+    fetchEmergencyTargets.mockResolvedValue({ ...TARGETS, screens: [LOBBY] } as never);
+    const OWN_LOBBY: ActiveAlert = { ...OWN, alertId: 'ovr_lobby', type: 'LOCKDOWN', scopeType: 'device', scopeId: 's1', targetName: 'Lobby', screenCount: 1 };
+    listed = [DISTRICT_ALERT];
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_lobby' });
+    try {
+      await open();
+      fireEvent.click(screen.getByTestId('emergency-choose-screens'));
+      fireEvent.click(screen.getByTestId('target-option-screen-s1'));
+      await flush();
+      listed = [OWN_LOBBY, DISTRICT_ALERT];
+      await hold(lockdown());
+      await flush();
+      expect(broadcastEmergency.mock.calls[0][0]).toMatchObject({ target: { scopeType: 'device', scopeId: 's1' } });
+      expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+      listed = [DISTRICT_ALERT];
+      for (let i = 0; i < 4; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await act(async () => {
+          jest.advanceTimersByTime(5000);
+        });
+        // eslint-disable-next-line no-await-in-loop
+        await flush();
+        // It shows for 2.5 s only: look after every poll, not at the end.
+        expect(document.body).not.toHaveTextContent(/all clear/i);
+      }
+      expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+      expect(screen.queryByText(/Broadcasted/i)).toBeNull();
+      expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+    } finally {
+      fetchEmergencyTargets.mockImplementation(async () => TARGETS);
+    }
   });
 });
 
