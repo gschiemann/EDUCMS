@@ -219,5 +219,11 @@ describe('small rules the surfaces lean on', () => {
     expect(isSameAlert(scoped, { overrideId: 'ovr_2', target: screenTarget(TARGETS.screens[0]) })).toBe(false);
     expect(isSameAlert(tenantWide, { overrideId: 'ovr_9', target: allScreensTarget('t1') })).toBe(true);
     expect(isSameAlert(tenantWide, { target: allScreensTarget('t2') })).toBe(false);
+    // The tenant-wide entry carries an id: that decides, not the place.
+    const identified: ActiveAlert = { ...tenantWide, alertId: 'ovr_9' };
+    expect(isSameAlert(identified, { overrideId: 'ovr_9', target: allScreensTarget('t1') })).toBe(true);
+    expect(isSameAlert(identified, { overrideId: 'ovr_1', target: allScreensTarget('t1') })).toBe(false);
+    // The send came back without an id: only the place is known.
+    expect(isSameAlert(identified, { target: allScreensTarget('t1') })).toBe(true);
   });
 });

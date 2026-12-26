@@ -1012,6 +1012,118 @@ describe('6c — the confirm step names the organisation', () => {
 });
 
 // 2026-12-25 — the list of alerts that are on, and what it does once one ends.
+describe('6c — what happened to the alert this page sent (2026-12-26)', () => {
+  const SENT: ActiveAlert = { ...LIVE_TENANT_ALERT, alertId: 'ovr_sent', type: 'LOCKDOWN' };
+  const GYM: ActiveAlert = { ...SENT, alertId: 'ovr_gym', scopeType: 'group', scopeId: 'g1', targetName: 'Gym', type: 'HOLD', screenCount: 6 };
+  let defaultActive: ReturnType<typeof fetchActiveAlerts.getMockImplementation>;
+  let read: () => Promise<ActiveAlert[]>;
+  beforeEach(() => {
+    defaultActive = fetchActiveAlerts.getMockImplementation();
+    read = async () => [];
+    (fetchActiveAlerts as jest.Mock).mockImplementation(() => read());
+  });
+  afterEach(() => {
+    if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+  });
+  const poll = async () => {
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+    });
+    await flush();
+  };
+  async function send() {
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_sent' });
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    read = async () => [SENT];
+    await hold(lockdown());
+    await flush();
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+  }
+
+  it.each([
+    ['a drill', { ...SENT, alertId: 'ovr_new', type: 'EVACUATE', isDrill: true }, 'Drill on now', true],
+    ['a live alert of another type', { ...SENT, alertId: 'ovr_new', type: 'EVACUATE', isDrill: false }, 'Live alert on now', false],
+  ])('another alert took its place, %s: shown as what it is, never "All Clear"', async (_n, now, words, drill) => {
+    await send();
+    read = async () => [now];
+    await poll();
+    expect(document.body).not.toHaveTextContent(/all clear/i);
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(title).toHaveTextContent('Evacuate');
+    expect(title).toHaveTextContent(words);
+    expect(screen.queryByText(/Broadcasted/i)).toBeNull();
+    expect(screen.getByTestId('panic-sent-replaced')).toHaveTextContent('The alert you sent was replaced by this one.');
+    expect(!!screen.queryByTestId('panic-drill-badge')).toBe(drill);
+    // Announced once, and it is this one's end that is waited for.
+    read = async () => [];
+    await poll();
+    expect(screen.getByText(/^All Clear$/i)).toBeInTheDocument();
+    expect(document.body).toHaveTextContent(/evacuate/i);
+  });
+
+  it('a read that could not finish says nothing: no "All Clear", the page stays', async () => {
+    await send();
+    read = async () => { throw new Error('/emergency/active: what is on above is unknown'); };
+    await poll();
+    expect(document.body).not.toHaveTextContent(/all clear/i);
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+    read = async () => [];
+    await poll();
+    expect(screen.getByText(/^All Clear$/i)).toBeInTheDocument();
+  });
+
+  it('it ended while another alert is on: says that, back to the panel, never "All Clear"', async () => {
+    await send();
+    read = async () => [GYM];
+    await poll();
+    expect(document.body).not.toHaveTextContent(/all clear/i);
+    expect(lockdown()).toBeInTheDocument();
+    expect(screen.getByTestId('panic-own-ended')).toHaveTextContent('The alert you sent has ended. Still on: Hold — Gym group, 6 screens');
+    await poll();
+    await poll();
+    expect(screen.queryByTestId('panic-own-ended')).toBeNull();
+  });
+
+  it('the server could not confirm who raised an alert: plain words, and it stays listed', async () => {
+    read = async () => [SENT];
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    allClearEmergency.mockResolvedValue({ success: false, error: 'All clear failed: 503', code: 'ALERT_RAISER_UNKNOWN' });
+    fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await flush(10);
+    expect(screen.getByTestId('panic-alerts-sheet')).toHaveTextContent('Could not confirm who raised this alert. Try again.');
+  });
+
+  it('an end that throws instead of answering: says it was not sent, and the control works again', async () => {
+    read = async () => [SENT];
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    allClearEmergency.mockRejectedValue(new Error('Failed to fetch'));
+    fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await flush(10);
+    expect(screen.getByTestId('panic-alerts-sheet')).toHaveTextContent('All-clear was NOT sent');
+    expect(screen.getByTestId('panic-hold-to-end')).toBeEnabled();
+  });
+});
+
 describe('6d — the active alerts: ended, drawn as what they are, and named', () => {
   const OWN: ActiveAlert = { ...LIVE_TENANT_ALERT, alertId: 'ovr_own' };
   const GYM: ActiveAlert = {

@@ -418,18 +418,16 @@ export function typeIdOf(apiType: string | null | undefined): string | null {
 }
 
 /**
- * Is `alert` the one a trigger just created? Scoped alerts match by id; the
- * tenant-wide alert by being the tenant-wide entry for the same tenant. Since
- * EMG-01 (2026-11-21) that entry carries the alert's id too, but it is null
- * for an alert raised before then, and matching by scope keeps showing the
- * sender the alert now on that tenant's screens — the safe direction here
- * (this only decides what the sender sees, never what is cleared).
+ * Is `alert` the one a trigger just created? By id whenever both have one: an
+ * alert that replaced it at the same place is another alert (2026-12-26). The
+ * tenant-wide entry of an alert raised before EMG-01 has no id, and is matched
+ * by its place. This only decides what the sender sees, never what is cleared.
  */
 export function isSameAlert(
   alert: ActiveAlert,
   fired: { overrideId?: string | null; target: EmergencyTarget },
 ): boolean {
-  if (isAllScreens(fired.target)) {
+  if (isAllScreens(fired.target) && !(alert.alertId && fired.overrideId)) {
     return alert.scopeType === 'tenant' && alert.scopeId === fired.target.scopeId;
   }
   return !!fired.overrideId && alert.alertId === fired.overrideId;
