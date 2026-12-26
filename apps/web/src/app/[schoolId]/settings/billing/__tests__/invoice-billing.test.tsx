@@ -56,6 +56,28 @@ it('INVOICE: says billed by invoice, shows PO + ARC invoices, and offers no card
   expect(screen.queryByText('Manage billing')).toBeNull();
 });
 
+it('INVOICE: the renewal, issued and due dates are the calendar days that were entered, west of Greenwich too', async () => {
+  const real = Date.prototype.toLocaleDateString;
+  // A browser on Pacific time: any call that names no zone gets it.
+  const spy = jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, l?: any, o?: any) {
+    return real.call(this, l, { timeZone: 'America/Los_Angeles', ...o });
+  });
+  try {
+    account = {
+      billingMode: 'INVOICE', cardCheckout: false, invoiceBilled: true, comp: false, poNumber: null, renewalDate: '2027-12-25T00:00:00.000Z',
+      invoices: [{ number: 'INV-1', amountCents: 48000, currency: 'usd', sentAt: '2026-12-25T00:00:00.000Z', dueAt: '2027-01-24T00:00:00.000Z', paidAt: null, status: 'SENT', overdue: false }],
+    };
+    renderPage();
+    const box = await screen.findByTestId('offline-billing');
+    expect(within(box).getByText('Dec 25, 2027')).toBeInTheDocument();
+    expect(within(box).getByText('Dec 25, 2026')).toBeInTheDocument();
+    expect(within(box).getByText('Jan 24, 2027')).toBeInTheDocument();
+    expect(within(box).getByTestId('account-invoice-cards')).toHaveTextContent('Dec 25, 2026 · Due Jan 24, 2027');
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 it('COMP: complimentary, no checkout', async () => {
   account = { billingMode: 'COMP', cardCheckout: false, invoiceBilled: false, comp: true, poNumber: null, renewalDate: null, invoices: [] };
   renderPage();

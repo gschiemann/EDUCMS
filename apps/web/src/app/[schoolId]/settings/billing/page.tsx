@@ -128,6 +128,13 @@ function useBillingFormat() {
         ? '—'
         : date.toLocaleDateString(tag, { year: 'numeric', month: 'short', day: 'numeric' });
     },
+    /** A calendar date of the invoice account (renewal, issued, due): the UTC day, as the owner console shows it. */
+    day: (d: string | null | undefined) => {
+      const date = d ? new Date(d) : null;
+      return !date || Number.isNaN(date.getTime())
+        ? '—'
+        : date.toLocaleDateString(tag, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+    },
   };
 }
 
@@ -916,7 +923,7 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
             <div><dt className="text-slate-500">{t('customerConsole.customerBilling.poNumber')}</dt><dd className="font-medium text-slate-900">{account.poNumber}</dd></div>
           )}
           {account.renewalDate && (
-            <div><dt className="text-slate-500">{t('customerConsole.customerBilling.renews')}</dt><dd className="font-medium text-slate-900">{fmt.date(account.renewalDate)}</dd></div>
+            <div><dt className="text-slate-500">{t('customerConsole.customerBilling.renews')}</dt><dd className="font-medium text-slate-900">{fmt.day(account.renewalDate)}</dd></div>
           )}
         </dl>
       )}
@@ -933,7 +940,7 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
                   <div className="min-w-0">
                     <p className="text-[13px] font-medium text-slate-800 [overflow-wrap:anywhere]">{inv.number}</p>
                     <p className="mt-0.5 text-[12px] text-slate-500">
-                      {fmt.date(inv.sentAt)} · {t('customerConsole.customerBilling.due')} {fmt.date(inv.dueAt)}
+                      {fmt.day(inv.sentAt)} · {t('customerConsole.customerBilling.due')} {fmt.day(inv.dueAt)}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
@@ -961,8 +968,8 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
                   {account.invoices.map((inv) => (
                     <tr key={inv.number} className="border-b border-slate-50 last:border-0">
                       <td className="py-2 pr-3 font-medium text-slate-700">{inv.number}</td>
-                      <td className="py-2 pr-3 text-slate-600">{fmt.date(inv.sentAt)}</td>
-                      <td className="py-2 pr-3 text-slate-600">{fmt.date(inv.dueAt)}</td>
+                      <td className="py-2 pr-3 text-slate-600">{fmt.day(inv.sentAt)}</td>
+                      <td className="py-2 pr-3 text-slate-600">{fmt.day(inv.dueAt)}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">{fmt.cents(inv.amountCents)}</td>
                       <td className="py-2">
                         <StatusPill
