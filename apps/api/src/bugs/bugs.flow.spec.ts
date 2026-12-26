@@ -7,6 +7,7 @@ import { AppRole } from '@cms/database';
 import { BugAnalyzerService } from './bug-analyzer.service';
 import { BugEnrichmentService } from './bug-enrichment.service';
 import { BugsController } from './bugs.controller';
+import { SYSTEM_TENANT_ID } from '../security/system-tenant';
 
 type Row = Record<string, any>;
 
@@ -26,6 +27,7 @@ function matches(row: Row, where: Row = {}): boolean {
     if (want === null || typeof want !== 'object') return have === want;
     return Object.entries(want as Row).every(([op, value]) => {
       if (op === 'in') return value.includes(have);
+      if (op === 'notIn') return !value.includes(have);
       if (op === 'gte') return have >= value;
       if (op === 'gt') return have > value;
       if (op === 'lte') return have <= value;
@@ -52,7 +54,13 @@ function table(rows: Row[], name: string) {
       return (orderBy?.createdAt === 'desc' ? found.sort(newest) : found).slice(0, take);
     },
     count: async ({ where }: any = {}) => rows.filter((r) => matches(r, where)).length,
-    update: async ({ where, data }: any) => Object.assign(rows.find((r) => matches(r, where))!, data),
+    update: async ({ where, data }: any) => {
+      const row = rows.find((r) => matches(r, where));
+      // What Prisma answers when no row fits the `where`.
+      if (!row) throw Object.assign(new Error('No record was found for an update.'), { code: 'P2025' });
+      return Object.assign(row, data);
+    },
+    upsert: async ({ where, create }: any) => rows.find((r) => matches(r, where)) ?? (rows.push(create), create),
   };
 }
 
@@ -90,6 +98,17 @@ function world() {
     sendBugFiled: jest.fn(async () => undefined),
     sendBugFiledOwnerAlert: jest.fn(async () => undefined),
     sendBugFixShipped: jest.fn(async () => undefined),
+  };
+  // Both tables are put back as they were when the work inside fails, as a transaction does.
+  client.$transaction = async (work: (tx: any) => Promise<unknown>) => {
+    const before = { bugs: bugs.map((b) => ({ ...b })), audit: audit.length };
+    try {
+      return await work(client);
+    } catch (e) {
+      bugs.splice(0, bugs.length, ...before.bugs);
+      audit.length = before.audit;
+      throw e;
+    }
   };
   const prisma = { client } as any;
   const controller = new BugsController(
@@ -276,6 +295,106 @@ describe('approving a fix', () => {
     const { email, answer } = await approved();
     expect(answer.prUrl).toBe('https://example.test/pull/1');
     for (const send of Object.values(email)) expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('closing a report without an AI analysis', () => {
+  async function unanalysed() {
+    delete process.env.ANTHROPIC_API_KEY;
+    const w = world();
+    await w.file('north');
+    await w.settled();
+    expect(w.bugs[0]).toMatchObject({ status: 'NEW', aiAnalysis: { kind: 'unconfigured' } });
+    for (const send of Object.values(w.email)) send.mockClear();
+    return w;
+  }
+
+  it('closes it as fixed with a note, writes an activity row and mails nobody', async () => {
+    const { controller, bugs, audit, email } = await unanalysed();
+    const answer = await controller.close(owner, 'bug-1', { note: 'The menu was renamed.' });
+    expect(answer).toMatchObject({ status: 'SHIPPED', rejectedReason: 'The menu was renamed.', shippedAt: expect.any(String), fixCommitSha: null });
+    expect(bugs[0].status).toBe('SHIPPED');
+    const row = audit.find((a) => a.action === 'BUG_CLOSED_FIXED')!;
+    expect(row).toMatchObject({ tenantId: 'north', userId: 'owner', targetId: 'bug-1' });
+    expect(row.details).not.toContain('renamed');
+    for (const send of Object.values(email)) expect(send).not.toHaveBeenCalled();
+    await expect(controller.close(owner, 'bug-1', { note: 'again' })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('a report that belongs to no organisation still leaves an activity row, under the platform record', async () => {
+    const { controller, bugs, audit } = await unanalysed();
+    bugs[0].tenantId = null;
+    await controller.close(owner, 'bug-1', { note: 'Done.' });
+    await controller.reopen(owner, 'bug-1');
+    const rows = audit.filter((a) => a.targetId === 'bug-1' && /^BUG_(CLOSED_FIXED|REOPENED)$/.test(a.action));
+    expect(rows.map((a) => [a.action, a.tenantId, a.userId])).toEqual([
+      ['BUG_CLOSED_FIXED', SYSTEM_TENANT_ID, 'owner'],
+      ['BUG_REOPENED', SYSTEM_TENANT_ID, 'owner'],
+    ]);
+  });
+
+  it('when the activity row cannot be written, the report is not closed', async () => {
+    const { controller, client, bugs, audit } = await unanalysed();
+    const rows = audit.length;
+    client.auditLog.create = async () => {
+      throw new Error('audit_logs is not reachable');
+    };
+    await expect(controller.close(owner, 'bug-1', { note: 'Done.' })).rejects.toThrow('audit_logs is not reachable');
+    expect(bugs[0].status).toBe('NEW');
+    expect(bugs[0].rejectedReason ?? null).toBeNull();
+    expect(audit).toHaveLength(rows);
+  });
+
+  it('a report that changed after it was read is refused, and nothing is written', async () => {
+    const { controller, bugs, audit } = await unanalysed();
+    const rows = audit.length;
+    // What the page read a moment ago; the report has moved on since.
+    jest.spyOn(controller as any, 'loadBugWithRbac').mockResolvedValueOnce({ ...bugs[0], status: 'ANALYZING' });
+    await expect(controller.close(owner, 'bug-1', { note: 'Done.' })).rejects.toMatchObject({ status: 409, response: { code: 'BUG_CHANGED' } });
+    expect(bugs[0].status).toBe('NEW');
+    expect(audit).toHaveLength(rows);
+  });
+
+  it('reopens a closed report, whichever way it was closed', async () => {
+    const { controller, bugs, audit } = await unanalysed();
+    await expect(controller.reopen(owner, 'bug-1')).rejects.toMatchObject({ status: 409 });
+    await controller.close(owner, 'bug-1', { note: 'Done.' });
+    await expect(controller.reopen(owner, 'bug-1')).resolves.toMatchObject({ status: 'NEW', shippedAt: null });
+    expect(audit.filter((a) => a.action === 'BUG_REOPENED')).toHaveLength(1);
+    await controller.reject(owner, 'bug-1', { reason: 'Not a bug.' });
+    await controller.reopen(owner, 'bug-1');
+    expect(bugs[0].status).toBe('NEW');
+  });
+
+  it('goes back to its proposal when there was one', async () => {
+    const { controller, file, settled } = world();
+    await file('north');
+    await settled();
+    await controller.close(owner, 'bug-1', { note: 'Done.' });
+    await expect(controller.reopen(owner, 'bug-1')).resolves.toMatchObject({ status: 'PROPOSED' });
+  });
+
+  it('an analysis that comes back late does not put a closed report back in the queue', async () => {
+    let answer!: (value: unknown) => void;
+    vendor.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const { controller, bugs, client, file, email } = world();
+    // As the database does: an update that matches no row is an error.
+    const update = client.bug.update;
+    client.bug.update = async (args: any) => {
+      if (!bugs.some((b) => matches(b, args.where))) throw new Error('No record was found for an update.');
+      return update(args);
+    };
+    await file('north');
+    for (let i = 0; i < 50 && !vendor.mock.calls.length; i++) await new Promise((resolve) => setImmediate(resolve));
+    expect(vendor).toHaveBeenCalled();
+    for (const send of Object.values(email)) send.mockClear();
+    await controller.close(owner, 'bug-1', { note: 'Done.' });
+    answer(ANSWER);
+    for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+    expect(bugs[0]).toMatchObject({ status: 'SHIPPED', rejectedReason: 'Done.' });
+    for (const send of Object.values(email)) expect(send).not.toHaveBeenCalled();
+    // Reopened, the page has something to say instead of waiting for ever.
+    await expect(controller.reopen(owner, 'bug-1')).resolves.toMatchObject({ status: 'NEW', aiAnalysis: { kind: 'none' } });
   });
 });
 

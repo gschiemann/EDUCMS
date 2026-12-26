@@ -55,6 +55,7 @@ import {
 import { useUIStore } from '@/store/ui-store';
 import { appConfirm } from '@/components/ui/app-dialog';
 import { TimeField } from '@/components/ui/time-field';
+import { Button } from '@/components/settings/shell/kit';
 import { SettingsPageFrame } from '@/components/settings/shell/SettingsPageFrame';
 import {
   ContextAction,
@@ -117,7 +118,8 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
   const { setSectionStatus } = useSettingsShellActions();
 
   const { data: tenant } = useTenant();
-  const { data: screens } = useScreens();
+  const screensQ = useScreens();
+  const { data: screens } = screensQ;
   const { data: latest, isLoading: latestLoading } = useLatestPlayerVersion();
   const autoUpdateQ = useAutoUpdatePlayerConfig();
   const toggleAutoUpdate = useToggleAutoUpdatePlayer();
@@ -216,6 +218,7 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
   };
 
   // ── Save (§13.2): await the server, re-read, THEN say "Policy saved" ──
+  // Rejects when nothing was saved, so the leave-page prompt stays put.
   const handleSave = useCallback(async () => {
     const {
       start, end, timezone, windowDirty, canaryDirty, percent, soakHours, autoPromote,
@@ -238,7 +241,7 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
     if (found.length) {
       setErrors(found);
       document.getElementById('player-error-summary')?.focus();
-      return;
+      throw new Error('not-valid');
     }
     setErrors([]);
 
@@ -254,7 +257,7 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
         confirmLabel: t('settings.cc.player.confirmNarrowLabel'),
         tone: 'warn',
       });
-      if (!ok) return;
+      if (!ok) throw new Error('not-confirmed');
     }
 
     setSaving(true);
@@ -275,14 +278,14 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
         canaryDirty ? canaryQ.refetch() : Promise.resolve(null),
       ]);
       if ((windowDirty && w && w.isError) || (canaryDirty && c && c.isError)) {
-        setErrors([{ message: t('settings.cc.player.errReadBack') }]);
-        return;
+        throw new Error(t('settings.cc.player.errReadBack'));
       }
       setPolicySavedAt(Date.now());
     } catch (e: any) {
       // Input is preserved — the local state above is untouched (§13.1).
       setErrors([{ message: e?.message || t('settings.cc.player.errSaveFailed') }]);
       document.getElementById('player-error-summary')?.focus();
+      throw e;
     } finally {
       setSaving(false);
     }
@@ -294,9 +297,16 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
     setErrors([]);
   }, []);
 
+  // What the page states and edits must have been read first (2026-12-25): a
+  // failed read used to draw as "Off (recommended)" and "100%". The release
+  // list is not one of these: the page works while GitHub does not answer.
+  const reads = [autoUpdateQ, windowQ, canaryQ, screensQ];
+  const readFailed = reads.some((q) => q.isError && q.data === undefined);
+  const ready = !readFailed && !reads.some((q) => q.isLoading);
+
   const save = useMemo(
-    () => (canManage ? { dirty: dirtyCount, saving, onSave: handleSave, onDiscard: handleDiscard } : undefined),
-    [canManage, dirtyCount, saving, handleSave, handleDiscard],
+    () => (canManage && ready ? { dirty: dirtyCount, saving, onSave: handleSave, onDiscard: handleDiscard } : undefined),
+    [canManage, ready, dirtyCount, saving, handleSave, handleDiscard],
   );
 
   // ── Auto-update: an immediate policy action, confirmed before turning ON ──
@@ -436,6 +446,31 @@ export function PlayerUpdatesPanel({ schoolId }: { schoolId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [schoolId, rollout, canaryCfg, windowCfg, stateLabel, soakHoursLeft, windowLabel, policySavedAt],
   );
+
+  if (!ready) {
+    return (
+      <SettingsPageFrame
+        section="player"
+        title={t('settings.shell.sections.player.label')}
+        description={t('settings.shell.sections.player.description')}
+        scope={scope}
+      >
+        {readFailed ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+            <span>{t('settings.cc.player.readFailed')}</span>
+            <Button icon={RefreshCw} loading={reads.some((q) => q.isFetching)} onClick={() => reads.forEach((q) => { if (q.isError) void q.refetch(); })}>
+              {t('dashboard.retry')}
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-[13px] text-slate-500">
+            <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+            {t('settings.cc.player.loading')}
+          </p>
+        )}
+      </SettingsPageFrame>
+    );
+  }
 
   return (
     <SettingsPageFrame

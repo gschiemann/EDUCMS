@@ -266,6 +266,28 @@ describe('customer page', () => {
     await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/invoices/i1')?.body).toEqual({ status: 'PAID' }));
   });
 
+  it.each([
+    ['Mark paid', 'PAID', 'It does not start or renew the 12 months.', true],
+    ['Mark past due', 'PAST_DUE', 'sees the invoice as overdue', false],
+    ['Void', 'VOID', 'The invoice is cancelled', true],
+  ])('"%s" asks first, names the customer, the amount and the effect, and Cancel changes nothing', async (button, status, effect, final) => {
+    const change = () => calls.filter((c) => c.path === '/super/customers/c1/invoices/i1');
+    wrap(<CustomerView c={DETAIL} />);
+    appConfirm.mockClear();
+    appConfirm.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    await waitFor(() => expect(appConfirm).toHaveBeenCalledTimes(1));
+    const asked = appConfirm.mock.calls[0][0];
+    expect(asked.title).toBe(`${button}: ARC-1`);
+    expect(asked.message).toContain('Acme Schools, $120.00');
+    expect(asked.message).toContain(effect);
+    expect(asked.message.includes('cannot undo')).toBe(final);
+    await act(async () => {});
+    expect(change()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    await waitFor(() => expect(change().map((c) => c.body)).toEqual([{ status }]));
+  });
+
   it('marks 12 months paid after a confirm, settling the open invoice', async () => {
     wrap(<CustomerView c={DETAIL} />);
     expect(screen.getByText('Not paid yet.')).toBeInTheDocument();
