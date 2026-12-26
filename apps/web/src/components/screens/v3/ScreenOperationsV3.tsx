@@ -356,7 +356,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           await uploadFloorPlan.mutateAsync({ file: newGroupFloor, name: `${name} — floor plan`, buildingLabel: name });
         } catch (err) {
           // The group exists; only the drawing failed. Say exactly that.
-          setNewGroupError(`"${name}" was created, but the floor map did not upload (${err instanceof Error ? err.message : 'upload failed'}). Add it from Floor plans.`);
+          setNewGroupError(t('screensOps.groupMadeNoFloor', { name, reason: err instanceof Error ? err.message : t('screensOps.uploadFailed') }));
           setNewGroupName(''); setNewGroupAddress(''); setNewGroupGeo(null); setNewGroupFloor(null);
           onChanged();
           return;
@@ -1031,7 +1031,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
                                     if (e.key === 'Enter') saveGroupName(g.id);
                                     if (e.key === 'Escape') setEditingGroup(null);
                                   }}
-                                  aria-label={`Rename ${g.name}`}
+                                  aria-label={t('screensOps.renameNamed', { name: g.name })}
                                   className="px-2 py-1 rounded-lg border border-slate-300 text-[13px] font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-300"
                                 />
                               ) : (
@@ -1482,7 +1482,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           onClose={() => { setSelectedId(null); setDrawerVerify(false); }}
           onChanged={onChanged}
           onOpenDisplaySchedule={() =>
-            onOpenDisplaySchedule({ kind: 'screen', id: selectedRow.screen.id, name: selectedRow.screen.name ?? 'Screen' })}
+            onOpenDisplaySchedule({ kind: 'screen', id: selectedRow.screen.id, name: selectedRow.screen.name ?? t('screensOps.thisScreen') })}
           pushState={pushState[selectedRow.screen.id]}
           onPushCancelled={() => clearPushed(selectedRow.screen.id)}
           apkPending={forceApk.isPending}
@@ -1511,7 +1511,7 @@ export function ScreenOperationsV3(props: ScreenOperationsV3Props) {
           syncActive={selectedRow.screen.syncActive === true}
           syncStatus={syncStatusFor(selectedRow.screen, screens, now)}
           onSetLocation={onSetScreenLocation
-            ? () => onSetScreenLocation({ id: selectedRow.screen.id, name: selectedRow.screen.name ?? 'Screen', address: (selectedRow.screen as any).address ?? null })
+            ? () => onSetScreenLocation({ id: selectedRow.screen.id, name: selectedRow.screen.name ?? t('screensOps.thisScreen'), address: (selectedRow.screen as any).address ?? null })
             : undefined}
         />
       )}

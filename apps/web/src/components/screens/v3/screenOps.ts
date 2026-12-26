@@ -1317,8 +1317,12 @@ export interface ReportedContent {
   detail?: string;
   /** The player APP's version — a separate fact, never dressed up as content. */
   app: { state: 'current' | 'updating' | 'missed' | 'unknown'; line: string | null };
-  /** The line / detail as catalogue references, on the states added 2026-09-27. */
-  messages?: { line?: OpsMessage; detail?: OpsMessage };
+  /**
+   * The line / detail as catalogue references. `confirmed` is the sentence
+   * "Confirmed 5 minutes ago." that ends some details; it is rendered after
+   * `detail`.
+   */
+  messages?: { line?: OpsMessage; detail?: OpsMessage; confirmed?: OpsMessage };
   /**
    * A FRESH download the player reported, when one is in flight (never a
    * stale one). On 'downloading' / 'held' it is the story; on a playing
@@ -1356,6 +1360,10 @@ function deriveAppVersion(
   return { state: 'current', line: 'Web player: current build.' };
 }
 
+/** A line of `screens.reported` as a catalogue reference. */
+const reportedMsg = (key: string, values?: OpsMessage['values']): OpsMessage =>
+  values ? { key: `screens.reported.${key}`, values } : { key: `screens.reported.${key}` };
+
 export function deriveReportedContent(
   screen: OpsScreen,
   deployedSha: string | null,
@@ -1375,6 +1383,9 @@ export function deriveReportedContent(
   }
   if (screen.status !== 'ONLINE') {
     const heard = wordyAge(msOf(screen.lastPingAt), now);
+    const detailMsg = heard
+      ? reportedMsg('notReportingHeard', ageParts(msOf(screen.lastPingAt), now))
+      : reportedMsg('notReportingDetail');
     return {
       state: 'unknown',
       line: 'Not reporting',
@@ -1382,12 +1393,18 @@ export function deriveReportedContent(
         ? `This screen isn’t answering, so it can’t say what it is playing. Last heard from ${heard} ago.`
         : 'This screen isn’t answering, so it can’t say what it is playing.',
       app,
+      messages: { line: reportedMsg('notReporting'), detail: detailMsg },
     };
   }
 
   const proof = screen.lastRenderedHash ?? '';
   const confirmedAgo = wordyAge(msOf(screen.lastRenderedAt), now);
   const dated = (text: string) => (confirmedAgo ? `${text} Confirmed ${confirmedAgo} ago.` : text);
+  const datedMsgs = (line: string, detail: string): ReportedContent['messages'] => ({
+    line: reportedMsg(line),
+    detail: reportedMsg(detail),
+    ...(confirmedAgo ? { confirmed: reportedMsg('confirmed', ageParts(msOf(screen.lastRenderedAt), now)) } : {}),
+  });
   const pendingMs = msOf(screen.pendingRefreshAt);
   const scheduled = expected?.name ?? null;
 
@@ -1398,10 +1415,11 @@ export function deriveReportedContent(
       line: 'Showing an emergency alert',
       detail: 'The screen is holding an alert it has not been able to re-confirm with the server.',
       app,
+      messages: { line: reportedMsg('alert'), detail: reportedMsg('alertUnconfirmed') },
     };
   }
   if (proof.startsWith('em:')) {
-    return { state: 'emergency', line: 'Showing an emergency alert', detail: dated('The alert is on the glass.'), app };
+    return { state: 'emergency', line: 'Showing an emergency alert', detail: dated('The alert is on the glass.'), app, messages: datedMsgs('alert', 'alertOnGlass') };
   }
   if (proof.startsWith('stall|')) {
     return {
@@ -1409,6 +1427,7 @@ export function deriveReportedContent(
       line: 'Video stuck',
       detail: 'The current video stopped advancing; the player is restarting it on its own.',
       app,
+      messages: { line: reportedMsg('videoStuck'), detail: reportedMsg('videoStuckDetail') },
     };
   }
   if (proof.startsWith(PAUSED_PROOF_PREFIX)) {
@@ -1417,6 +1436,7 @@ export function deriveReportedContent(
       line: 'Paused on the screen',
       detail: 'Someone paused playback on the screen itself. It resumes from the screen.',
       app,
+      messages: { line: reportedMsg('paused'), detail: reportedMsg('pausedDetail') },
     };
   }
   // An outstanding update outranks whatever is on the glass: until the screen
@@ -1499,6 +1519,7 @@ export function deriveReportedContent(
         line: 'Not showing the schedule yet',
         detail: dated('The screen is on its waiting screen and has not picked up the scheduled playlist.'),
         app,
+        messages: datedMsgs('notYet', 'notYetDetail'),
       };
     }
     return {
@@ -1510,6 +1531,7 @@ export function deriveReportedContent(
           : 'No playlist is scheduled, so the screen shows its waiting screen.',
       ),
       app,
+      messages: datedMsgs('nothing', scheduled ? 'nothingWindow' : 'nothingScheduled'),
     };
   }
   // 2026-11-13 — on its BACKUP playlist (player rule 20). Only where the
@@ -1527,7 +1549,7 @@ export function deriveReportedContent(
   if (proof.startsWith('tpl:')) {
     const boardId = proof.slice('tpl:'.length).split(':')[0];
     if (expected?.templateId && boardId === expected.templateId) {
-      return withBackground({ state: 'confirmed', line: `Playing ${scheduled}`, app });
+      return withBackground({ state: 'confirmed', line: `Playing ${scheduled}`, app, messages: { line: reportedMsg('playing', { name: scheduled ?? '' }) } });
     }
     if (backup) return backupSaid();
     return withBackground({
@@ -1539,11 +1561,12 @@ export function deriveReportedContent(
           : 'Nothing is scheduled for this screen, yet a board is playing.',
       ),
       app,
+      messages: datedMsgs('board', scheduled ? 'boardOther' : 'boardUnscheduled'),
     });
   }
   if (proof.startsWith('pl:')) {
     if (renderProofMatches(expected?.renderSignature ?? null, proof)) {
-      return withBackground({ state: 'confirmed', line: `Playing ${scheduled}`, app });
+      return withBackground({ state: 'confirmed', line: `Playing ${scheduled}`, app, messages: { line: reportedMsg('playing', { name: scheduled ?? '' }) } });
     }
     if (backup) return backupSaid();
     return withBackground({
@@ -1556,6 +1579,7 @@ export function deriveReportedContent(
       // scheduled name already stops short of claiming the match.
       ...(scheduled ? {} : { detail: dated('Nothing is scheduled for this screen, yet a playlist is playing.') }),
       app,
+      messages: scheduled ? { line: reportedMsg('playlist') } : datedMsgs('playlist', 'playlistUnscheduled'),
     });
   }
   // A dated proof in a shape this dashboard does not know (an older bundle),
@@ -1566,9 +1590,16 @@ export function deriveReportedContent(
       line: 'Showing content',
       detail: `The screen confirmed a picture ${confirmedAgo} ago, but this player version does not say what it is showing.`,
       app,
+      messages: {
+        line: reportedMsg('content'),
+        detail: reportedMsg('contentDetail', ageParts(msOf(screen.lastRenderedAt), now)),
+      },
     });
   }
-  return { state: 'unknown', line: 'No picture confirmation yet', detail: 'The player has not reported what it is showing.', app };
+  return {
+    state: 'unknown', line: 'No picture confirmation yet', detail: 'The player has not reported what it is showing.', app,
+    messages: { line: reportedMsg('noPicture'), detail: reportedMsg('noPictureDetail') },
+  };
 }
 
 /**
@@ -1775,6 +1806,8 @@ export interface VideoPlayback {
   headline: string;
   /** "12 of 1,830 frames dropped (0.7%) · 1920 × 1080 · 2m ago", then " · paused 4 times to buffer (9 s)" when it did. */
   detail: string;
+  /** The same facts in pieces, for the reader's language. */
+  detailParts?: OpsPart[];
   droppedPct: number | null;
   totalFrames: number;
   droppedFrames: number;
@@ -1870,6 +1903,13 @@ export function deriveVideoPlayback(screen: OpsScreen, now: number): VideoPlayba
     const loops = sampleCount(native.loops);
     const size = sampleCount(output.width) && sampleCount(output.height)
       ? `${output.width} × ${output.height}` : null;
+    const said = (key: string, n: number): OpsMessage => ({ key: `screens.drawer.${key}`, values: { n: n.toLocaleString('en-US') } });
+    const detailParts: OpsPart[] = [
+      said('videoCallbacks', callbacks), said('videoAppDrops', drops), said('videoStallsReported', nativeStalls),
+      ...(loops !== null ? [said('videoLoops', loops)] : []),
+      ...(size ? [size] : []),
+      ...(age ? [{ key: 'screens.drawer.agoShort', values: { ago: age } }] : []),
+    ];
     const detail = [
       `${callbacks.toLocaleString('en-US')} frame callbacks`,
       `${drops.toLocaleString('en-US')} app frame drops`,
@@ -1878,7 +1918,7 @@ export function deriveVideoPlayback(screen: OpsScreen, now: number): VideoPlayba
       size, age ? `${age} ago` : null,
     ].filter(Boolean).join(' · ');
     return { grade: 'native', name: s.sha256 && s.sha256 === native.sha256 ? videoSampleName(s.url) : 'Native video',
-      headline: VIDEO_HEADLINE.native, detail, droppedPct: null, totalFrames: callbacks, droppedFrames: drops, age, atMs: nativeAt, stalledMs: null, stalls: nativeStalls,
+      headline: VIDEO_HEADLINE.native, detail, detailParts, droppedPct: null, totalFrames: callbacks, droppedFrames: drops, age, atMs: nativeAt, stalledMs: null, stalls: nativeStalls,
       sha256: typeof native.sha256 === 'string' ? native.sha256 : null, url: s.sha256 && s.sha256 === native.sha256 ? s.url ?? null : null };
   }
   const total = typeof s.totalFrames === 'number' && Number.isFinite(s.totalFrames) ? Math.max(0, Math.floor(s.totalFrames)) : 0;
@@ -1903,10 +1943,20 @@ export function deriveVideoPlayback(screen: OpsScreen, now: number): VideoPlayba
       ? `paused ${stalls === 1 ? 'once' : `${stalls.toLocaleString('en-US')} times`} to buffer${stalledMs !== null ? ` (${stallSeconds(stalledMs)})` : ''}`
       : null;
   const detail = [framesLine, size, age ? `${age} ago` : null, pausedLine].filter(Boolean).join(' · ');
+  const detailParts: OpsPart[] = [
+    { key: 'screens.drawer.videoFrames', values: { dropped: dropped.toLocaleString('en-US'), total: total.toLocaleString('en-US'), pct: droppedPct } },
+    ...(size ? [size] : []),
+    ...(age ? [{ key: 'screens.drawer.agoShort', values: { ago: age } }] : []),
+    ...(stalls > 0
+      ? [stalledMs !== null
+          ? { key: 'screens.drawer.videoPausedFor', values: { count: stalls, time: stallSeconds(stalledMs) } }
+          : { key: 'screens.drawer.videoPaused', values: { count: stalls } }]
+      : []),
+  ];
   // The one shared grade (@cms/api-types): pauses grade the sample whatever
   // its dropped-frame share, and lift "too short to judge" as well.
   const grade: VideoPlaybackGrade = gradePlaybackSample({ totalFrames: total, droppedFrames: dropped, stalls, stalledMs });
-  return { grade, name, headline: VIDEO_HEADLINE[grade], detail, droppedPct, totalFrames: total, droppedFrames: dropped, age,
+  return { grade, name, headline: VIDEO_HEADLINE[grade], detail, detailParts, droppedPct, totalFrames: total, droppedFrames: dropped, age,
     atMs: Number.isFinite(atMs as number) ? (atMs as number) : null, stalledMs, stalls, sha256: s.sha256 ?? null, url: s.url ?? null };
 }
 
@@ -2233,6 +2283,18 @@ export function contentStatusLine(reported: ReportedContent): string {
   return reported.state === 'confirmed' ? 'Playing as scheduled' : reported.line;
 }
 
+/** The same line as a catalogue reference. */
+export function contentStatusMessage(reported: ReportedContent): OpsMessage | undefined {
+  return reported.state === 'confirmed' ? reportedMsg('asScheduled') : reported.messages?.line;
+}
+
+/**
+ * One piece of a line made of several facts joined by " · ": a word the
+ * device reported (shown as it is), a catalogue reference, or a date the
+ * reader's language writes.
+ */
+export type OpsPart = string | OpsMessage | { dateMs: number };
+
 export interface DeviceFact {
   key: 'panel' | 'device' | 'browser' | 'player' | 'companion' | 'alertWatch' | 'network' | 'contact' | 'paired' | 'cache' | 'crash';
   label: string;
@@ -2248,7 +2310,12 @@ export interface DeviceFact {
   labelMsg?: OpsMessage;
   valueMsg?: OpsMessage;
   hintMsg?: OpsMessage;
+  /** The value in pieces, when it is made of more than one fact. */
+  valueParts?: OpsPart[];
 }
+
+const factMsg = (key: string, values?: OpsMessage['values']): OpsMessage =>
+  values ? { key: `screens.facts.${key}`, values } : { key: `screens.facts.${key}` };
 
 /**
  * The companion Manager's verdict on the Player's NATIVE ALERT WATCH (Manager
@@ -2280,6 +2347,8 @@ export function alertWatchWatchdogFact(report: unknown, reportAt: string | null 
   const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
   const ageOf = (deviceAgeMs: number | null): string | undefined =>
     deviceAgeMs == null ? undefined : (wordyAge(now - (deviceAgeMs + serverAge), now) ?? '0 seconds');
+  const agePartsOf = (deviceAgeMs: number | null) =>
+    ageParts(deviceAgeMs == null ? null : now - (deviceAgeMs + serverAge), now);
 
   const warn = ['not-watchable', 'silent-observed', 'silent-backoff', 'silent-capped', 'rearm-sent', 'restart-sent', 'unrecovered'].includes(verdict);
   const stampAge = ageOf(n(r.stampAgeMs));
@@ -2311,10 +2380,10 @@ export function alertWatchWatchdogFact(report: unknown, reportAt: string | null 
   let hintMsg: OpsMessage | undefined;
   if (rung && ladderAge) {
     hint = `${rung} ${ladderAge} ago · ${n24h} intervention${n24h === 1 ? '' : 's'} in 24 h`;
-    hintMsg = { key: 'screens.drawer.alertWatchHintLadder', values: { rung, age: ladderAge, n: n24h } };
+    hintMsg = { key: 'screens.drawer.alertWatchHintLadder', values: { rung, ...agePartsOf(n(ladder?.ageMs)), n: n24h } };
   } else if (stampAge) {
     hint = `Native watch stamped ${stampAge} ago · ${faces} manifest${faces === 1 ? '' : 's'}`;
-    hintMsg = { key: 'screens.drawer.alertWatchHintStamp', values: { age: stampAge, faces } };
+    hintMsg = { key: 'screens.drawer.alertWatchHintStamp', values: { ...agePartsOf(n(r.stampAgeMs)), faces } };
   } else if (reason) {
     hint = reason;
   }
@@ -2382,7 +2451,8 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
 
   if (screen.resolution) {
     const portrait = (screen.orientation ?? '').toLowerCase() === 'portrait';
-    out.push({ key: 'panel', label: 'Panel', labelMsg: { key: 'screens.facts.panel' }, value: `${prettyResolution(screen.resolution)}${portrait ? ' · portrait' : ''}` });
+    out.push({ key: 'panel', label: 'Panel', labelMsg: { key: 'screens.facts.panel' }, value: `${prettyResolution(screen.resolution)}${portrait ? ' · portrait' : ''}`,
+      valueParts: [prettyResolution(screen.resolution), ...(portrait ? [factMsg('portrait')] : [])] });
   }
 
   const model = hardwareLabel(screen.hardwareModel);
@@ -2406,13 +2476,18 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
         : app.state === 'current'
           ? 'Current build'
           : null;
+  const buildMsg = build
+    ? factMsg(app.state === 'missed' ? 'buildMissed' : app.state === 'updating' ? 'buildUpdating' : 'buildCurrent')
+    : undefined;
   if (versions || build) {
     out.push({
       key: 'player',
       label: 'Player app',
       labelMsg: { key: 'screens.facts.playerApp' },
       value: versions || (build as string),
+      valueMsg: versions ? undefined : buildMsg,
       hint: versions && build ? build : undefined,
+      hintMsg: versions ? buildMsg : undefined,
       // Only a MISSED update is worth a colour (2026-12-11); waiting is normal.
       tone: app.state === 'missed' ? 'warn' : undefined,
     });
@@ -2430,6 +2505,10 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
       label: 'Network',
       labelMsg: { key: 'screens.facts.network' },
       value: [screen.ipAddress, push].filter(Boolean).join(' · '),
+      valueParts: [
+        ...(screen.ipAddress ? [screen.ipAddress] : []),
+        ...(push ? [factMsg(screen.pushChannel === 'live' ? 'livePush' : 'pollingOnly')] : []),
+      ],
       tone: screen.pushChannel === 'stale' ? 'warn' : undefined,
     });
   }
@@ -2437,12 +2516,12 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
   const pingMs = msOf(screen.lastPingAt);
   if (pingMs != null) {
     const age = wordyAge(pingMs, now);
-    out.push({ key: 'contact', label: 'Last contact', labelMsg: { key: 'screens.facts.lastContact' }, value: age ? `${age} ago` : 'just now' });
+    out.push({ key: 'contact', label: 'Last contact', labelMsg: { key: 'screens.facts.lastContact' }, value: age ? `${age} ago` : 'just now', valueMsg: age ? factMsg('ago', ageParts(pingMs, now)) : factMsg('justNow') });
   }
 
   const pairedMs = msOf(screen.pairedAt);
   if (pairedMs != null) {
-    out.push({ key: 'paired', label: 'Paired', labelMsg: { key: 'screens.facts.paired' }, value: new Date(pairedMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) });
+    out.push({ key: 'paired', label: 'Paired', labelMsg: { key: 'screens.facts.paired' }, value: new Date(pairedMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), valueParts: [{ dateMs: pairedMs }] });
   }
 
   const cache = screen.lastCacheReport;
@@ -2458,7 +2537,11 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
       const playlist = tier(cache.playlist);
       const emergency = tier(cache.emergency);
       const value = [playlist ? `Content ${playlist}` : null, emergency ? `Alerts ${emergency}` : null].filter(Boolean).join(' · ');
-      if (value) out.push({ key: 'cache', label: 'Cached on device', labelMsg: { key: 'screens.facts.cached' }, value });
+      if (value) out.push({ key: 'cache', label: 'Cached on device', labelMsg: { key: 'screens.facts.cached' }, value,
+        valueParts: [
+          ...(playlist ? [factMsg('cachedContent', { count: cache.playlist?.count ?? 0, size: fmtBytes(cache.playlist?.bytes ?? 0) })] : []),
+          ...(emergency ? [factMsg('cachedAlerts', { count: cache.emergency?.count ?? 0, size: fmtBytes(cache.emergency?.bytes ?? 0) })] : []),
+        ] });
     }
   }
 
@@ -2468,7 +2551,8 @@ export function deriveDeviceFacts(screen: OpsScreen, app: ReportedContent['app']
     const what = [screen.lastCrashVersion ? `v${screen.lastCrashVersion}` : null, screen.lastCrashMessage ? screen.lastCrashMessage.slice(0, 120) : null]
       .filter(Boolean)
       .join(' — ');
-    out.push({ key: 'crash', label: 'Last crash', labelMsg: { key: 'screens.facts.lastCrash' }, value: `${age ? `${age} ago` : 'just now'}${what ? ` · ${what}` : ''}`, tone: 'warn' });
+    out.push({ key: 'crash', label: 'Last crash', labelMsg: { key: 'screens.facts.lastCrash' }, value: `${age ? `${age} ago` : 'just now'}${what ? ` · ${what}` : ''}`,
+      valueParts: [age ? factMsg('ago', ageParts(crashMs, now)) : factMsg('justNow'), ...(what ? [what] : [])], tone: 'warn' });
   }
 
   return out;

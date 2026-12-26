@@ -42,12 +42,14 @@ import {
 import { useScreenDiagnostics } from '@/hooks/use-screen-diagnostics';
 import { eventCopy } from '@/components/dashboard/district/screenEventCopy';
 import { appConfirm } from '@/components/ui/app-dialog';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import {
-  compactAge, contentStatusLine, deriveDeviceFacts, type DeviceFact, deriveRecovery, msOf, videoPlainLine, videoSampleIsCurrent, videoSampleIsNews, wordyAge,
+  compactAge, contentStatusLine, contentStatusMessage, type OpsPart, deriveDeviceFacts, type DeviceFact, deriveRecovery, msOf, videoPlainLine, videoSampleIsCurrent, videoSampleIsNews, 
   type OpsRow, type VideoPlayback, type ReportedState, type SyncStatus, type VideoPlaybackGrade,
 } from './screenOps';
 import type { OpsMessage } from '../contentDownload';
+import { ageParts } from './statusCopy';
+import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import { companionHealthLine } from './companionHealth';
 import { ScreenDisplayFactsSection } from '../ScreenDisplayFactsSection';
 // The screen's time zone: the effective zone, where it came from, and the
@@ -123,6 +125,26 @@ const SENTENCE_TONE: Record<string, { dot: string; ink: string }> = {
   muted: { dot: 'bg-slate-400', ink: 'text-slate-500' },
 };
 
+/** A line made of several facts, in the reader's language; the English when it carries no pieces. */
+function useOpsParts() {
+  const t = useTranslations();
+  const locale = useLocale();
+  return (en: string | undefined, list?: OpsPart[]): string =>
+    list?.length
+      ? list
+          .map((p) =>
+            typeof p === 'string' ? p
+              : 'dateMs' in p
+                ? new Date(p.dateMs).toLocaleDateString(isAppLocale(locale) && locale !== 'en' ? LOCALE_HTML_LANG[locale] : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                : t(p.key, p.values))
+          .join(' · ')
+      : en ?? '';
+}
+
+/** The file's own name; the built-in video engine may report none. */
+const videoName = (video: VideoPlayback, t: (key: string) => string): string =>
+  video.grade === 'native' && !video.url ? t('screens.drawer.nativeVideoName') : video.name;
+
 /**
  * The player's last web video sample. On the Overview only while it is news
  * (`videoSampleIsNews`), in its grade's colour; under Device details and
@@ -130,6 +152,7 @@ const SENTENCE_TONE: Record<string, { dot: string; ink: string }> = {
  */
 function VideoSampleBlock({ video, tinted }: { video: VideoPlayback; tinted: boolean }) {
   const t = useTranslations();
+  const parts = useOpsParts();
   const plain = videoPlainLine(video);
   const tone = tinted ? VIDEO_TONE[video.grade] : { wrap: 'border-slate-200 bg-slate-50', ink: 'text-slate-700' };
   return (
@@ -145,10 +168,10 @@ function VideoSampleBlock({ video, tinted }: { video: VideoPlayback; tinted: boo
       <p className={`mt-0.5 text-[11.5px] font-bold leading-snug break-words ${tone.ink}`} data-testid="screen-video-plain">
         {t(`screens.drawer.${plain.key}`, plain.values)}
       </p>
-      <p className="mt-0.5 text-[10.5px] font-semibold text-slate-600 leading-snug break-words">{video.name}</p>
+      <p className="mt-0.5 text-[10.5px] font-semibold text-slate-600 leading-snug break-words">{videoName(video, t)}</p>
       {/* Raw counters (frame callbacks, loops, drops) live under "For support". */}
       {tinted && (
-        <p className="mt-0.5 text-[10.5px] font-semibold text-slate-500 leading-snug break-words">{video.detail}</p>
+        <p className="mt-0.5 text-[10.5px] font-semibold text-slate-500 leading-snug break-words">{parts(video.detail, video.detailParts)}</p>
       )}
       {tinted && video.grade === 'stuttering' && (
         <p className="mt-1 text-[10.5px] font-semibold text-slate-500 leading-snug">{t('screens.drawer.videoSampleOpenMedia')}</p>
@@ -237,6 +260,7 @@ export function ScreenDetailDrawer({
   const t = useTranslations();
   const td = useTranslations('screens.drawer');
   const text = (en: string | undefined, m?: OpsMessage): string => (m ? t(m.key, m.values) : en ?? '');
+  const parts = useOpsParts();
   const [tab, setTab] = useState<DrawerTab>(initialTab);
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -517,12 +541,14 @@ export function ScreenDetailDrawer({
   };
 
   // ── The header's one status sentence ───────────────────────────────
-  const issueText = `${text(status.label, status.messages?.label)}${status.age ? ` · ${wordyAge(
+  const issueAge = ageParts(
     status.key === 'offline' ? msOf(screen.lastPingAt)
       : status.key === 'content-behind' ? msOf(screen.pendingRefreshAt)
         : msOf(screen.lastRenderedAt),
     now,
-  ) ?? status.age}` : ''}`;
+  );
+  const issueText = `${text(status.label, status.messages?.label)}${status.age
+    ? ` · ${issueAge.unit === 'none' ? status.age : t('screens.age', issueAge)}` : ''}`;
   const sentence: { tone: keyof typeof SENTENCE_TONE; text: string; sleeping?: boolean } = (() => {
     if (!online) {
       if (status.needsAttention && status.key !== 'repair-required') return { tone: status.tone === 'bad' ? 'bad' : 'muted', text: issueText };
@@ -603,7 +629,7 @@ export function ScreenDetailDrawer({
                     : syncStatus.kind === 'diverged' ? td('syncDiverged') : td('syncLocking')
                 }
               >
-                {syncStatus.kind === 'locked' ? `sync ±${syncStatus.ms}ms${syncStatus.jittery ? ' ⚠' : ''}` : syncStatus.kind === 'diverged' ? '≠ content' : 'sync…'}
+                {syncStatus.kind === 'locked' ? `${td('syncLockedChip', { ms: syncStatus.ms })}${syncStatus.jittery ? ' ⚠' : ''}` : td(syncStatus.kind === 'diverged' ? 'syncDivergedChip' : 'syncLockingChip')}
               </span>
             </p>
           )}
@@ -735,7 +761,7 @@ export function ScreenDetailDrawer({
                       </p>
                     ) : (
                       <p className={`mt-0.5 text-[12px] font-bold leading-snug break-words ${REPORTED_TONE[reported.state].ink}`}>
-                        {text(contentStatusLine(reported), reported.messages?.line)}
+                        {text(contentStatusLine(reported), contentStatusMessage(reported))}
                       </p>
                     )}
                     {/* The download itself: only a FRESH one ever reaches here. */}
@@ -752,7 +778,7 @@ export function ScreenDetailDrawer({
                             aria-valuemin={0}
                             aria-valuemax={100}
                             aria-valuenow={reported.download.percent}
-                            aria-label={text(contentStatusLine(reported), reported.messages?.line)}
+                            aria-label={text(contentStatusLine(reported), contentStatusMessage(reported))}
                             className="mt-1 h-1.5 rounded-full bg-sky-100 overflow-hidden"
                           >
                             <div
@@ -771,6 +797,7 @@ export function ScreenDetailDrawer({
                     {reported.detail && (
                       <p className="mt-1 text-[10.5px] font-semibold text-slate-500 leading-snug">
                         {text(reported.detail, reported.messages?.detail)}
+                        {reported.messages?.confirmed && ` ${text('', reported.messages.confirmed)}`}
                       </p>
                     )}
                     {(expected.viaGroup || expected.windowClosed) && (
@@ -1071,7 +1098,7 @@ export function ScreenDetailDrawer({
                             <div className="mt-3 space-y-3">
                               {video && videoCurrent && (
                                 <p className="text-[10.5px] font-semibold text-slate-600 leading-snug break-words" data-testid="screen-support-video">
-                                  {video.name} — {video.detail}
+                                  {videoName(video, t)} — {parts(video.detail, video.detailParts)}
                                 </p>
                               )}
                               <ScreenInterruptionsSection screenId={screen.id} enabled={techOpen} part="support" />
@@ -1090,7 +1117,7 @@ export function ScreenDetailDrawer({
                                     <dt className="text-[11px] font-semibold text-slate-400 whitespace-nowrap pt-px">{text(f.label, f.labelMsg)}</dt>
                                     <dd className="min-w-0" data-device-fact={f.key}>
                                       <p className={`text-[12px] font-semibold leading-snug break-words ${f.tone === 'warn' ? 'text-amber-800' : 'text-slate-700'}`}>
-                                        {text(f.value, f.valueMsg)}
+                                        {f.valueParts ? parts(f.value, f.valueParts) : text(f.value, f.valueMsg)}
                                       </p>
                                       {f.hint && (
                                         <p className={`text-[10.5px] font-semibold leading-snug ${f.tone === 'warn' ? 'text-amber-700' : 'text-slate-400'}`}>

@@ -63,6 +63,7 @@ export function ScreenSetupSection({
   /** RESTRICTED_VIEWER — the push button is inert. */
   readOnly?: boolean;
 }) {
+  const tx = useTranslations('screens.setupSection');
   const control = useDisplayControl();
   const t = useTranslations('screens.settingsTab');
   // 2026-11-01: the checklist is behind a one-line summary, closed by default.
@@ -87,7 +88,7 @@ export function ScreenSetupSection({
             res?.delivered === false
               ? {
                   ok: false,
-                  msg: 'Queued — this screen has no live push channel right now, so it will not see it until it reconnects.',
+                  msg: tx('queuedThisScreenHasNoLive'),
                 }
               : {
                   ok: true,
@@ -99,7 +100,7 @@ export function ScreenSetupSection({
                   // and the remote could not operate it, so the confident
                   // half of this sentence was the wrong half. Now it states
                   // the send, and tells the operator how the card is driven.
-                  msg: 'Sent to the panel — at the screen, use the remote arrows to reach an item, OK to open it, Back to close the list.',
+                  msg: tx('sentToThePanelAtThe'),
                 },
           );
         },
@@ -108,8 +109,8 @@ export function ScreenSetupSection({
             ok: false,
             msg:
               e?.name === 'AbortError'
-                ? `No answer in ${Math.round(DISPLAY_CONTROL_TIMEOUT_MS / 1000)}s — try again.`
-                : e?.message || 'Could not reach the server.',
+                ? tx('noAnswerInSTryAgain', { n: Math.round(DISPLAY_CONTROL_TIMEOUT_MS / 1000) })
+                : e?.message || tx('couldNotReachTheServer'),
           });
         },
       },
@@ -162,8 +163,8 @@ export function ScreenSetupSection({
         {setup.optionalOutstanding > 0 && (
           <p className="text-[10px] text-amber-600 leading-snug mt-1">
             {setup.optionalOutstanding === 1
-              ? '1 optional step was never set up on this panel.'
-              : `${setup.optionalOutstanding} optional steps were never set up on this panel.`}
+              ? tx('n1OptionalStepWasNeverSet')
+              : tx('optionalStepsWereNeverSetUp', { optionalOutstanding: setup.optionalOutstanding })}
           </p>
         )}
 
@@ -176,7 +177,7 @@ export function ScreenSetupSection({
                   {step.name}
                   {step.optional && (
                     <span className="ml-1 text-[9px] uppercase tracking-wide text-slate-400">
-                      optional
+                      {tx('optional')}
                     </span>
                   )}
                 </span>
@@ -189,7 +190,7 @@ export function ScreenSetupSection({
                         : 'text-slate-400'
                   }`}
                 >
-                  {d.label}
+                  {tx(`step.${d.label}`)}
                 </span>
               </div>
             );
@@ -201,13 +202,12 @@ export function ScreenSetupSection({
           <div className="flex items-start gap-2 px-2 py-1.5 rounded border border-amber-200 bg-amber-50 mt-2">
             <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-[10px] text-amber-800 leading-snug">
-              <span className="font-bold">This model hides some Settings pages.</span>{' '}
+              <span className="font-bold">{tx('thisModelHidesSomeSettingsPages')}</span>{' '}
               {setup.vendorLost.map((s) => s.name).join(', ')} —{' '}
               {setup.vendorLost.some((s) => s.launch === 'failed')
-                ? 'the panel could not open them at all'
-                : 'the panel had to fall back to a broader menu'}
-              . Expect the same on every screen of this model, and budget an extra
-              minute per panel to find them by hand.
+                ? tx('thePanelCouldNotOpenThem')
+                : tx('thePanelHadToFallBack')}
+              {tx('expectTheSameOnEveryScreen')}
             </div>
           </div>
         )}
@@ -221,24 +221,22 @@ export function ScreenSetupSection({
               disabled={!!readOnly || pending}
               onPointerDown={(e) => e.stopPropagation()}
               className="w-full mt-2.5 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-[11px] font-semibold text-slate-700 transition-colors"
-              title="Raises the setup checklist on the screen itself so someone standing at the panel can finish the remaining grants"
+              title={tx('raisesTheSetupChecklistOnThe')}
             >
               {pending ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <ExternalLink className="w-3.5 h-3.5" />
               )}
-              Open setup on this panel
+              {tx('openSetupOnThisPanel')}
             </button>
             <p className="text-[10px] text-slate-400 leading-snug mt-1">
-              Or, at the screen: press and hold the top-left corner for 6 seconds.
+              {tx('orAtTheScreenPressAnd')}
             </p>
           </>
         ) : (
           <p className="text-[10px] text-slate-400 leading-snug mt-2">
-            Update this screen to Player v{SETUP_PUSH_MIN_VERSION} or newer to open the
-            setup list from here. Until then, at the screen: press and hold the
-            top-left corner for 6 seconds.
+            {tx('updateThisScreenToPlayerV', { version: SETUP_PUSH_MIN_VERSION })}
           </p>
         )}
 

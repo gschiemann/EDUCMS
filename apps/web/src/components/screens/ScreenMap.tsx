@@ -93,11 +93,8 @@ const LOCATION_TONE_COLOR: Record<LocationPin['tone'], string> = {
   bad: '#f43f5e',
 };
 
-const LOCATION_TONE_LABEL: Record<LocationPin['tone'], string> = {
-  ok: 'Healthy',
-  warn: 'Needs a look',
-  bad: 'Needs attention',
-};
+/** The catalogue translator for `fleetMap`, handed to the plain HTML builders below. */
+type MapT = (key: string, values?: Record<string, string | number>) => string;
 
 /**
  * The mock shows every location as its own pin — no bubbles. Clustering only
@@ -109,15 +106,15 @@ const LOCATION_CLUSTER_THRESHOLD = 30;
  *  key. Preserves the life-safety "can this screen show a lockdown?" signal
  *  (emergency-media cache) plus a stale-sync warning, without cluttering the
  *  at-a-glance legend. Returns null for non-online screens. */
-function onlineDetail(s: ScreenForMap): { text: string; color: string } | null {
+function onlineDetail(s: ScreenForMap, t: MapT): { text: string; color: string } | null {
   // DEV-007: ONLINE is the server's one rule (last ping < 100 s), so the old
   // private "> 5 min since ping" branch here could never fire on an ONLINE
   // screen — it was a second definition of online that said nothing true.
   if (!isScreenOnline(s)) return null;
   const cached = (s.lastCacheReport?.emergency?.count || 0) > 0;
   return cached
-    ? { text: 'Emergency media cached', color: '#10b981' }
-    : { text: 'No emergency cache yet', color: '#f59e0b' };
+    ? { text: t('alertMediaCached'), color: '#10b981' }
+    : { text: t('alertMediaNone'), color: '#f59e0b' };
 }
 
 // Inline SVG paths — same as Sprint 8 (verbatim lucide-react paths).
@@ -159,12 +156,12 @@ const BASEMAP_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 
-function buildIcon(status: StatusKey): L.DivIcon {
+function buildIcon(status: StatusKey, t: MapT): L.DivIcon {
   const meta = STATUS_META[status];
   const pulse = status === 'EMERGENCY' ? 'edu-pin-pulse' : '';
   const inner = STATUS_ICON_SVG[status];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
-  const html = `<div class="edu-pin ${pulse}" style="background:${meta.color}" role="img" aria-label="${meta.label}">${svg}</div>`;
+  const html = `<div class="edu-pin ${pulse}" style="background:${meta.color}" role="img" aria-label="${t(STATUS_LABEL_KEY[status])}">${svg}</div>`;
   return L.divIcon({
     html,
     className: 'edu-pin-wrap',
@@ -194,7 +191,7 @@ const PIN_FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, s
  * image (an inline `onerror=` attribute would be at the mercy of the page
  * CSP), and the location name never has to be HTML-escaped.
  */
-function buildLocationIcon(pin: LocationPin): L.DivIcon {
+function buildLocationIcon(pin: LocationPin, t: MapT): L.DivIcon {
   const color = LOCATION_TONE_COLOR[pin.tone];
   const row = document.createElement('div');
   row.className = 'venueos-locpin-row';
@@ -227,7 +224,7 @@ function buildLocationIcon(pin: LocationPin): L.DivIcon {
       : '0 4px 14px rgba(15,23,42,0.28)',
   } as Partial<CSSStyleDeclaration>);
   disc.setAttribute('role', 'img');
-  disc.setAttribute('aria-label', `${pin.name} — ${LOCATION_TONE_LABEL[pin.tone]}`);
+  disc.setAttribute('aria-label', `${pin.name} — ${t(`tone.${pin.tone}`)}`);
 
   // The initials sit UNDER the logo, always rendered: if the image 404s we
   // just drop the <img> and the fallback is already on screen.
@@ -322,6 +319,9 @@ function LocationPinLayer({
   onLocationClick?: (id: string) => void;
 }) {
   const map = useMap();
+  const t = useTranslations('fleetMap');
+  const tRef = useRef<MapT>(t);
+  useEffect(() => { tRef.current = t; }, [t]);
   const layerRef = useRef<L.LayerGroup | null>(null);
   // Held in a ref so a fresh callback identity on every fleet poll does not
   // force a marker rebuild (the 2026-06-08 freeze lesson).
@@ -377,7 +377,7 @@ function LocationPinLayer({
 
     for (const pin of pins) {
       const marker = L.marker([pin.lat, pin.lng], {
-        icon: buildLocationIcon(pin),
+        icon: buildLocationIcon(pin, tRef.current),
         // Selected pin draws on top of its neighbours.
         zIndexOffset: pin.selected ? 1000 : 0,
         keyboard: false,
@@ -817,28 +817,28 @@ const markerStatusMap = new WeakMap<L.Marker, StatusKey>();
 
 /** Build a pin's popup HTML. Called lazily (on popupopen) so we don't assemble
  *  ~150 strings synchronously on every marker rebuild. */
-function buildPopupHtml(s: ScreenForMap, status: StatusKey): string {
+function buildPopupHtml(s: ScreenForMap, status: StatusKey, t: MapT): string {
   const meta = STATUS_META[status];
   const geoSourceBadge =
     s.geoSource === 'tenant'
-      ? `<div style="font-size:10px;font-weight:600;margin-bottom:4px;background:#eef2ff;color:#4338ca;border-radius:4px;padding:2px 6px;display:inline-block;" title="No per-screen pin yet — showing the building location.">Building location</div>`
+      ? `<div style="font-size:10px;font-weight:600;margin-bottom:4px;background:#eef2ff;color:#4338ca;border-radius:4px;padding:2px 6px;display:inline-block;" title="${t('buildingLocationTitle')}">${t('buildingLocation')}</div>`
       : '';
   const pingLine = s.lastPingAt
-    ? `<div style="font-size:10px;color:#94a3b8;margin-top:2px;">Last ping ${new Date(s.lastPingAt).toLocaleString()}</div>`
+    ? `<div style="font-size:10px;color:#94a3b8;margin-top:2px;">${t('lastPing', { time: new Date(s.lastPingAt).toLocaleString() })}</div>`
     : '';
   const addrLine = s.address
     ? `<div style="font-size:11px;color:#64748b;margin-bottom:4px;">${s.address}</div>`
     : '';
   // Emergency-readiness detail lives HERE (the pin popup), not the map key —
   // so the glance legend stays clean but the life-safety signal is one click away.
-  const detail = onlineDetail(s);
+  const detail = onlineDetail(s, t);
   const detailLine = detail
     ? `<div style="font-size:10px;font-weight:600;color:${detail.color};margin-bottom:6px;">${detail.text}</div>`
     : '';
   return `
         <div style="font-size:12px;min-width:180px;">
           <div style="font-weight:700;color:#1e293b;margin-bottom:4px;">${s.name}</div>
-          <div style="font-weight:700;text-transform:uppercase;letter-spacing:0.05em;font-size:10px;color:${meta.color};margin-bottom:6px;">${meta.label}</div>
+          <div style="font-weight:700;text-transform:uppercase;letter-spacing:0.05em;font-size:10px;color:${meta.color};margin-bottom:6px;">${t(STATUS_LABEL_KEY[status])}</div>
           ${detailLine}${addrLine}${geoSourceBadge}${pingLine}
         </div>`;
 }
@@ -855,6 +855,10 @@ function MarkerClusterLayer({
   onScreenClick?: (id: string) => void;
 }) {
   const map = useMap();
+  // Read through a ref: a language change must not rebuild ~150 markers.
+  const t = useTranslations('fleetMap');
+  const tRef = useRef<MapT>(t);
+  useEffect(() => { tRef.current = t; }, [t]);
   const clusterGroupRef = useRef<L.MarkerClusterGroup | null>(null);
   // Keep onScreenClick in a ref so its identity (which changes on every fleet
   // poll because the parent rebuilds the callback) does NOT retrigger the
@@ -950,14 +954,14 @@ function MarkerClusterLayer({
 
     const markers: L.Marker[] = [];
     for (const { s, status } of visible) {
-      const icon = buildIcon(status);
+      const icon = buildIcon(status, tRef.current);
       const marker = L.marker([s.latitude!, s.longitude!], { icon });
       // Tag with status so iconCreateFunction can find the worst status per cluster.
       markerStatusMap.set(marker, status);
 
       // Popup content is built LAZILY (only when the pin is actually opened) so
       // we don't synchronously assemble ~150 HTML strings on every rebuild.
-      marker.bindPopup(() => buildPopupHtml(s, status), { maxWidth: 240 });
+      marker.bindPopup(() => buildPopupHtml(s, status, tRef.current), { maxWidth: 240 });
 
       // Read the click handler from a ref so a new onScreenClick identity each
       // poll doesn't force a rebuild (it's not in this effect's deps).

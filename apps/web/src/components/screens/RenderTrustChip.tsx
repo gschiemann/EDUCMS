@@ -90,6 +90,7 @@ export function RenderTrustChip({
    */
   backupPlaylist?: BackupPlaylist | null;
 }) {
+  const tx = useTranslations('screens.trustChip');
   const t = useTranslations();
   const say = (m: { en: string; message: OpsMessage }) => t(m.message.key, m.message.values);
   const variant = deriveRenderTrustGrade({
@@ -126,7 +127,7 @@ export function RenderTrustChip({
         title={t('screens.trust.repairTitle')}
       >
         <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
-        {t('screens.status.repairRequired')}{verifiedAgo ? ` · showing content ${verifiedAgo}` : ''}
+        {t('screens.status.repairRequired')}{verifiedAgo ? tx('showingContent', { verifiedAgo }) : ''}
       </span>
     );
   }
@@ -141,10 +142,10 @@ export function RenderTrustChip({
     return (
       <span
         className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-red-600 text-white shadow-sm"
-        title="This screen is showing an emergency alert it has NOT been able to re-confirm with the server for 2+ minutes (network or credential failure mid-alert). Holding the alert is correct — but an all-clear cannot reach it until it reconnects. If the emergency is over, clear this screen in person or restore its connection."
+        title={tx('thisScreenIsShowingAnEmergency')}
       >
         <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
-        Showing alert — lost server contact{verifiedAgo ? ` · ${verifiedAgo}` : ''}
+        {tx('showingAlertLostServerContact')}{verifiedAgo ? ` · ${verifiedAgo}` : ''}
       </span>
     );
   }
@@ -162,7 +163,7 @@ export function RenderTrustChip({
         title={t('screens.trust.stalledTitle')}
       >
         <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
-        Video stuck — fixing itself{verifiedAgo ? ` · ${verifiedAgo}` : ''}
+        {tx('videoStuckFixingItself')}{verifiedAgo ? ` · ${verifiedAgo}` : ''}
       </span>
     );
   }
@@ -207,7 +208,7 @@ export function RenderTrustChip({
             : t('screens.trust.paintingTitle')
         }
       >
-        Showing content ✓{verifiedAgo ? ` · checked ${verifiedAgo}` : ''}
+        {tx('showingContent2')}{verifiedAgo ? tx('checked', { verifiedAgo }) : ''}
       </span>
     );
   }
@@ -264,7 +265,7 @@ export function RenderTrustChip({
         className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700"
         title={t('screens.trust.idleTitle')}
       >
-        Screen on · nothing scheduled yet{verifiedAgo ? ` · ${verifiedAgo}` : ''}
+        {tx('screenOnNothingScheduledYet')}{verifiedAgo ? ` · ${verifiedAgo}` : ''}
       </span>
     );
   }
@@ -279,7 +280,7 @@ export function RenderTrustChip({
         className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700"
         title={t('screens.trust.pausedTitle')}
       >
-        Paused on the screen{verifiedAgo ? ` · ${verifiedAgo}` : ''}
+        {tx('pausedOnTheScreen')}{verifiedAgo ? ` · ${verifiedAgo}` : ''}
       </span>
     );
   }
@@ -295,7 +296,7 @@ export function RenderTrustChip({
         className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700"
         title={t('screens.trust.checkingTitle')}
       >
-        Confirming picture{verifiedAgo ? `… · last seen ${verifiedAgo}` : '…'}
+        {tx('confirmingPicture')}{verifiedAgo ? tx('lastSeen', { verifiedAgo }) : '…'}
       </span>
     );
   }
@@ -308,7 +309,7 @@ export function RenderTrustChip({
         className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500"
         title={t('screens.trust.chronicTitle')}
       >
-        No picture confirmed{verifiedAgo ? ` since ${verifiedFull ?? verifiedAgo}` : ' in 48h+'}
+        {tx('noPictureConfirmed')}{verifiedAgo ? tx('since', { verifiedAgo: verifiedFull ?? verifiedAgo }) : tx('in48h')}
       </span>
     );
   }
@@ -320,7 +321,7 @@ export function RenderTrustChip({
         title={t('screens.trust.notPaintingTitle')}
       >
         <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
-        No picture confirmed{verifiedAgo ? ` · last picture ${verifiedAgo}` : ''} — still responds
+        {tx('noPictureConfirmed')}{verifiedAgo ? tx('lastPicture', { verifiedAgo }) : ''}{' '}{tx('stillResponds')}
       </span>
     );
   }
@@ -331,7 +332,7 @@ export function RenderTrustChip({
       className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400"
       title={t('screens.trust.unknownTitle')}
     >
-      Can&rsquo;t confirm picture yet · older player
+      {tx('cantConfirmPictureYetOlderPlayer')}
     </span>
   );
 }
