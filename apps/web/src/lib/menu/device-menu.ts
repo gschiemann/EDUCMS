@@ -71,6 +71,15 @@ export function menuSourceConfigured(rows: object | null): boolean | undefined {
   return rows ? sourceConfiguredByRows.get(rows) : undefined;
 }
 
+/** Answers in which the API itself told the device "no source is configured".
+ *  Kept apart from the flag above: the dashboard preview also sets that one to
+ *  false for any empty list, which may just as well be an empty section. */
+const noSourceAnswers = new WeakSet<object>();
+/** True when this answer means "there is no live menu", not "the menu is empty". */
+export function isNoMenuSourceAnswer(rows: object | null): boolean {
+  return rows !== null && noSourceAnswers.has(rows);
+}
+
 function getQueryParam(name: string): string | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -268,6 +277,7 @@ export async function fetchDeviceMenu(
         const mapped = mapRawItems(rows, { keepUnavailable: !!opts.includeUnavailable });
         const configured = body?.sourceConfigured !== false;
         sourceConfiguredByRows.set(mapped, configured);
+        if (!configured) noSourceAnswers.add(mapped);
         if (!configured && isScreenPage() && opts.onNoSource) opts.onNoSource();
         // Empty is a SUCCESSFUL answer — the category really has nothing in it.
         // Returning null here is what put sold-out items back on the board.
