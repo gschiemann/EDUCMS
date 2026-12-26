@@ -36,6 +36,7 @@
  */
 'use client';
 
+import { brandWebsite } from '@/lib/branding';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -70,7 +71,7 @@ export default function OnboardingAppsPage() {
   // hit, not a fresh network round trip, in the common "just adopted"
   // path (BrandingWizard's adopt() already invalidated this query).
   const { data: branding, isLoading: brandingLoading } = useTenantBranding();
-  const sourceUrl = branding?.sourceUrl?.trim() || '';
+  const sourceUrl = brandWebsite(branding?.sourceUrl);
 
   const discover = useDiscoverIntegrations();
   const describe = useDescribeBusiness();

@@ -11,7 +11,9 @@
  *   - UNKNOWN usage says "can't check", NEVER "0" and never "unused" — a
  *     missing/erroring endpoint must not read as permission to delete;
  *   - "currently reaching N screens" requires real active-schedule evidence,
- *     so it only renders when the server reports screensReached > 0;
+ *     so it only renders when the server reports screensReached > 0 and every
+ *     scheduled playlist is on now. One with its own hours, or booked for
+ *     later, is "scheduled" (2026-12-26);
  *   - protected emergency content is visually AND semantically distinct.
  *
  * Purely presentational: the caller owns the query so the same component
@@ -21,6 +23,7 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, HelpCircle, Loader2, MonitorPlay, RefreshCw, ShieldAlert } from 'lucide-react';
+import { useRemovalWords } from '@/components/playlists/v1/removalPreview';
 import type { AssetUsage } from '@/hooks/use-api';
 
 export function AssetUsageSection({
@@ -133,6 +136,10 @@ export function AssetUsageSection({
   // ── Known, and in use ─────────────────────────────────────────────
   const reach = totals?.screensReached ?? 0;
   const locations = totals?.locations ?? 0;
+  const allOnNow = playlists.every((p) => p.activeNow || !p.scheduled);
+  const reachKey = allOnNow
+    ? (locations > 0 ? 'reachingAcross' : 'reaching')
+    : (locations > 0 ? 'scheduledOnAcross' : 'scheduledOn');
 
   return (
     <section className="space-y-2" data-testid="asset-usage">
@@ -146,8 +153,8 @@ export function AssetUsageSection({
             </p>
             <p className="text-[11px] text-indigo-800 leading-relaxed mt-0.5">
               {reach > 0
-                ? tx(locations > 0 ? 'reachingAcross' : 'reaching', { screens: reach, ...(locations > 0 ? { locations } : {}) })
-                : tx('notOnAnyScreenRightNow')}
+                ? tx(reachKey, { screens: reach, ...(locations > 0 ? { locations } : {}) })
+                : tx(playlists.some((p) => p.bookedFrom) ? 'scheduledForLater' : 'notOnAnyScreenRightNow')}
             </p>
           </div>
         </div>
@@ -172,7 +179,7 @@ export function AssetUsageSection({
                 <p className="text-[10px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span>{tx('items', { count: p.itemCount ?? 0 })}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{p.scheduled ? tx('scheduled') : tx('notScheduled')}</span>
+                  <span>{tx(p.scheduled ? 'scheduled' : p.bookedFrom ? 'scheduledForLater' : 'notScheduled')}</span>
                   {p.activeNow && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -226,13 +233,14 @@ export function AssetInUseBlock({
   const tx = useTranslations('assetsLib.usage');
   const playlistCount = usage.totals?.playlists ?? usage.playlists.length;
   const reach = usage.totals?.screensReached ?? 0;
+  const removal = useRemovalWords().files(usage.removal);
   return (
     <div
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="asset-in-use-title"
       data-testid="asset-in-use-block"
-      className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4"
+      className="w-full max-w-md max-h-[90vh] flex flex-col bg-white rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4"
     >
       <div className="flex items-start gap-3">
         <span className="w-9 h-9 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
@@ -249,7 +257,15 @@ export function AssetInUseBlock({
         </div>
       </div>
 
-      <AssetUsageSection usage={usage} isLoading={false} isError={false} compact />
+      {/* Scrolls when it is long, so that the title and the buttons stay in view. */}
+      <div className="min-h-0 overflow-y-auto space-y-4">
+        {removal.length > 0 && (
+          <ul data-testid="asset-removal-preview" className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-1.5 text-xs text-amber-900 leading-relaxed">
+            {removal.map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+        )}
+        <AssetUsageSection usage={usage} isLoading={false} isError={false} compact />
+      </div>
 
       <div className="flex gap-2 justify-end pt-1">
         <button

@@ -219,3 +219,52 @@ describe('AiKeyCard — which vendor the form starts on', () => {
     await waitFor(() => expect(radio('anthropic').checked).toBe(true));
   });
 });
+
+describe('AiKeyCard — nothing typed or chosen is overwritten by an answer', () => {
+  const two = {
+    providers: [{ ...catalog.providers[0], models: [
+      catalog.providers[0].models[0],
+      { ...catalog.providers[0].models[0], id: 'gpt-6-mini', label: 'GPT-6 Mini' },
+    ] }],
+  };
+  const connected = {
+    ...notConfigured, configured: true, provider: 'openai', model: 'gpt-6-sol', keyMask: 'sk-...1', inheritedFrom: null,
+  };
+  beforeEach(() => apiFetch.mockReset());
+
+  it('the form is off while the key is being tested and saved', async () => {
+    apiFetch.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST') return new Promise(() => {});
+      return Promise.resolve(path === '/ai/key/catalog' ? two : notConfigured);
+    });
+    render(<AiKeyCard />);
+    const input = await waitFor(() => {
+      const el = document.querySelector<HTMLInputElement>('#ai-api-key');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.change(input, { target: { value: 'test-key-for-this-suite' } });
+    fireEvent.click(screen.getByText('settings.ai.testAndSave'));
+    await waitFor(() => expect(input.disabled).toBe(true));
+    expect(document.querySelector<HTMLSelectElement>('#ai-model-new')!.disabled).toBe(true);
+    for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="ai-provider"]')) expect(radio.disabled).toBe(true);
+  });
+
+  it('after switching the model, Replace key shows the new one', async () => {
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/ai/key/catalog') return two;
+      if (path === '/ai/key/model') return { ok: true, provider: 'openai', model: 'gpt-6-mini' };
+      return connected;
+    });
+    render(<AiKeyCard />);
+    const current = await waitFor(() => {
+      const el = document.querySelector<HTMLSelectElement>('#ai-model-current');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    await act(async () => { fireEvent.change(current, { target: { value: 'gpt-6-mini' } }); });
+    fireEvent.click(screen.getByText('settings.ai.replaceKey'));
+    expect(document.querySelector<HTMLSelectElement>('#ai-model-new')!.value).toBe('gpt-6-mini');
+  });
+});
+

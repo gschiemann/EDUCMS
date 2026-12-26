@@ -452,9 +452,132 @@ describe('ScheduleDialog — editing a saved schedule', () => {
     rerender(dialog(true, null));
     expect(rtl.getByRole('button', { name: /Activate immediately/ })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(rtl.getByText('Schedule a window'));
-    expect(pressedDays()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+    expect(pressedDays()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
     expect(rtl.getByLabelText('Start time', { selector: 'input' })).toHaveValue('8:00 AM');
     expect(rtl.getByLabelText('End time', { selector: 'input' })).toHaveValue('3:00 PM');
+  });
+});
+
+/** Saturdays of next January: `SATURDAYS[0]` is the first one. */
+const SATURDAYS = (() => {
+  const d = new Date(new Date().getFullYear() + 1, 0, 1);
+  while (d.getDay() !== 6) d.setDate(d.getDate() + 1);
+  return [0, 7].map((plus) => new Date(d.getFullYear(), 0, d.getDate() + plus));
+})();
+const typedDate = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
+const endOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59);
+const fill = (id: string, value: string) => {
+  const input = document.getElementById(id) as HTMLInputElement;
+  fireEvent.change(input, { target: { value } });
+  fireEvent.blur(input);
+};
+
+// First customer rehearsal (2026-12-25), items 2 and 3.
+describe('ScheduleDialog — a schedule for chosen dates', () => {
+  beforeEach(() => {
+    createSpy.mockClear(); updateSpy.mockClear();
+    appConfirmMock.mockClear(); appConfirmMock.mockResolvedValue(true);
+    appChooseMock.mockClear(); appChooseMock.mockResolvedValue('confirm');
+  });
+  const saveButton = () => rtl.getByRole('button', { name: 'Save schedule' });
+  const other = (id: string, timeStart: string, timeEnd: string) =>
+    ({ id, playlistId: 'p2', screenId: 's1', isActive: true, timeStart, timeEnd, startTime: '2026-11-01T00:00:00Z' }) as OpsScheduleRef;
+
+  function openNew(existing: OpsScheduleRef[] = [], schedules: OpsScheduleRef[] = existing) {
+    render(
+      <ScheduleDialog
+        open onClose={jest.fn()} playlistId="p1" playlistName="New Year Special" schedule={null} targetCount={1}
+        addTargets={{ screenIds: ['s1'], groupIds: [] }} existingSchedules={existing} onDone={jest.fn()}
+        replacementLists={K({
+          playlists: [{ id: 'p1', name: 'New Year Special' }, { id: 'p2', name: 'Daily Menus' }],
+          schedules, screens: SCREENS as never, groups: GROUPS as never,
+        })}
+      />,
+    );
+    fireEvent.click(rtl.getByText('Schedule a window'));
+  }
+  const onDay = (d: Date) => { fill('swf-date-start', typedDate(d)); fill('swf-date-end', typedDate(d)); };
+
+  it('sends whole-day dates; the hours are only in timeStart and timeEnd', async () => {
+    openNew();
+    onDay(SATURDAYS[0]);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(createSpy).toHaveBeenCalled());
+    expect(createSpy.mock.calls[0][0]).toMatchObject({
+      startTime: SATURDAYS[0].toISOString(), endTime: endOf(SATURDAYS[0]).toISOString(),
+      timeStart: '08:00', timeEnd: '15:00', daysOfWeek: 'Mon,Tue,Wed,Thu,Fri,Sat,Sun',
+    });
+  });
+
+  it('a special for a later day stops nothing: no question, and no daily menu listed as switched off', async () => {
+    openNew([], [other('lunch', '11:00', '14:00'), other('dinner', '14:00', '21:00')]);
+    onDay(SATURDAYS[0]);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(createSpy).toHaveBeenCalled());
+    expect(appConfirmMock).not.toHaveBeenCalled();
+    expect(appChooseMock).not.toHaveBeenCalled();
+    expect(createSpy.mock.calls[0][0]).toMatchObject({ confirmedDisplacedScheduleIds: [] });
+  });
+
+  it('a special for today asks, and "Keep both" keeps the daily menus', async () => {
+    openNew([], [other('lunch', '11:00', '14:00'), other('dinner', '14:00', '21:00')]);
+    onDay(new Date());
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(createSpy).toHaveBeenCalled());
+    expect(appConfirmMock).not.toHaveBeenCalled();
+    const arg = appChooseMock.mock.calls[0][0] as { title: string; message: string };
+    expect(arg.title).toBe('Keep “Daily Menus” playing the rest of the time?');
+    expect(arg.message).toContain('“Daily Menus” keeps playing on LED Poster 1 as before.');
+    expect(createSpy.mock.calls[0][0]).toMatchObject({ confirmedDisplacedScheduleIds: [] });
+  });
+
+  it('one playlist can be booked for two dates; the same date twice is still blocked', () => {
+    const booked = {
+      id: 'first', playlistId: 'p1', screenId: 's1', isActive: true, timeStart: '08:00', timeEnd: '15:00',
+      startTime: SATURDAYS[0].toISOString(), endTime: endOf(SATURDAYS[0]).toISOString(),
+    } as OpsScheduleRef;
+    openNew([booked]);
+    // Without dates it is every day, that Saturday included.
+    expect(rtl.getByRole('alert')).toHaveTextContent(/This overlaps a schedule already on this playlist/);
+    expect(saveButton()).toBeDisabled();
+    onDay(SATURDAYS[1]);
+    expect(rtl.queryByRole('alert')).not.toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
+    onDay(SATURDAYS[0]);
+    // The message names the date, or it would read as a clash with every day.
+    expect(rtl.getByRole('alert')).toHaveTextContent(/Only on Sat, Jan/);
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('a Saturday on weekdays only cannot be saved, and it says which day is missing', () => {
+    openNew();
+    for (const d of ['Sat', 'Sun']) fireEvent.click(rtl.getByRole('button', { name: d, pressed: true }));
+    onDay(SATURDAYS[0]);
+    expect(rtl.getAllByRole('alert')).toHaveLength(1);
+    expect(rtl.getByRole('alert')).toHaveTextContent(/This will not appear on any screen: Sat, Jan \d+, \d{4} is not one of the days picked/);
+    expect(saveButton()).toBeDisabled();
+    fireEvent.click(rtl.getByRole('button', { name: 'Sat' }));
+    expect(rtl.queryByRole('alert')).not.toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
+  });
+
+  // The dates of a saved schedule are not in the fields and a save does not
+  // change them, so the days are judged against the dates it already has.
+  it('the days of a saved one-day schedule cannot be changed past its date', () => {
+    const saved = {
+      id: 'a', playlistId: 'p1', daysOfWeek: 'Fri,Sat', timeStart: '08:00', timeEnd: '15:00',
+      startTime: SATURDAYS[0].toISOString(), endTime: endOf(SATURDAYS[0]).toISOString(),
+    } as OpsScheduleRef;
+    render(
+      <ScheduleDialog
+        open onClose={jest.fn()} playlistId="p1" schedule={saved} targetCount={1} replacementLists={EMPTY_LISTS}
+        addTargets={{ screenIds: ['s1'], groupIds: [] }} existingSchedules={[saved]} onDone={jest.fn()}
+      />,
+    );
+    expect(saveButton()).toBeEnabled();
+    fireEvent.click(rtl.getByRole('button', { name: 'Sat', pressed: true }));
+    expect(rtl.getByRole('alert')).toHaveTextContent(/Sat, Jan \d+, \d{4} is not one of the days picked/);
+    expect(saveButton()).toBeDisabled();
   });
 });
 

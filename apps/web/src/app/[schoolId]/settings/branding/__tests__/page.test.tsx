@@ -20,7 +20,7 @@ const applyBrand = jest.fn();
 jest.mock('@/lib/api-client', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
 jest.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: undefined }) }));
 jest.mock('@/store/ui-store', () => ({
-  useUIStore: (sel: (s: unknown) => unknown) => sel({ user: { role: 'DISTRICT_ADMIN' } }),
+  useUIStore: (sel: (s: unknown) => unknown) => sel({ user: { role: 'DISTRICT_ADMIN', tenantId: 't1' } }),
 }));
 jest.mock('@/hooks/use-tenant-copy', () => ({
   useTenantCopy: () => ({ defaultBrandName: 'VenueOS', orgPlural: 'Locations' }),
@@ -142,5 +142,36 @@ describe('Brand & appearance editor', () => {
       expect(screen.getByText(/Applied to 2 templates · 5 zones updated\. Name in 3 · tagline in 2 · logo in 2 places\./)).toBeInTheDocument(),
     );
     expect(applyBrand).toHaveBeenCalledWith({ mode: 'fill-blanks' });
+  });
+});
+
+describe('nothing comes back, and nothing typed during a save is lost', () => {
+  it('a confirmed removal forgets the stored scan and closes the editor', async () => {
+    apiFetch.mockResolvedValue({});
+    localStorage.setItem('edu-cms-branding-scan-cache-v1:t1', '{"logos":[],"colors":[]}');
+    localStorage.setItem('edu-cms-branding-scan-cache-v1:other', 'kept');
+    render(<Page />);
+    fireEvent.click(document.querySelector('[aria-controls="brand-logo-editor"]')!);
+    expect(screen.getByTestId('branding-wizard')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /remove brand/i }));
+    const confirm = screen.getByRole('alertdialog');
+    fireEvent.click(confirm.querySelector('button')!);
+    await waitFor(() => expect(screen.queryByTestId('branding-wizard')).toBeNull());
+    expect(localStorage.getItem('edu-cms-branding-scan-cache-v1:t1')).toBeNull();
+    expect(localStorage.getItem('edu-cms-branding-scan-cache-v1:other')).toBe('kept');
+  });
+
+  it('the colour and appearance controls are off while the save is on its way', async () => {
+    let answer!: (v: unknown) => void;
+    apiFetch.mockImplementation(() => new Promise((r) => { answer = r; }));
+    render(<Page />);
+    const hex = document.querySelector<HTMLInputElement>('#brand-hex')!;
+    fireEvent.change(hex, { target: { value: '#087B70' } });
+    fireEvent.click(screen.getByRole('button', { name: 'run-save' }));
+    await waitFor(() => expect(hex).toBeDisabled());
+    for (const radio of document.querySelectorAll('input[name="brand-appearance-mode"]')) expect(radio).toBeDisabled();
+    for (const swatch of document.querySelectorAll('[aria-pressed]')) expect(swatch).toBeDisabled();
+    answer({});
+    await waitFor(() => expect(hex).not.toBeDisabled());
   });
 });

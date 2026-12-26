@@ -17,6 +17,9 @@ export const REQUEST_ERRORS_EN = {
   busy: 'The server is busy right now. Please try again in a moment.',
   reconnect: 'Can’t reconnect your session. Please try again.',
   sessionEnded: 'Session expired. Please log in again.',
+  pendingReview: 'Part of this playlist is not approved. Decide it under Reviews, or delete that schedule.',
+  screensBusy: 'Another change to these screens is being saved. Please try again in a moment.',
+  fileDecided: 'Someone else has already decided this file.',
 } as const;
 export type RequestErrorKey = keyof typeof REQUEST_ERRORS_EN;
 
@@ -31,6 +34,17 @@ export function requestErrorText(key: RequestErrorKey): string {
   return active[key] || REQUEST_ERRORS_EN[key];
 }
 
-/** The API's answer when its database is overloaded; safe to try again. */
-export const isServerBusy = (body: unknown): boolean =>
-  (body as { code?: unknown } | null | undefined)?.code === 'DATABASE_BUSY';
+/** Refusals the web has its own words for. Any other shows the API's sentence. */
+const WORDS_BY_CODE = new Map<unknown, RequestErrorKey>([
+  // The API's answer when its database is overloaded; safe to try again.
+  ['DATABASE_BUSY', 'busy'],
+  ['SCHEDULE_TARGET_BUSY', 'screensBusy'],
+  ['SCHEDULE_PENDING_REVIEW', 'pendingReview'],
+  ['ASSET_NOT_PENDING', 'fileDecided'],
+]);
+
+/** What to say for a refusal's body in the language on screen, or null when only the API can say it. */
+export function refusalText(body: unknown): string | null {
+  const key = WORDS_BY_CODE.get((body as { code?: unknown } | null | undefined)?.code);
+  return key ? requestErrorText(key) : null;
+}

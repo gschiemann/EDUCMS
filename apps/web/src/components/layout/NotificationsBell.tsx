@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useAppStore } from '@/lib/store';
 import { useNotificationText } from '@/components/notifications/useNotificationText';
 import { NotificationHealthChip } from '@/components/notifications/NotificationHealthChip';
+import { notificationHref } from '@/components/notifications/notificationHref';
 import { useMobileShell } from '@/lib/mobile-shell-pref';
 import {
   useNotifications,
@@ -67,9 +68,7 @@ export function NotificationsBell() {
   const handleClick = (n: { id: string; isRead: boolean; link?: string | null }) => {
     if (!n.isRead) markRead.mutate(n.id);
     if (n.link) {
-      // Scope link under the active school if it's a relative app path.
-      const path = n.link.startsWith('/') && activeTenant ? `/${activeTenant}${n.link}` : n.link;
-      router.push(path);
+      router.push(notificationHref(n.link, activeTenant));
       setOpen(false);
     }
   };

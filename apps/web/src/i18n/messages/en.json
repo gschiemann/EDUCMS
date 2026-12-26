@@ -723,6 +723,23 @@
         "openai": "Turns on everything: copy, board design and AI images.",
         "google": "Turns on everything: copy, board design and AI images.",
         "anthropic": "Writes copy and chats only. No AI images on this key, and board design runs on Claude, so we recommend OpenAI or Google."
+      },
+      "catalog": {
+        "description": {
+          "anthropic": "Recommended.",
+          "openai": "Use if you already have an OpenAI account.",
+          "google": "Cheapest. Generous free tier."
+        },
+        "tier": {
+          "standard": "Standard",
+          "balanced": "Balanced",
+          "premium": "Premium"
+        },
+        "tagline": {
+          "standard": "Best for everyday copy and announcements.",
+          "balanced": "Better for longer copy.",
+          "premium": "Best for AI-generated template designs."
+        }
       }
     },
     "aiVoice": {
@@ -734,12 +751,12 @@
       "fieldLabel": "How your copy should sound"
     },
     "approval": {
-      "appliedOn": "Approval is on. An admin reviews content before it goes live.",
-      "appliedOff": "Approval is off. Content goes live when it is published.",
-      "title": "Require approval before content goes live",
-      "description": "When on, an Editor’s publish is sent to the review queue for an",
-      "turnOffTitle": "Turn off the approval gate",
-      "turnOnTitle": "Require admin approval before content goes live",
+      "appliedOn": "On. What Editors schedule goes to Reviews by itself.",
+      "appliedOff": "Off. Editors send content for review when it is ready.",
+      "title": "Send Editors’ content to review automatically",
+      "description": "When on, everything an Editor schedules goes to Reviews by itself. When off, the Editor sends it when it is ready. Either way, an admin decides before it plays.",
+      "turnOffTitle": "Turn off automatic sending",
+      "turnOnTitle": "Turn on automatic sending",
       "pillOn": "On",
       "pillOff": "Off"
     },
@@ -1740,8 +1757,8 @@
         "ssoProvisioningDescription": "Which email domain may sign in, and what a newly provisioned account gets.",
         "ssoTestTitle": "Test configuration",
         "ssoTestDescription": "Checks your saved settings. It doesn't sign anyone in.",
-        "approvalOnNote": "Editor publishes are routed through the review queue. Admins publish directly.",
-        "approvalOffNote": "Editors publish directly and use “Send for review” only when they choose to.",
+        "approvalOnNote": "What an Editor schedules goes to Reviews by itself. Admins publish directly.",
+        "approvalOffNote": "What an Editor schedules stays a draft until they send it for review. Admins publish directly.",
         "railAppliesTo": "Applies to",
         "railAppliesToHelp": "Accounts and access policy for this organization.",
         "railThisOrganization": "This organization",
@@ -2033,6 +2050,7 @@
         "addressOptional": "Optional",
         "create": "Create location",
         "createFailed": "Could not create the location.",
+        "nameTaken": "A location with this name already exists. Choose another name.",
         "primaryBadge": "Primary",
         "youAreHere": "You are here",
         "editPrimary": "Edit in Organization",
@@ -2407,14 +2425,12 @@
     "activityAppearHere": "Activity will appear here.",
     "pendingApprovals": "Pending reviews",
     "approve": "Approve",
-    "readOnlyViewer": "Read-only — viewer role",
     "untitled": "Untitled",
     "screensDown": "Screens Down",
     "viewAll": "View all →",
     "mySubmissions": "My Submissions",
     "noSubmissions": "No submissions yet.",
     "buildAndSubmit": "Build a playlist and click Submit for Review to send it to an admin.",
-    "submissionItems": "{count, plural, one {# item} other {# items}}",
     "nothingNeedsAttention": "Nothing needs attention.",
     "noPendingNoOffline": "No pending reviews, no offline screens.",
     "statusPending": "Pending",
@@ -4595,7 +4611,7 @@
       "counts": "{files, plural, one {# file} other {# files}} · {folders, plural, one {# subfolder} other {# subfolders}}",
       "checkFailed": "Couldn't check what's inside. Close and try again.",
       "checking": "Checking folder contents…",
-      "contentsNote": "They'll be removed from any playlists that use them. This can't be undone.",
+      "contentsNote": "They'll be removed from any playlists that use them. This can't be undone. A playlist left without files loses its schedules.",
       "keepNote": "Files are kept in All files. Subfolders move up one level.",
       "cancel": "Cancel",
       "confirmContents": "Delete folder and contents",
@@ -4772,6 +4788,7 @@
       "showThePlaylists": "Show the playlists",
       "scheduled": "Scheduled",
       "notScheduled": "Not scheduled",
+      "scheduledForLater": "Scheduled for later",
       "activeNow": "Active now",
       "thisFileIsInUse": "This file is in use",
       "cancel": "Cancel",
@@ -4780,6 +4797,8 @@
       "usedIn": "Used in {count, plural, one {# playlist} other {# playlists}}",
       "reaching": "Currently reaching {screens, plural, one {# screen} other {# screens}}",
       "reachingAcross": "Currently reaching {screens, plural, one {# screen} other {# screens}} across {locations, plural, one {# location} other {# locations}}",
+      "scheduledOn": "Scheduled on {screens, plural, one {# screen} other {# screens}}",
+      "scheduledOnAcross": "Scheduled on {screens, plural, one {# screen} other {# screens}} across {locations, plural, one {# location} other {# locations}}",
       "items": "{count, plural, one {# item} other {# items}}",
       "inUse": "It's in {count, plural, one {# playlist. Deleting it takes it out of that playlist} other {# playlists. Deleting it takes it out of those playlists}}.",
       "inUseReaching": "It's in {count, plural, one {# playlist} other {# playlists}} reaching {screens, plural, one {# screen} other {# screens}}. Deleting it takes it out of {count, plural, one {that playlist} other {those playlists}}.",
@@ -4800,7 +4819,7 @@
       "create": "Create",
       "cancel": "Cancel",
       "allFilesRoot": "All Files (root)",
-      "noFoldersYetCloseAndCreate": "No folders yet. Close and create one in the sidebar.",
+      "noFoldersYetCloseAndCreate": "No folders yet. Use “New folder” to create one.",
       "noFoldersMatch": "No folders match “{query}”.",
       "selectedAllFilesRoot": "Selected: All Files (root)",
       "selected": "Selected: {name}",
@@ -4966,7 +4985,7 @@
     "noScreensPairFirst": "No screens or groups exist. Pair a device on the Screens page first.",
     "whenToPlay": "When to Play",
     "conflictResolution": "Conflict Resolution",
-    "conflictReplace": "Removes existing content scheduled to this hardware.",
+    "conflictReplace": "Plays first on these screens while it is on. We ask before another playlist is switched off.",
     "conflictAppend": "Will play sequentially alongside existing scheduled playlists.",
     "conflictReplaceAll": "Replace All",
     "conflictCombine": "Append (Combine)",
@@ -5475,6 +5494,24 @@
         "outcomeTitle": "Deleted {count} of {total} playlists",
         "outcome": "{n, plural, one {This one wasn't} other {These # weren't}} deleted:"
       },
+      "after": {
+        "nothing": "{place}: nothing else to play",
+        "nothingGroup": "{place}: nothing else is scheduled for this group",
+        "back": "{place}: “{playlist}” comes back",
+        "backScreens": "{place}: {n, plural, one {# screen goes} other {# screens go}} back to “{playlist}”",
+        "backOwn": "{place}: {n, plural, one {# screen goes back to its own playlist} other {# screens go back to their own playlists}}",
+        "empty": "{text}, {n, plural, one {# stays} other {# stay}} empty",
+        "limited": "{place}: only “{playlist}” is still scheduled",
+        "limitedMore": "{place}: only “{playlist}” and {n} more are still scheduled, at set times",
+        "booked": "{place}: its booking goes too",
+        "when": "{text} ({when})",
+        "copies": "At {n, plural, one {# other location} other {# other locations}}, the playlist that played before comes back where nothing else is scheduled.",
+        "many": "Where nothing else is scheduled, the playlist that played before comes back.",
+        "emptied": "“{playlist}” has no other files. Its {n, plural, one {schedule} other {schedules}} on {places} {n, plural, one {goes} other {go}} too.",
+        "emptiedAll": "“{playlist}” has no other files. Its {n, plural, one {schedule goes} other {schedules go}} too.",
+        "emptiedMore": "{n, plural, one {# more playlist loses its schedules} other {# more playlists lose their schedules}} too.",
+        "others": "{n} more"
+      },
       "status": {
         "active": "Active",
         "paused": "Paused",
@@ -5497,6 +5534,12 @@
         "from": "{days} · from {start}",
         "until": "{days} · until {end}",
         "more": "{window} +{n} more"
+      },
+      "dates": {
+        "only": "Only on {date}",
+        "span": "{from} to {to}",
+        "from": "From {date}",
+        "until": "Until {date}"
       }
     },
     "reach": {
@@ -5512,6 +5555,8 @@
       "screens": "{n, plural, one {# screen} other {# screens}}",
       "picked": "Individually picked",
       "noDays": "This will not appear on any screen — no days selected. Pick at least one day, or switch to {always}.",
+      "dayNotPicked": "This will not appear on any screen: {date} is not one of the days picked. Add that day, or change the date.",
+      "noDayBetween": "This will not appear on any screen: none of the days picked falls between {from} and {to}. Add a day, or change the dates.",
       "alwaysOn": "always-on",
       "emptyOne": "{names} has no screens — nothing will display there yet.",
       "emptyMany": "{names} have no screens — nothing will display there yet.",
@@ -5519,8 +5564,8 @@
       "copyBoth": "{videos, plural, one {# video} other {# videos}} and {images, plural, one {# image} other {# images}}",
       "copyVideos": "{videos, plural, one {# video} other {# videos}}",
       "copyImages": "{images, plural, one {# image} other {# images}}",
-      "copyNeeded": "{files} need a 1080p playback copy for your selected {screens, plural, one {screen} other {screens}}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens.",
-      "copyMayBeNeeded": "{files} may need a 1080p playback copy for your selected {screens, plural, one {screen} other {screens}}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens."
+      "copyNeeded": "{files} {total, plural, one {needs} other {need}} a 1080p playback copy for your selected {screens, plural, one {screen} other {screens}}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens.",
+      "copyMayBeNeeded": "{files} {total, plural, other {may need}} a 1080p playback copy for your selected {screens, plural, one {screen} other {screens}}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens."
     },
     "workspace": {
       "tabs": {
@@ -5902,38 +5947,65 @@
     "chatDecline": "I don't use a POS — I'll type my menu."
   },
   "reviewsPage": {
-    "reviewerAccessOnly": "Reviewer access only. Contributors can see their own submissions on the dashboard.",
+    "reviewerAccessOnly": "This page is for reviewers and for people who send content for review.",
     "backToDashboard": "← Back to dashboard",
+    "mineSubtitle": "What you sent for review, and what was decided.",
+    "mineEmpty": "You have not sent anything for review yet.",
+    "mineSelect": "Select a submission on the left to see it.",
+    "filesWaiting": "{count, plural, one {# uploaded file is waiting for approval} other {# uploaded files are waiting for approval}}",
+    "submissionFallback": "Submission",
+    "filesCount": "{count, plural, one {# file} other {# files}}",
+    "sentBy": "Sent by {person} · {date}",
+    "sentOn": "Sent {date}",
+    "decidedBy": "{status, select, APPROVED {Approved} other {Rejected}} by {person} · {date}",
+    "submissionGone": "This submission is not available. It may have been deleted.",
+    "loadFailed": "This submission could not be loaded.",
+    "listFailed": "This list could not be loaded.",
+    "tryAgain": "Try again",
+    "nothingLeft": "The content of this submission has been deleted since it was sent.",
+    "whereAndWhen": "Where and when it plays",
+    "addedToPlaying": "added to what already plays there",
+    "unknownScreen": "a screen that was removed",
+    "noScreens": "No screen is chosen for this playlist in this submission.",
+    "emptyPlaylist": "This playlist is empty.",
+    "designPlays": "The screens show this design, not the files below.",
+    "nothingToShow": "“{name}” has nothing a screen can show: it is empty, or its files were rejected. Approving it would leave the screen black. Reject it and say what is missing.",
+    "nothingToShowNow": "Approving this would leave a screen black. The playlist above says what is missing.",
+    "newFiles": "{count, plural, one {# file has not been approved yet. Approving this submission approves it as well.} other {# files have not been approved yet. Approving this submission approves them as well.}}",
+    "skippedFiles": "{count, plural, one {# file was rejected before. Screens leave it out.} other {# files were rejected before. Screens leave them out.}}",
+    "fileNew": "Not approved yet",
+    "fileSkipped": "Rejected",
+    "templateFallback": "Template",
+    "openPicture": "Open {name}",
+    "seconds": "{seconds} s",
+    "position": "{n} of {total}",
+    "changed": "This submission has changed since you opened it.",
+    "showNewVersion": "Show the new version",
+    "newVersionFailed": "The new version could not be loaded.",
+    "noRevision": "VenueOS is being updated, so nothing can be approved right now. Reload this page in a few minutes.",
+    "screensBusy": "Someone else is changing these screens right now. Try again in a moment.",
+    "alreadyDecided": "This submission has already been decided.",
+    "approvedLive": "Approved. It is live on the screens now.",
+    "approvedAtItsTimes": "Approved. It plays on its screens at the chosen times.",
+    "approvedWaits": "Approved. It goes live by itself as soon as its video is ready.",
+    "approvedFilesOnly": "Approved. No screen was chosen, so it can be published whenever you are ready.",
+    "approvedPlain": "Approved.",
+    "rejectedDone": "Rejected.",
+    "notApproved": "“{name}” was not approved.",
+    "notRejected": "“{name}” was not rejected.",
     "reviewsHeading": "Reviews",
     "reviewsSubtitle": "Review submissions from contributors before they go live.",
     "tabLabel": "{status, select, PENDING {Pending} APPROVED {Approved} REJECTED {Rejected} other {{status}}}",
     "emptyStateList": "No {status, select, PENDING {pending} APPROVED {approved} REJECTED {rejected} other {}} submissions.",
     "selectSubmission": "Select a submission on the left to review it.",
     "unknown": "unknown",
-    "rowMeta": "{date} · {count, plural, one {# item} other {# items}}",
     "statusBadge": "{status, select, PENDING {PENDING} APPROVED {APPROVED} REJECTED {REJECTED} other {{status}}}",
-    "decideErrorTitle": "Couldn't {decision, select, approve {approve} reject {reject} other {process}} this submission",
     "decideErrorMessage": "Something went wrong while saving the decision. Please try again.",
     "backToList": "Back to list",
-    "submissionFrom": "Submission from {submitter}",
-    "detailMeta": "{count, plural, one {# item} other {# items}} · submitted {date}",
     "submitterNote": "Submitter note",
     "reviewerNote": "Reviewer note",
-    "assetsSection": "Assets ({count})",
-    "playlistsSection": "Playlists ({count})",
-    "itemsCount": "{count, plural, one {# item} other {# items}}",
-    "assetFallback": "(asset)",
-    "andMore": "…and {count} more",
-    "schedulesSection": "Schedules ({count})",
-    "playlistFallback": "playlist",
-    "scheduleTarget": "Target",
-    "unset": "(unset)",
-    "scheduleActive": "Active",
-    "yes": "yes",
-    "no": "no",
     "noteToSubmitter": "Note to submitter (optional)",
     "notePlaceholder": "Looks good!  /  Please retake the photo…  /  Move to staff folder first…",
-    "readOnlyViewer": "Read-only — viewer role",
     "approveAndPublish": "Approve & publish",
     "reject": "Reject",
     "fileFallback": "file",
@@ -5950,7 +6022,6 @@
     "untitled": "Untitled",
     "uploadedAt": "Uploaded {date}",
     "inFolderPrefix": "in",
-    "previewInNewTab": "Preview in new tab →",
     "approve": "Approve",
     "thisAsset": "this asset"
   },
@@ -6947,6 +7018,8 @@
   "playbackCopy": {
     "cannotPrepare": "{count, plural, one {{files} can't be prepared for 1080p screens. Remove or replace it, then publish again.} other {These files can't be prepared for 1080p screens: {files}. Remove or replace them, then publish again.}} The previous content stays on screen.",
     "notNow": "{count, plural, one {The 1080p copy of {files} couldn't be made just now.} other {The 1080p copies of {files} couldn't be made just now.}} The previous content stays on screen — publish again in a minute.",
+    "notApproved": "{count, plural, one {{files} is not approved yet, so the screen would stay black. Approve it under Reviews, then publish again.} other {None of these files is approved yet, so the screen would stay black: {files}. Approve them under Reviews, then publish again.}} The previous content stays on screen.",
+    "notApprovedForLocations": "{count, plural, one {{files} is not approved yet, so this playlist was not sent to the locations. Approve it under Reviews, then publish again.} other {These files are not approved yet, so this playlist was not sent to the locations: {files}. Approve them under Reviews, then publish again.}} Nothing changed on the screens.",
     "quoted": "“{name}”",
     "separator": ", ",
     "andMore": "{names} and {count} more"
@@ -9616,7 +9689,8 @@
       "services": "Services",
       "sermons": "Sermons",
       "giving": "Giving",
-      "template": "Template"
+      "template": "Template",
+      "custom": "Custom"
     },
     "holiday": {
       "all": "All holidays",
@@ -9737,6 +9811,10 @@
       "staff_none": "Choose who can send alerts in Settings → Team.",
       "exercise": "Run a drill so the first real alert is never the first time.",
       "delivery_fallback": "Nothing to do — VenueOS is watching the instant channel."
+    },
+    "drillContent": {
+      "none": "No alert type has drill content of its own — a drill shows the live content. The standard message is marked DRILL; your own pictures and videos play as they are.",
+      "some": "{count} of {total} alert types have their own drill content; the rest drill with their live content. The standard message is marked DRILL; your own pictures and videos play as they are."
     }
   },
   "ledPoster": {
@@ -9993,6 +10071,9 @@
       "submissionScheduleBody": "A schedule was submitted for approval before it can go live.",
       "submissionItemsBody": "{count, plural, one {# item} other {# items}} submitted for approval.",
       "submissionLiveBody": "Content is now live.",
+      "submissionAtItsTimesBody": "It plays on the screens and at the times you chose.",
+      "submissionWaitsForCopyBody": "It goes live by itself as soon as its video is ready for these screens.",
+      "submissionFilesOnlyBody": "The files can be used now. Nothing was put on a screen.",
       "submissionNoFeedbackBody": "Reviewer left no feedback. Edit and resubmit when ready.",
       "ownerLinkBody": "A one-time sign-in link for a new organization owner was issued under your support access approval. If you did not expect this, revoke support access in Settings.",
       "supportRequestedBody": "{who} asked for access to {org} for {duration}: \"{reason}\". Approve or deny it in Settings → Support & API → VenueOS support.",
@@ -10200,6 +10281,8 @@
       "TEMPLATE_IMPORTED": "{actor} imported a template",
       "IMPORT_DESIGN": "{actor} imported a design",
       "SUBMISSION_CREATED": "{actor} sent content for approval",
+      "SUBMISSION_APPROVED": "{actor} approved content that was sent for review",
+      "SUBMISSION_REJECTED": "{actor} sent content back after a review",
       "USB_BUNDLE_EXPORTED": "{actor} copied content to a USB drive",
       "SCREEN_PAIRED": "{actor} paired {subject}",
       "SCREEN_RENAMED": {
@@ -10477,7 +10560,11 @@
       "notAnImage": "Please choose an image file (PNG, JPG, SVG, or WebP).",
       "logoTooLarge": "That logo is too large — the limit is 2 MB.",
       "readFailed": "Could not read that file — try another.",
-      "adoptFailed": "Couldn’t save your brand. Try again."
+      "adoptFailed": "Couldn’t save your brand. Try again.",
+      "loadFailed": "We could not load your brand.",
+      "scanFailedFor": "We could not scan {address}. {reason}",
+      "paletteFailed": "We could not work out the colors. Try again.",
+      "badColor": "Enter a color like #0f766e."
     },
     "confidence": {
       "title": "How sure we are",
@@ -10506,7 +10593,8 @@
         "mask": "One-color icon",
         "og": "Sharing image",
         "twitter": "Social image"
-      }
+      },
+      "titleByHand": "Your logo"
     },
     "logoBackground": {
       "title": "Logo background",
@@ -10581,7 +10669,8 @@
       "adopt": "Adopt branding",
       "adopting": "Applying…",
       "adoptDemo": "Adopt (sign-in required)",
-      "adoptDemoHint": "Sign in to adopt this branding"
+      "adoptDemoHint": "Sign in to adopt this branding",
+      "tryAgain": "Try again"
     },
     "footer": {
       "source": "Source:",
@@ -10625,8 +10714,76 @@
         "cafeteria": "Cafeteria A"
       },
       "live": "Live",
-      "offline": "Offline"
-    }
+      "offline": "Offline",
+      "heroLineOther": "23 screens online · 2 playlists scheduled",
+      "samples": {
+        "dining": {
+          "row1": "Front entrance",
+          "row2": "Dining Room",
+          "row3": "Patio",
+          "row4": "Bar",
+          "kpi": "Specials"
+        },
+        "retail": {
+          "row1": "Front window",
+          "row2": "Checkout",
+          "row3": "Fitting rooms",
+          "row4": "Sales floor",
+          "kpi": "Promotions"
+        },
+        "gym": {
+          "row1": "Front desk",
+          "row2": "Weight room",
+          "row3": "Studio A",
+          "row4": "Locker rooms",
+          "kpi": "Classes today"
+        },
+        "health": {
+          "row1": "Front desk",
+          "row2": "Waiting room",
+          "row3": "Check-in",
+          "row4": "Hallway",
+          "kpi": "Health tips"
+        },
+        "hotel": {
+          "row1": "Front desk",
+          "row2": "Lobby",
+          "row3": "Pool deck",
+          "row4": "Ballroom",
+          "kpi": "Events today"
+        },
+        "worship": {
+          "row1": "Front entrance",
+          "row2": "Lobby",
+          "row3": "Sanctuary",
+          "row4": "Fellowship hall",
+          "kpi": "Special events"
+        },
+        "sports": {
+          "row1": "Main gate",
+          "row2": "Concourse",
+          "row3": "Team store",
+          "row4": "Ticket window",
+          "kpi": "Game days"
+        },
+        "office": {
+          "row1": "Reception",
+          "row2": "Lobby",
+          "row3": "Break room",
+          "row4": "Meeting room",
+          "kpi": "Announcements"
+        },
+        "neutral": {
+          "row1": "Front entrance",
+          "row2": "Lobby",
+          "row3": "Hallway",
+          "row4": "Break room",
+          "kpi": "Special events"
+        }
+      }
+    },
+    "byHand": "No website to scan? Add your logo and colors here.",
+    "loadingBrand": "Loading your brand..."
   },
   "playlistConflict": {
     "replaceTitleOne": "Replace on 1 screen?",
@@ -10637,21 +10794,26 @@
     "leadAddMany": "Adding those screens to “{name}”",
     "replaceOneScreen": "“{other}” is currently playing on {screens}. {lead} will replace it on that screen only — its other screens stay untouched.",
     "replaceManyScreens": "“{other}” is currently playing on {screens}. {lead} will replace it on those screens only — its other screens stay untouched.",
+    "replaceBookedOneScreen": "“{other}” is scheduled on {screens} for the same time. {lead} will replace it on that screen only — its other screens stay untouched.",
+    "replaceBookedManyScreens": "“{other}” is scheduled on {screens} for the same time. {lead} will replace it on those screens only — its other screens stay untouched.",
     "replaceMany": "These playlists overlap “{name}” on the listed screens:\n\n{list}\n\n{lead} will replace them on those screens only.",
     "listItem": "• “{other}” on {screens}",
     "keepTitleOne": "Keep “{other}” playing the rest of the time?",
     "keepTitleMany": "Keep the other playlists playing the rest of the time?",
     "keepOneScreen": "“{name}” plays only at its scheduled times. The rest of the time, “{other}” keeps playing on {screens}, so that screen is never blank.",
     "keepManyScreens": "“{name}” plays only at its scheduled times. The rest of the time, “{other}” keeps playing on {screens}, so those screens are never blank.",
+    "keepAsBefore": "“{name}” plays only at its scheduled times. The rest of the time, “{other}” keeps playing on {screens} as before.",
     "keepMany": "“{name}” plays only at its scheduled times. The rest of the time, these keep playing, so no screen is left blank:\n\n{list}",
+    "keepManyAsBefore": "“{name}” plays only at its scheduled times. The rest of the time, these keep playing as before:\n\n{list}",
     "alsoReplaces": "“{other}” on {screens} overlaps those times and will be replaced there.",
-    "hintOneScreen": "Replace everything stops “{other}” on {screens} instead. Outside the times of “{name}”, that screen would then have nothing to play.",
-    "hintManyScreens": "Replace everything stops “{other}” on {screens} instead. Outside the times of “{name}”, those screens would then have nothing to play.",
-    "hintMany": "Replace everything stops them on those screens instead. Outside the times of “{name}”, those screens would then have nothing to play.",
+    "hintOneScreen": "Replace everything stops “{other}” on {screens} instead. Outside the times of “{name}”, that screen may then have nothing to play.",
+    "hintManyScreens": "Replace everything stops “{other}” on {screens} instead. Outside the times of “{name}”, those screens may then have nothing to play.",
+    "hintMany": "Replace everything stops them on those screens instead. Outside the times of “{name}”, those screens may then have nothing to play.",
     "confirmKeepOne": "Keep both",
     "confirmKeepMany": "Keep them all",
     "replaceEverything": "Replace everything",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "leftForReview": "{count, plural, one {# schedule stays off: it is not approved. See Reviews.} other {# schedules stay off: they are not approved. See Reviews.}}"
   },
   "termsGate": {
     "title": "Before you continue",
@@ -11721,7 +11883,6 @@
     "wizardUncheckedTitle": "Not published yet",
     "wizardPartial": "Added to {added} of {total}. Not added: {names}.",
     "overlaps": "This overlaps a schedule already on this playlist ({window}). Pick days or times it does not already run.",
-    "allDayInline": "all day",
     "scheduleNotSaved": "That schedule was not saved. Try again.",
     "editSchedule": "Edit schedule",
     "addSchedule": "Add schedule",
@@ -12250,7 +12411,10 @@
     "burst": "Several changes didn't save — connection trouble?",
     "busy": "The server is busy right now. Please try again in a moment.",
     "reconnect": "Can’t reconnect your session. Please try again.",
-    "sessionEnded": "Session expired. Please log in again."
+    "sessionEnded": "Session expired. Please log in again.",
+    "pendingReview": "Part of this playlist is not approved. Decide it under Reviews, or delete that schedule.",
+    "screensBusy": "Another change to these screens is being saved. Please try again in a moment.",
+    "fileDecided": "Someone else has already decided this file."
   },
   "uiKit": {
     "dialog": {

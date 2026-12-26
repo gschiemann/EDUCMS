@@ -16,6 +16,14 @@
  *   - DEACTIVATE via /toggle gets the same protection.
  *   - PUT now honors isActive and routes a deactivation through the same
  *     fallback (no more /toggle-only inconsistency).
+ *   - An Editor's draft that no admin approved is never the fallback
+ *     (2026-12-26): waiting for review, rejected, or never sent.
+ *   - Dates count (2026-12-26): something booked for later neither covers a
+ *     screen now nor takes anything off it, a rule that is over is not brought
+ *     back, and a screen its group still plays on is not dark.
+ *   - A GROUP publish switched off the members' own rules too: when it goes and
+ *     the group has no older rule, each dark member gets its own back
+ *     (2026-12-26).
  *
  * Unit-level: the controller is constructed directly with a mocked Prisma
  * whose `$transaction` runs the callback against the same `tx` mocks, so we
@@ -36,6 +44,7 @@ type Row = {
   pendingMedia: boolean;
   priority: number;
   startTime: Date;
+  endTime?: Date | null;
 };
 
 /**
@@ -43,7 +52,12 @@ type Row = {
  * Schedule rows. schedule.delete / update / findFirst all operate on `rows`
  * so the fallback's queries see the realistic post-delete state.
  */
-function makeController(rows: Row[]) {
+function makeController(
+  rows: Row[],
+  submissions: Array<{ status: string; scheduleIds: string }> = [],
+  stagedByEditor: string[] = [],
+  groupOf: Record<string, string> = {},
+) {
   const auditCreate = jest.fn().mockResolvedValue({});
 
   const scheduleClient = {
@@ -52,6 +66,9 @@ function makeController(rows: Row[]) {
       if (orderBy) matches = sortByOrderBy(matches, orderBy);
       return matches[0] ?? null;
     }),
+    findMany: jest.fn(async ({ where, orderBy }: any) =>
+      sortByOrderBy(rows.filter((r) => matchWhere(r, where)), orderBy),
+    ),
     delete: jest.fn(async ({ where }: any) => {
       const idx = rows.findIndex((r) => r.id === where.id);
       if (idx >= 0) rows.splice(idx, 1);
@@ -63,9 +80,41 @@ function makeController(rows: Row[]) {
       Object.assign(row, data);
       return { ...row };
     }),
+    updateMany: jest.fn(async ({ where, data }: any) => {
+      const hit = rows.filter((r) => matchWhere(r, where));
+      hit.forEach((r) => Object.assign(r, data));
+      return { count: hit.length };
+    }),
   };
+  // One recorder for both ways to write audit rows.
+  const auditCreateMany = jest.fn(async ({ data }: any) => {
+    data.forEach((d: any) => auditCreate({ data: d }));
+    return { count: data.length };
+  });
 
-  const tx = { schedule: scheduleClient, auditLog: { create: auditCreate } };
+  const tx = {
+    schedule: scheduleClient,
+    screen: {
+      findFirst: jest.fn(async ({ where }: any) => ({ screenGroupId: groupOf[where.id] ?? null })),
+      findMany: jest.fn(async ({ where }: any) =>
+        Object.keys(groupOf).filter((id) => groupOf[id] === where.screenGroupId).map((id) => ({ id })),
+      ),
+    },
+    submission: {
+      findMany: jest.fn(async ({ where }: any) =>
+        submissions.filter((s) => where.OR.some((o: any) => s.scheduleIds.includes(o.scheduleIds.contains))),
+      ),
+    },
+    auditLog: {
+      create: auditCreate,
+      createMany: auditCreateMany,
+      findMany: jest.fn(async ({ where }: any) =>
+        where.user.role === AppRole.CONTRIBUTOR
+          ? stagedByEditor.filter((id) => where.targetId.in.includes(id)).map((targetId) => ({ targetId }))
+          : [],
+      ),
+    },
+  };
 
   const prisma: any = {
     client: {
@@ -91,16 +140,24 @@ function makeController(rows: Row[]) {
   const notify: any = { notify: jest.fn().mockResolvedValue({}) };
 
   const controller = new SchedulesController(prisma, redis, signer, notify);
-  return { controller, rows, auditCreate, scheduleClient };
+  return { controller, rows, auditCreate, scheduleClient, tx };
 }
 
 // Minimal Prisma-where evaluator covering the shapes the controller uses:
-//   { id, tenantId, isActive, screenId, screenGroupId, id: { not } }
+//   { id, tenantId, isActive, screenId, screenGroupId }, { not }, { in }, OR
 function matchWhere(r: Row, where: any): boolean {
   if (!where) return true;
   for (const [k, v] of Object.entries(where)) {
-    if (k === 'id' && v && typeof v === 'object' && 'not' in (v as any)) {
-      if (r.id === (v as any).not) return false;
+    if (k === 'OR') {
+      if (!(v as any[]).some((w) => matchWhere(r, w))) return false;
+      continue;
+    }
+    if (v && typeof v === 'object' && 'not' in (v as any)) {
+      if ((r as any)[k] === (v as any).not) return false;
+      continue;
+    }
+    if (v && typeof v === 'object' && 'in' in (v as any)) {
+      if (!(v as any).in.includes((r as any)[k])) return false;
       continue;
     }
     if (v === undefined) continue;
@@ -245,6 +302,154 @@ describe('CC-2 — delete the active schedule promotes another so the screen nev
   });
 });
 
+describe('dates count (2026-12-26)', () => {
+  const inDays = (n: number) => new Date(Date.now() + n * 24 * 3_600_000);
+  const promoted = (auditCreate: jest.Mock) =>
+    auditCreate.mock.calls.filter((c) => c[0].data.action === 'SCHEDULE_AUTO_REACTIVATED').map((c) => c[0].data.targetId);
+
+  it('taking away a special booked for next week brings nothing back', async () => {
+    const rows = [
+      row({ id: 'special', isActive: true, startTime: inDays(7), endTime: inDays(8) }),
+      row({ id: 'old' }),
+    ];
+    const { controller, auditCreate } = makeController(rows);
+    await controller.remove(adminReq as any, 'special');
+    expect(promoted(auditCreate)).toEqual([]);
+    expect(rows.find((r) => r.id === 'old')!.isActive).toBe(false);
+  });
+
+  it('a special booked for next week does not keep today’s screen lit', async () => {
+    const rows = [
+      row({ id: 'live', isActive: true }),
+      row({ id: 'special', isActive: true, startTime: inDays(7), endTime: inDays(8) }),
+      row({ id: 'old' }),
+    ];
+    const { controller, auditCreate } = makeController(rows);
+    await controller.remove(adminReq as any, 'live');
+    expect(promoted(auditCreate)).toEqual(['old']);
+    // Its own start stays, so the special still takes over on its date.
+    expect(rows.find((r) => r.id === 'old')!.startTime).toEqual(new Date('2026-06-01T00:00:00Z'));
+  });
+
+  it('a rule that is over is not brought back; the one before it is', async () => {
+    const rows = [
+      row({ id: 'live', isActive: true }),
+      row({ id: 'last-weeks-special', startTime: inDays(-8), endTime: inDays(-7) }),
+      row({ id: 'old' }),
+    ];
+    const { controller, auditCreate } = makeController(rows);
+    await controller.remove(adminReq as any, 'live');
+    expect(promoted(auditCreate)).toEqual(['old']);
+  });
+
+  it('a screen its group still plays on is not dark: no old rule goes over the group’s', async () => {
+    const rows = [
+      row({ id: 'live', isActive: true }),
+      row({ id: 'old' }),
+      row({ id: 'group', isActive: true, screenId: null, screenGroupId: 'g1' }),
+    ];
+    const { controller, auditCreate } = makeController(rows, [], [], { scr1: 'g1' });
+    await controller.remove(adminReq as any, 'live');
+    expect(promoted(auditCreate)).toEqual([]);
+  });
+
+  it('switched on again, a rule begins now; its date stays when that is still ahead', async () => {
+    const rows = [
+      row({ id: 'old' }),
+      row({ id: 'special', startTime: inDays(7), endTime: inDays(8) }),
+    ];
+    const booked = rows[1].startTime;
+    const { controller, auditCreate } = makeController(rows);
+    await controller.toggle(adminReq as any, 'old');
+    expect(Math.abs(rows[0].startTime.getTime() - Date.now())).toBeLessThan(5_000);
+    await controller.update(adminReq as any, 'special', { isActive: true } as any);
+    expect(rows[1]).toMatchObject({ isActive: true, startTime: booked });
+    // The start is part of the switch, not a field somebody edited.
+    expect(auditCreate.mock.calls.map((c) => c[0].data.action)).toEqual(['SCHEDULE_TOGGLED', 'SCHEDULE_TOGGLED']);
+  });
+});
+
+describe('the fallback is never a draft nobody approved', () => {
+  const start = (day: number) => new Date(Date.UTC(2026, 5, day));
+
+  it.each([
+    ['waits for review', [{ status: 'PENDING', scheduleIds: 'other,draft' }], []],
+    ['was rejected', [{ status: 'REJECTED', scheduleIds: 'draft' }], []],
+    ['was never sent', [], ['draft']],
+  ])('a draft that %s stays off; the rule that played before comes back', async (_why, submissions, staged) => {
+    const rows = [
+      row({ id: 'live', isActive: true }),
+      // The newest one, so it used to be the first choice.
+      row({ id: 'draft', startTime: start(20) }),
+      row({ id: 'prev', startTime: start(1) }),
+    ];
+    const { controller } = makeController(rows, submissions, staged);
+
+    await controller.remove(adminReq as any, 'live');
+
+    expect(rows.find((r) => r.id === 'draft')!.isActive).toBe(false);
+    expect(rows.find((r) => r.id === 'prev')!.isActive).toBe(true);
+  });
+
+  it('with only such a draft left nothing is switched on', async () => {
+    const rows = [row({ id: 'live', isActive: true }), row({ id: 'draft' })];
+    const { controller, auditCreate } = makeController(rows, [{ status: 'PENDING', scheduleIds: 'draft' }]);
+
+    await controller.remove(adminReq as any, 'live');
+
+    expect(rows.find((r) => r.id === 'draft')!.isActive).toBe(false);
+    expect(auditCreate.mock.calls.some((c) => c[0].data.action === 'SCHEDULE_AUTO_REACTIVATED')).toBe(false);
+  });
+
+  it('a draft that was approved and later replaced has played: it may come back', async () => {
+    const rows = [row({ id: 'live', isActive: true }), row({ id: 'approved' })];
+    const { controller } = makeController(rows, [{ status: 'APPROVED', scheduleIds: 'approved' }], ['approved']);
+
+    await controller.remove(adminReq as any, 'live');
+
+    expect(rows.find((r) => r.id === 'approved')!.isActive).toBe(true);
+  });
+});
+
+describe('a draft nobody approved does not go live by its id either', () => {
+  const on: Array<[string, (c: any) => Promise<any>]> = [
+    ['toggle', (c) => c.toggle(adminReq, 'draft')],
+    ['PUT isActive: true', (c) => c.update(adminReq, 'draft', { isActive: true })],
+  ];
+  const unapproved: Array<[string, any[], string[]]> = [
+    ['waits for review', [{ status: 'PENDING', scheduleIds: 'other,draft' }], []],
+    ['was rejected', [{ status: 'REJECTED', scheduleIds: 'draft' }], ['draft']],
+    ['was never sent', [], ['draft']],
+  ];
+
+  it.each(on.flatMap(([door, press]) => unapproved.map(([why, submissions, staged]) => ({ door, press, why, submissions, staged }))))(
+    '$door on one that $why: 409, and nothing is written', async ({ press, submissions, staged }) => {
+      const rows = [row({ id: 'draft' }), row({ id: 'waits', pendingMedia: true })];
+      const { controller, auditCreate, scheduleClient } = makeController(rows, submissions, staged);
+      await expect(press(controller)).rejects.toMatchObject({ status: 409, response: { code: 'SCHEDULE_PENDING_REVIEW' } });
+      expect(rows.map((r) => [r.isActive, r.pendingMedia])).toEqual([[false, false], [false, true]]);
+      expect([auditCreate, scheduleClient.update, scheduleClient.updateMany].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+    });
+
+  it.each(on)('%s on one that was approved, or that an administrator made, still works', async (_door, press) => {
+    for (const [submissions, staged] of [[[{ status: 'APPROVED', scheduleIds: 'draft' }], ['draft']], [[], []]] as any) {
+      const rows = [row({ id: 'draft' })];
+      await press(makeController(rows, submissions, staged).controller);
+      expect(rows[0].isActive).toBe(true);
+    }
+  });
+
+  it('an administrator may still edit such a draft, leave it off and delete it', async () => {
+    const rows = [row({ id: 'draft' })];
+    const { controller } = makeController(rows, [{ status: 'PENDING', scheduleIds: 'draft' }], ['draft']);
+    await controller.update(adminReq as any, 'draft', { timeStart: '08:00', timeEnd: '12:00' } as any);
+    await controller.update(adminReq as any, 'draft', { isActive: false } as any);
+    expect(rows[0]).toMatchObject({ isActive: false, timeStart: '08:00' });
+    await controller.remove(adminReq as any, 'draft');
+    expect(rows).toEqual([]);
+  });
+});
+
 describe('CC-2 — deactivating (not deleting) also keeps the screen lit', () => {
   it('toggle OFF the active schedule promotes the next-best one', async () => {
     const rows = [
@@ -281,6 +486,81 @@ describe('CC-2 — deactivating (not deleting) also keeps the screen lit', () =>
   });
 });
 
+// 2026-12-26. The race itself: schedule-removal-race.postgres.spec.ts.
+describe('the rule as it is behind the lock decides, not the one read before it', () => {
+  /** Another door finishes between this request's first read and its lock. */
+  const meanwhile = (tx: any, change: () => void) => {
+    const read = tx.schedule.findFirst.getMockImplementation();
+    tx.schedule.findFirst
+      .mockImplementationOnce(async (q: any) => ({ ...(await read(q)) }))
+      .mockImplementationOnce(async (q: any) => {
+        change();
+        return read(q);
+      });
+  };
+  const live = () => [row({ id: 'live', isActive: true }), row({ id: 'prev', startTime: new Date('2026-05-01T00:00:00Z') })];
+  const isOn = (rows: Row[], id: string) => rows.find((r) => r.id === id)?.isActive;
+
+  it('deleted by somebody else: "not found", and no second recovery', async () => {
+    const rows = live();
+    const { controller, tx, auditCreate } = makeController(rows);
+    meanwhile(tx, () => rows.splice(0, 1));
+    await expect(controller.remove(adminReq as any, 'live')).rejects.toMatchObject({ status: 404, response: { code: 'SCHEDULE_NOT_FOUND' } });
+    expect(auditCreate).not.toHaveBeenCalled();
+  });
+
+  it('moved to another screen: refused, because this request was about the old one', async () => {
+    const rows = live();
+    const { controller, tx } = makeController(rows);
+    meanwhile(tx, () => { rows[0].screenId = 'scr2'; });
+    await expect(controller.remove(adminReq as any, 'live')).rejects.toMatchObject({ status: 503, response: { code: 'SCHEDULE_TARGET_BUSY' } });
+    expect(isOn(rows, 'live')).toBe(true);
+  });
+
+  it('switched off by two people at once: off once, never on again', async () => {
+    const rows = live();
+    const { controller, tx, auditCreate } = makeController(rows);
+    tx.schedule.findFirstOrThrow = tx.schedule.findFirst;
+    meanwhile(tx, () => { rows[0].isActive = false; rows[1].isActive = true; });
+    expect(await controller.toggle(adminReq as any, 'live')).toMatchObject({ id: 'live', isActive: false });
+    expect([isOn(rows, 'live'), isOn(rows, 'prev')]).toEqual([false, true]);
+    expect(auditCreate).not.toHaveBeenCalled();
+  });
+
+  it('new hours for a rule somebody switched off meanwhile: refused; switching it off is still possible', async () => {
+    const rows = live();
+    const { controller, tx } = makeController(rows);
+    meanwhile(tx, () => { rows[0].isActive = false; });
+    await expect(controller.update(adminReq as any, 'live', { isActive: true, timeStart: '08:00' } as any))
+      .rejects.toMatchObject({ status: 503, response: { code: 'SCHEDULE_TARGET_BUSY' } });
+    await controller.update(adminReq as any, 'live', { isActive: false } as any);
+    expect(isOn(rows, 'live')).toBe(false);
+  });
+
+  it('a lock that takes too long is "try again", with nothing changed', async () => {
+    const rows = live();
+    const { controller, tx } = makeController(rows);
+    (tx as any).$executeRawUnsafe = jest.fn().mockRejectedValue(new Error('canceling statement due to lock timeout'));
+    for (const press of [() => controller.remove(adminReq as any, 'live'), () => controller.toggle(adminReq as any, 'live'),
+      () => controller.update(adminReq as any, 'live', { isActive: false } as any)]) {
+      await expect(press()).rejects.toMatchObject({ status: 503, response: { code: 'SCHEDULE_TARGET_BUSY' } });
+    }
+    expect(isOn(rows, 'live')).toBe(true);
+  });
+
+  // A rule that waited for its copy played nothing, so nothing is missing.
+  it.each([
+    ['cancelled by a toggle', (c: any) => c.toggle(adminReq, 'waits')],
+    ['deleted', (c: any) => c.remove(adminReq, 'waits')],
+    ['switched off by PUT', (c: any) => c.update(adminReq, 'waits', { isActive: false })],
+  ])('a waiting publish %s wakes no older playlist', async (_how, press) => {
+    const rows = [row({ id: 'waits', pendingMedia: true }), row({ id: 'prev' })];
+    const { controller } = makeController(rows);
+    await press(controller);
+    expect(isOn(rows, 'prev')).toBe(false);
+  });
+});
+
 describe('CC-2 — group-target fallback', () => {
   it('deleting an active group schedule promotes another group schedule', async () => {
     const rows = [
@@ -292,5 +572,104 @@ describe('CC-2 — group-target fallback', () => {
     await controller.remove(adminReq as any, 'live');
 
     expect(rows.find((r) => r.id === 'prev')!.isActive).toBe(true);
+  });
+});
+
+/**
+ * Finding 11 of the 2026-12-26 review. Two screens each had a playlist of their
+ * own, the group got one for both, and the group's was taken away: both screens
+ * stayed dark although each had something to show.
+ */
+describe('a group publish that goes gives its members their own rules back', () => {
+  const group = (over: Partial<Row> & Pick<Row, 'id'>) => row({ screenId: null, screenGroupId: 'g1', ...over });
+  const members = { scr1: 'g1', scr2: 'g1' };
+  const on = (rows: Row[]) => rows.filter((r) => r.isActive).map((r) => r.id).sort();
+  const promoted = (auditCreate: jest.Mock) =>
+    auditCreate.mock.calls.map((c) => c[0].data).filter((d) => d.action === 'SCHEDULE_AUTO_REACTIVATED');
+  const takeAway = {
+    'deleted': (c: SchedulesController) => c.remove(adminReq as any, 'group'),
+    'switched off': (c: SchedulesController) => c.toggle(adminReq as any, 'group'),
+    'switched off by PUT': (c: SchedulesController) => c.update(adminReq as any, 'group', { isActive: false } as any),
+  };
+
+  it.each(Object.entries(takeAway))('%s: every member plays its own again, one audit row each', async (_how, act) => {
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      row({ id: 'a' }),
+      row({ id: 'b', screenId: 'scr2' }),
+    ];
+    const { controller, auditCreate } = makeController(rows, [], [], members);
+    await act(controller);
+    expect(on(rows)).toEqual(['a', 'b']);
+    const trail = promoted(auditCreate);
+    expect(trail.map((d) => d.targetId).sort()).toEqual(['a', 'b']);
+    expect(trail.every((d) => d.tenantId === 't1' && d.userId === 'a1')).toBe(true);
+    expect(JSON.parse(trail[0].details)).toMatchObject({ removedScheduleId: 'group', screenId: 'scr1', screenGroupId: null });
+  });
+
+  it('a member that something still covers is left alone', async () => {
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      row({ id: 'own-live', isActive: true }),
+      row({ id: 'a' }),
+      row({ id: 'b', screenId: 'scr2' }),
+    ];
+    const { controller } = makeController(rows, [], [], members);
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toEqual(['b', 'own-live']);
+  });
+
+  it('an older rule of the group comes back first, and with it every member is covered', async () => {
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      group({ id: 'older' }),
+      row({ id: 'a' }),
+      row({ id: 'b', screenId: 'scr2' }),
+    ];
+    const { controller } = makeController(rows, [], [], members);
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toEqual(['older']);
+  });
+
+  it('another rule of the group that is still on covers them all', async () => {
+    const rows = [group({ id: 'group', isActive: true }), group({ id: 'lunch', isActive: true }), row({ id: 'a' })];
+    const { controller, auditCreate } = makeController(rows, [], [], members);
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toEqual(['lunch']);
+    expect(promoted(auditCreate)).toEqual([]);
+  });
+
+  it('the conditions are those of a single screen: approved, begun, not over, not waiting, the newest', async () => {
+    const day = (n: number) => new Date(Date.now() + n * 24 * 3_600_000);
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      row({ id: 'draft', startTime: day(-1) }),
+      row({ id: 'waiting', startTime: day(-1), pendingMedia: true }),
+      row({ id: 'over', startTime: day(-3), endTime: day(-2) }),
+      row({ id: 'booked', startTime: day(5) }),
+      row({ id: 'last', startTime: day(-5) }),
+      row({ id: 'first', startTime: day(-9) }),
+      row({ id: 'only-a-draft', screenId: 'scr2', startTime: day(-1) }),
+    ];
+    const { controller } = makeController(
+      rows, [{ status: 'PENDING', scheduleIds: 'draft' }], ['only-a-draft'], members,
+    );
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toEqual(['last']);
+  });
+
+  it('a hundred screens take a few queries, not a hundred', async () => {
+    const screens = Array.from({ length: 100 }, (_, i) => `s${i}`);
+    const rows = [
+      group({ id: 'group', isActive: true }),
+      ...screens.map((id) => row({ id: `own-${id}`, screenId: id })),
+    ];
+    const { controller, tx } = makeController(rows, [], [], Object.fromEntries(screens.map((id) => [id, 'g1'])));
+    await controller.remove(adminReq as any, 'group');
+    expect(on(rows)).toHaveLength(100);
+    const queries = Object.entries(tx).flatMap(([, model]) => Object.values(model as Record<string, jest.Mock>))
+      .reduce((n, fn) => n + (fn.mock?.calls.length ?? 0), 0);
+    // `auditCreate` records each of the hundred rows that ONE createMany wrote.
+    expect(queries - 100).toBeLessThan(15);
   });
 });

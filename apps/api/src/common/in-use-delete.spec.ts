@@ -146,6 +146,7 @@ function prismaDouble(w: World) {
         return { count: before - w.schedules.length };
       }),
       update: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 0 })),
     },
     screen: {
       // Emergency probes (per-screen media URLs / per-screen emergency playlists): wired nowhere.

@@ -82,7 +82,7 @@ import { PlaylistCreateWizard } from '../PlaylistCreateWizard';
 import { readyKnown } from '@/components/playlists/v1/replacingRules';
 
 /** Drive the wizard from Step 1 to Step 5 with a media playlist. */
-function openToReview(opts: { pickGroup?: boolean; windowed?: boolean; clearDays?: boolean } = {}) {
+function openToReview(opts: { pickGroup?: boolean; windowed?: boolean; clearDays?: boolean; saturdayOnWeekdays?: boolean } = {}) {
   render(<PlaylistCreateWizard open onClose={() => {}} onCreated={() => {}} playlists={readyKnown([])} allSchedules={readyKnown([])} />);
 
   // Step 1 — name + type
@@ -102,13 +102,29 @@ function openToReview(opts: { pickGroup?: boolean; windowed?: boolean; clearDays
   if (opts.windowed) {
     fireEvent.click(rtl.getByText('Schedule a window'));
     if (opts.clearDays) {
-      for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) {
+      // Every day is picked at first (2026-12-26).
+      for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) {
         fireEvent.click(rtl.getByRole('button', { name: d, pressed: true }));
+      }
+    }
+    if (opts.saturdayOnWeekdays) {
+      for (const d of ['Sat', 'Sun']) fireEvent.click(rtl.getByRole('button', { name: d, pressed: true }));
+      for (const id of ['swf-date-start', 'swf-date-end']) {
+        const input = document.getElementById(id) as HTMLInputElement;
+        fireEvent.change(input, { target: { value: SATURDAY } });
+        fireEvent.blur(input);
       }
     }
   }
   fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
 }
+
+/** The first Saturday of next January, as it is typed into the field. */
+const SATURDAY = (() => {
+  const d = new Date(new Date().getFullYear() + 1, 0, 1);
+  while (d.getDay() !== 6) d.setDate(d.getDate() + 1);
+  return `1/${d.getDate()}/${d.getFullYear()}`;
+})();
 
 const createButton = () =>
   rtl.getByRole('button', { name: /Create Playlist|Create \(won't display yet\)/ });
@@ -146,6 +162,21 @@ describe('PlaylistCreateWizard — blast radius on Review', () => {
     expect(createButton()).not.toBeDisabled();
   });
 
+  it('B2. a Saturday on weekdays only BLOCKS Create too, naming the day, where it can be fixed and on Review', () => {
+    openToReview({ pickGroup: true, windowed: true, saturdayOnWeekdays: true });
+
+    expect(rtl.getByRole('alert')).toHaveTextContent(/^!?This will not appear on any screen: Sat, Jan \d+, \d{4} is not one of the days picked\. Add that day, or change the date\.$/);
+    expect(createButton()).toBeDisabled();
+    expect(createButton()).toHaveAttribute('title', expect.stringContaining('is not one of the days picked'));
+
+    fireEvent.click(rtl.getByRole('button', { name: /^Back/ }));
+    expect(rtl.getByRole('alert')).toHaveTextContent(/Sat, Jan \d+, \d{4} is not one of the days picked/);
+    fireEvent.click(rtl.getByRole('button', { name: 'Sat' }));
+    expect(rtl.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(rtl.getByRole('button', { name: /^Next/ }));
+    expect(createButton()).not.toBeDisabled();
+  });
+
   it('C. no screens picked → honest button label, still allowed', () => {
     openToReview({ pickGroup: false });
 
@@ -169,7 +200,7 @@ describe('PlaylistCreateWizard — blast radius on Review', () => {
     expect(rtl.getByText(/These rules apply to all 3 screens you picked/)).toBeInTheDocument();
     // The zero-day guidance lives beside the day picker, where it is fixable.
     fireEvent.click(rtl.getByText('Schedule a window'));
-    for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) {
+    for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) {
       fireEvent.click(rtl.getByRole('button', { name: d, pressed: true }));
     }
     expect(rtl.getByText(/would run on zero days/)).toBeInTheDocument();

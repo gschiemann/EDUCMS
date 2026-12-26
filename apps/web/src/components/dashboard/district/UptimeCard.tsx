@@ -27,6 +27,7 @@
  */
 import Link from 'next/link';
 import { useId, useMemo, useState } from 'react';
+import { addQuery } from '@/lib/add-query';
 import type { UptimeSummary } from './uptime';
 import { useFleetText } from './fleetText';
 
@@ -191,7 +192,7 @@ export function UptimeCard({
               <p className="text-[11px] text-slate-500 m-0" data-testid="uptime-inspect">{selLine}</p>
             </div>
             {isNow && selCount > 0 && (
-              <Link href={`${screensHref}?filter=attention`} className="text-[12px] font-medium shrink-0 inline-flex items-center gap-1 min-h-[32px]" style={{ color: 'var(--brand-primary, #4f46e5)' }}>
+              <Link href={addQuery(screensHref, 'filter=attention')} className="text-[12px] font-medium shrink-0 inline-flex items-center gap-1 min-h-[32px]" style={{ color: 'var(--brand-primary, #4f46e5)' }}>
                 {t('uptime.view', { count: selCount })}
               </Link>
             )}
@@ -218,8 +219,8 @@ export function UptimeCard({
           the counts stand two by two. The right padding keeps the second
           column clear of the floating bug button, which sits over this edge. */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1 lg:pr-5">
-        {stat('offline', offlineNow, t('uptime.offline'), offlineNow ? 'text-rose-600' : 'text-slate-900', `${screensHref}?filter=offline`)}
-        {stat('unconfirmed', notPaintingNow, t('uptime.unconfirmed'), notPaintingNow ? 'text-amber-700' : 'text-slate-900', `${screensHref}?filter=attention`)}
+        {stat('offline', offlineNow, t('uptime.offline'), offlineNow ? 'text-rose-600' : 'text-slate-900', addQuery(screensHref, 'filter=offline'))}
+        {stat('unconfirmed', notPaintingNow, t('uptime.unconfirmed'), notPaintingNow ? 'text-amber-700' : 'text-slate-900', addQuery(screensHref, 'filter=attention'))}
         {stat('unknown', unknownNow, t('uptime.unknown'), 'text-slate-900', screensHref)}
         {stat('sleep', asleepNow, t('uptime.scheduledOff'), 'text-slate-900')}
       </div>

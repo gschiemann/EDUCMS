@@ -1,4 +1,4 @@
-import { AssetDeleteBatch, folderSubtreeIds } from './asset-delete-batch';
+import { AssetDeleteBatch, assetSelection, folderSubtreeIds } from './asset-delete-batch';
 import { parseWebRefreshMinutes } from './web-refresh';
 import {
   Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Request,
@@ -51,6 +51,10 @@ import { isEligibleNow } from '../common/schedule-eligibility';
 import { isMintedUploadPath } from './upload-path';
 import { UploadSlotInterceptor, uploadLaneOf } from './upload-slots';
 import { reactivateFallbackIfDark } from '../schedules/go-dark-fallback';
+import { previewFilesRemoval, type FilesRemovalPreview } from '../schedules/removal-preview';
+import { isLockTimeout, lockScheduleTargets, refuseOutdatedRules, scheduleTargetBusy } from '../schedules/schedule-displacement';
+import { screenScopeOf } from '../user-scope/user-scope.context';
+import { isOnByDate } from '../schedules/schedule-window-overlap';
 import { RedisService } from '../realtime/redis.service';
 import { WebsocketSignerService } from '../security/websocket-signer.service';
 import { withDbRetry } from '../prisma/with-db-retry';
@@ -2387,6 +2391,8 @@ export class AssetsController {
    *     rather than comparing it to the server's UTC clock (2026-09-01,
    *     Codex truth audit: that comparison used to be able to read an
    *     8–10am template as LIVE at 10pm — see schedule-eligibility.ts).
+   *   - `bookedFrom` = when the first schedule of a playlist begins that has
+   *     none on yet (2026-12-26). It read "Not scheduled" before.
    * The UI copy is written against exactly these semantics.
    */
   private async buildAssetUsage(tenantId: string, assetId: string, fileUrl: string) {
@@ -2406,20 +2412,22 @@ export class AssetsController {
       : [];
 
     const now = new Date();
-    const schedules = playlistIds.length
+    const rules = playlistIds.length
       ? await this.prisma.client.schedule.findMany({
           where: {
             playlistId: { in: playlistIds },
             isActive: true,
-            startTime: { lte: now },
             OR: [{ endTime: null }, { endTime: { gte: now } }],
           },
           select: {
             playlistId: true, screenId: true, screenGroupId: true, daysOfWeek: true,
             timeStart: true, timeEnd: true, startTime: true, endTime: true,
           },
+          orderBy: { startTime: 'asc' },
         })
       : [];
+    const schedules = rules.filter((r) => isOnByDate(r));
+    const booked = rules.filter((r) => !isOnByDate(r));
 
     const groupIds = [...new Set(schedules.map((s) => s.screenGroupId).filter(Boolean))] as string[];
     const groupScreens = groupIds.length
@@ -2481,6 +2489,7 @@ export class AssetsController {
           scheduled: !!slot,
           activeNow: slot?.activeNow ?? false,
           screensReached: slot?.screens.size ?? 0,
+          bookedFrom: (slot ? undefined : booked.find((r) => r.playlistId === p.id)?.startTime) ?? null,
         };
       }),
       totals: {
@@ -2503,7 +2512,31 @@ export class AssetsController {
       select: { id: true, fileUrl: true },
     });
     if (!asset) throw new HttpException({ code: 'ASSET_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
-    return this.buildAssetUsage(req.user.tenantId, id, asset.fileUrl);
+    // Side by side: what the delete would take along costs the dialog no extra wait.
+    const [usage, removal] = await Promise.all([
+      this.buildAssetUsage(req.user.tenantId, id, asset.fileUrl),
+      this.removalOf(req, [id]),
+    ]);
+    return { ...usage, removal };
+  }
+
+  /**
+   * The playlists left without a file when these go, the schedules that go with
+   * them, and what plays there next. Null when it cannot be read: a dialog that
+   * says less must not stop anybody.
+   */
+  private removalOf(req: any, ids: string[]): Promise<FilesRemovalPreview | null> {
+    return previewFilesRemoval(this.prisma.client, ids, { tenantId: req.user.tenantId, scope: screenScopeOf(req) }).catch((e) => {
+      this.logger.warn(`[assets] removal preview for ${countOf(ids.length, 'file', 'files')} failed: ${(e as Error)?.message ?? e}`);
+      return null;
+    });
+  }
+
+  /** The same for a selection, asked once when its dialog opens. Changes nothing. */
+  @Post('bulk-delete/preview')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
+  async previewBatch(@Request() req: any, @Body() body: { ids?: unknown }) {
+    return { removal: await this.removalOf(req, assetSelection(body?.ids, 500)) };
   }
 
   /**
@@ -2681,32 +2714,44 @@ export class AssetsController {
       if (playlistIds.length > 0 && !inUseConfirmed) {
         throw new InUseDeleteUnconfirmed({ playlistCount: playlistIds.length });
       }
+      // The rules of a playlist this was the last thing in go with it. Their
+      // screens are locked before anything is written, as for every removal
+      // (2026-12-26: two at the same moment left the screen dark).
+      const emptied: string[] = [];
+      for (const playlist of playlists) {
+        if (playlist.templateId) continue;
+        const remaining = await tx.playlistItem.count({
+          where: { playlistId: playlist.id, OR: [{ assetId: null }, { assetId: { not: id } }] },
+        });
+        if (!remaining) emptied.push(playlist.id);
+      }
+      const removedSchedules = emptied.length
+        ? await tx.schedule.findMany({
+            where: { tenantId: req.user.tenantId, playlistId: { in: emptied } },
+            select: { id: true, playlistId: true, screenId: true, screenGroupId: true, startTime: true, endTime: true, isActive: true },
+          })
+        : [];
+      if (removedSchedules.length) {
+        await lockScheduleTargets(tx, { tenantId: req.user.tenantId, targets: removedSchedules, lockTimeoutMs: 5_000 });
+        await refuseOutdatedRules(tx, req.user.tenantId, removedSchedules);
+      }
       const removedItems = await tx.playlistItem.deleteMany({
         where: { assetId: id, playlist: { tenantId: req.user.tenantId } },
       });
-      const removedSchedules: Array<{ id: string; playlistId: string; screenId: string | null; screenGroupId: string | null; isActive: boolean }> = [];
-      for (const playlist of playlists) {
-        if (playlist.templateId) continue;
-        const remaining = await tx.playlistItem.count({ where: { playlistId: playlist.id } });
-        if (remaining) continue;
-        const schedules = await tx.schedule.findMany({
-          where: { tenantId: req.user.tenantId, playlistId: playlist.id },
-          select: { id: true, playlistId: true, screenId: true, screenGroupId: true, isActive: true },
+      if (removedSchedules.length) {
+        await tx.schedule.deleteMany({ where: { tenantId: req.user.tenantId, playlistId: { in: emptied } } });
+      }
+      for (const schedule of removedSchedules) {
+        // Something booked for later took nothing off the screen.
+        if (!schedule.isActive || !isOnByDate(schedule)) continue;
+        await reactivateFallbackIfDark(tx, {
+          tenantId: req.user.tenantId,
+          userId: req.user.id,
+          screenId: schedule.screenId,
+          screenGroupId: schedule.screenGroupId,
+          removedScheduleId: schedule.id,
+          excludePlaylistId: schedule.playlistId,
         });
-        if (!schedules.length) continue;
-        await tx.schedule.deleteMany({ where: { tenantId: req.user.tenantId, playlistId: playlist.id } });
-        removedSchedules.push(...schedules);
-        for (const schedule of schedules) {
-          if (!schedule.isActive) continue;
-          await reactivateFallbackIfDark(tx, {
-            tenantId: req.user.tenantId,
-            userId: req.user.id,
-            screenId: schedule.screenId,
-            screenGroupId: schedule.screenGroupId,
-            removedScheduleId: schedule.id,
-            excludePlaylistId: playlist.id,
-          });
-        }
       }
       await tx.asset.delete({ where: { id, tenantId: req.user.tenantId } });
       await tx.auditLog.create({
@@ -2739,7 +2784,7 @@ export class AssetsController {
         const { playlistCount } = (e as InUseDeleteUnconfirmed<{ playlistCount: number }>).facts;
         throw await this.assetInUseConflict(req.user.tenantId, id, asset.fileUrl, playlistCount);
       }
-      throw e;
+      throw isLockTimeout(e) ? scheduleTargetBusy() : e;
     });
 
     await afterCommit(changed.removedPlaylistItems);
@@ -3059,10 +3104,18 @@ export class AssetsController {
       where: { id, tenantId: req.user.tenantId },
     });
     if (!asset) throw new HttpException({ code: 'ASSET_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
-    const updated = await this.prisma.client.asset.update({
-      where: { id, tenantId: req.user.tenantId },
+    // Only one that still waits, like the approval: a file somebody else has
+    // approved since this list was read may be on a screen by now (2026-12-26).
+    const { count } = await this.prisma.client.asset.updateMany({
+      where: { id, tenantId: req.user.tenantId, status: 'PENDING_APPROVAL' },
       data: { status: 'ARCHIVED' },
     });
+    if (count === 0) {
+      throw new HttpException(
+        { code: 'ASSET_NOT_PENDING', message: 'Already decided or not pending.' },
+        HttpStatus.CONFLICT,
+      );
+    }
     await this.prisma.client.auditLog.create({
       data: {
         tenantId: req.user.tenantId, userId: req.user.id,
@@ -3076,7 +3129,7 @@ export class AssetsController {
       'REJECTED', req.user.email || 'a reviewer',
       body.reason,
     );
-    return updated;
+    return this.prisma.client.asset.findUnique({ where: { id, tenantId: req.user.tenantId } });
   }
 
   /**

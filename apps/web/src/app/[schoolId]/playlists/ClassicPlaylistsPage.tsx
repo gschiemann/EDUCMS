@@ -5,6 +5,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
 import { Play, Plus, Clock, Loader2, Trash2, Save, GripVertical, Image as ImageIcon, Video, Music, Globe, File, Calendar, CalendarDays, Power, Eye, LayoutTemplate, Pencil, Monitor, Layers, ChevronRight, ChevronLeft, Tv2, Wifi, WifiOff, ArrowLeft, Smartphone, FolderOpen, Home, CheckSquare, Search, Settings, Upload, AlertCircle, Download, Usb, Check, RefreshCw, Building2 } from 'lucide-react';
 import { useUIStore } from '@/store/ui-store';
+import { useTenantCopy } from '@/hooks/use-tenant-copy';
+import { categoryName } from '@/lib/template-category';
 import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
 import { PlaylistPreviewThumb, derivePlaylistContentLabel, type TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
 import { AddTemplateSlideButton, TemplateSlidePicker, TemplateSlidePreview, isTemplateSlide, newTemplateSlideItem, playlistItemPayload } from '@/components/playlists/TemplateSlideParts';
@@ -20,6 +22,7 @@ import { askAgain, confirmReplacement, type ReplacementLists } from '@/component
 import { allKnown, knownFromQuery, sendReplacingRules, type Known } from '@/components/playlists/v1/replacingRules';
 import { useUsbExport, UsbExportToast } from '@/components/playlists/UsbExport';
 import { useQueryClient } from '@tanstack/react-query';
+import { isOnByDate } from '@cms/api-types';
 import {
   DndContext, closestCenter, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, DragEndEvent
 } from '@dnd-kit/core';
@@ -42,7 +45,8 @@ import { StatusPill } from '@/components/ui/status-pill';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { transformedImageUrl } from '@/lib/asset-image';
 import { websitePreviewUrl } from '@/lib/website-preview';
-import { computeBlastRadius, reachWarnings, isReachBlocked } from '@/lib/blast-radius';
+import { computeBlastRadius, reachWarnings } from '@/lib/blast-radius';
+import { scheduleDates, toLocalIsoDate } from '@/lib/date-time-entry';
 import { BlastRadiusSummary } from '@/components/playlists/BlastRadiusSummary';
 import { AssetPreviewOverlay } from '@/components/playlists/AssetPreviewOverlay';
 import { VideoPreviewThumb, assetPosterUrl } from '@/components/playlists/VideoPreviewThumb';
@@ -59,6 +63,8 @@ import { uploadProblemFor, useUploadProblemText } from '@/lib/upload-accept';
 import { registerUnsavedWork } from '@/lib/unsaved-work';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+/** A new window starts as every day: a weekend nobody chose to leave out is a dark screen. */
+const EVERY_DAY: string[] = [...DAYS];
 const apiBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1').replace('/api/v1', '');
 type PlaylistSort = 'latest' | 'oldest' | 'az' | 'za' | 'creator' | 'modified' | 'assigned';
 type AssignmentFilter = 'all' | 'assigned' | 'unassigned';
@@ -297,7 +303,7 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
       <div
         {...(isViewer ? {} : attributes)}
         title={isViewer ? 'Read-only — viewer role' : undefined}
-        className={`playlist-item-card flex items-center gap-1.5 md:gap-3 p-2 md:p-3.5 ${isViewer ? 'cursor-not-allowed opacity-90' : ''}`}
+        className={`playlist-item-card flex flex-wrap md:flex-nowrap items-center gap-1.5 md:gap-3 p-2 md:p-3.5 ${isViewer ? 'cursor-not-allowed opacity-90' : ''}`}
         style={{
           // Suppress iOS Safari's text selection + long-press
           // context menu on the row chrome. The duration <input>
@@ -345,7 +351,7 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
         </button>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
-            <p className="text-xs font-medium text-slate-700 truncate" title={name}>{name}</p>
+            <p className="text-xs font-medium text-slate-700 line-clamp-2 break-all md:block md:truncate" title={name}>{name}</p>
             {/* Encode grade (2026-09-24) — the row-level half of the
                 publish-time warning: an amber/red video carries a small mark
                 beside its name. Hover for the reasons; tap for the details
@@ -379,6 +385,11 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
               : item.asset?.mimeType}
           </p>
         </div>
+        {/* A phone has no room for name and controls on one line: the name
+            was cut to four letters. The controls take the second line there;
+            from md up this box is not there (`contents`) and the row is as
+            it was. */}
+        <div className="w-full flex items-center justify-end gap-1.5 md:contents">
         {/* Duration input + side-controls. data-allow-small-input
             opts this number field out of the global 16px iOS-zoom
             floor so it can stay compact in the row — the field
@@ -448,6 +459,7 @@ function SortableItem({ item, index, onRemove, onDurationChange, onUpdate, isSel
         >
           <Trash2 className="w-4 h-4" aria-hidden />
         </button>
+        </div>
       </div>
       {notPlaying && (
         // The phone placement of the mark above: its own full-width line.
@@ -965,10 +977,13 @@ export default function ClassicPlaylistsPage({
   initialPlaylistId,
 }: ClassicPlaylistsPageProps = {}) {
   const tx = useTranslations('playlistsPage.editor');
+  const tReach = useTranslations('playlistsPage.reach');
   const uiLocale = useLocale();
   const dateLocale = uiLocale !== 'en' && isAppLocale(uiLocale) ? LOCALE_HTML_LANG[uiLocale] : undefined;
   const words = usePlaylistWords();
   const t = useTranslations();
+  const tTemplates = useTranslations('templatesPage');
+  const templateCategories = useTenantCopy().templateCategories;
   const embedded = !!embedPlaylistId;
   const playlistsQuery = usePlaylists();
   const { data: playlists, isLoading, isError, refetch } = playlistsQuery;
@@ -1121,7 +1136,7 @@ export default function ClassicPlaylistsPage({
   // targets after approval.
   const [submitTargets, setSubmitTargets] = useState<string[]>([]);
   const [submitSchedMode, setSubmitSchedMode] = useState<'always' | 'scheduled'>('always');
-  const [submitSchedDays, setSubmitSchedDays] = useState<string[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+  const [submitSchedDays, setSubmitSchedDays] = useState<string[]>(EVERY_DAY);
   const [submitSchedTimeStart, setSubmitSchedTimeStart] = useState<string>('08:00');
   const [submitSchedTimeEnd, setSubmitSchedTimeEnd] = useState<string>('17:00');
   // Which time control the submit-for-review window draws. Coarse pointer
@@ -1187,7 +1202,7 @@ export default function ClassicPlaylistsPage({
             playlistId: selectedId,
             screenGroupId: isGroup ? targetId : undefined,
             screenId: !isGroup ? targetId : undefined,
-            startTime: new Date().toISOString(),
+            ...scheduleDates('', ''),
             daysOfWeek: submitSchedMode === 'scheduled' ? submitSchedDays.join(',') : undefined,
             timeStart: submitSchedMode === 'scheduled' ? submitSchedTimeStart : undefined,
             timeEnd: submitSchedMode === 'scheduled' ? submitSchedTimeEnd : undefined,
@@ -1283,7 +1298,7 @@ export default function ClassicPlaylistsPage({
   // Schedule form state
   const [schedTargets, setSchedTargets] = useState<string[]>([]);
   const toggleTarget = (t: string) => setSchedTargets(prev => prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]);
-  const [schedDays, setSchedDays] = useState<string[]>(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+  const [schedDays, setSchedDays] = useState<string[]>(EVERY_DAY);
   const [schedTimeStart, setSchedTimeStart] = useState('08:00');
   const [schedTimeEnd, setSchedTimeEnd] = useState('15:00');
   // 2026-05-14 — date-range bounds for the schedule itself (separate
@@ -1375,7 +1390,11 @@ export default function ClassicPlaylistsPage({
       // audio and presented as a second schedule. It is not a second schedule —
       // it is the same window with one screen's audio set differently. The card
       // says so below ("Mixed audio") instead of fracturing.
-      const key = `${s.daysOfWeek || ''}|${s.timeStart || ''}|${s.timeEnd || ''}`;
+      // The dates are part of the window: one playlist can be booked for two
+      // days at the same hours. A start that has passed is no date of its own.
+      const from = s.startTime && !isOnByDate({ startTime: s.startTime }) ? toLocalIsoDate(new Date(s.startTime)) : '';
+      const to = s.endTime ? toLocalIsoDate(new Date(s.endTime)) : '';
+      const key = `${s.daysOfWeek || ''}|${s.timeStart || ''}|${s.timeEnd || ''}|${from}|${to}`;
       let e = byWindow.get(key);
       if (!e) {
         e = { key, sample: s, ids: [], screenIds: new Set(), groupIds: new Set(), activeCount: 0, mutes: new Set(), pendingIds: [], failedRules: [] };
@@ -1878,38 +1897,24 @@ export default function ClassicPlaylistsPage({
     const itemsSnapshot = localItems.map((item, i) => playlistItemPayload(item, i));
     const needsSave = hasChanges;
     // Launch QA U15 — set only when the operator answers "Replace everything"
-    // below; the default keeps an always-on playlist as the fallback.
+    // below; the default keeps a playlist that has time of its own left.
     let replaceAlwaysOn = false;
-    /** The active rules the operator was shown and agreed to switch off. */
+    /** The active rules the operator agreed to switch off. */
     let confirmedDisplaced: string[] | null = null;
     const targetOf = (target: string) => target.startsWith('group-')
       ? { screenGroupId: target.slice('group-'.length) }
       : { screenId: target.replace(/^screen-/, '') };
+    // The date range belongs to the window: on "Always" its fields are not on
+    // the sheet, so what is still in them does not count.
+    const dates = schedMode === 'scheduled' ? scheduleDates(schedStartDate, schedEndDate) : scheduleDates('', '');
     const scheduleParamsFor = (target: string) => {
       const isGroup = target.startsWith('group-');
       const targetId = target.replace(/^(group-|screen-)/, '');
-      // 2026-05-14 — surface the operator-picked date range. If
-      // schedStartDate is unset, default to "now" (current behavior).
-      // If set, combine with the time-of-day start (or 00:00) so the
-      // schedule activates at the exact moment requested. Same for
-      // end: combined with time-of-day end (or 23:59) so the last
-      // day plays through to its time window end.
-      const computeStartTime = (): string => {
-        if (!schedStartDate) return new Date().toISOString();
-        const tod = (schedMode === 'scheduled' && schedTimeStart) || '00:00';
-        return new Date(`${schedStartDate}T${tod}:00`).toISOString();
-      };
-      const computeEndTime = (): string | undefined => {
-        if (!schedEndDate) return undefined;
-        const tod = (schedMode === 'scheduled' && schedTimeEnd) || '23:59';
-        return new Date(`${schedEndDate}T${tod}:59`).toISOString();
-      };
       return {
         playlistId: playlistId!,
         screenGroupId: isGroup ? targetId : undefined,
         screenId: !isGroup ? targetId : undefined,
-        startTime: computeStartTime(),
-        endTime: computeEndTime(),
+        ...dates,
         daysOfWeek: schedMode === 'scheduled' ? schedDays.join(',') : undefined,
         timeStart: schedMode === 'scheduled' ? schedTimeStart : undefined,
         timeEnd: schedMode === 'scheduled' ? schedTimeEnd : undefined,
@@ -1942,19 +1947,12 @@ export default function ClassicPlaylistsPage({
     // return to. publishSubmitting is still false here, so an early return
     // cannot strand the button.
     if (activate && sheetMode !== 'append' && playlistId) {
-      // Every target carries the same window and dates; read them from the
-      // rule the publish will actually write.
-      const probe = scheduleParamsFor(targets[0] ?? 'screen-');
       const answer = await confirmReplacement({
         lists: replacementLists,
         targets: targets.map(targetOf),
-        window: {
-          daysOfWeek: probe.daysOfWeek ?? null,
-          timeStart: probe.timeStart ?? null,
-          timeEnd: probe.timeEnd ?? null,
-          startTime: probe.startTime,
-          endTime: probe.endTime ?? null,
-        },
+        // Every target carries the same window and dates: the rule the publish
+        // will actually write.
+        window: scheduleParamsFor(targets[0] ?? 'screen-'),
         excludePlaylistId: playlistId,
         playlistName: selectedPlaylist?.name || t('playlistDialogs.thisPlaylist'),
         t: conflictT,
@@ -2081,14 +2079,21 @@ export default function ClassicPlaylistsPage({
     () => reachWarnings(publishBlast, {
       windowed: schedMode === 'scheduled',
       days: schedDays,
+      startDate: schedStartDate,
+      endDate: schedEndDate,
       alwaysLabel: tx('always247'),
+      locale: uiLocale,
     }),
-    [publishBlast, schedMode, schedDays, tx],
+    [publishBlast, schedMode, schedDays, schedStartDate, schedEndDate, tx, uiLocale],
   );
-  // P7: a windowed schedule with zero days runs zero days — block both
-  // Publish AND Save (a zero-day draft is just as broken as a zero-day
-  // live schedule).
-  const publishBlocked = isReachBlocked(publishReach);
+  // P7: a windowed schedule with zero days runs zero days, and so does one
+  // whose dates hold none of the days picked — block both Publish AND Save (a
+  // zero-day draft is just as broken as a zero-day live schedule).
+  const publishBlockedBy = publishReach.find((w) => w.blocking);
+  const publishBlocked = !!publishBlockedBy;
+  /** Why the buttons are dead; `noDays` is the sentence for "no day is picked". */
+  const publishBlockedText = (noDays: string) => (!publishBlockedBy ? undefined
+    : publishBlockedBy.kind === 'no-days' ? noDays : tReach(publishBlockedBy.words.key, publishBlockedBy.words.values));
 
   // Back-compat alias so older call-sites keep working while we migrate.
   // Both re-check the blocking reach warning so no keyboard/Enter path can
@@ -2385,7 +2390,7 @@ export default function ClassicPlaylistsPage({
                           {selectedPlaylist.template.screenWidth || 1920}×{selectedPlaylist.template.screenHeight || 1080}
                         </span>
                         {selectedPlaylist.template.category && (
-                          <StatusPill tone="info" className="uppercase tracking-wider">{selectedPlaylist.template.category}</StatusPill>
+                          <StatusPill tone="info" className="uppercase tracking-wider">{categoryName(tTemplates, selectedPlaylist.template.category, templateCategories)}</StatusPill>
                         )}
                         {selectedPlaylist.template.isTouchEnabled && (
                           <StatusPill tone="neutral">{t('playlistsPage.templateItemTouch')}</StatusPill>
@@ -2676,7 +2681,7 @@ export default function ClassicPlaylistsPage({
                                 </span>
                               )}
                               <span className="bg-slate-100 text-slate-500 px-2 py-0.5 rounded">
-                                {tx('since', { toLocaleDateString: new Date(sched.startTime).toLocaleDateString(dateLocale) })}
+                                {words.dates(sched) ?? tx('since', { toLocaleDateString: new Date(sched.startTime).toLocaleDateString(dateLocale) })}
                               </span>
                               {/* Partly paused is its own state and has to be
                                   said, or the amber dot is the only clue. The
@@ -3346,13 +3351,14 @@ export default function ClassicPlaylistsPage({
                 </div>
                 {/* Blast radius — ticking "Lobby (Entire Group)" reads as ONE
                     row in the list above but can be twelve screens. This says
-                    so, in one line, with the names one tap away. The zero-day
-                    warning is deliberately NOT repeated here — it lives inline
-                    beside the day picker below, where it can be fixed. */}
+                    so, in one line, with the names one tap away. What blocks
+                    the buttons is deliberately NOT repeated here — it lives
+                    inline beside the days and dates below, where it can be
+                    fixed. */}
                 <BlastRadiusSummary
                   className="mt-2"
                   radius={publishBlast}
-                  warnings={publishReach.filter((w) => w.kind !== 'no-days')}
+                  warnings={publishReach.filter((w) => !w.blocking)}
                 />
               </div>
 
@@ -3471,11 +3477,11 @@ export default function ClassicPlaylistsPage({
                   width on desktop. */}
               <div className="border-t border-slate-100 bg-slate-50/40 px-5 md:px-6 py-3">
                 {/* Why the buttons are dead — one short line, right where the
-                    operator is looking. The full guidance is beside the day
-                    picker above (P7). */}
+                    operator is looking. The full guidance is beside the days
+                    and dates above (P7). */}
                 {publishBlocked && (
                   <p className="text-[11px] font-semibold text-amber-700 mb-2 leading-snug" role="alert">
-                    {tx('pickAtLeastOneDayAbove')}
+                    {publishBlockedText(tx('pickAtLeastOneDayAbove'))}
                   </p>
                 )}
                 <div className="flex items-center gap-2 md:gap-3">
@@ -3495,7 +3501,7 @@ export default function ClassicPlaylistsPage({
                   disabled={schedTargets.length === 0 || publishSubmitting || isViewer || publishBlocked}
                   onClick={handleSaveDraft}
                   className="flex-1 md:flex-initial px-4 md:px-5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 text-sm font-bold rounded-lg shadow-sm flex items-center justify-center gap-2"
-                  title={isViewer ? t('playlistsPage.readOnlyViewer') : publishBlocked ? tx('pickAtLeastOneDayOr') : t('playlistsPage.saveScheduleHint')}
+                  title={isViewer ? t('playlistsPage.readOnlyViewer') : publishBlockedText(tx('pickAtLeastOneDayOr')) ?? t('playlistsPage.saveScheduleHint')}
                 >
                   {publishSubmitting ? (
                     <><Loader2 className="w-4 h-4 animate-spin" /> {t('playlistsPage.saving')}</>
@@ -3506,7 +3512,7 @@ export default function ClassicPlaylistsPage({
                 <button
                   disabled={schedTargets.length === 0 || publishSubmitting || isViewer || publishBlocked}
                   onClick={handlePublish}
-                  title={isViewer ? tx('readOnlyViewerRole') : publishBlocked ? tx('pickAtLeastOneDayOr') : undefined}
+                  title={isViewer ? tx('readOnlyViewerRole') : publishBlockedText(tx('pickAtLeastOneDayOr'))}
                   className="flex-1 md:flex-initial px-4 md:px-5 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold rounded-lg shadow-sm flex items-center justify-center gap-2"
                 >
                   {publishSubmitting ? (
@@ -3907,9 +3913,7 @@ export default function ClassicPlaylistsPage({
                   // those can carry different windows — so all of them are
                   // checked. A rule of ours that can never be on at the same
                   // moment as someone else's is not a clash.
-                  windows: (schedules || [])
-                    .filter((s: any) => s.playlistId === pl.id)
-                    .map((s: any) => ({ daysOfWeek: s.daysOfWeek, timeStart: s.timeStart, timeEnd: s.timeEnd })),
+                  windows: (schedules || []).filter((s: any) => s.playlistId === pl.id),
                   targetScreenIds: (myMap?.screens || []).map((s: any) => s.id),
                   excludePlaylistId: pl.id,
                   playlists: (playlists || []) as any,
@@ -3931,9 +3935,10 @@ export default function ClassicPlaylistsPage({
                   // non-overlapping screens) stay active. We use
                   // PUT /schedules/:id/toggle which flips isActive — safe
                   // here because we filtered to isActive=true above.
+                  // What the question said it keeps is left alone.
                   for (const c of conflicts) {
                     for (const sid of c.scheduleIds) {
-                      toggleSchedule.mutate(sid);
+                      if (!c.fallbackScheduleIds.includes(sid)) toggleSchedule.mutate(sid);
                     }
                   }
                 }

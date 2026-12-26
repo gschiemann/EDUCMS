@@ -96,10 +96,12 @@ const WIDGET_CASES: WidgetCase[] = [
   { id: 'z-storybook',  type: 'STORYBOOK_HALLWAY',         label: 'Storybook (hallway, rep for ×4 Storybook themes)' },
   { id: 'z-hs-varsity', type: 'HS_VARSITY',                label: 'HS Varsity (rep for HS pack ×12 landscape types)' },
   { id: 'z-ms-arcade',  type: 'MS_ARCADE',                 label: 'MS Arcade (rep for MS pack ×16 landscape types)' },
+  // 2026-12-26: an icon's drawing arrives in a second download (icon-nodes/).
+  { id: 'z-icon',       type: 'ICON',                      label: 'Icon', config: { icon: 'graduation-cap', color: '#ffffff' } },
 ];
 
 // Build the zones array: 4-column grid, each cell 25%×50%. The §15-4
-// additions bring the total to 13 cases (4 rows); rows beyond the first two
+// additions bring the total to 14 cases (4 rows); rows beyond the first two
 // extend below the 1080-canvas floor but offsetWidth/offsetHeight still
 // resolve correctly — the test measures DOM layout, not viewport intersection.
 function buildZones() {
@@ -454,6 +456,9 @@ test.describe('Widget render — WebKit + Chromium smoke (P1-12)', () => {
     }
 
     const failures: string[] = [];
+
+    // An icon's empty frame has a box too; what counts is the drawing.
+    await expect(page.locator('[data-zone-id="z-icon"] svg path').first(), 'the icon was never drawn').toBeAttached({ timeout: 10_000 });
 
     for (const wc of WIDGET_CASES) {
       const zoneSel = `[data-zone-id="${wc.id}"]`;

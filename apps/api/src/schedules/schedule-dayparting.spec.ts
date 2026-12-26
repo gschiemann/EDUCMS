@@ -26,12 +26,18 @@
  * fills every gap. It is exempt from displacement in BOTH directions: a daypart
  * publish must never remove the safety net, and publishing the net must never
  * remove the content it backs up.
+ *
+ * DATES (2026-12-26). The rule looked at the hours and not at the dates: a
+ * special for one day next week switched the daily lunch and dinner menus off
+ * at once, for good. The last block walks that report through the real route
+ * and asks what the screen plays, moment by moment.
  */
 
 import 'reflect-metadata';
 import { AppRole } from '@cms/database';
 import { SchedulesController } from './schedules.controller';
-import { FALLBACK_PRIORITY } from './schedule-window-overlap';
+import { FALLBACK_PRIORITY, isOnByDate } from './schedule-window-overlap';
+import { orderSchedulesForManifest } from '../screens/effective-schedule';
 
 type Row = {
   id: string;
@@ -42,6 +48,7 @@ type Row = {
   isActive: boolean;
   priority: number;
   startTime: Date;
+  endTime?: Date | null;
   daysOfWeek: string | null;
   timeStart: string | null;
   timeEnd: string | null;
@@ -57,6 +64,10 @@ function rowMatches(r: Row, where: any): boolean {
       continue;
     }
     const rv = (r as any)[k];
+    if (v && typeof v === 'object' && 'gte' in (v as any)) {
+      if (!(rv >= (v as any).gte && rv < (v as any).lt)) return false;
+      continue;
+    }
     if (v && typeof v === 'object' && 'in' in (v as any)) {
       if (!(v as any).in.includes(rv)) return false;
       continue;
@@ -109,6 +120,7 @@ function makeController(rows: Row[]) {
         isActive: data.isActive,
         priority: data.priority ?? 0,
         startTime: data.startTime,
+        endTime: data.endTime ?? null,
         daysOfWeek: data.daysOfWeek ?? null,
         timeStart: data.timeStart ?? null,
         timeEnd: data.timeEnd ?? null,
@@ -446,5 +458,133 @@ describe('a time-limited publish keeps the always-on playlist as the fallback (U
     );
 
     expect(rows.find((r) => r.playlistId === 'lobby')).toMatchObject({ isActive: true, priority: 0 });
+  });
+});
+
+describe('a special for one day beside the daily menus (2026-12-26)', () => {
+  const DAY = 24 * 3_600_000;
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const EVERY_DAY = 'Mon,Tue,Wed,Thu,Fri,Sat,Sun';
+  /** `n` days from today, as the forms send it: the first and the last second. */
+  const day = (n: number) => {
+    const d = new Date(Date.now() + n * DAY);
+    d.setUTCHours(0, 0, 0, 0);
+    return { startTime: d.toISOString(), endTime: new Date(d.getTime() + DAY - 1000).toISOString() };
+  };
+  const LUNCH = { playlistId: 'lunch', daysOfWeek: EVERY_DAY, timeStart: '11:00', timeEnd: '14:00', startTime: new Date().toISOString() };
+  const DINNER = { playlistId: 'dinner', daysOfWeek: EVERY_DAY, timeStart: '17:00', timeEnd: '22:00', startTime: new Date().toISOString() };
+
+  /** What the screen plays `n` days from today at hh:mm: the manifest's rules in its order, the player's choice. */
+  const onAir = (rows: Row[], n: number, hhmm: string): string | null => {
+    const at = new Date(`${day(n).startTime.slice(0, 11)}${hhmm}:00.000Z`);
+    const served = rows.filter((r) => r.isActive && r.screenId === SCREEN && isOnByDate(r, at.getTime()));
+    return orderSchedulesForManifest(served.map((r) => ({ ...r })))
+      .find((r) => (!r.daysOfWeek || r.daysOfWeek.split(',').includes(DAYS[at.getUTCDay()]))
+        && hhmm >= (r.timeStart || '00:00') && hhmm < (r.timeEnd || '24:00'))?.playlistId ?? null;
+  };
+
+  it('takes over on its date only; lunch and dinner play every other day', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    await publish(controller, LUNCH);
+    await publish(controller, DINNER);
+    // What the operator confirmed is what happens: nothing is switched off.
+    await publish(controller, { playlistId: 'special', ...day(3), confirmedDisplacedScheduleIds: [] });
+
+    expect(activeOnScreen(rows)).toHaveLength(3);
+    for (const n of [1, 2, 4, 10]) {
+      expect([onAir(rows, n, '12:00'), onAir(rows, n, '19:00')]).toEqual(['lunch', 'dinner']);
+      expect(onAir(rows, n, '15:00')).toBeNull();
+    }
+    for (const hour of ['09:00', '12:00', '19:00', '23:30']) expect(onAir(rows, 3, hour)).toBe('special');
+  });
+
+  it('the order of publishing does not matter: menus published after the special leave it its day', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    await publish(controller, { playlistId: 'special', ...day(3) });
+    await publish(controller, LUNCH);
+    await publish(controller, { playlistId: 'all-day' });
+    expect(onAir(rows, 2, '12:00')).toBe('all-day');
+    expect(onAir(rows, 3, '12:00')).toBe('special');
+    expect(onAir(rows, 4, '12:00')).toBe('all-day');
+  });
+
+  it('a menu "from next week on" leaves today’s content on until then', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    await publish(controller, LUNCH);
+    await publish(controller, { ...LUNCH, playlistId: 'winter-lunch', startTime: day(7).startTime });
+    expect(onAir(rows, 6, '12:00')).toBe('lunch');
+    expect(onAir(rows, 7, '12:00')).toBe('winter-lunch');
+    expect(onAir(rows, 30, '12:00')).toBe('winter-lunch');
+  });
+
+  it('one playlist can be booked for two dates', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    await publish(controller, LUNCH);
+    await publish(controller, { playlistId: 'special', ...day(3) });
+    await publish(controller, { playlistId: 'special', ...day(10) });
+    expect([3, 4, 10, 11].map((n) => onAir(rows, n, '12:00'))).toEqual(['special', 'lunch', 'special', 'lunch']);
+  });
+
+  it('two bookings from the same day on: the one made later goes first there too', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    const { startTime } = day(3);
+    const thatWeekday = DAYS[new Date(startTime).getUTCDay()];
+    // Both store the same midnight, and nothing in a rule says which was made later.
+    await publish(controller, { playlistId: 'weekday-loop', startTime, daysOfWeek: thatWeekday });
+    await publish(controller, { ...LUNCH, startTime });
+    expect(activeOnScreen(rows)).toHaveLength(2);
+    expect(onAir(rows, 3, '12:00')).toBe('lunch');
+    expect(onAir(rows, 3, '15:00')).toBe('weekday-loop');
+    expect(rows[1].startTime).toEqual(new Date(Date.parse(startTime) + 1000));
+  });
+
+  it('booking the same date again replaces the earlier booking; one that is over goes too', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    rows.push({
+      id: 'over', tenantId: 't1', playlistId: 'special', screenId: SCREEN, screenGroupId: null, isActive: true, priority: 0,
+      startTime: new Date(day(-5).startTime), endTime: new Date(day(-5).endTime), daysOfWeek: null, timeStart: null, timeEnd: null,
+    });
+    await publish(controller, { playlistId: 'special', ...day(3) });
+    await publish(controller, { playlistId: 'special', ...day(3) });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].startTime).toEqual(new Date(day(3).startTime));
+  });
+
+  it('"Replace everything" with a special that begins now ends the menus, as asked; one booked ahead switches nothing off today', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    await publish(controller, LUNCH);
+    await publish(controller, { playlistId: 'booked', ...day(3), replaceAlwaysOn: true });
+    expect(activeOnScreen(rows).map((r) => r.playlistId)).toEqual(['lunch', 'booked']);
+    await publish(controller, { playlistId: 'today', ...day(0), replaceAlwaysOn: true });
+    expect(activeOnScreen(rows).map((r) => r.playlistId)).toEqual(['booked', 'today']);
+  });
+
+  it('a playlist that plays today and is booked for a later date too keeps playing until then', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    await publish(controller, { playlistId: 'menu' });
+    await publish(controller, { playlistId: 'menu', ...day(3) });
+    expect(activeOnScreen(rows).map((r) => r.playlistId)).toEqual(['menu', 'menu']);
+    expect([1, 2, 3, 5].map((n) => onAir(rows, n, '12:00'))).toEqual(['menu', 'menu', 'menu', 'menu']);
+  });
+
+  it('live now means from now: the start is the moment of the publish, a date ahead stays', async () => {
+    const rows: Row[] = [];
+    const { controller } = makeController(rows);
+    await publish(controller, { playlistId: 'menu' }); // sent with a midnight already passed
+    await publish(controller, { playlistId: 'special', ...day(3) });
+    await publish(controller, { playlistId: 'draft', isActive: false });
+    const start = (id: string) => rows.find((r) => r.playlistId === id)!.startTime.getTime();
+    expect(Math.abs(start('menu') - Date.now())).toBeLessThan(5_000);
+    expect(start('special')).toBe(Date.parse(day(3).startTime));
+    // A draft is a plan: it keeps what was sent until somebody approves it.
+    expect(start('draft')).toBe(Date.parse('2026-09-16T00:00:00Z'));
   });
 });

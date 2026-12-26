@@ -47,7 +47,10 @@ function makePlaylistController(opts: { playlist?: any; scheduleCount?: number }
       update: jest.fn(async ({ where, data }: any) => ({ ...playlist, id: where.id, ...data })),
     },
     asset: { count: jest.fn(async ({ where }: any) => where.id.in.length) },
-    playlistItem: { deleteMany: jest.fn(async () => ({})), create: jest.fn(async () => ({})) },
+    playlistItem: {
+      deleteMany: jest.fn(async () => ({})), create: jest.fn(async () => ({})),
+      createMany: jest.fn(async ({ data }: any) => { for (const row of data) await client.playlistItem.create({ data: row }); return { count: data.length }; }),
+    },
     schedule: {
       updateMany: jest.fn(async () => ({ count: opts.scheduleCount ?? 3 })),
       // INJ-003 live-content gate probes this; null = not live-bound, so the
@@ -149,7 +152,7 @@ describe('PlaylistsController — audit coverage', () => {
     const { controller, client } = makePlaylistController();
     await controller.setActive(req as any, 'pl1', { active: true } as any);
     expect(client.schedule.updateMany).toHaveBeenCalledWith({
-      where: { playlistId: 'pl1', tenantId: 't1', pendingMedia: false },
+      where: { playlistId: 'pl1', tenantId: 't1', pendingMedia: false, OR: [{ isActive: true }, { id: { in: [] } }] },
       data: { isActive: true },
     });
     await controller.setActive(req as any, 'pl1', { active: false } as any);
@@ -166,7 +169,7 @@ describe('PlaylistsController — audit coverage', () => {
     // Per copy, in ITS tenant (2026-09-26 — each location is asked whether its
     // screens need a playback copy first); the pendingMedia guard is kept.
     expect(client.schedule.updateMany).toHaveBeenCalledWith({
-      where: { playlistId: 'child-pl', tenantId: 'child-tenant', pendingMedia: false },
+      where: { playlistId: 'child-pl', tenantId: 'child-tenant', pendingMedia: false, OR: [{ isActive: true }, { id: { in: [] } }] },
       data: { isActive: true },
     });
   });

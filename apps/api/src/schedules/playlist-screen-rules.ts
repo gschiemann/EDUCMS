@@ -29,10 +29,11 @@
  * pins landing on another playlist's group rule leave it "active" but shadowed.
  *
  * THE INVARIANT: pressing a button on screen S must not change what any OTHER
- * screen shows. A pin outranks a group rule (effective-schedule.ts), so a
- * member M that is currently showing ANOTHER playlist's pin — the documented
- * "screen override coexists with a group rule" state — would, after a naive
- * split, have two competing pins, and the newer startTime would win. So for
+ * screen shows. A screen's own rule goes before its group's unless the group's
+ * began later (`orderRules`, @cms/api-types), so a member M that is currently
+ * showing ANOTHER playlist's pin — the documented "screen override coexists
+ * with a group rule" state — could, after a naive split, have two competing
+ * pins ranked on other grounds than before. So for
  * every other member each option (no new rule / an OFF rule / wake its parked
  * rule / an ON rule) is SIMULATED against that screen's own week with the real
  * `orderSchedulesForManifest` + `windowsCollide`, and the option that changes
@@ -42,7 +43,7 @@
  */
 
 import { orderSchedulesForManifest } from '../screens/effective-schedule';
-import { windowsCollide } from './schedule-window-overlap';
+import { isOnByDate, windowsCollide } from './schedule-window-overlap';
 
 /** The Schedule columns this module reads and copies. */
 export interface RuleRow {
@@ -112,13 +113,6 @@ const toMin = (hhmm: string | null | undefined): number | null => {
 const hhmm = (min: number) =>
   `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-/** An overnight window (22:00–06:00). `windowsCollide` does not model the wrap. */
-const wraps = (r: RuleRow) => {
-  const a = toMin(r.timeStart);
-  const b = toMin(r.timeEnd);
-  return a != null && b != null && a >= b;
-};
-
 /**
  * What ONE screen shows across a week, as a list of winning playlist ids — one
  * per interval in which the answer cannot change.
@@ -128,26 +122,44 @@ const wraps = (r: RuleRow) => {
  * minute of each interval, on each day, is EXACT rather than a sample. The
  * ranking is the manifest's own (`orderSchedulesForManifest`) and "is this
  * window open" is the server's own (`windowsCollide`) — nothing is re-derived.
+ *
+ * Rules also come and go by DATE (a special for one day, a menu from January
+ * on), so the week is looked at as it is now and again after every start still
+ * ahead and every end. `frame` gives the times and dates to look at: two weeks
+ * are only comparable when both were asked the same questions.
  */
-export function weekGlass(covering: RuleRow[]): string[] {
+export function weekGlass(
+  covering: RuleRow[],
+  now: number = Date.now(),
+  frame: RuleRow[] = covering,
+): string[] {
   const live = covering.filter((r) => r.isActive && isReplace(r));
   const cuts = new Set<number>([0]);
-  for (const r of live) {
+  const moments = new Set<number>([now]);
+  for (const r of frame) {
+    if (!isReplace(r)) continue;
     for (const t of [toMin(r.timeStart), toMin(r.timeEnd)])
       if (t != null && t < 1440) cuts.add(t);
+    const start = new Date(r.startTime).getTime();
+    if (start > now) moments.add(start);
+    const end = r.endTime ? new Date(r.endTime).getTime() : null;
+    if (end != null && end >= now) moments.add(end + 1);
   }
   const out: string[] = [];
-  for (const day of DAYS) {
-    for (const c of Array.from(cuts).sort((x, y) => x - y)) {
-      const probe = {
-        daysOfWeek: day,
-        timeStart: hhmm(c),
-        timeEnd: hhmm(c + 1),
-      };
-      const open = live.filter((r) => windowsCollide(r, probe));
-      out.push(
-        open.length ? orderSchedulesForManifest(open)[0].playlistId : '',
-      );
+  for (const at of Array.from(moments).sort((x, y) => x - y)) {
+    const on = live.filter((r) => isOnByDate(r, at));
+    for (const day of DAYS) {
+      for (const c of Array.from(cuts).sort((x, y) => x - y)) {
+        const probe = {
+          daysOfWeek: day,
+          timeStart: hhmm(c),
+          timeEnd: hhmm(c + 1),
+        };
+        const open = on.filter((r) => windowsCollide(r, probe));
+        out.push(
+          open.length ? orderSchedulesForManifest(open)[0].playlistId : '',
+        );
+      }
     }
   }
   return out;
@@ -176,6 +188,14 @@ export function planScreenRuleChange(opts: {
   action: ScreenRuleAction;
   /** Epoch ms. A rule that has already ENDED can never matter again. */
   now?: number;
+  /**
+   * Rules an Editor staged that nobody approved (`unapprovedDrafts`). They are
+   * never switched on here and never split: a split makes new rows, and the
+   * new rows carry no request any more, so a rejected draft came back as an
+   * ordinary parked rule (2026-12-26). Taking the screen's own draft out stays
+   * possible.
+   */
+  unapproved?: ReadonlySet<string>;
 }): ScreenRulePlan {
   const {
     rules,
@@ -187,9 +207,10 @@ export function planScreenRuleChange(opts: {
   } = opts;
   const now = opts.now ?? Date.now();
 
+  const draft = (r: RuleRow) => !!opts.unapproved?.has(r.id);
   const own = rules.filter((r) => r.screenId === screenId);
   const covering = screenGroupId
-    ? rules.filter((r) => !r.screenId && r.screenGroupId === screenGroupId)
+    ? rules.filter((r) => !r.screenId && r.screenGroupId === screenGroupId && !draft(r))
     : [];
 
   const plan: ScreenRulePlan = {
@@ -204,7 +225,7 @@ export function planScreenRuleChange(opts: {
     plan.deleteOwn = own.map((r) => r.id);
   } else {
     plan.setActive = own
-      .filter((r) => r.isActive !== action.active)
+      .filter((r) => r.isActive !== action.active && !(action.active && draft(r)))
       .map((r) => ({ id: r.id, isActive: action.active }));
   }
 
@@ -240,9 +261,21 @@ export function planScreenRuleChange(opts: {
 
       if (m === screenId) {
         // The pressed screen. Its own rules were already set/deleted above; it
-        // only needs a rule of its own for THIS window if it never had one.
-        if (ownInWindow.length > 0) alreadyOwnScreenIds.push(m);
+        // only needs a rule of its own for THIS window if it never had one. A
+        // draft of its own is not one: it stays off, and the group rule goes.
+        if (ownInWindow.some((r) => !draft(r))) alreadyOwnScreenIds.push(m);
         else if (action.kind !== 'remove') create.push(row(m, action.active));
+        continue;
+      }
+
+      // A rule that ADDS to what plays (mode append) takes nothing off a
+      // screen and is not in the simulation below, which ranks replacing rules
+      // only: there every option looked the same and the first one, "off",
+      // won, so the other members lost the playlist (2026-12-26). They keep it
+      // exactly as the group rule had it, unless a rule of their own plays it.
+      if (!isReplace(g)) {
+        if (ownInWindow.some((r) => r.isActive)) alreadyOwnScreenIds.push(m);
+        else create.push(row(m, g.isActive));
         continue;
       }
 
@@ -270,17 +303,17 @@ export function planScreenRuleChange(opts: {
         screenGroupId: null,
         isActive,
       });
-      const parked = ownInWindow.filter((r) => !r.isActive);
+      const parked = ownInWindow.filter((r) => !r.isActive && !draft(r));
       const wake = parked.length ? orderSchedulesForManifest(parked)[0] : null;
 
-      // A pin that is OLDER than this group rule beat it anyway (pin > group).
-      // Turn the group rule into a pin and the two are ranked on recency, so
-      // the newer one — this playlist — would take the overlap. Dating the new
-      // rule one second behind the oldest such pin keeps the ranking exactly
-      // as it was. Both dates are already in the past, so nothing about WHEN
-      // the rule plays changes; startTime here is only the tie-break it already
-      // is. (Priority is deliberately never touched: below zero it means
-      // "fallback tier" and changes how displacement treats the rule.)
+      // A pin can go before this group rule although it did not begin later
+      // (they began together, or it has the higher priority). Turn the group
+      // rule into a pin and the two are ranked on other grounds, and this
+      // playlist could take the overlap. Dating the new rule one second behind
+      // the oldest such pin keeps the ranking exactly as it was. Both dates are
+      // already in the past, so nothing about WHEN the rule plays changes.
+      // (Priority is deliberately never touched: below zero it means "fallback
+      // tier" and changes how displacement treats the rule.)
       const rivalPins = competitors.filter(
         (c) =>
           c.screenId === m &&
@@ -332,22 +365,17 @@ export function planScreenRuleChange(opts: {
           : []),
       ];
 
-      let choice: Option;
-      if (world.some(wraps)) {
-        // An overnight window is invisible to windowsCollide, so the simulation
-        // would call it "never open" and could park a screen that is playing.
-        // Fall back to the one answer that can never take a screen dark.
-        choice = options.find((o) => o.kind === (g.isActive ? 'on' : 'off'))!;
-      } else {
-        const before = weekGlass(world);
-        choice = options
-          .map((o) => ({ o, harm: glassHarm(before, weekGlass(o.after)) }))
-          .reduce((best, x) => (x.harm < best.harm ? x : best)).o;
-      }
+      // Hours past midnight (22:00–06:00) are read by `windowsCollide` itself
+      // since b15a0bbdd, so an overnight rule is simulated like any other.
+      const before = weekGlass(world, now);
+      const choice: Option = options
+        .map((o) => ({ o, harm: glassHarm(before, weekGlass(o.after, now, world)) }))
+        .reduce((best, x) => (x.harm < best.harm ? x : best)).o;
 
       if (choice.kind === 'none') alreadyOwnScreenIds.push(m);
       if (choice.kind === 'wake' && wake) {
-        plan.setActive.push({ id: wake.id, isActive: true });
+        // Once, also when it covers two of the group's windows (Monday, Tuesday).
+        if (!plan.setActive.some((u) => u.id === wake.id)) plan.setActive.push({ id: wake.id, isActive: true });
         keptPlayingScreenIds.push(m);
       }
       if (choice.kind === 'off') {

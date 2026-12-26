@@ -67,7 +67,7 @@ async function secondStep(page: Page, who: Person) {
   await expect.poll(() => isInside(page), { timeout: 30_000 }).toBe(true);
 }
 
-/** Every answer of the API that says no, and every script error, while somebody works. */
+/** Every "no" from the API, the file storage or the language files, and every script error. */
 function watch(page: Page) {
   const wrong: string[] = [];
   page.on('pageerror', (e) => {
@@ -76,7 +76,7 @@ function watch(page: Page) {
   });
   page.on('response', (r) => {
     // 429: this walk does in seconds what people do in half an hour.
-    if (r.status() >= 400 && r.status() !== 429 && r.url().includes('/api/v1/')) wrong.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`);
+    if (r.status() >= 400 && r.status() !== 429 && /\/(api\/v1|storage\/v1|locales)\//.test(r.url())) wrong.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`);
   });
   return wrong;
 }
@@ -98,6 +98,32 @@ async function sayYes(page: Page) {
   const question = page.locator('[role=dialog], [role=alertdialog]').filter({ visible: true }).last();
   await question.getByRole('button').last().click();
   await expect(question).toHaveCount(0);
+}
+
+/** A small PNG no other picture on the page has the size of. */
+const PHOTO = { name: 'walk-photo.png', width: 613, height: 347 };
+async function makePhoto(page: Page): Promise<Buffer> {
+  const url = await page.evaluate(({ width, height }) => {
+    const c = Object.assign(document.createElement('canvas'), { width, height });
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#b45309';
+    g.fillRect(0, 0, width, height);
+    g.fillStyle = '#fde68a';
+    g.beginPath();
+    g.arc(width / 2, height / 2, height / 3, 0, Math.PI * 2);
+    g.fill();
+    return c.toDataURL('image/png');
+  }, PHOTO);
+  return Buffer.from(url.split(',')[1], 'base64');
+}
+
+/** The pictures of the photo's size that have loaded, in any frame of the player page. */
+async function photoOnGlass(glass: Page): Promise<string[]> {
+  const found = await Promise.all(glass.frames().map((f) => f.evaluate(({ width, height }) =>
+    [...document.images]
+      .filter((i) => i.complete && i.naturalWidth === width && i.naturalHeight === height && i.getBoundingClientRect().width > 200)
+      .map((i) => i.currentSrc), PHOTO).catch(() => [] as string[])));
+  return found.flat();
 }
 
 /** How many customers the owner's first page says have nothing on a screen. */
@@ -221,6 +247,42 @@ test('a customer’s first day, from "New customer" to a board on the glass', as
       await expect.poll(onGlass, { timeout: 30_000 }).toContain('Screen Paired Successfully');
     });
 
+    await test.step('a photo: uploads it, makes a playlist of it, sees it on the screen, takes it off', async () => {
+      await shop.goto(`/${home}/assets`);
+      const photo = await makePhoto(shop);
+      await expect(shop.getByRole('button', { name: /upload|add/i }).first()).toBeVisible();
+      await shop.locator('input[type=file]').first().setInputFiles({ name: PHOTO.name, mimeType: 'image/png', buffer: photo });
+      // The card in the library, not the line in the list of uploads.
+      const card = shop.getByRole('button', { name: `View details for ${PHOTO.name}` }).first();
+      await expect(card).toBeVisible({ timeout: 40_000 });
+      const make = shop.getByRole('button', { name: 'Create playlist', exact: true });
+      await open(card, make);
+      await make.click();
+
+      const wizard = shop.getByRole('dialog', { name: 'Create new playlist' });
+      await wizard.getByRole('textbox').first().fill('Walk photo');
+      const next = wizard.getByRole('button', { name: /Next/ });
+      await next.click(); // the photo is already chosen
+      await next.click();
+      await wizard.getByText('Counter', { exact: true }).first().click();
+      await next.click(); // when: now
+      await next.click();
+      await wizard.getByRole('button', { name: /^create playlist$/i }).click();
+      await expect(wizard).toHaveCount(0);
+
+      // THAT picture: its own file, loaded whole at its own size, filling the screen.
+      await expect.poll(() => photoOnGlass(glass), { message: 'the photo is on the glass', timeout: 60_000 })
+        .toEqual(expect.arrayContaining([expect.stringMatching(/\/storage\/v1\/object\/public\/assets\//)]));
+      await glass.screenshot({ path: 'test-results/real-photo-on-glass.png' });
+
+      await shop.goto(`/${home}/playlists`);
+      const stop = shop.getByRole('button', { name: 'Stop playing on Counter' });
+      await open(shop.getByRole('button', { name: /Counter/ }).first(), stop);
+      await stop.click();
+      await sayYes(shop);
+      await expect.poll(async () => (await photoOnGlass(glass)).length, { message: 'the photo has left the glass', timeout: 60_000 }).toBe(0);
+    });
+
     await test.step('puts the first board on it', async () => {
       await shop.goto(`/${home}/dashboard`);
       const board = shop.locator('a[href*="/templates/builder/"]').first();
@@ -251,6 +313,18 @@ test('a customer’s first day, from "New customer" to a board on the glass', as
     expect(await notStarted(desk)).toBe(before - 1);
     // The next step goes on from the customer's dashboard.
     await shop.goto(`/${home}/dashboard`);
+  });
+
+  await test.step('the customer reads it in Spanish, and goes back', async () => {
+    const me = shop.getByTitle(customer.email);
+    const spanish = shop.getByRole('link', { name: 'Medios', exact: true });
+    await me.click();
+    await shop.getByRole('button', { name: 'Español' }).click();
+    await expect(spanish.first()).toBeVisible();
+    await me.click();
+    await shop.getByRole('button', { name: 'English' }).click();
+    await expect(shop.getByRole('link', { name: 'Assets', exact: true }).first()).toBeVisible();
+    await expect(spanish).toHaveCount(0);
   });
 
   await test.step('support comes in only with the customer’s yes, and leaves again', async () => {

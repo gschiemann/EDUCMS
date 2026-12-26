@@ -8,10 +8,9 @@
  * field", which renders inconsistently across the player fleet (Android
  * WebView vs desktop) and can't take brand colors.
  *
- * Backed by lucide-react's dynamic entry point (`lucide-react/dynamic`) —
- * already a dependency, ~1500 names, no new dep. DynamicIcon lazy-loads
- * each icon's module on demand, so registering an ICON widget does NOT pull
- * the whole icon set into the player bundle.
+ * Draws any of lucide's ~1,900 names. An icon is downloaded with the others of
+ * its first letter (LazyIcon), so an ICON widget does not pull the whole set
+ * onto a screen.
  *
  * Rendering: SVG stroke, so it's crisp at LED scale and identical on
  * Chromium 83 (Taurus). The icon scales to fill its zone (width/height
@@ -28,7 +27,8 @@
  *   opacity: number      — 0–1
  */
 
-import { DynamicIcon, iconNames, type IconName } from 'lucide-react/dynamic';
+import type { IconName } from 'lucide-react/dynamic';
+import { LazyIcon, iconNames } from './LazyIcon';
 
 export interface IconConfig {
   icon?: string;
@@ -40,10 +40,8 @@ export interface IconConfig {
 const DEFAULT_ICON: IconName = 'star';
 const DEFAULT_COLOR = 'var(--brand-primary, #6366f1)';
 
-// O(1) validity check — DynamicIcon with an unknown name would try (and
-// fail) a dynamic import; gate it here so a hand-typed bad name renders
-// the fallback star instead of an error boundary trip.
-const VALID_ICON_NAMES: ReadonlySet<string> = new Set(iconNames as readonly string[]);
+// A hand-typed bad name draws the fallback star, not an empty zone.
+const VALID_ICON_NAMES: ReadonlySet<string> = new Set(iconNames);
 
 /** Exported for the PropertiesPanel icon picker (searchable list). */
 export function searchIconNames(query: string, limit = 60): IconName[] {
@@ -74,14 +72,13 @@ export function IconWidget({ config }: { config: IconConfig }) {
       style={{ opacity }}
       aria-hidden
     >
-      <DynamicIcon
+      <LazyIcon
         name={name}
         color={color}
         strokeWidth={strokeWidth}
         // Fill the zone; the 24x24 viewBox keeps the aspect (xMidYMid meet)
         // so a non-square zone letterboxes instead of warping the glyph.
         style={{ width: '100%', height: '100%' }}
-        fallback={() => null}
       />
     </div>
   );

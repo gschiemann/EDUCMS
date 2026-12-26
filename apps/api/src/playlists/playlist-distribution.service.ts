@@ -2,12 +2,13 @@ import {
   Injectable,
   Logger,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { lockScheduleTargets } from '../schedules/schedule-displacement';
+import { displaceCompetingActiveSchedules, lockScheduleTargets } from '../schedules/schedule-displacement';
 import { MediaPublicationService } from '../schedules/media-publication.service';
 
 /**
@@ -143,6 +144,31 @@ export class PlaylistDistributionService {
       const arr = byTenant.get(s.tenantId as string) ?? [];
       arr.push(s);
       byTenant.set(s.tenantId as string, arr);
+    }
+
+    // A COPY IS A PUBLISHED FILE (2026-12-26). `ensureChildAsset` makes every
+    // copied file PUBLISHED at the location, so a file an Editor uploaded here
+    // that still waits for review, or was rejected, went on another location's
+    // screens with nobody having looked. Refused before anything is written,
+    // with the same code POST /schedules answers (`refuseUnapprovedPlaylist`).
+    if ([...byTenant.keys()].some((t) => t !== parentTenantId)) {
+      const fileIds = [...new Set(source.items.map((i) => i.assetId).filter((v): v is string => !!v))];
+      const blocked = fileIds.length
+        ? await this.prisma.client.asset.findMany({
+            where: { id: { in: fileIds }, tenantId: parentTenantId, status: { not: 'PUBLISHED' } },
+            select: { id: true, originalName: true },
+          })
+        : [];
+      if (blocked.length) {
+        const first = blocked[0].originalName || 'A file';
+        throw new ConflictException({
+          code: 'PLAYLIST_FILES_NOT_APPROVED',
+          message: blocked.length === 1
+            ? `“${first}” in this playlist is not approved yet, so it was not sent to other locations. Approve it under Reviews, then publish.`
+            : `“${first}” and ${blocked.length - 1} more in this playlist are not approved yet, so it was not sent to other locations. Approve them under Reviews, then publish.`,
+          files: blocked.slice(0, 20).map((a) => ({ assetId: a.id, name: a.originalName })),
+        });
+      }
     }
 
     const perLocation: Array<{
@@ -352,9 +378,21 @@ export class PlaylistDistributionService {
           })).map((t) => t.id)
         : [],
     );
+    // Read again for THIS location, as the source's own approved files: a
+    // file archived or rejected since the check at the start (the locations
+    // are copied one after the other) is not copied as published, and a file
+    // of another organisation never is. The location is refused, whole.
     const parentAssets = assetIds.length
-      ? await this.prisma.client.asset.findMany({ where: { id: { in: assetIds as string[] } } })
+      ? await this.prisma.client.asset.findMany({
+          where: { id: { in: assetIds as string[] }, tenantId: source.tenantId, status: 'PUBLISHED' },
+        })
       : [];
+    if (parentAssets.length !== assetIds.length) {
+      throw new ConflictException({
+        code: 'PLAYLIST_FILES_NOT_APPROVED',
+        message: 'A file in this playlist is no longer approved, so the playlist was not sent to this location. Approve it under Reviews, then publish again.',
+      });
+    }
     const childAssetBySource = new Map<string, string>();
     for (const a of parentAssets) {
       childAssetBySource.set(a.id, await this.ensureChildAsset(a, childTenantId, actorUserId));
@@ -416,8 +454,9 @@ export class PlaylistDistributionService {
    *      removing its own prior rows can't leave the screen uncovered.
    *   2. CREATE the new schedule active FIRST. The screen is now covered by the
    *      new content.
-   *   3. Deactivate every OTHER active schedule on this screen (the previous
-   *      content) — only after the replacement is live.
+   *   3. Deactivate what the screen played until now — only after the
+   *      replacement is live. The same rule as a publish on that screen: its
+   *      fallback playlist and anything booked for a later date stay.
    * The old code did (deactivate-all) → (delete) → (create): a failure between
    * the deactivate and the create left the screen with NO active schedule —
    * dark. The transaction also makes the whole swap all-or-nothing, so a
@@ -462,24 +501,21 @@ export class PlaylistDistributionService {
       await tx.schedule.deleteMany({ where: { tenantId, playlistId, screenId } });
       // 2. Activate the new content BEFORE standing down the old — the screen is
       //    covered at every intermediate, committed state.
+      const nowMs = Date.now();
+      const incoming = { startTime: new Date(nowMs), endTime: null, priority: 0, mode: 'replace' };
       const created = await tx.schedule.create({
-        data: {
-          tenantId,
-          playlistId,
-          screenId,
-          startTime: new Date(),
-          endTime: null,
-          priority: 0,
-          mode: 'replace',
-          isActive: true,
-        },
+        data: { tenantId, playlistId, screenId, ...incoming, isActive: true },
         select: { id: true },
       });
-      // 3. Now stand down every OTHER active schedule on this screen (the
-      //    previous content). Excludes the row we just created.
-      await tx.schedule.updateMany({
-        where: { tenantId, screenId, isActive: true, id: { not: created.id } },
-        data: { isActive: false },
+      // 3. Now stand down the previous content. Excludes the row we just created.
+      await displaceCompetingActiveSchedules(tx, {
+        tenantId,
+        screenId,
+        screenGroupId: null,
+        excludeScheduleId: created.id,
+        incomingPlaylistId: playlistId,
+        incoming,
+        nowMs,
       });
     });
   }

@@ -21,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import { translateFailedPublications, withPlaybackCopyText } from '@/lib/playback-copy-text';
 import { withPlaybackGateText } from '@/lib/playback-warning-text';
 import { removePlaylistsSequentially, type PlaylistSummaryRow } from '@/components/playlists/v1/playlistOps';
+import type { FilesRemoval } from '@/components/playlists/v1/removalPreview';
 import { API_URL } from '@/lib/api-url';
 // The job poll's "this id is gone" rule (the page settles on the same rule).
 // designer-jobs.ts imports only TYPES from this module, so there is no runtime cycle.
@@ -1520,7 +1521,7 @@ export function useUpdateSchedule() {
   const tCopy = useTranslations('playbackCopy');
   const tGate = useTranslations('playbackGate');
   return useMutation({
-    mutationFn: ({ id, ...data }: { id: string; screenGroupId?: string; screenId?: string; daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null; priority?: number; mutedOverride?: boolean | null }) =>
+    mutationFn: ({ id, ...data }: { id: string; screenGroupId?: string; screenId?: string; daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null; priority?: number; mutedOverride?: boolean | null; isActive?: boolean }) =>
       apiFetch(`/schedules/${id}`, { method: 'PUT', body: JSON.stringify(data) }).then((res: unknown) => {
         return res;
       }, (e: unknown) => {
@@ -1684,11 +1685,15 @@ export interface AssetUsagePlaylist {
   scheduled: boolean;
   activeNow: boolean;
   screensReached: number;
+  /** When its first schedule begins, for a playlist that has none on yet. */
+  bookedFrom?: string | null;
 }
 export interface AssetUsage {
   playlists: AssetUsagePlaylist[];
   totals: { playlists: number; screensReached: number; locations: number };
   protectedEmergency: boolean;
+  /** The schedules that go with the file and what plays there next. Not from an older server. */
+  removal?: FilesRemoval | null;
 }
 
 export function assetUsageQueryKey(id: string) {
@@ -1764,12 +1769,16 @@ export function useRejectAsset() {
  * for the current tenant. Admin-only route. Polled every 30s so a
  * freshly-uploaded contributor asset shows up in the reviewer's queue
  * without a manual refresh.
+ *
+ * Every reader has a timer of its own. `poll: false` is for a page that only
+ * counts them: the shell's sidebar is mounted beside it and reads already.
  */
-export function usePendingAssets(enabled: boolean = true) {
+export function usePendingAssets(enabled: boolean = true, { poll = true }: { poll?: boolean } = {}) {
   return useQuery({
     queryKey: ['assets', 'pending'],
     queryFn: () => apiFetch<any[]>('/assets/pending'),
-    refetchInterval: 30_000,
+    refetchInterval: poll ? 30_000 : false,
+    retry: false, // apiFetch has already tried a server error again; the queue offers Try again
     // 2026-06-16 mobile-perf: no focus-burst — the 30s interval keeps the
     // reviewer badge fresh while the tab is visible; firing an extra refetch
     // on every app-switch just adds tap-time contention on mobile.
@@ -4092,6 +4101,7 @@ export interface PublishToFleetResult {
   }>;
 }
 export function usePublishToFleet() {
+  const tCopy = useTranslations('playbackCopy');
   return useMutation<PublishToFleetResult, Error, { playlistId: string; screenIds: string[] }>({
     // PublishToLocationsModal renders the failure inline at full size, and it
     // runs inside a z-[10000] modal the toast layer sits under anyway.
@@ -4100,6 +4110,9 @@ export function usePublishToFleet() {
       apiFetch(`/playlists/${playlistId}/publish-to-fleet`, {
         method: 'POST',
         body: JSON.stringify({ screenIds }),
+      }).catch((e: unknown) => {
+        // A file that waits for review is named in the reader's language.
+        throw withPlaybackCopyText(tCopy, e, 'locations');
       }),
   });
 }
@@ -5309,6 +5322,59 @@ export interface SubmissionRow {
   decidedById: string | null;
   decidedBy?: { id: string; email: string } | null;
   createdAt: string;
+  /** What the request is about; an API from before 2026-12-26 does not send it. */
+  playlistNames?: string[];
+}
+
+export interface SubmissionFile {
+  id: string;
+  originalName: string | null;
+  fileUrl: string;
+  mimeType: string;
+  /** PUBLISHED | PENDING_APPROVAL | ARCHIVED (rejected). A screen shows PUBLISHED ones only. */
+  status: string;
+}
+
+type SubmissionTemplate = { id: string; name?: string | null; [k: string]: unknown };
+
+export interface SubmissionPlaylist {
+  id: string;
+  name: string;
+  template: SubmissionTemplate | null;
+  items: Array<{
+    id: string;
+    asset: SubmissionFile | null;
+    templateId: string | null;
+    template: SubmissionTemplate | null;
+    durationMs: number;
+    daysOfWeek: string | null;
+    timeStart: string | null;
+    timeEnd: string | null;
+  }>;
+}
+
+export interface SubmissionSchedule {
+  id: string;
+  playlistId: string;
+  mode: string;
+  startTime: string;
+  endTime: string | null;
+  daysOfWeek: string | null;
+  timeStart: string | null;
+  timeEnd: string | null;
+  screen: { id: string; name: string } | null;
+  screenGroup: { id: string; name: string } | null;
+}
+
+/** One request with everything in it, as the reviewer decides about it. */
+export interface SubmissionDetail extends SubmissionRow {
+  assets: SubmissionFile[];
+  playlists: SubmissionPlaylist[];
+  schedules: SubmissionSchedule[];
+  /** Goes back with an approval: what goes live is what was shown. */
+  revision?: string;
+  /** Playlists that would leave their screen black; not approvable. */
+  nothingToShowPlaylistIds?: string[];
 }
 
 export function useSubmissions(opts?: { status?: 'PENDING' | 'APPROVED' | 'REJECTED'; mine?: boolean; enabled?: boolean }) {
@@ -5319,6 +5385,7 @@ export function useSubmissions(opts?: { status?: 'PENDING' | 'APPROVED' | 'REJEC
   return useQuery<SubmissionRow[]>({
     queryKey: ['submissions', opts?.status || null, !!opts?.mine],
     queryFn: () => apiFetch(`/submissions${qs ? `?${qs}` : ''}`),
+    retry: false, // apiFetch has already tried a server error again; the page offers Try again
     // Gate non-admin / pre-mount calls so the sidebar badge can fire
     // this query only when the user is actually a reviewer (CONTRIBUTOR
     // / RESTRICTED_VIEWER would otherwise 403 every refresh). Defaults
@@ -5328,10 +5395,25 @@ export function useSubmissions(opts?: { status?: 'PENDING' | 'APPROVED' | 'REJEC
 }
 
 export function useSubmission(id: string) {
-  return useQuery<SubmissionRow & { assets: any[]; playlists: any[]; schedules: any[] }>({
-    queryKey: ['submissions', id],
-    queryFn: () => apiFetch(`/submissions/${id}`),
+  return useQuery<SubmissionDetail, Error & { status?: number }>({
+    // The id comes from the address and can be anything; 'detail' keeps it apart
+    // from the other keys (`?id=pending-counts` was the dashboard's own).
+    queryKey: ['submissions', 'detail', id],
+    queryFn: async () => {
+      const answer = await apiFetch<SubmissionDetail | null>(`/submissions/${encodeURIComponent(id)}`);
+      if (![answer?.playlists, answer?.schedules, answer?.assets].every(Array.isArray)) {
+        throw Object.assign(new Error('Not a submission'), { status: 404 });
+      }
+      return answer as SubmissionDetail;
+    },
     enabled: !!id,
+    retry: false, // apiFetch has already tried a server error again; the page offers Try again
+    // It is decided from this page, so it is read again whenever it is opened and
+    // when the reviewer comes back to the tab. No copy is kept for the next time:
+    // an old version would be the one that is looked at.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -5350,20 +5432,31 @@ export function useCreateSubmission() {
   });
 }
 
+/** A decided request. `outcome` (approvals only) says what the approval did. */
+export type DecidedSubmission = SubmissionRow & { outcome?: 'LIVE' | 'AT_ITS_TIMES' | 'WAITS_FOR_VIDEO' | 'FILES_ONLY' };
+
 export function useDecideSubmission() {
   const qc = useQueryClient();
+  const tCopy = useTranslations('playbackCopy');
+  const tGate = useTranslations('playbackGate');
   return useMutation<
-    SubmissionRow,
-    Error,
-    { id: string; decision: 'approve' | 'reject'; reviewerNote?: string }
+    DecidedSubmission,
+    Error & { code?: string },
+    { id: string; decision: 'approve' | 'reject'; reviewerNote?: string; revision?: string }
   >({
-    mutationFn: ({ id, decision, reviewerNote }) =>
-      apiFetch(`/submissions/${id}/${decision}`, { method: 'POST', body: JSON.stringify({ reviewerNote }) }),
+    meta: { suppressGlobalError: true }, // said next to the buttons
+    mutationFn: ({ id, decision, reviewerNote, revision }) =>
+      apiFetch<DecidedSubmission>(`/submissions/${id}/${decision}`, { method: 'POST', body: JSON.stringify({ reviewerNote, revision }) })
+        // An approval publishes, so it can be refused for the same files a publish is.
+        .catch((e: unknown) => { throw withPlaybackGateText(tGate, withPlaybackCopyText(tCopy, e)); }),
+    // Refused as well: the request it was about has changed or is decided.
+    onError: () => { qc.invalidateQueries({ queryKey: ['submissions'] }); },
     onSuccess: () => {
       qc.refetchQueries({ queryKey: ['submissions'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
       qc.invalidateQueries({ queryKey: ['assets'] });
       qc.invalidateQueries({ queryKey: ['playlists'] });
+      qc.invalidateQueries({ queryKey: ['schedules'] });
     },
   });
 }

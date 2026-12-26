@@ -61,6 +61,25 @@ describe('a refused publish names its files', () => {
     );
   });
 
+  it('a playlist in which no file is approved: names them and says where to approve them', () => {
+    // MediaPublicationService.refuseUnapprovedPlaylist
+    const body = { code: 'PLAYLIST_FILES_NOT_APPROVED', message: 'x', files: [{ assetId: 'p1', name: 'patio.jpg' }] };
+    expect(playbackCopyErrorText(t, apiError(body))).toBe(
+      '“patio.jpg” is not approved yet, so the screen would stay black. Approve it under Reviews, then publish again. The previous content stays on screen.',
+    );
+    expect(playbackCopyErrorText(t, apiError({ ...body, files: [...body.files, { assetId: 'p2', name: 'bar.jpg' }] }))).toBe(
+      'None of these files is approved yet, so the screen would stay black: “patio.jpg”, “bar.jpg”. Approve them under Reviews, then publish again. The previous content stays on screen.',
+    );
+  });
+
+  it('a publish to other locations is refused for one unapproved file: no word of a black screen', () => {
+    // PlaylistDistributionService.publishToFleet
+    const body = { code: 'PLAYLIST_FILES_NOT_APPROVED', message: 'x', files: [{ assetId: 'p1', name: 'patio.jpg' }] };
+    expect(withPlaybackCopyText(t, apiError(body), 'locations').message).toBe(
+      '“patio.jpg” is not approved yet, so this playlist was not sent to the locations. Approve it under Reviews, then publish again. Nothing changed on the screens.',
+    );
+  });
+
   it('withPlaybackCopyText rewrites the message every caller shows — and leaves any other error alone', () => {
     const err = withPlaybackCopyText(t, apiError({ ...TWO_BAD, message: 'SERVER SENTENCE' }));
     expect(err.message).toBe(TWO_BAD.message);
@@ -114,6 +133,7 @@ describe('the words exist in English, Spanish and Chinese', () => {
   const KEYS: Array<[string, string[]]> = [
     ['cannotPrepare', ['files', 'count']],
     ['notNow', ['files']],
+    ['notApproved', ['files', 'count']],
     ['quoted', ['name']],
     ['andMore', ['names', 'count']],
     ['separator', []],

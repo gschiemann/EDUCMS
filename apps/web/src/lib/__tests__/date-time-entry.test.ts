@@ -1,12 +1,14 @@
 import {
   WEEK_STARTS_ON,
   buildMonthGrid,
+  datesWithoutPickedDay,
   formatDateDisplay,
   formatTimeDisplay,
   localeDateOrder,
   nearestOptionIndex,
   parseTypedDate,
   parseTypedTime,
+  scheduleDates,
   timeOptions,
   toLocalIsoDate,
 } from '../date-time-entry';
@@ -278,5 +280,56 @@ describe('buildMonthGrid', () => {
   it('honours a Monday week start', () => {
     const grid = buildMonthGrid(2026, 9, 1);
     expect(grid[0].iso).toBe('2026-09-28'); // the Monday before Oct 1
+  });
+});
+
+describe('scheduleDates — the dates of a schedule are whole days', () => {
+  it('first day from midnight, last day to its last second, on the operator\'s wall clock', () => {
+    expect(scheduleDates('2027-01-02', '2027-01-03')).toEqual({
+      startTime: new Date(2027, 0, 2, 0, 0, 0).toISOString(),
+      endTime: new Date(2027, 0, 3, 23, 59, 59).toISOString(),
+    });
+  });
+
+  it('no first day is now, no last day is without an end', () => {
+    const before = Date.now();
+    const open = scheduleDates('', '');
+    expect(new Date(open.startTime).getTime()).toBeGreaterThanOrEqual(before);
+    expect(new Date(open.startTime).getTime()).toBeLessThanOrEqual(Date.now());
+    expect(open).not.toHaveProperty('endTime');
+    expect(scheduleDates('2027-01-02', '')).toEqual({ startTime: new Date(2027, 0, 2).toISOString() });
+    expect(scheduleDates('', '2027-01-02').endTime).toBe(new Date(2027, 0, 2, 23, 59, 59).toISOString());
+  });
+});
+
+describe('datesWithoutPickedDay — a schedule that could never play', () => {
+  const TODAY = '2026-12-26'; // a Saturday
+  const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+
+  it('the report: one Saturday on Monday to Friday', () => {
+    expect(datesWithoutPickedDay(WEEKDAYS, '2027-01-02', '2027-01-02', TODAY)).toEqual({ from: '2027-01-02', to: '2027-01-02' });
+    expect(datesWithoutPickedDay([...WEEKDAYS, 'Sat'], '2027-01-02', '2027-01-02', TODAY)).toBeNull();
+  });
+
+  it('a range plays as soon as one picked day lies in it', () => {
+    expect(datesWithoutPickedDay(WEEKDAYS, '2027-01-02', '2027-01-03', TODAY)).toEqual({ from: '2027-01-02', to: '2027-01-03' });
+    expect(datesWithoutPickedDay(WEEKDAYS, '2027-01-02', '2027-01-04', TODAY)).toBeNull(); // Monday the 4th
+    expect(datesWithoutPickedDay(['Wed'], '2027-01-07', '2027-01-12', TODAY)).toEqual({ from: '2027-01-07', to: '2027-01-12' });
+    expect(datesWithoutPickedDay(['Wed'], '2027-01-07', '2027-01-13', TODAY)).toBeNull();
+  });
+
+  it('without a last day every weekday comes round', () => {
+    expect(datesWithoutPickedDay(WEEKDAYS, '2027-01-02', '', TODAY)).toBeNull();
+    expect(datesWithoutPickedDay(WEEKDAYS, '', '', TODAY)).toBeNull();
+  });
+
+  it('no first day, or one behind us, is judged from today', () => {
+    expect(datesWithoutPickedDay(WEEKDAYS, '', '2026-12-27', TODAY)).toEqual({ from: TODAY, to: '2026-12-27' });
+    expect(datesWithoutPickedDay(WEEKDAYS, '2026-12-21', '2026-12-27', TODAY)).toEqual({ from: TODAY, to: '2026-12-27' });
+    expect(datesWithoutPickedDay(WEEKDAYS, '', '2026-12-28', TODAY)).toBeNull();
+  });
+
+  it('no weekday picked at all is another message, not this one', () => {
+    expect(datesWithoutPickedDay([], '2027-01-02', '2027-01-02', TODAY)).toBeNull();
   });
 });

@@ -10,10 +10,9 @@
  * away from React, where it can be tested exhaustively.
  *
  * The wire formats never change: time is `''` or 24-hour `HH:MM`, date is `''`
- * or `YYYY-MM-DD`. The hosts serialize a date with
- * `new Date(`${iso}T00:00:00`)` — LOCAL midnight — which is why every helper
- * here reads and writes LOCAL calendar parts and never round-trips through
- * `Date.toISOString()`.
+ * or `YYYY-MM-DD`. The hosts serialize dates with `scheduleDates` below, LOCAL
+ * midnight, which is why every helper here reads and writes LOCAL calendar
+ * parts and never round-trips through `Date.toISOString()`.
  */
 
 /** Sunday. US product; one constant so a locale-week change is one line. */
@@ -321,4 +320,46 @@ export function buildMonthGrid(
     });
   }
   return cells;
+}
+
+/* ── The dates of a schedule ────────────────────────────────────────── */
+
+/**
+ * The picked dates as the two moments a rule is sent with: the first day from
+ * 00:00:00, the last day until 23:59:59, local. No first day is "from now", no
+ * last day is "without an end". The hours live in the rule's own start and end
+ * time only: the wizard used to write them in here as well, so "from Friday,
+ * 11:00 to 14:00" was booked for Friday 11:00 and read as a later date.
+ */
+export function scheduleDates(startDate: string, endDate: string): { startTime: string; endTime?: string } {
+  return {
+    startTime: (startDate ? new Date(`${startDate}T00:00:00`) : new Date()).toISOString(),
+    ...(endDate ? { endTime: new Date(`${endDate}T23:59:59`).toISOString() } : {}),
+  };
+}
+
+/** A weekday as a schedule stores it, by `Date.getDay()`. */
+const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * The dates of a schedule that can never play, because none of its weekdays
+ * lies between them (a special for one Saturday on "Monday to Friday"); null
+ * when it can. A first day already behind us counts as today, and without a
+ * last day every weekday comes round.
+ */
+export function datesWithoutPickedDay(
+  days: string[],
+  startDate: string,
+  endDate: string,
+  today: string = toLocalIsoDate(new Date()),
+): { from: string; to: string } | null {
+  if (!endDate || days.length === 0) return null;
+  const from = startDate > today ? startDate : today;
+  const [y, m, d] = from.split('-').map(Number);
+  for (let i = 0; i < 7; i++) {
+    const at = new Date(y, m - 1, d + i);
+    if (toLocalIsoDate(at) > endDate) break;
+    if (days.includes(WEEKDAY[at.getDay()])) return null;
+  }
+  return { from, to: endDate };
 }

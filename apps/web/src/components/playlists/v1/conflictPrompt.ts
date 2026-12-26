@@ -8,15 +8,15 @@
  * button) asks through here, so they all answer the same way:
  *
  *   - a plain overlap → "Replace on N screens?" — Replace / Cancel, as before;
- *   - a TIME-LIMITED playlist landing on an ALWAYS-ON one → "Keep both"
- *     (the default and the focused button: the always-on one keeps playing
- *     outside the new playlist's hours, so the screen is never blank),
- *     "Replace everything" (switch the always-on one off there), or Cancel.
+ *   - the other playlist has time left outside the new one's hours or dates
+ *     (an always-on loop; the daily menus under a special for one day) → "Keep
+ *     both" (the default and the focused button: it plays the rest of its own
+ *     time), "Replace everything" (switch it off there), or Cancel.
  *
  * `allowReplaceEverything: false` drops the second answer — an Editor's
- * publish is a draft, and the approval that makes it live always keeps the
- * always-on playlist, so offering "Replace everything" there would promise
- * something nothing would do.
+ * publish is a draft, and the approval that makes it live always keeps what
+ * has time left, so offering "Replace everything" there would promise something
+ * nothing would do.
  */
 import { appChoose, appConfirm } from '@/components/ui/app-dialog';
 import type { ConflictPrompt } from './playlistOps';

@@ -45,7 +45,7 @@ function makeScheduleController(opts: { requireContentApproval: boolean }) {
     findUnique: jest.fn().mockResolvedValue({ requireContentApproval: opts.requireContentApproval }),
   };
   const user = { findMany: jest.fn().mockResolvedValue([{ id: 'admin1' }, { id: 'admin2' }]) };
-  const submission = { create: jest.fn().mockResolvedValue({ id: 'sub1' }) };
+  const submission = { findMany: jest.fn().mockResolvedValue([]), create: jest.fn().mockResolvedValue({ id: 'sub1' }) };
   const auditLog = { create: jest.fn().mockResolvedValue({}) };
 
   const prisma: any = {

@@ -16,9 +16,10 @@ function setup(asset: any = video) {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockResolvedValue({}),
       findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
     },
     screen: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    auditLog: { create: jest.fn().mockResolvedValue({}) },
+    auditLog: { create: jest.fn().mockResolvedValue({}), findFirst: jest.fn().mockResolvedValue(null) },
   };
   const prisma = { client: {
     playlist: { findFirst: jest.fn().mockResolvedValue(playlist) },
@@ -46,7 +47,12 @@ function setup(asset: any = video) {
   );
   // These tests focus on pending publications; skip the 15-minute legacy scan.
   (service as any).lastLegacyBackfillAt = Date.now();
-  return { service, prisma, tx, jobs, storage, signer, redis };
+  /** One held rule: what the round finds, and what it reads again behind the lock. */
+  const held = (rule: any) => {
+    prisma.client.schedule.findMany.mockResolvedValueOnce([rule]);
+    tx.schedule.findFirst.mockResolvedValue(rule);
+  };
+  return { service, prisma, tx, jobs, storage, signer, redis, held };
 }
 
 describe('media publication gate', () => {
@@ -66,6 +72,41 @@ describe('media publication gate', () => {
       status: 503,
     });
     expect(h.prisma.client.schedule.findMany).not.toHaveBeenCalled();
+  });
+
+  // 2026-12-26 — every door that switches a rule on asks this service first, so
+  // the refusal here covers publish, edit, toggle, "Play everywhere" and the
+  // per-screen switch alike.
+  describe('a playlist whose files nobody approved', () => {
+    const photo = (id: string, status: string) => ({
+      asset: { id, status, originalName: `${id}.jpg`, mimeType: 'image/jpeg', fileUrl: `https://example.com/${id}.jpg`, fileSize: 1, processingMeta: { processedDimensions: { w: 800, h: 600 } } },
+    });
+    const withItems = (items: unknown[], over: Record<string, unknown> = {}) => {
+      const h = setup();
+      h.prisma.client.playlist.findFirst.mockResolvedValue({ id: 'playlist-1', items, ...over });
+      return h.service;
+    };
+
+    it('is refused, with the files named: switching it on would leave the screen black', async () => {
+      const service = withItems([photo('a', 'PENDING_APPROVAL'), photo('b', 'ARCHIVED'), photo('a', 'PENDING_APPROVAL')]);
+      await expect(service.prepare('tenant', 'playlist-1', 'screen-1')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'PLAYLIST_FILES_NOT_APPROVED', files: [{ assetId: 'a', name: 'a.jpg' }, { assetId: 'b', name: 'b.jpg' }] },
+      });
+    });
+
+    it.each([
+      ['one approved file', [photo('a', 'PENDING_APPROVAL'), photo('b', 'PUBLISHED')], {}],
+      ['a template slide', [photo('a', 'PENDING_APPROVAL'), { templateId: 'tpl', asset: null }], {}],
+      ['a template of its own', [photo('a', 'PENDING_APPROVAL')], { templateId: 'tpl' }],
+    ])('goes on the screen with %s', async (_what, items, over) => {
+      expect(await withItems(items, over).prepare('tenant', 'playlist-1', 'screen-1')).toBe(false);
+    });
+
+    it('the review approval itself publishes the files, so it is not held up by them', async () => {
+      const service = withItems([photo('a', 'PENDING_APPROVAL')]);
+      expect(await service.prepare('tenant', 'playlist-1', 'screen-1', null, { approvesFiles: true })).toBe(false);
+    });
   });
 
   it('preserves 4K images and stores an audited 1080p copy before publishing', async () => {
@@ -135,19 +176,77 @@ describe('media publication gate', () => {
       renditions: { '1080p': { url: 'https://example.com/1080.mp4', sha256: 'a'.repeat(64), size: 40_000_000 } },
     } };
     const h = setup(ready);
-    h.prisma.client.schedule.findMany.mockResolvedValueOnce([{
+    h.held({
       id: 'rule-1', tenantId: 'tenant', playlistId: 'playlist-1',
       playlist: { items: [{ asset: ready }] }, screen: { resolution: '1920 x 1080' },
       screenGroup: null, screenId: 'screen-1', screenGroupId: null,
       mode: 'replace', daysOfWeek: null, timeStart: null, timeEnd: null, priority: 0,
-    }]);
+    });
     await h.service.sweep();
     expect(h.tx.schedule.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: { pendingMedia: false, pendingMediaError: null },
     }));
-    expect(h.tx.schedule.update).toHaveBeenCalledWith(expect.objectContaining({ data: { isActive: true } }));
+    // Nothing says when it was decided, so it begins now (held-publish.postgres.spec.ts has the trail).
+    const { data } = h.tx.schedule.update.mock.calls[0][0];
+    expect(data).toEqual({ isActive: true, startTime: expect.any(Date) });
+    expect(Math.abs(data.startTime.getTime() - Date.now())).toBeLessThan(5_000);
     expect(h.tx.auditLog.create).toHaveBeenCalled();
     expect(h.redis.publish).toHaveBeenCalledWith('tenant:tenant', 'signed-sync');
+  });
+
+  describe('a held publish does what it would have done at once', () => {
+    const ready = { ...video, processingMeta: {
+      ...video.processingMeta,
+      renditions: { '1080p': { url: 'https://example.com/1080.mp4', sha256: 'a'.repeat(64), size: 40_000_000 } },
+    } };
+    const always = {
+      id: 'always', playlistId: 'house-loop', screenId: 'screen-1', screenGroupId: null, mode: 'replace', priority: 0,
+      daysOfWeek: null, timeStart: null, timeEnd: null, startTime: new Date('2026-10-01T00:00:00Z'), endTime: null,
+    };
+    const switchedOff = (h: any) => h.tx.schedule.updateMany.mock.calls
+      .filter(([a]: any[]) => a.data.isActive === false).flatMap(([a]: any[]) => a.where.id.in);
+    const keptAsFallback = (h: any) => h.tx.schedule.updateMany.mock.calls
+      .filter(([a]: any[]) => a.data.priority === -1).flatMap(([a]: any[]) => a.where.id.in);
+    const lunchLands = async (audit: { details: string } | null) => {
+      const h = setup(ready);
+      h.held({
+        id: 'lunch', tenantId: 'tenant', playlistId: 'lunch-menu',
+        playlist: { items: [{ asset: ready }] }, screen: { resolution: '1920 x 1080' },
+        screenGroup: null, screenId: 'screen-1', screenGroupId: null,
+        mode: 'replace', daysOfWeek: null, timeStart: '11:00', timeEnd: '14:00', priority: 0,
+        startTime: new Date('2026-12-01T00:00:00Z'), endTime: null,
+      });
+      h.tx.schedule.findMany = jest.fn().mockResolvedValue([always]);
+      h.tx.auditLog.findFirst.mockResolvedValue(audit);
+      await h.service.sweep();
+      return h;
+    };
+
+    it('the playlist that plays all the time stays as the fallback', async () => {
+      const h = await lunchLands({ details: '{}' });
+      expect(keptAsFallback(h)).toEqual(['always']);
+      expect(switchedOff(h)).toEqual([]);
+    });
+
+    it('"Replace everything" is remembered', async () => {
+      const h = await lunchLands({ details: JSON.stringify({ replaceAlwaysOn: true }) });
+      expect(keptAsFallback(h)).toEqual([]);
+      expect(switchedOff(h)).toEqual(['always']);
+    });
+  });
+
+  it('one that cannot go live this round does not keep the others waiting', async () => {
+    const h = setup();
+    const rule = (id: string) => ({
+      id, tenantId: 'tenant', playlistId: id, playlist: { items: [] }, screen: null, screenGroup: null,
+      screenId: `screen-${id}`, screenGroupId: null, mode: 'replace', priority: 0,
+    });
+    h.prisma.client.schedule.findMany.mockResolvedValueOnce([rule('busy'), rule('ready')]);
+    h.tx.schedule.findFirst.mockResolvedValue(rule('ready'));
+    h.prisma.client.$transaction.mockRejectedValueOnce(new Error('canceling statement due to lock timeout'));
+    await h.service.sweep();
+    expect(h.tx.schedule.update.mock.calls.map(([a]: any[]) => a.where.id)).toEqual(['ready']);
+    expect(h.redis.publish).toHaveBeenCalledTimes(1);
   });
 
   it('answers per rule: only the rules whose target needs a copy wait', async () => {

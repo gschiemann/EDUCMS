@@ -20,6 +20,7 @@ import { useTranslations } from 'next-intl';
 import { apiFetch } from '@/lib/api-client';
 import { API_URL } from '@/lib/api-url';
 import { setBrandFontSheets } from '@/lib/brand-fonts';
+import { brandWebsite, type BrandPalette, type TenantBranding } from '@/lib/branding';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -28,7 +29,9 @@ import { Alert } from '@/components/ui/alert';
 import { cn } from '@/lib/utils';
 import { pushBrandingPreview } from './BrandStyleInjector';
 import { useAppStore } from '@/lib/store';
-import { useInvalidateTenantBranding, useApplyBrandToTemplates } from '@/hooks/use-api';
+import { useTenantBranding, useInvalidateTenantBranding, useApplyBrandToTemplates } from '@/hooks/use-api';
+import { toast } from 'sonner';
+import { savedBrandToDraft, scanCacheKey as scanCacheKeyFor } from './brand-draft';
 import { BrandingLivePreview } from './BrandingLivePreview';
 import { useLogoTone } from './useLogoTone';
 // Option labels + hints come from the `brandingWizard.logoBackground.*`
@@ -65,7 +68,10 @@ function sanitizeSvg(raw: string): string {
 export interface BrandingWizardProps {
   /** If 'demo', we hit /branding/demo/scrape and disable the Adopt button. */
   mode: 'demo' | 'authed';
-  /** Initial values (e.g. existing branding when editing from /settings). */
+  /**
+   * The saved brand, when the caller already holds it. Left out, a signed-in
+   * editor reads it itself and draws nothing to edit until it knows.
+   */
   initial?: Partial<BrandingPreview> | null;
   /** After a successful adopt. */
   onAdopted?: (b: any) => void;
@@ -268,12 +274,74 @@ export function scannedIdentityValue(
 export function adoptedIdentityValue(field: string | null | undefined): string {
   return typeof field === 'string' ? field.trim() : '';
 }
+/**
+ * The editor's starting point before there is anything to show: no scan and no
+ * saved brand. It gives a new customer the logo upload and the color pickers at
+ * once; it has no website, so nothing is claimed about one (see brandWebsite).
+ */
+const BLANK_BRAND: BrandingPreview = {
+  sourceUrl: '',
+  finalUrl: '',
+  displayName: null,
+  tagline: null,
+  logos: [],
+  favicon: null,
+  ogImage: null,
+  colors: [],
+  palette: null,
+  fonts: { heading: null, body: null, all: [] },
+  fontsCssUrl: null,
+  heroImages: [],
+  confidence: { logo: 0, palette: 0, fonts: 0, displayName: 0, overall: 0 },
+  warnings: [],
+  scrapedAt: '',
+  durationMs: 0,
+};
+
 function placeholderForVertical(vertical?: string | null): string {
   const key = (vertical || 'K12').toUpperCase();
   return PLACEHOLDER_BY_VERTICAL[key] || 'https://www.yourwebsite.com';
 }
 
-export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingWizardProps) {
+const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+export function BrandingWizard(props: BrandingWizardProps) {
+  if (props.mode === 'demo' || props.initial !== undefined) return <BrandingEditor {...props} />;
+  return <SavedBrandEditor {...props} />;
+}
+
+/**
+ * Every editor starts from the organization's saved brand. One that starts
+ * blank would save its defaults over a name, tagline and colors that exist.
+ */
+function SavedBrandEditor(props: BrandingWizardProps) {
+  const t = useTranslations('brandingWizard');
+  const { data, isError, refetch } = useTenantBranding();
+  const saved = useMemo(() => (data ? savedBrandToDraft(data) : data), [data]);
+  if (saved === undefined) {
+    return (
+      <Card className="mx-auto max-w-[560px] p-5 space-y-3">
+        {isError ? (
+          <>
+            <Alert variant="destructive" className="text-sm">
+              <AlertTriangle className="h-4 w-4" />
+              {t('errors.loadFailed')}
+            </Alert>
+            <Button variant="outline" onClick={() => void refetch()}>{t('actions.tryAgain')}</Button>
+          </>
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-sm text-slate-600">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            {t('loadingBrand')}
+          </p>
+        )}
+      </Card>
+    );
+  }
+  return <BrandingEditor {...props} initial={saved} />;
+}
+
+function BrandingEditor({ mode, initial, onAdopted, vertical }: BrandingWizardProps) {
   const t = useTranslations('brandingWizard');
   const router = useRouter();
   const examples = useMemo(() => examplesForVertical(vertical), [vertical]);
@@ -314,10 +382,14 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
   // candidates). Before this cache, those rich fields lived only in
   // React state for the lifetime of the wizard mount — gone the
   // moment you closed the page.
-  const scanCacheKey = useMemo(() => {
-    const tid = user?.tenantId || 'demo';
-    return `edu-cms-branding-scan-cache-v1:${tid}`;
-  }, [user?.tenantId]);
+  const scanCacheKey = scanCacheKeyFor(user?.tenantId);
+  // A scan that answers after the editor closed (say, the brand was removed)
+  // must not put itself back into this browser.
+  const openRef = useRef(true);
+  useEffect(() => {
+    openRef.current = true;
+    return () => { openRef.current = false; };
+  }, []);
   // Read cached scan ONCE on mount; subsequent renders use React state.
   const hydratedScan = useMemo<BrandingPreview | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -335,7 +407,9 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // run-once on mount
 
-  const [url, setUrl] = useState<string>(initial?.sourceUrl || hydratedScan?.sourceUrl || '');
+  // A brand saved by hand carries a marker, not a web address: it never goes
+  // into the address box.
+  const [url, setUrl] = useState<string>(brandWebsite(initial?.sourceUrl) || brandWebsite(hydratedScan?.sourceUrl));
   const [scraping, setScraping] = useState(false);
   const [adopting, setAdopting] = useState(false);
   // Prefer initial (just-adopted brand from /branding/me) for palette/logo,
@@ -363,7 +437,9 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
   // on nba.com/kings and saw nothing at all, because a preserved logo throws
   // no error. Separate from `error`: nothing failed, one thing did not change.
   const [logoNotice, setLogoNotice] = useState<string | null>(null);
-  const [selectedLogoIdx, setSelectedLogoIdx] = useState(0);
+  // A saved brand with no logo has none picked: a mark remembered from a scan
+  // is offered, not shown as chosen, and is saved only when somebody picks it.
+  const [selectedLogoIdx, setSelectedLogoIdx] = useState(() => (initial && !initial.logos?.length ? -1 : 0));
   // Manual logo escape hatch — for sites that block our scraper (e.g.
   // Cloudflare-protected dominos.com). `uploadedLogo` is a data URL from a
   // file picker (wins); `manualLogoUrl` is a pasted direct image URL.
@@ -380,7 +456,32 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
   const taglineTypedRef = useRef(false);
   const [primary, setPrimary] = useState<string>((initial as any)?.palette?.primary || '#4f46e5');
   const [accent, setAccent] = useState<string>((initial as any)?.palette?.accent || '#ec4899');
-  const [derivedPalette, setDerivedPalette] = useState<any>((initial as any)?.palette || null);
+  // The full palette, and which pair of colors it was worked out from.
+  const [derived, setDerived] = useState<{ key: string; palette: BrandPalette } | null>(() => {
+    const p = initial?.palette as BrandPalette | undefined;
+    return p ? { key: `${p.primary}|${p.accent}`, palette: p } : null;
+  });
+  const derivedPalette = derived?.palette ?? null;
+  // Did the operator pick a color by hand in this editor?
+  const [colorPicked, setColorPicked] = useState(false);
+  // What the person picked by hand here. It outlives a scan that answers later.
+  const handRef = useRef({ primary: false, accent: false, logoBg: false });
+  // What a save has to carry: what differs from the saved brand by their doing.
+  const changedRef = useRef({ primary: false, accent: false, logoBg: false, logo: false });
+  // Was anything scanned in this editor? Then the draft is a whole new brand.
+  const scannedRef = useRef(false);
+  const choosePrimary = useCallback((hex: string) => {
+    handRef.current.primary = true;
+    changedRef.current.primary = true;
+    setColorPicked(true);
+    setPrimary(hex);
+  }, []);
+  const chooseAccent = useCallback((hex: string) => {
+    handRef.current.accent = true;
+    changedRef.current.accent = true;
+    setColorPicked(true);
+    setAccent(hex);
+  }, []);
   // ── THIRD PICKER: logo background (2026-08-25) ────────────────────
   // "we should have a logo background picker but do our best to get it
   // right … just add another picker like we already have just have 3 now."
@@ -411,8 +512,6 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
   const [appliedTemplates, setAppliedTemplates] = useState<Array<{ id: string; name: string }>>([]);
   const isEditingAdopted = mode === 'authed' && !!initial;
 
-  const debounceRef = useRef<any>(null);
-
   // ── Scrape handler ──────────────────────────────────────────────
   const runScrape = useCallback(async (targetUrl?: string) => {
     const u = (targetUrl ?? url).trim();
@@ -441,62 +540,75 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
       setDisplayName((cur) => scannedIdentityValue(cur, data.displayName, nameTypedRef.current));
       setTagline((cur) => scannedIdentityValue(cur, data.tagline, taglineTypedRef.current));
       setSelectedLogoIdx(0);
+      scannedRef.current = true;
+      // One rule for every field: what was picked by hand stays.
       const p = data.palette?.primary || data.colors?.[0]?.hex || '#4f46e5';
       const a = data.palette?.accent || data.colors?.[1]?.hex;
-      setPrimary(p);
-      if (a) setAccent(a);
-      setDerivedPalette(data.palette);
+      if (!handRef.current.primary) setPrimary(p);
+      if (a && !handRef.current.accent) setAccent(a);
+      setDerived(data.palette ? { key: `${data.palette.primary}|${data.palette.accent}`, palette: data.palette } : null);
       // A fresh scrape re-arms the auto backdrop — the server already
       // derived the palette FROM the winning mark, so its suggestion is
       // the best first-try answer. (An operator tweak later re-pins it.)
-      setLogoBgTouched(false);
-      setLogoBackground(
-        isLogoBackground(data.logoBackground)
-          ? data.logoBackground
-          : isLogoBackground(data.logos?.[0]?.logoBackground)
-            ? data.logos[0].logoBackground!
-            : null,
-      );
+      setLogoBgTouched(handRef.current.logoBg);
+      if (!handRef.current.logoBg) {
+        setLogoBackground(
+          isLogoBackground(data.logoBackground)
+            ? data.logoBackground
+            : isLogoBackground(data.logos?.[0]?.logoBackground)
+              ? data.logos[0].logoBackground!
+              : null,
+        );
+      }
       // Persist the rich scan to localStorage so the "Logos found" +
       // "Colors discovered" grids survive page reloads and post-Adopt
       // re-renders. Operator can come back later to swap logo or pick
       // a different accent without re-scraping.
       try {
-        if (typeof window !== 'undefined' && mode === 'authed') {
+        if (openRef.current && mode === 'authed') {
           localStorage.setItem(scanCacheKey, JSON.stringify(data));
         }
       } catch {
         // QuotaExceededError, etc. — non-fatal, just lose the cache.
       }
     } catch (e: any) {
-      setError(e?.message || t('errors.scanFailed'));
-      setPreview(null);
+      // The draft on screen (an earlier scan, or the saved brand) stays.
+      setError(t('errors.scanFailedFor', { address: finalUrl, reason: e?.message || t('errors.scanFailed') }));
     } finally {
       setScraping(false);
     }
   }, [url, mode, scanCacheKey, t]);
 
+  const derive = useCallback(async (p: string, a: string): Promise<BrandPalette> => {
+    if (mode === 'demo') {
+      // Demo mode runs math client-side so we don't need auth
+      const { derivePaletteClient } = await import('./palette-client');
+      return derivePaletteClient(p, a) as unknown as BrandPalette;
+    }
+    return apiFetch<BrandPalette>('/branding/derive-palette', {
+      method: 'POST',
+      body: JSON.stringify({ primaryHex: p, accentHex: a }),
+    });
+  }, [mode]);
+
   // ── Debounced palette recompute when user tweaks primary/accent ──
+  // An answer for colors that are no longer on screen is ignored.
+  const derivedKey = derived?.key;
   useEffect(() => {
-    if (!preview) return;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
+    if (!preview && !colorPicked) return;
+    const key = `${primary}|${accent}`;
+    if (derivedKey === key) return;
+    let current = true;
+    const timer = setTimeout(async () => {
       try {
-        const res = mode === 'demo'
-          ? await (async () => {
-              // Demo mode runs math client-side so we don't need auth
-              const { derivePaletteClient } = await import('./palette-client');
-              return derivePaletteClient(primary, accent);
-            })()
-          : await apiFetch<any>('/branding/derive-palette', {
-              method: 'POST',
-              body: JSON.stringify({ primaryHex: primary, accentHex: accent }),
-            });
-        setDerivedPalette(res);
-      } catch {}
+        const palette = await derive(primary, accent);
+        if (current) setDerived({ key, palette });
+      } catch {
+        if (current) setError(t('errors.paletteFailed'));
+      }
     }, 120);
-    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
-  }, [primary, accent, preview, mode]);
+    return () => { current = false; clearTimeout(timer); };
+  }, [primary, accent, preview, colorPicked, derivedKey, derive, t]);
 
   // ── Picking a logo RE-DERIVES the palette from that mark ─────────
   //
@@ -516,8 +628,11 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
     setSelectedLogoIdx(i);
     const cand = preview?.logos?.[i];
     if (!cand) return;
+    changedRef.current.logo = true;
     const marks = (cand.brandColors || []).filter((h) => /^#[0-9a-fA-F]{6}$/.test(h));
     if (marks.length >= 1) {
+      handRef.current.primary = false;
+      changedRef.current.primary = true;
       setPrimary(marks[0]);
       // Second mark hue if the logo has one; else the first page color that
       // isn't the new primary. Mirrors paletteFromLogoColors on the server.
@@ -525,9 +640,14 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
         .map((c) => c.hex)
         .find((h) => h.toLowerCase() !== marks[0].toLowerCase());
       const nextAccent = marks[1] || pageAlt;
-      if (nextAccent) setAccent(nextAccent);
+      if (nextAccent) {
+        handRef.current.accent = false;
+        changedRef.current.accent = true;
+        setAccent(nextAccent);
+      }
     }
     if (!logoBgTouched && isLogoBackground(cand.logoBackground)) {
+      changedRef.current.logoBg = true;
       setLogoBackground(cand.logoBackground);
     }
   }, [preview, logoBgTouched]);
@@ -550,36 +670,101 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
     reader.readAsDataURL(file);
   }, [t]);
 
+  // What the editor below works on. With nothing scanned or saved yet, a
+  // signed-in operator still gets the upload field and the color pickers.
+  const draft: BrandingPreview | null = preview ?? (mode === 'authed' ? BLANK_BRAND : null);
+  // The website this brand was read from; '' for a brand made by hand.
+  const website = brandWebsite(draft?.sourceUrl);
+  const hasHandChoice =
+    colorPicked || !!uploadedLogo || !!manualLogoUrl.trim() || !!displayName.trim() || !!tagline.trim();
+
   // ── Adopt ──────────────────────────────────────────────────────
   const adopt = useCallback(async () => {
-    if (!preview || !derivedPalette) return;
+    if (mode !== 'authed') return;
+    const saved = initial ?? null;
+    const changed = changedRef.current;
+    const manualUrl = manualLogoUrl.trim();
+    const newFile = uploadedLogo || manualUrl;
+    // A scan, a logo picked from a scan, or a scan nobody has saved yet: the
+    // whole draft is the brand. Otherwise only what was changed is sent.
+    const whole = !!preview && (scannedRef.current || !saved || (changed.logo && !newFile));
+    const nameChanged = !saved || nameTypedRef.current;
+    const taglineChanged = !saved || taglineTypedRef.current;
+    if (!whole && saved && !nameTypedRef.current && !taglineTypedRef.current && !newFile
+      && !changed.primary && !changed.accent && !changed.logoBg) {
+      onAdopted?.(saved);
+      return;
+    }
+    // What the person did not touch is taken from the saved brand as it is now.
+    const stored = saved?.palette as BrandPalette | undefined;
+    const nextPrimary: string = whole || changed.primary || !stored?.primary ? primary : stored.primary;
+    const nextAccent: string = whole || changed.accent || !stored?.accent ? accent : stored.accent;
+    const nextLogoBg = whole || changed.logoBg || !isLogoBackground(stored?.logoBackground)
+      ? logoBackground
+      : stored.logoBackground;
+    if (!HEX_COLOR.test(nextPrimary) || !HEX_COLOR.test(nextAccent)) {
+      setError(t('errors.badColor'));
+      toast.error(t('errors.badColor'));
+      return;
+    }
     setAdopting(true);
+    setError(null);
     setLogoNotice(null);
     try {
-      const chosen = preview.logos[selectedLogoIdx];
-      const manualUrl = manualLogoUrl.trim();
-      const payload: Record<string, unknown> = {
-        ...preview,
-        displayName: adoptedIdentityValue(displayName),
-        tagline: adoptedIdentityValue(tagline),
-        // The backdrop rides INSIDE the palette Json — a new key on an
-        // existing column, so there is no schema migration. The server
-        // re-validates it against the enum before persisting.
-        palette: { ...(derivedPalette || {}), ...(logoBackground ? { logoBackground } : {}) },
-        logoBackground: logoBackground ?? undefined,
-      };
-      // Logo precedence: uploaded file → pasted URL → scraped candidate.
-      if (uploadedLogo) {
-        payload.logoDataUrl = uploadedLogo;
-      } else if (manualUrl) {
-        payload.logoOverride = { url: manualUrl };
-      } else if (chosen) {
-        payload.logoOverride = { url: chosen.url, svgInline: chosen.svgInline };
+      type Saved = { branding: TenantBranding; logoWarning?: string };
+      let res: Saved;
+      if (!whole) {
+        // The hand-made endpoint leaves a name, tagline or logo that is not
+        // sent as it is. Colors it always rewrites, so they are always sent.
+        res = await apiFetch<Saved>('/branding/me/manual', {
+          method: 'POST',
+          body: JSON.stringify({
+            displayName: nameChanged ? adoptedIdentityValue(displayName) : undefined,
+            tagline: taglineChanged ? adoptedIdentityValue(tagline) : undefined,
+            primaryHex: nextPrimary,
+            accentHex: nextAccent,
+            logoBackground: nextLogoBg ?? undefined,
+            logoDataUrl: uploadedLogo ?? undefined,
+            logoUrl: uploadedLogo ? undefined : manualUrl || undefined,
+          }),
+        });
+      } else {
+        // Save the colors on screen: work them out now if the preview's are
+        // for an earlier pick, or are still on their way.
+        let palette = derived?.key === `${nextPrimary}|${nextAccent}` ? derived.palette : null;
+        if (!palette) {
+          try {
+            palette = await derive(nextPrimary, nextAccent);
+          } catch {
+            throw new Error(t('errors.paletteFailed'));
+          }
+        }
+        const chosen = preview!.logos[selectedLogoIdx];
+        const payload: Record<string, unknown> = {
+          ...preview,
+          displayName: adoptedIdentityValue(displayName),
+          tagline: adoptedIdentityValue(tagline),
+          // The backdrop rides INSIDE the palette Json — a new key on an
+          // existing column, so there is no schema migration. The server
+          // re-validates it against the enum before persisting.
+          palette: { ...(palette || {}), ...(nextLogoBg ? { logoBackground: nextLogoBg } : {}) },
+          logoBackground: nextLogoBg ?? undefined,
+          // A hand-made brand has no scan to be sure about.
+          ...(brandWebsite(preview!.sourceUrl) ? {} : { confidence: undefined }),
+        };
+        // Logo precedence: uploaded file → pasted URL → scraped candidate.
+        if (uploadedLogo) {
+          payload.logoDataUrl = uploadedLogo;
+        } else if (manualUrl) {
+          payload.logoOverride = { url: manualUrl };
+        } else if (chosen) {
+          payload.logoOverride = { url: chosen.url, svgInline: chosen.svgInline };
+        }
+        res = await apiFetch<Saved>('/branding/adopt', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
       }
-      const res = await apiFetch<any>('/branding/adopt', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
       // Belt-and-suspenders: dispatch the live-update event AND seed the
       // LS cache BrandStyleInjector reads on mount. Previously, if the
       // user navigated before the event fired (e.g. onAdopted redirect),
@@ -605,11 +790,14 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
       invalidateBranding();
       onAdopted?.(res.branding);
     } catch (e: any) {
-      setError(e?.message || t('errors.adoptFailed'));
+      const message = e?.message || t('errors.adoptFailed');
+      setError(message);
+      // The message box is at the top; the button that was pressed is not.
+      toast.error(message);
     } finally {
       setAdopting(false);
     }
-  }, [preview, derivedPalette, selectedLogoIdx, displayName, tagline, uploadedLogo, manualLogoUrl, logoBackground, onAdopted, invalidateBranding, user?.tenantId, t]);
+  }, [preview, mode, initial, derived, derive, selectedLogoIdx, displayName, tagline, primary, accent, uploadedLogo, manualLogoUrl, logoBackground, onAdopted, invalidateBranding, user?.tenantId, t]);
 
   // 2026-05-26 — Apply-to-templates: repaint every template the tenant
   // owns with the current palette + fonts. Fill-blanks (default) only
@@ -637,12 +825,14 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
   useEffect(() => () => setBrandFontSheets('wizard', []), []);
 
   const previewBranding = useMemo(() => {
-    if (!preview || !derivedPalette) return null;
-    const chosen = preview.logos[selectedLogoIdx];
+    // By hand, the preview follows as soon as there is something to show.
+    const byHand = !preview && mode === 'authed' && (colorPicked || !!uploadedLogo || !!manualLogoUrl.trim() || !!displayName.trim() || !!tagline.trim());
+    if (preview ? !derivedPalette : !byHand) return null;
+    const chosen = preview?.logos[selectedLogoIdx];
     const manualUrl = manualLogoUrl.trim();
     return {
       displayName: adoptedIdentityValue(displayName),
-      tagline: adoptedIdentityValue(tagline),
+      tagline: preview ? adoptedIdentityValue(tagline) : adoptedIdentityValue(tagline) || null,
       palette: { ...(derivedPalette || {}), ...(logoBackground ? { logoBackground } : {}) },
       logoBackground: logoBackground ?? undefined,
       // The preview must show the logo the operator will ACTUALLY get —
@@ -651,20 +841,25 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
       // the preview kept showing the scraped mark after an upload.
       logoUrl: uploadedLogo || manualUrl || chosen?.url,
       logoSvgInline: uploadedLogo || manualUrl ? null : chosen?.svgInline,
-      faviconUrl: preview.favicon,
-      fontHeading: preview.fonts.heading?.googleFont || preview.fonts.heading?.family,
-      fontBody: preview.fonts.body?.googleFont || preview.fonts.body?.family,
+      faviconUrl: preview?.favicon,
+      fontHeading: preview?.fonts.heading?.googleFont || preview?.fonts.heading?.family,
+      fontBody: preview?.fonts.body?.googleFont || preview?.fonts.body?.family,
     };
-  }, [preview, derivedPalette, selectedLogoIdx, displayName, tagline, logoBackground, uploadedLogo, manualLogoUrl]);
+  }, [preview, mode, colorPicked, derivedPalette, selectedLogoIdx, displayName, tagline, logoBackground, uploadedLogo, manualLogoUrl]);
 
   return (
+    <>
+    {/* Two columns only when the SPACE the editor sits in is wide enough, not
+        the window: inside Settings a 1325px window leaves about half of that,
+        and a second column pushed the preview off the right edge. */}
+    <div className="@container">
     <div
       className={cn(
-        'mx-auto max-w-[1600px] px-4 pt-8 grid grid-cols-1 lg:grid-cols-[minmax(380px,560px)_1fr] gap-6',
+        'mx-auto max-w-[1600px] px-4 pt-8 grid grid-cols-1 @min-[960px]:grid-cols-[minmax(380px,560px)_minmax(0,1fr)] gap-6',
         // Mobile (<lg) gets bottom padding so the fixed Adopt bar
         // (rendered at the end, lg:hidden) never covers the last
         // controls. Desktop keeps the original py-8 bottom spacing.
-        preview ? 'pb-28 lg:pb-8' : 'pb-8',
+        preview || (draft && hasHandChoice) ? 'pb-28 lg:pb-8' : 'pb-8',
       )}
     >
       {/* ── LEFT PANE — Controls ─────────────────────────────
@@ -675,7 +870,7 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
           `order-*` only when there's a preview to surface; on the blank
           first-load state the URL input stays on top. Desktop ordering
           (controls left, preview right) is untouched via lg:order-*. */}
-      <div className={cn('space-y-4', preview ? 'order-2 lg:order-1' : 'order-1')}>
+      <div className={cn('min-w-0 space-y-4', preview ? 'order-2 @min-[960px]:order-1' : 'order-1')}>
         <Card className="p-5 space-y-4">
           <div className="flex items-center gap-2">
             {/* 2026-05-25 — Wand2 dropped here per operator: "in this
@@ -763,30 +958,37 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
           )}
         </Card>
 
-        {preview && (
+        {draft && (
           <>
-            {/* Confidence ("How sure we are") + warnings */}
+            {mode === 'authed' && !preview && !scraping && (
+              <p className="text-sm text-slate-600 px-1">{t('byHand')}</p>
+            )}
+
+            {/* Confidence ("How sure we are") + warnings. Only a scan has
+                anything to be sure about. */}
+            {website && (
             <Card className="p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="text-sm font-medium">{t('confidence.title')}</div>
-                <Badge variant={preview.confidence.overall >= 0.75 ? 'default' : 'secondary'}>
-                  {Math.round(preview.confidence.overall * 100)}%
+                <Badge variant={draft.confidence.overall >= 0.75 ? 'default' : 'secondary'}>
+                  {Math.round(draft.confidence.overall * 100)}%
                 </Badge>
               </div>
               <div className="grid grid-cols-4 gap-2 text-xs">
                 {(['logo','palette','fonts','displayName'] as const).map(k => (
                   <div key={k} className="space-y-1">
                     <div className="text-slate-500 capitalize">{t(`confidence.${k}`)}</div>
-                    <ConfidenceBar value={(preview.confidence as any)[k]} />
+                    <ConfidenceBar value={(draft.confidence as Record<typeof k, number>)[k]} />
                   </div>
                 ))}
               </div>
-              {preview.warnings.length > 0 && (
+              {draft.warnings.length > 0 && (
                 <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mt-2">
-                  {preview.warnings.map((w, i) => <div key={i} className="flex gap-1"><AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />{w}</div>)}
+                  {draft.warnings.map((w, i) => <div key={i} className="flex gap-1"><AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />{w}</div>)}
                 </div>
               )}
             </Card>
+            )}
 
             {/* Logos. Each tile renders on a checkerboard backdrop so
                 white-on-transparent wordmarks (e.g., MLB/Dodgers script)
@@ -794,10 +996,14 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
                 contrast. Universal fix that also handles dark logos +
                 colorful logos without per-logo logic. */}
             <Card className="p-4 space-y-3">
-              <div className="text-sm font-medium">{t('logos.title')} <span className="text-slate-500">({preview.logos.length})</span></div>
-              {preview.logos.length > 0 && (
+              <div className="text-sm font-medium">
+                {website || draft.logos.length > 0 ? (
+                  <>{t('logos.title')} <span className="text-slate-500">({draft.logos.length})</span></>
+                ) : t('logos.titleByHand')}
+              </div>
+              {draft.logos.length > 0 && (
                 <div className="grid grid-cols-3 gap-2">
-                  {preview.logos.map((l, i) => (
+                  {draft.logos.map((l, i) => (
                     <LogoGalleryTile
                       key={i}
                       logo={l}
@@ -858,7 +1064,7 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
                   />
                 </div>
               </div>
-              {preview.logos.length === 0 && !uploadedLogo && !manualLogoUrl.trim() && (
+              {website && draft.logos.length === 0 && !uploadedLogo && !manualLogoUrl.trim() && (
                 <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
                   {t('logos.noneFound')}
                 </p>
@@ -871,21 +1077,29 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
                 chosen mark on that backdrop, so the operator is choosing
                 by sight, not by label. Defaults to whatever the server
                 computed for this mark ("do our best to get it right"). */}
+            {(draft.logos.length > 0 || uploadedLogo || manualLogoUrl.trim()) && (
             <LogoBackgroundPicker
-              logoUrl={uploadedLogo || manualLogoUrl.trim() || preview.logos[selectedLogoIdx]?.url || null}
-              logoSvg={uploadedLogo || manualLogoUrl.trim() ? null : preview.logos[selectedLogoIdx]?.svgInline || null}
+              logoUrl={uploadedLogo || manualLogoUrl.trim() || draft.logos[selectedLogoIdx]?.url || null}
+              logoSvg={uploadedLogo || manualLogoUrl.trim() ? null : draft.logos[selectedLogoIdx]?.svgInline || null}
               value={logoBackground}
-              autoFromServer={preview.logos[selectedLogoIdx]?.logoBackground ?? preview.logoBackground ?? null}
-              onChange={(bg) => { setLogoBackground(bg); setLogoBgTouched(true); }}
+              autoFromServer={draft.logos[selectedLogoIdx]?.logoBackground ?? draft.logoBackground ?? null}
+              onChange={(bg) => {
+                handRef.current.logoBg = true;
+                changedRef.current.logoBg = true;
+                setLogoBackground(bg);
+                setLogoBgTouched(true);
+              }}
             />
+            )}
 
             {/* Colors */}
             <Card className="p-4 space-y-3">
               <div className="text-sm font-medium">{t('palette.title')}</div>
               <div className="space-y-2">
-                <PaletteRow label={t('palette.primary')} colorLabel={t('palette.primaryPickerLabel')} value={primary} onChange={setPrimary} />
-                <PaletteRow label={t('palette.accent')} colorLabel={t('palette.accentPickerLabel')} value={accent} onChange={setAccent} />
+                <PaletteRow label={t('palette.primary')} colorLabel={t('palette.primaryPickerLabel')} value={primary} onChange={choosePrimary} />
+                <PaletteRow label={t('palette.accent')} colorLabel={t('palette.accentPickerLabel')} value={accent} onChange={chooseAccent} />
               </div>
+              {draft.colors.length > 0 && (
               <div className="pt-1 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs text-slate-500">{t('palette.discovered')}</div>
@@ -919,7 +1133,7 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {preview.colors.map((c) => {
+                  {draft.colors.map((c) => {
                     const isPrimary = primary.toLowerCase() === c.hex.toLowerCase();
                     const isAccent = accent.toLowerCase() === c.hex.toLowerCase();
                     // Plain words for the tooltip: the old one read
@@ -932,8 +1146,8 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
                         key={c.hex}
                         type="button"
                         onClick={() => {
-                          if (swatchTarget === 'primary') setPrimary(c.hex);
-                          else setAccent(c.hex);
+                          if (swatchTarget === 'primary') choosePrimary(c.hex);
+                          else chooseAccent(c.hex);
                         }}
                         className={cn(
                           'h-9 w-9 rounded-md border border-slate-200 hover:scale-110 transition relative',
@@ -974,19 +1188,22 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
                   })}
                 </div>
               </div>
+              )}
               {/* Contrast warnings */}
               <ContrastChecks palette={derivedPalette} />
             </Card>
 
             {/* Fonts */}
+            {(website || draft.fonts.heading || draft.fonts.body) && (
             <Card className="p-4 space-y-2">
               <div className="text-sm font-medium">{t('fonts.title')}</div>
-              <FontRow label={t('fonts.heading')} font={preview.fonts.heading} />
-              <FontRow label={t('fonts.body')} font={preview.fonts.body} />
-              {(!preview.fonts.heading?.googleFont && !preview.fonts.body?.googleFont) && (
+              <FontRow label={t('fonts.heading')} font={draft.fonts.heading} />
+              <FontRow label={t('fonts.body')} font={draft.fonts.body} />
+              {(!draft.fonts.heading?.googleFont && !draft.fonts.body?.googleFont) && (
                 <div className="text-xs text-slate-500">{t('fonts.noGoogleMatch')}</div>
               )}
             </Card>
+            )}
 
             {/* Identity */}
             <Card className="p-4 space-y-3">
@@ -1119,35 +1336,39 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
                 honor it reliably and modern engines render this fine
                 with a solid bg. See apps/web/CLAUDE.md rule 10. */}
             <div className="bg-slate-50 rounded-md p-3 border border-slate-200 shadow-sm flex gap-2 items-center">
-              <Button variant="outline" onClick={() => runScrape()} disabled={scraping}>
-                <RefreshCw className={cn('h-4 w-4 mr-1.5', scraping && 'animate-spin')} />
-                {t('actions.rescan')}
-              </Button>
+              {website && (
+                <Button variant="outline" onClick={() => runScrape()} disabled={scraping}>
+                  <RefreshCw className={cn('h-4 w-4 mr-1.5', scraping && 'animate-spin')} />
+                  {t('actions.rescan')}
+                </Button>
+              )}
               <div className="flex-1" />
               {mode === 'demo' ? (
                 <Button disabled title={t('actions.adoptDemoHint')}>
                   {t('actions.adoptDemo')}
                 </Button>
               ) : (
-                <Button onClick={adopt} disabled={adopting} className="min-w-[160px]">
+                <Button onClick={adopt} disabled={adopting || (!preview && !hasHandChoice)} className="min-w-[160px]">
                   {adopting ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />{t('actions.adopting')}</> : <><Check className="h-4 w-4 mr-2" />{t('actions.adopt')}</>}
                 </Button>
               )}
             </div>
 
+            {website && (
             <div className="text-xs text-slate-500 px-1">
-              {t('footer.source')} <a href={preview.finalUrl} target="_blank" rel="noopener noreferrer" className="underline">{preview.finalUrl}</a>
+              {t('footer.source')} <a href={draft.finalUrl} target="_blank" rel="noopener noreferrer" className="underline">{draft.finalUrl}</a>
               <ExternalLink className="inline h-3 w-3 ml-0.5" />
               {/* Seconds, one decimal (was raw "3241ms"). A preview built
                   from a saved brand was not scanned just now (durationMs 0),
                   so it says nothing about a scan time. */}
-              {Number.isFinite(preview.durationMs) && preview.durationMs > 0 && (
+              {Number.isFinite(draft.durationMs) && draft.durationMs > 0 && (
                 <>
                   {' · '}
-                  {t('footer.scannedIn', { seconds: Math.round(preview.durationMs / 100) / 10 })}
+                  {t('footer.scannedIn', { seconds: Math.round(draft.durationMs / 100) / 10 })}
                 </>
               )}
             </div>
+            )}
           </>
         )}
       </div>
@@ -1156,13 +1377,13 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
           On <lg this jumps ABOVE the controls (order-1) when a preview
           exists so the repaint is the first thing the operator sees;
           on desktop it stays in the right column and is sticky. */}
-      <div className={cn('lg:sticky lg:top-6 h-fit', preview ? 'order-1 lg:order-2' : 'order-2')}>
+      <div className={cn('min-w-0 h-fit @min-[960px]:sticky @min-[960px]:top-6', preview ? 'order-1 @min-[960px]:order-2' : 'order-2')}>
         <div className="flex items-center gap-2 mb-3 text-sm font-medium text-slate-700">
           <Eye className="h-4 w-4" /> {t('preview.title')}
           <span className="text-xs text-slate-500">{t('preview.subtitle')}</span>
         </div>
-        <Card className="p-0 overflow-hidden shadow-lg border-slate-300">
-          <BrandingLivePreview branding={previewBranding} />
+        <Card className="p-0 overflow-hidden shadow-lg border-slate-300" data-testid="brand-live-preview">
+          <BrandingLivePreview branding={previewBranding} vertical={vertical} />
         </Card>
         {/* 2026-05-25 — dropped the "Paste a URL and click Scan to
             see the CMS re-skin in real time" empty-state box per
@@ -1172,6 +1393,8 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
             redundant chrome. */}
       </div>
 
+    </div>
+    </div>
       {/* ── Mobile sticky Adopt bar (mobile-UX P0-7) ──────────────
           On <lg the Adopt action otherwise sits a full scroll below
           the controls. This pins it to the bottom of the viewport so
@@ -1181,7 +1404,7 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
           md–lg band (no tab bar) it goes flush with its own safe-area
           padding. lg:hidden so the desktop inline toolbar stays the
           single Adopt control on wide screens. */}
-      {preview && (
+      {(preview || (draft && hasHandChoice)) && (
         <div
           className="lg:hidden fixed right-0 left-0 bottom-[calc(56px+env(safe-area-inset-bottom))] md:bottom-0 z-50 border-t border-slate-200 bg-white/95 backdrop-blur-md px-4 py-3 md:pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
         >
@@ -1200,7 +1423,7 @@ export function BrandingWizard({ mode, initial, onAdopted, vertical }: BrandingW
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }
 

@@ -6,7 +6,8 @@
  * PR #237). One quiet line; the active tab carries a 2px brand underline;
  * counts are plain grey numbers, never a nested pill.
  *
- * Long rows: by default the row scrolls sideways. With `overflow`, it stays
+ * Long rows: by default the row scrolls sideways. With `wrap`, it takes a
+ * second line instead, so no tab is ever cut off. With `overflow`, it stays
  * ONE line at any width — the tabs that do not fit go into a "More" menu at
  * the end (the shared `AnchoredMenu`). The ACTIVE tab is always on the line:
  * picked from More, it takes the last visible slot. Templates uses this so its
@@ -41,6 +42,8 @@ export interface TabRowProps<T extends string> {
   className?: string;
   /** Keep one line; tabs that do not fit go into a "More" menu. */
   overflow?: boolean;
+  /** Tabs that do not fit go onto a second line. Not with `overflow`. */
+  wrap?: boolean;
 }
 
 /** Gap between tabs (`gap-5`), in px — the fit maths must match the CSS. */
@@ -84,7 +87,7 @@ function TabContent<T extends string>({ tab }: { tab: TabRowTab<T> }) {
   );
 }
 
-export function TabRow<T extends string>({ value, onChange, tabs, ariaLabel, testId, className, overflow }: TabRowProps<T>) {
+export function TabRow<T extends string>({ value, onChange, tabs, ariaLabel, testId, className, overflow, wrap }: TabRowProps<T>) {
   const t = useTranslations('ui');
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -144,7 +147,7 @@ export function TabRow<T extends string>({ value, onChange, tabs, ariaLabel, tes
         role="tablist"
         aria-label={ariaLabel}
         data-testid={testId}
-        className={`flex items-stretch gap-5 ${overflow ? 'shrink-0' : 'h-full -mb-px overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'}`}
+        className={`flex items-stretch gap-5 ${overflow ? 'shrink-0' : wrap ? 'h-full -mb-px flex-wrap gap-y-0' : 'h-full -mb-px overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'}`}
       >
         {visible.map((tab, i) => {
           const active = tab.key === value;

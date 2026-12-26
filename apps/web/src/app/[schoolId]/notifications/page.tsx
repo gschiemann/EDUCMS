@@ -6,6 +6,7 @@ import {
 } from '@/hooks/use-api';
 import { NotificationsInbox } from '@/components/notifications/NotificationsInbox';
 import type { InboxNotification } from '@/components/notifications/notificationInbox';
+import { notificationHref } from '@/components/notifications/notificationHref';
 
 /**
  * M21 — Notifications. The route; the surface itself is
@@ -29,7 +30,7 @@ export default function NotificationsPage() {
     if (!n.isRead) markRead.mutate(n.id);
     if (!n.link) return;
     // Relative app paths are tenant-scoped; anything absolute is left alone.
-    router.push(n.link.startsWith('/') && schoolId ? `/${schoolId}${n.link}` : n.link);
+    router.push(notificationHref(n.link, schoolId));
   };
 
   return (

@@ -4,7 +4,7 @@
  * Media Library (2026-11-02 redesign) — filters are not
  * buttons. The media type is an underlined tab row (one quiet line, the
  * active tab carries a 2px brand underline); counts are plain grey numbers.
- * Horizontally scrollable at phone width.
+ * A second line at phone width: a tab scrolled out of sight reads as cut off.
  *
  * 2026-11-02 (pill cleanup): a thin wrapper over the shared `ui/tab-row.tsx`.
  */
@@ -34,6 +34,7 @@ export function MediaTypeTabs({
       onChange={onChange}
       ariaLabel={t('assetsLibV2.typeTabs')}
       testId="media-type-tabs"
+      wrap
       tabs={keys.map((k) => ({
         key: k,
         label: t(`assetsLib.filter${k.charAt(0).toUpperCase() + k.slice(1)}` as never),

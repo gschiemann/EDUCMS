@@ -2,7 +2,7 @@ import { useUIStore } from '@/store/ui-store';
 import { ensureCsrfToken, invalidateCsrfToken } from './csrf';
 import { API_URL, warnIfMisconfigured } from './api-url';
 import { clog } from './client-logger';
-import { isServerBusy, requestErrorText } from '@/i18n/request-errors';
+import { refusalText, requestErrorText } from '@/i18n/request-errors';
 import { emitAuthEvent, subscribeAuthEvents } from './auth-events';
 import { hasRememberMarker, refreshRememberedSession } from './session-client';
 
@@ -445,7 +445,7 @@ export async function apiFetch<T = any>(path: string, options: ApiFetchOptions =
         // for the AI cap-reached UX, but applies broadly: any
         // controller that throws `HttpException({code,...}, status)`
         // now exposes that code as `err.code` on the FE.
-        const err: any = new Error(isServerBusy(body) ? requestErrorText('busy') : body.message || `API error: ${res.status}`);
+        const err: any = new Error(refusalText(body) || body.message || `API error: ${res.status}`);
         err.status = res.status;
         if (body && typeof body === 'object') {
           err.code = body.code;

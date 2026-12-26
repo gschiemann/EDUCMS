@@ -48,6 +48,8 @@ import { useDeployedBundle } from '@/hooks/use-deployed-bundle';
  * stale > approvals > setup). §M04: "Do not lead with a giant welcome card."
  */
 
+import { clockTime } from '@/lib/clock-time';
+
 export interface MobileFleetCommandProps {
   /** The fleet payload, exactly as /screens/fleet returns it. */
   fleet: {
@@ -74,7 +76,7 @@ export interface MobileFleetCommandProps {
 
 export function MobileFleetCommand(props: MobileFleetCommandProps) {
   const { fleet, schoolId, firstName, orgName, schedule, activity, can } = props;
-  const { t, placeNouns } = useFleetText();
+  const { t, dateLocale, placeNouns } = useFleetText();
 
   // The SAME deployed identity the desktop uses, through the same hook
   // (2026-09-21). This component carried its own copy of the build-info fetch
@@ -221,7 +223,7 @@ export function MobileFleetCommand(props: MobileFleetCommandProps) {
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-bold text-slate-900 truncate">{s.name}</p>
                   <p className="text-[11px] text-slate-500 truncate">
-                    {s.timeStart && s.timeEnd ? `${s.timeStart}–${s.timeEnd}` : t('schedule.allDay')} · {s.deviceLine}
+                    {s.timeStart && s.timeEnd ? `${clockTime(s.timeStart, dateLocale)} – ${clockTime(s.timeEnd, dateLocale)}` : t('schedule.allDay')} · {s.deviceLine}
                   </p>
                 </div>
               </div>

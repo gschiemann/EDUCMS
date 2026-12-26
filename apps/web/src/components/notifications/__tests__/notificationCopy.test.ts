@@ -74,6 +74,9 @@ const ROWS = {
   },
   assetRejected: { kind: 'ASSET_REJECTED', title: 'Your asset was rejected', body: '"Fall menu.png" was rejected by pat@example.com — "Wrong logo".' },
   submission: { kind: 'INFO', title: 'New submission awaiting your review', body: '3 item(s) submitted for approval.' },
+  submissionAtItsTimes: { kind: 'INFO', title: 'Your submission was approved', body: 'It plays on the screens and at the times you chose.' },
+  submissionWaitsForCopy: { kind: 'INFO', title: 'Your submission was approved', body: 'It goes live by itself as soon as its video is ready for these screens.' },
+  submissionFilesOnly: { kind: 'INFO', title: 'Your submission was approved', body: 'The files can be used now. Nothing was put on a screen.' },
   supportAsk: {
     kind: 'INFO',
     title: 'VenueOS is asking for support access',
@@ -171,8 +174,11 @@ describe('contract — every sentence recognised here is still what the API writ
       [
         "title: 'New submission awaiting your review'",
         '`${assetIds.length + playlistIds.length + scheduleIds.length} item(s) submitted for approval.`',
-        "decision === 'APPROVED' ? 'Your submission was approved' : 'Your submission was rejected'",
+        "approved ? 'Your submission was approved' : 'Your submission was rejected'",
         "'Content is now live.'",
+        "'It plays on the screens and at the times you chose.'",
+        "'It goes live by itself as soon as its video is ready for these screens.'",
+        "'The files can be used now. Nothing was put on a screen.'",
         "'Reviewer left no feedback. Edit and resubmit when ready.'",
       ],
     ],

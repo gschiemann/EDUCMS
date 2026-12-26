@@ -217,7 +217,7 @@ async function openWizardToReview(page: Page, name: string, screenName: string, 
   // Step 3 — the screen.
   await wizard.getByText(screenName, { exact: true }).first().click();
   await wizard.getByRole('button', { name: /^Next/ }).click();
-  // Step 4 — always on, or the default window (Mon–Fri 08:00–15:00).
+  // Step 4 — always on, or the default window (every day 08:00–15:00).
   if (windowed) await wizard.getByText('Schedule a window').click();
   await wizard.getByRole('button', { name: /^Next/ }).click();
   return wizard;
@@ -244,7 +244,7 @@ test('U14 — Cancel on "Replace on 1 screen?" creates NOTHING and stays on Revi
   await page.context().close();
 });
 
-test('U15 — a Mon–Fri 8–3 playlist onto an always-on one: "Keep both" keeps it as the fallback', async ({ browser }) => {
+test('U15 — an every-day 8–3 playlist onto an always-on one: "Keep both" keeps it as the fallback', async ({ browser }) => {
   const { lobby } = await screenIds();
   const base = await alwaysOnPlaylistOn(lobby, `QA lobby loop ${RUN}`);
   const page = await openAs(browser, admin, `/${SLUG}/dashboard`, { width: 1325, height: 900 });
@@ -266,7 +266,7 @@ test('U15 — a Mon–Fri 8–3 playlist onto an always-on one: "Keep both" keep
     const old = rows.find((r) => r.id === base.scheduleId);
     const fresh = rows.find((r) => r.playlist?.name === name);
     return { oldActive: old?.isActive, oldPriority: old?.priority, freshActive: fresh?.isActive, freshWindow: fresh && `${fresh.daysOfWeek} ${fresh.timeStart}-${fresh.timeEnd}` };
-  }, { timeout: 30_000 }).toEqual({ oldActive: true, oldPriority: -1, freshActive: true, freshWindow: 'Mon,Tue,Wed,Thu,Fri 08:00-15:00' });
+  }, { timeout: 30_000 }).toEqual({ oldActive: true, oldPriority: -1, freshActive: true, freshWindow: 'Mon,Tue,Wed,Thu,Fri,Sat,Sun 08:00-15:00' });
   await page.context().close();
 });
 

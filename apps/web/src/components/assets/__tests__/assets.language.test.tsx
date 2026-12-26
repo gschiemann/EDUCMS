@@ -34,3 +34,11 @@ it('in Spanish the folder picker asks in Spanish', () => {
   render(<FolderPicker folders={[]} title="Mover" onConfirm={() => undefined} onClose={() => undefined} />);
   expect(document.body.textContent).not.toMatch(/\b(folder|Cancel|Choose|Home)\b/);
 });
+
+it.each([['en', undefined, 'No folders yet. Use “New folder” to create one.'], ['es', es, 'Aún no hay carpetas. Usa “Nueva carpeta” para crear una.'], ['zh', zh, '还没有文件夹。请使用“新建文件夹”创建一个。']])(
+  'the empty folder picker points at the button beside it, not at a sidebar (%s)', (locale, messages, sentence) => {
+    __setTestLocale(locale, messages);
+    render(<FolderPicker folders={[]} title="x" onConfirm={() => undefined} onClose={() => undefined} onCreateFolder={async () => null} />);
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+  },
+);

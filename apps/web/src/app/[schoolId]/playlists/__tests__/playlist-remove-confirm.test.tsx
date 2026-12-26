@@ -77,6 +77,13 @@ jest.mock('@/components/ui/app-dialog', () => ({
   appConfirm: (...a: unknown[]) => appConfirm(...a),
   appAlert: (...a: unknown[]) => appAlert(...a),
 }));
+// What the server says the delete does to the screens. By default it has no
+// answer (an older server): every dialog then reads as it always did.
+const apiFetch = jest.fn();
+jest.mock('@/lib/api-client', () => ({
+  ...jest.requireActual('@/lib/api-client'),
+  apiFetch: (...a: unknown[]) => apiFetch(...a),
+}));
 jest.mock('@/components/playlists/PlaylistCreateWizard', () => ({ PlaylistCreateWizard: () => null }));
 jest.mock('@/components/playlists/PublishToLocationsModal', () => ({ PublishToLocationsModal: () => null }));
 jest.mock('@/components/playlists/PlaylistPreviewThumb', () => ({ PlaylistPreviewThumb: () => <div data-testid="thumb" /> }));
@@ -112,6 +119,7 @@ beforeEach(() => {
   batchImpl = jest.fn().mockResolvedValue({ removed: ['p1', 'p2'], failed: [] });
   appConfirm.mockReset().mockResolvedValue(true);
   appAlert.mockReset().mockResolvedValue(undefined);
+  apiFetch.mockReset().mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
 });
 
 describe('removing a playlist — the in-use confirmation', () => {
@@ -300,5 +308,101 @@ describe('removing SEVERAL playlists at once — through the real page', () => {
     expect(appConfirm.mock.calls[0][0]).toMatchObject({ title: 'Delete “Fall Fundraiser”?', confirmLabel: 'Delete playlist' });
     expect(deleteImpl).toHaveBeenCalledWith({ id: 'p2', confirmInUse: false });
     expect(batchImpl).not.toHaveBeenCalled();
+  });
+});
+
+// Deleting a playlist put playlists back on two screens that had been replaced
+// weeks before, and the dialog spoke only of the ones it left (2026-12-26).
+describe('the dialog says what plays there next', () => {
+  const ANSWER = {
+    places: [
+      { name: 'Lobby', next: 'nothing' },
+      { name: 'Hall', next: 'nothing', group: true },
+      { name: 'Counter', next: 'limited', playlist: 'Breakfast', others: 0, when: { startTime: '2026-01-01T00:00:00Z', timeStart: '06:00', timeEnd: '10:00' } },
+      { name: 'G43', next: 'back', playlist: 'Red poster', when: { startTime: '2026-01-01T00:00:00Z' } },
+      { name: 'Dining room', next: 'back', screens: 2, empty: 1 },
+    ],
+    more: 7,
+    copies: 2,
+  };
+  const TODAY = "It will be removed from 1 screen. This can't be undone.";
+  const message = () => appConfirm.mock.calls[0][0].message as string;
+
+  it('per screen, below the sentence it always had', async () => {
+    apiFetch.mockResolvedValue(ANSWER);
+    await remove('Member Promotions');
+    expect(message().split('\n')).toEqual([
+      TODAY,
+      '',
+      '• Lobby: nothing else to play',
+      '• Hall: nothing else is scheduled for this group',
+      '• Counter: only “Breakfast” is still scheduled (6:00 AM–10:00 AM)',
+      '• G43: “Red poster” comes back',
+      '• Dining room: 2 screens go back to their own playlists, 1 stays empty',
+      '…and 7 more',
+      '• At 2 other locations, the playlist that played before comes back where nothing else is scheduled.',
+    ]);
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(apiFetch.mock.calls[0][0]).toBe('/playlists/p1/removal');
+    await waitFor(() => expect(deleteImpl).toHaveBeenCalledWith({ id: 'p1', confirmInUse: true }));
+  });
+
+  it('where something else plays on there is nothing to add', async () => {
+    apiFetch.mockResolvedValue({ places: [], more: 0, copies: 0 });
+    await remove('Member Promotions');
+    expect(message()).toBe(TODAY);
+  });
+
+  it('a playlist that is on no screen asks nothing', async () => {
+    await remove('Fall Fundraiser');
+    expect(appConfirm).toHaveBeenCalledTimes(1);
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an older server', () => Promise.reject(Object.assign(new Error('Not found'), { status: 404 }))],
+    ['an answer that is none', () => Promise.resolve({ error: 'x' })],
+  ])('%s: the sentence it always had, and the delete works', async (_what, answer) => {
+    apiFetch.mockImplementation(answer);
+    await remove('Member Promotions');
+    expect(message()).toBe(TODAY);
+    await waitFor(() => expect(deleteImpl).toHaveBeenCalled());
+  });
+
+  it('waits two seconds for the answer, opens once, and then without it', async () => {
+    jest.useFakeTimers();
+    try {
+      apiFetch.mockReturnValue(new Promise(() => {}));
+      await remove('Member Promotions');
+      await act(async () => { jest.advanceTimersByTime(1900); });
+      expect(appConfirm).not.toHaveBeenCalled();
+      // Impatient: asked again while it waits.
+      const card = screen.getAllByTestId('playlist-card-v2').find((r) => r.textContent?.includes('Member Promotions'))!;
+      fireEvent.click(within(card).getByRole('button', { name: 'More actions for Member Promotions' }));
+      await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Delete playlist' })); });
+      await act(async () => { jest.advanceTimersByTime(2100); });
+      expect(appConfirm).toHaveBeenCalledTimes(1);
+      expect(message()).toBe(TODAY);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('also when only the server knew that it is published', async () => {
+    deleteImpl = jest.fn()
+      .mockRejectedValueOnce(published409({ rules: 1, screens: 1, locations: 1, copies: 0 }))
+      .mockResolvedValue({ deleted: true });
+    apiFetch.mockResolvedValue({ places: [{ name: 'Lobby', next: 'back', playlist: 'Red poster' }], more: 0, copies: 0 });
+    await remove('Fall Fundraiser');
+    await waitFor(() => expect(appConfirm).toHaveBeenCalledTimes(2));
+    expect(appConfirm.mock.calls[1][0].message).toBe(`${TODAY}\n\n• Lobby: “Red poster” comes back`);
+  });
+
+  it('several at once: one sentence, and no question per playlist', async () => {
+    render(<PlaylistsPage />);
+    for (const name of ['Member Promotions', 'Fall Fundraiser']) {
+      fireEvent.click(screen.getAllByRole('checkbox', { name: `Select ${name}` })[0]);
+    }
+    await act(async () => { fireEvent.click(screen.getByTestId('bulk-delete')); });
+    expect(message()).toContain("This can't be undone. Where nothing else is scheduled, the playlist that played before comes back.");
+    expect(apiFetch).not.toHaveBeenCalled();
   });
 });

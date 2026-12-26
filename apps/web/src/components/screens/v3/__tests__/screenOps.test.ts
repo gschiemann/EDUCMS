@@ -506,7 +506,7 @@ describe('screenOps — graded on the identity the player RELOADS on', () => {
 // §10 — content comparison, evidence chain, recovery
 // ═══════════════════════════════════════════════════════════════════
 
-describe('deriveExpectedContent — mirrors the API winner rule', () => {
+describe('deriveExpectedContent — the API winner rule', () => {
   const playlists: OpsPlaylist[] = [
     { id: 'pl-a', name: 'Summer Strength', items: [{ asset: { fileUrl: '/a.png', mimeType: 'image/png' } }] },
     { id: 'pl-b', name: 'Lobby Loop', items: [{ asset: { fileUrl: '/b.mp4', mimeType: 'video/mp4' } }] },
@@ -580,6 +580,46 @@ describe('deriveExpectedContent — mirrors the API winner rule', () => {
       Date.parse('2026-10-25T12:00:00'),
     );
     expect(out.name).toBe('Lobby Loop');
+  });
+
+  // First customer rehearsal (2026-12-25): the manifest leaves out what has not
+  // begun or is over; the row must not name it as the picture of today.
+  it('a special booked for next week is not expected now, however new it is', () => {
+    const screen = scr({});
+    const booked = sched({
+      id: 's-special', screenId: screen.id, playlistId: 'pl-b', playlist: { id: 'pl-b', name: 'Lobby Loop' },
+      startTime: new Date(NOW + 7 * 86400_000).toISOString(), endTime: new Date(NOW + 8 * 86400_000).toISOString(),
+    });
+    const daily = sched({ id: 's-daily', screenId: screen.id });
+    expect(deriveExpectedContent(screen, [booked, daily], byId, NOW).name).toBe('Summer Strength');
+    // On its day it goes first, and the daily one is still there after it.
+    expect(deriveExpectedContent(screen, [booked, daily], byId, NOW + 7.5 * 86400_000).name).toBe('Lobby Loop');
+    expect(deriveExpectedContent(screen, [booked, daily], byId, NOW + 9 * 86400_000).name).toBe('Summer Strength');
+    // With nothing else on the screen, nothing is expected yet.
+    const alone = deriveExpectedContent(screen, [booked], byId, NOW);
+    expect(alone.name).toBeNull();
+    expect(alone.windowClosed).toBe(false);
+  });
+
+  it('a schedule whose last day is over is not expected any more', () => {
+    const screen = scr({});
+    const over = sched({ id: 's-over', screenId: screen.id, endTime: new Date(NOW - 60_000).toISOString() });
+    expect(deriveExpectedContent(screen, [over], byId, NOW).name).toBeNull();
+  });
+
+  it('a group rule that began later takes over from the screen\'s own, as on the screen', () => {
+    const screen = scr({ screenGroupId: 'grp-1' });
+    const out = deriveExpectedContent(
+      screen,
+      [
+        sched({ id: 's-pin', screenId: screen.id, startTime: new Date(NOW - 7200_000).toISOString() }),
+        sched({ id: 's-group', screenGroupId: 'grp-1', playlistId: 'pl-b', playlist: { id: 'pl-b', name: 'Lobby Loop' } }),
+      ],
+      byId,
+      NOW,
+    );
+    expect(out.name).toBe('Lobby Loop');
+    expect(out.viaGroup).toBe(true);
   });
 
   // Superseded 2026-09-01. This used to assert a video-only playlist yielded

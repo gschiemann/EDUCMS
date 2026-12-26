@@ -48,13 +48,16 @@ type ScheduleRow = {
 
 function matchScheduleWhere(r: ScheduleRow, where: any): boolean {
   if (!where) return true;
+  if (where.OR && !where.OR.some((w: any) => matchScheduleWhere(r, w))) return false;
   if (where.tenantId !== undefined && r.tenantId !== where.tenantId) return false;
   if (where.playlistId !== undefined && r.playlistId !== where.playlistId) return false;
   if (where.isActive !== undefined && r.isActive !== where.isActive) return false;
   if (where.screenId !== undefined && r.screenId !== where.screenId) return false;
   if (where.screenGroupId !== undefined && r.screenGroupId !== where.screenGroupId) return false;
   if (where.id !== undefined) {
-    if (typeof where.id === 'object' && where.id?.not !== undefined) {
+    if (typeof where.id === 'object' && where.id?.in !== undefined) {
+      if (!where.id.in.includes(r.id)) return false;
+    } else if (typeof where.id === 'object' && where.id?.not !== undefined) {
       if (r.id === where.id.not) return false;
     } else if (r.id !== where.id) return false;
   }
@@ -111,6 +114,7 @@ function makePrisma(
           store.push(rowNew);
           return { id: rowNew.id };
         }),
+        findMany: jest.fn(async ({ where }: any) => store.filter((r) => matchScheduleWhere(r, where)).map((r) => ({ ...r }))),
         updateMany: jest.fn(async ({ where, data }: any) => {
           let n = 0;
           for (const r of store) {

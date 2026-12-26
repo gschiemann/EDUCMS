@@ -32,6 +32,8 @@ import { activityLines, type ActivityTranslate } from '@/lib/activity/activityFe
 import { offlineKey, sortOfflineScreens, type ScreenRowLike } from '@/lib/activity/screenAttention';
 import { RecentActivityCard } from '@/components/activity/RecentActivityCard';
 import { ScreensAttention } from '@/components/dashboard/ScreensAttention';
+import { submissionTitle } from '@/components/reviews/submissionTitle';
+import { isSecondPress } from '@/components/reviews/secondPress';
 import {
   useScreens, useScreenGroups, usePlaylists, useAssets, useSchedules,
   useTenantStatus, useApproveAsset, useSubmissions, useTenantBranding, useFleet,
@@ -55,7 +57,9 @@ import Link from 'next/link';
 import { usePathname, useParams } from 'next/navigation';
 import { useEffect, useState, useMemo } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { isPlayingNow, isTodays } from '@/components/dashboard/todaysSchedules';
 import { LOCALE_HTML_LANG, isAppLocale } from '@/i18n/config';
+import { clockTime } from '@/lib/clock-time';
 import { canSeeSettings } from '@/components/settings/shell/registry';
 import { transformedImageUrl } from '@/lib/asset-image';
 import { imageUrlOfPreview, previewOf } from '@/components/screens/v3/screenOps';
@@ -115,6 +119,7 @@ export default function DashboardPage() {
   // to 3 screens"); the hand-kept COPY map this replaced still carried
   // "Player update pushed" and title-cased nothing for the classic card.
   const tFeed = useTranslations('activityFeed');
+  const tReviews = useTranslations('reviewsPage');
   const viewerId = useAppStore((s) => (s.user as { id?: string } | null)?.id ?? null);
   const fleetActivity = useMemo(
     () =>
@@ -154,6 +159,9 @@ export default function DashboardPage() {
   const userRole = useUIStore((s) => s.user?.role);
   const isViewer = userRole === 'RESTRICTED_VIEWER';
   const isContributor = userRole === 'CONTRIBUTOR';
+  // Files are approved by admins only (PUT /assets/:id/approve). An Editor was
+  // shown the buttons and got an error.
+  const canApprove = !isViewer && !isContributor;
   const pathname = usePathname();
   const tenantBase = pathname?.split('/').slice(0, 2).join('/') || '';
   const { data: mySubmissions } = useSubmissions({ mine: true });
@@ -161,8 +169,8 @@ export default function DashboardPage() {
   // Minute-clock for the header greeting + "live" scheduling match.
   // 2026-05-14 — was `useState(() => new Date())` which produced a
   // hydration mismatch (React error #418): the server's "now" vs
-  // the client's "now" differ, and any tile derived from `today` /
-  // `nowHM` rendered different HTML on each side. Prod smoke had
+  // the client's "now" differ, and any tile derived from the
+  // clock rendered different HTML on each side. Prod smoke had
   // been failing on all 7 tenant dashboards for 30+ commits because
   // of this. Fix: start `null` (matches between server + client),
   // populate in useEffect after hydration, fall back to safe
@@ -261,35 +269,21 @@ export default function DashboardPage() {
     return rows;
   }, [allGroups, allScreens, attention, t]);
 
+  // "Not in a group" holds the screens that are in no place; it is not one
+  // of the places. An account with no groups at all is still one place.
+  const siteCount = sites.filter((s) => s.id !== '_unassigned').length || (sites.length ? 1 : 0);
+
   // Today's schedule — filter by DOW, sort by start time. Aggregate
   // count is what scales; we only surface the first few rows as a
   // preview, everything else is on /schedules.
-  // `now === null` during the SSR/hydration phase (before the post-
-  // mount useEffect populates it). Use a neutral default so the
-  // rendered HTML matches between server and client — `today = -1`
-  // means "no day-of-week filter applies" (every active schedule
-  // passes), and `nowHM = ''` makes the empty-string compare to
-  // `>= '00:00'` always true → `liveNowCount` reflects total active
-  // schedules until the client populates `now` ~16ms later.
-  const today = now ? now.getDay() : -1;
-  const nowHM = now ? `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` : '';
-  // Schedule.daysOfWeek is a comma-joined string of day tokens
-  // ('Mon,Wed,Fri') — NOT a number[]. Map JS getDay() (Sun=0) to the
-  // matching token so the filter actually narrows to today's schedules.
-  // During SSR/hydration `today` is -1 → token '' → no filter applies
-  // (every active schedule passes), matching the prior neutral default.
-  const todayTok = today >= 0 ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][today] : '';
+  // `now === null` during the SSR/hydration phase (before the post-mount
+  // useEffect populates it): no clock is read then, so server and client render
+  // the same HTML. Every active schedule is listed and none is marked as playing.
   const todaysSchedules = useMemo(() => {
     return (schedules || [])
-      .filter((s: any) => {
-        if (s.isActive === false) return false;
-        const days = String(s.daysOfWeek || '')
-          .split(',').map((d: string) => d.trim()).filter(Boolean);
-        if (days.length > 0 && todayTok && !days.includes(todayTok)) return false;
-        return true;
-      })
+      .filter((s: any) => s.isActive !== false && (!now || isTodays(s, now)))
       .sort((a: any, b: any) => String(a.timeStart || '').localeCompare(String(b.timeStart || '')));
-  }, [schedules, todayTok]);
+  }, [schedules, now]);
 
   // ── Today's Schedule, grouped (2026-08-31 operator ask) ─────────────
   // The same playlist scheduled across N devices in the same window is ONE
@@ -310,9 +304,10 @@ export default function DashboardPage() {
       const key = `${sched.playlistId || sched.name || sched.id}|${sched.timeStart || ''}|${sched.timeEnd || ''}`;
       let g = groups.get(key);
       if (!g) {
-        g = { key, sched, devices: [] as string[], portraitVotes: 0, totalVotes: 0 };
+        g = { key, sched, devices: [] as string[], portraitVotes: 0, totalVotes: 0, playing: false };
         groups.set(key, g);
       }
+      if (now && isPlayingNow(sched, now)) g.playing = true;
       const targets: any[] = sched.screenId
         ? [byId[sched.screenId]].filter(Boolean)
         : sched.screenGroupId
@@ -329,15 +324,12 @@ export default function DashboardPage() {
       ...g,
       portrait: g.totalVotes > 0 && g.portraitVotes * 2 > g.totalVotes,
     }));
-  }, [todaysSchedules, screens, t]);
+  }, [todaysSchedules, screens, now, t]);
 
-  const liveNowCount = useMemo(() => {
-    return todaysSchedules.filter((s: any) => {
-      const start = s.timeStart || '00:00';
-      const end = s.timeEnd || '23:59';
-      return nowHM >= start && nowHM <= end;
-    }).length;
-  }, [todaysSchedules, nowHM]);
+  const liveNowCount = useMemo(
+    () => (now ? todaysSchedules.filter((s: any) => isPlayingNow(s, now)).length : 0),
+    [todaysSchedules, now],
+  );
 
   const playlistById = useMemo(() => {
     const m: Record<string, any> = {};
@@ -364,14 +356,14 @@ export default function DashboardPage() {
           deviceCount: g.devices.length as number,
           timeStart: (sched.timeStart || '') as string,
           timeEnd: (sched.timeEnd || '') as string,
-          isActive: nowHM >= (sched.timeStart || '00:00') && nowHM <= (sched.timeEnd || '23:59'),
+          isActive: g.playing as boolean,
           previewUrl: imageUrlOfPreview(preview),
           preview: { name: pl?.name || sched.name || null, thumbnailUrl: preview.url, thumbnailKind: preview.kind, thumbnailTint: preview.tint, posterUrl: preview.posterUrl, templatePreview: preview.templatePreview, thumbnailFrames: preview.frames },
           portrait: !!g.portrait,
           playlistId: (sched.playlistId as string | undefined) || null,
         };
       }),
-    [groupedSchedules, playlistById, nowHM, t],
+    [groupedSchedules, playlistById, t],
   );
 
   const pendingAssets = useMemo(
@@ -875,7 +867,7 @@ export default function DashboardPage() {
           Icon={MonitorPlay}
         />
         <KpiCard
-          href={`${tenantBase}/assets`}
+          href={`${tenantBase}/${canApprove && pendingAssets.length > 0 ? 'assets/review' : 'assets'}`}
           label={pendingAssets.length > 0 ? t('dashboard.awaitingApproval') : t('dashboard.library')}
           bigValue={pendingAssets.length > 0 ? pendingAssets.length.toLocaleString() : (assets?.length || 0).toLocaleString()}
           sub={pendingAssets.length > 0
@@ -887,7 +879,7 @@ export default function DashboardPage() {
         <KpiCard
           href={`${tenantBase}/screens`}
           label={t('dashboard.sites')}
-          bigValue={sites.length.toLocaleString()}
+          bigValue={siteCount.toLocaleString()}
           sub={t('dashboard.sitesSub', { count: sites.reduce((n, site) => n + site.total, 0) })}
           tone="violet"
           Icon={Building2}
@@ -1015,7 +1007,7 @@ export default function DashboardPage() {
               groupedSchedules.slice(0, 6).map((g: any) => {
                 const sched = g.sched;
                 const pl = playlistById[sched.playlistId];
-                const isActive = nowHM >= (sched.timeStart || '00:00') && nowHM <= (sched.timeEnd || '23:59');
+                const isActive = g.playing;
                 const preview = previewOf(pl);
                 const thumbDims = g.portrait ? 'w-9 h-14' : 'w-[72px] h-11';
                 const deviceLine = g.devices.slice(0, 3).join(' · ')
@@ -1025,8 +1017,8 @@ export default function DashboardPage() {
                     <div className={`w-1 h-10 rounded-full shrink-0 ${isActive ? 'bg-emerald-500' : 'bg-slate-200'}`} />
                     <ExpectedThumb expected={{ name: pl?.name || sched.name || null, thumbnailUrl: preview.url, thumbnailKind: preview.kind, thumbnailTint: preview.tint, posterUrl: preview.posterUrl, templatePreview: preview.templatePreview, thumbnailFrames: preview.frames }} className={`${thumbDims} border border-slate-300 shrink-0`} rounded="rounded-none" />
                     <div className="w-16 text-[11px] font-mono font-semibold text-slate-500 shrink-0">
-                      {sched.timeStart || t('dashboard.allDay')}
-                      <div className="text-slate-500">{sched.timeEnd || ''}</div>
+                      {sched.timeStart ? clockTime(sched.timeStart, dateLocale) : t('dashboard.allDay')}
+                      <div className="text-slate-500">{sched.timeEnd ? clockTime(sched.timeEnd, dateLocale) : ''}</div>
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-semibold text-slate-800 truncate">
@@ -1076,7 +1068,7 @@ export default function DashboardPage() {
           inbox owns approvals/screens-down under Fleet Command. ─── */}
       {showClassic && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
+        <div className={`space-y-5 ${isViewer ? 'lg:col-span-3' : 'lg:col-span-2'}`}>
           {pendingAssets.length > 0 && (
             <div className="bg-white rounded-2xl border border-amber-200 overflow-hidden">
               <div className="px-5 py-4 border-b border-amber-100 flex items-center justify-between bg-amber-50/50">
@@ -1087,9 +1079,11 @@ export default function DashboardPage() {
                     {pendingAssets.length}
                   </span>
                 </div>
-                <Link href={`${tenantBase}/assets`} className="text-[11px] font-semibold text-amber-700 hover:text-amber-800">
-                  {t('dashboard.reviewAll')}
-                </Link>
+                {canApprove && (
+                  <Link href={`${tenantBase}/assets/review`} className="text-[11px] font-semibold text-amber-700 hover:text-amber-800">
+                    {t('dashboard.reviewAll')}
+                  </Link>
+                )}
               </div>
               <div className="divide-y divide-slate-50">
                 {pendingAssets.slice(0, 4).map((a: any) => (
@@ -1106,17 +1100,19 @@ export default function DashboardPage() {
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-semibold text-slate-800 truncate">{a.originalName || a.fileUrl?.split('/').pop() || t('dashboard.untitled')}</div>
                       <div className="text-[11px] text-slate-500">
-                        {a.uploadedByUser?.email || t('dashboard.unknownUploader')} · {new Date(a.createdAt).toLocaleDateString(dateLocale)}
+                        {a.uploadedBy?.email || t('dashboard.unknownUploader')} · {new Date(a.createdAt).toLocaleDateString(dateLocale)}
                       </div>
                     </div>
-                    <button
-                      onClick={() => approveAsset.mutate(a.id)}
-                      disabled={approveAsset.isPending || isViewer}
-                      title={isViewer ? t('dashboard.readOnlyViewer') : undefined}
-                      className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50"
-                    >
-                      {t('dashboard.approve')}
-                    </button>
+                    {canApprove && (
+                      <button
+                        // The approved file leaves the list; the second click of a double click would approve the next one.
+                        onClick={(e) => { if (!isSecondPress(e)) approveAsset.mutate(a.id); }}
+                        disabled={approveAsset.isPending}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50"
+                      >
+                        {t('dashboard.approve')}
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1141,12 +1137,10 @@ export default function DashboardPage() {
               </div>
               <div className="divide-y divide-slate-50">
                 {(mySubmissions || []).slice(0, 5).map((sub: SubmissionRow) => (
-                  <div key={sub.id} className="px-5 py-3">
+                  <Link key={sub.id} href={`${tenantBase}/reviews?id=${sub.id}`} className="block px-5 py-3 hover:bg-slate-50">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm font-semibold text-slate-800">
-                          {t('dashboard.submissionItems', { count: sub.assetIds.length + sub.playlistIds.length + sub.scheduleIds.length })}
-                        </div>
+                        <div className="text-sm font-semibold text-slate-800 break-words">{submissionTitle(tReviews, sub)}</div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
                           {new Date(sub.createdAt).toLocaleDateString(dateLocale, { month: 'short', day: 'numeric' })}
                         </div>
@@ -1156,7 +1150,7 @@ export default function DashboardPage() {
                       </div>
                       <SubmissionStatusPill status={sub.status} />
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </div>
@@ -1179,23 +1173,29 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5">
-          <h2 className="text-sm font-bold text-slate-700 mb-3 flex items-center gap-2">
-            <Zap className="w-4 h-4 text-amber-500" /> {t('dashboard.quickActions')}
-          </h2>
-          <div className="space-y-1.5">
-            <QuickLink href={`${tenantBase}/assets`} Icon={Upload} label={t('dashboard.uploadContent')} tone="sky" />
-            <QuickLink href={`${tenantBase}/playlists`} Icon={Plus} label={t('dashboard.newPlaylist')} tone="indigo" />
-            <QuickLink href={`${tenantBase}/templates`} Icon={ListVideo} label={t('dashboard.pickTemplate')} tone="violet" />
-            <QuickLink href={`${tenantBase}/screens`} Icon={MonitorPlay} label={t('dashboard.pairScreen')} tone="emerald" />
-            {/* Admins only: Team is a Settings page, and Editors and Viewers
-                do not have Settings — the link used to lead them to a
-                no-access card. */}
-            {canSeeSettings(userRole) && (
-              <QuickLink href={`${tenantBase}/settings/people?invite=1`} Icon={UsersIcon} label={t('dashboard.inviteTeammate')} tone="slate" />
-            )}
+        {/* A Viewer can do none of these, so is offered none of them. */}
+        {!isViewer && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5">
+            <h2 className="text-sm font-bold text-slate-700 mb-3 flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-500" /> {t('dashboard.quickActions')}
+            </h2>
+            <div className="space-y-1.5">
+              <QuickLink href={`${tenantBase}/assets`} Icon={Upload} label={t('dashboard.uploadContent')} tone="sky" />
+              <QuickLink href={`${tenantBase}/playlists`} Icon={Plus} label={t('dashboard.newPlaylist')} tone="indigo" />
+              <QuickLink href={`${tenantBase}/templates`} Icon={ListVideo} label={t('dashboard.pickTemplate')} tone="violet" />
+              {/* Pairing is for admins only (POST /screens/pair). */}
+              {!isContributor && (
+                <QuickLink href={`${tenantBase}/screens`} Icon={MonitorPlay} label={t('dashboard.pairScreen')} tone="emerald" />
+              )}
+              {/* Admins only: Team is a Settings page, and Editors and Viewers
+                  do not have Settings — the link used to lead them to a
+                  no-access card. */}
+              {canSeeSettings(userRole) && (
+                <QuickLink href={`${tenantBase}/settings/people?invite=1`} Icon={UsersIcon} label={t('dashboard.inviteTeammate')} tone="slate" />
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
       )}
     </div>

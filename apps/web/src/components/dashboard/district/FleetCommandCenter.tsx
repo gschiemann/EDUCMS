@@ -67,12 +67,14 @@ import { ProofDrawer, type ProofDrawerScreen } from './ProofDrawer';
 import { timeAgo, useFleetText } from './fleetText';
 import { computeUptime, type DisplayScheduleRow } from './uptime';
 import { UptimeCard } from './UptimeCard';
+import { addQuery } from '@/lib/add-query';
 import { FleetLiveSummary } from './FleetLiveSummary';
 import { LocationMapSurface, LocationMapFilters } from '@/components/screens/LocationMapSurface';
 // Type-only — erased at compile time, so the dashboard bundle still reaches
 // Leaflet exclusively through the ssr:false dynamic import above.
 import type { LocationPin, MapPanTarget } from '@/components/screens/ScreenMap';
 import { useTranslations } from 'next-intl';
+import { clockTime as scheduleClock } from '@/lib/clock-time';
 import { countPlaces } from './districtRollup';
 import {
   ALERT_FILTER, MAP_FILTER_CHIPS, emergencyGapOf, matchesMapFilter, placeTone, summarizeMapAlerts,
@@ -585,7 +587,7 @@ export function FleetCommandCenter({
   const playlistsHref = `/${fleet.root?.slug ?? ''}/playlists`;
   /** This location's screens page — single-location "view all" target. */
   const screensHref = `/${fleet.root?.slug ?? ''}/screens${singleLocation ? '' : `?scope=company${scopeIds.length === 0 ? '' : scopeIds.map((id) => `&location=${encodeURIComponent(id)}`).join('')}`}`;
-  const screenFilterHref = (filter: string) => `${screensHref}${singleLocation ? '?' : '&'}filter=${filter}`;
+  const screenFilterHref = (filter: string) => addQuery(screensHref, `filter=${filter}`);
   /**
    * "Push content" opens the CREATE WIZARD, not the index (2026-08-31
    * operator: "clicking push content should take you to play list and launch
@@ -1416,7 +1418,7 @@ export function FleetCommandCenter({
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12.5px] font-bold text-slate-900 truncate">{row.name}</span>
                     <span className="block text-[11px] font-semibold text-slate-400 truncate" title={row.deviceLine}>
-                      {row.timeStart || t('schedule.allDay')}{row.timeEnd ? `–${row.timeEnd}` : ''}
+                      {row.timeStart ? scheduleClock(row.timeStart, dateLocale) : t('schedule.allDay')}{row.timeEnd ? ` – ${scheduleClock(row.timeEnd, dateLocale)}` : ''}
                       <span className="text-slate-300"> &middot; </span>
                       {row.deviceCount > 1 ? `${t('screensCount', { count: row.deviceCount })} · ` : ''}{row.deviceLine}
                     </span>

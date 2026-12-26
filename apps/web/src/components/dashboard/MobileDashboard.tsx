@@ -52,7 +52,10 @@ import { useAppStore } from '@/lib/store';
 import { hasPanicAuthority } from '@/lib/emergency-capability';
 import { firstName as userFirstName } from '@/lib/user-display';
 import { cn } from '@/lib/utils';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { isOnByDate } from '@cms/api-types';
+import { isWindowOpen } from '@/app/player/scheduleWindow';
+import { clockTime } from '@/lib/clock-time';
 import { useFleetText } from '@/components/dashboard/district/fleetText';
 
 /**
@@ -120,8 +123,10 @@ export function MobileDashboard({ schoolId }: { schoolId: string }) {
   // place this surface speaks about what a screen is actually showing.
   const scheduleRows = useMemo(() => {
     if (!Array.isArray(schedules)) return null;
+    const now = new Date();
     return (schedules as any[])
-      .filter((s) => s.isActive)
+      // Its dates and its weekdays: a special booked for next week is not today's.
+      .filter((s) => s.isActive && isOnByDate(s) && isWindowOpen({ daysOfWeek: s.daysOfWeek }, now))
       .slice(0, 4)
       .map((s) => ({
         key: String(s.id),
@@ -180,6 +185,7 @@ function MobileHomeSkeleton() {
 }
 
 function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
+  const locale = useLocale();
   const tx = useTranslations('dashboard');
   const t = useTranslations();
   const user = useAppStore((s) => s.user);
@@ -238,26 +244,12 @@ function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
   const totalContent = (assets || []).length;
   const totalPlaylists = (playlists || []).length;
 
-  // Today's running playlists — schedules whose time-of-day window is
-  // currently active. Quick filter; same logic the player uses to
-  // pick a manifest. Same `mounted` gate as the greeting — pre-mount
-  // we pass `nowMin = -1` so every schedule's time window evaluates
-  // truthy (matches SSR output exactly), then the post-mount value
-  // takes over with the real minute.
-  const nowMin = (() => {
-    if (!mounted) return -1;
-    const d = new Date();
-    return d.getHours() * 60 + d.getMinutes();
-  })();
-  const isTimeOfDayActive = (sch: any): boolean => {
-    if (!sch.timeStart || !sch.timeEnd) return true;
-    const toMin = (s: string) => {
-      const [h, m] = s.split(':').map((x: string) => parseInt(x, 10));
-      return h * 60 + (m || 0);
-    };
-    return nowMin >= toMin(sch.timeStart) && nowMin <= toMin(sch.timeEnd);
-  };
-  const liveNow = (schedules || []).filter((s: any) => s.isActive && isTimeOfDayActive(s)).slice(0, 3);
+  // What is on right now: its dates, its weekdays and its hours, by the
+  // player's own check. Same `mounted` gate as the greeting: before mount no
+  // clock is read, so server and client render the same.
+  const liveNow = (schedules || [])
+    .filter((s: any) => s.isActive && mounted && isOnByDate(s) && isWindowOpen(s, new Date()))
+    .slice(0, 3);
 
   return (
     <div className="space-y-4">
@@ -353,7 +345,8 @@ function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
             color="indigo"
           />
         )}
-        {!isViewer && !isContributor && (
+        {/* POST /playlists allows Editors; only a Viewer is not offered it. */}
+        {!isViewer && (
           <QuickAction
             href={`/${schoolId}/playlists`}
             icon={ListMusic}
@@ -469,7 +462,7 @@ function ClassicMobileDashboard({ schoolId }: { schoolId: string }) {
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-bold text-slate-900 truncate">{pl?.name || t('dashboard.playlistFallback')}</div>
                     <div className="text-[11px] text-slate-500 truncate">
-                      {sch.timeStart && sch.timeEnd ? `${sch.timeStart} – ${sch.timeEnd}` : t('dashboard.allDay')}
+                      {sch.timeStart && sch.timeEnd ? `${clockTime(sch.timeStart, locale)} – ${clockTime(sch.timeEnd, locale)}` : t('dashboard.allDay')}
                     </div>
                   </div>
                   <ChevronRight className="w-4 h-4 text-slate-300" />

@@ -16,6 +16,9 @@ import { PlaylistDistributionService } from './playlist-distribution.service';
 // hard-deletes its schedules, which previously BYPASSED the fallback that
 // protects screens from going dark. Shared helper with schedules.controller.
 import { reactivateFallbackIfDark } from '../schedules/go-dark-fallback';
+import { previewPlaylistRemoval, type PlaylistRemovalPreview } from '../schedules/removal-preview';
+import { isOnByDate, liveFrom } from '../schedules/schedule-window-overlap';
+import { isLockTimeout, lockScheduleTargetKeys, scheduleTargetLockKeys } from '../schedules/schedule-displacement';
 import { planScreenRuleChange, type RuleRow, type ScreenRuleAction } from '../schedules/playlist-screen-rules';
 import { evaluateScheduleEligibility } from '../common/schedule-eligibility';
 // INJ-003 — the live-bound content gate (an Editor may not rewrite content
@@ -25,6 +28,7 @@ import {
   findLivePlaylistBinding,
   requiresApprovalException,
   auditBlockedLiveEdit,
+  lockPlaylists,
 } from '../submissions/live-content-gate';
 import {
   PlaylistCreateSchema, type PlaylistCreateInput,
@@ -41,20 +45,8 @@ import {
   countOf,
   isInUseDeleteConfirmed,
 } from '../common/in-use-delete';
-
-/**
- * What the editor needs to draw a template SLIDE (templates mixed into
- * playlists, 2026-12-11): its poster preview (PlaylistPreviewThumb reads the
- * same fields as a playlist-level template) and its name, size, category and
- * touch flag for the row. Read-only; the template is the caller's own or a
- * system preset (the write gate in `reorderItems`).
- */
-const PLAYLIST_ITEM_TEMPLATE_SELECT = {
-  id: true, name: true, screenWidth: true, screenHeight: true, category: true,
-  bgColor: true, bgGradient: true, bgImage: true, isTouchEnabled: true,
-  zones: { select: { id: true, widgetType: true, defaultConfig: true, x: true, y: true, width: true, height: true, zIndex: true, sceneId: true }, orderBy: { sortOrder: 'asc' as const } },
-  scenes: { select: { id: true, isDefault: true, sortOrder: true }, orderBy: { sortOrder: 'asc' as const } },
-} as const;
+import { PLAYLIST_ITEM_TEMPLATE_SELECT } from './playlist-template-select';
+import { unapprovedDrafts } from '../submissions/submission-bundle';
 
 @Controller('api/v1/playlists')
 @UseGuards(JwtAuthGuard, RbacGuard)
@@ -97,6 +89,104 @@ export class PlaylistsController {
       });
     }
     return held;
+  }
+
+  /**
+   * NOTHING UNAPPROVED GOES ON A SCREEN THROUGH "PLAY" (2026-12-26). An Editor's
+   * draft is a switched-off rule like any other, so Play woke it, with files
+   * nobody had looked at. Of the parked rules, the ones this door may switch
+   * on; `drafts` are left exactly as they are. Asked inside the transaction.
+   */
+  private async approvedOnly(tx: any, tenantId: string, parked: RuleTarget[]) {
+    const drafts = new Set(await unapprovedDrafts(tx, tenantId, parked.map((r) => r.id)));
+    return { wake: parked.filter((r) => !drafts.has(r.id)), drafts: parked.map((r) => r.id).filter((id) => drafts.has(id)) };
+  }
+
+  /**
+   * ONE DOOR AT A TIME PER SCREEN (2026-12-26). Play, Stop, the per-screen
+   * switch and the delete read rules and then wrote, without the lock that
+   * publishing and approving take. Two deletes at the same moment each saw the
+   * other's rule still on, both skipped the recovery, and the screen was dark.
+   *
+   * Takes `lockScheduleTargets` for every target these playlists have a rule
+   * on (plus `extra`), all locations in one statement. The caller reads
+   * its rules AFTER this and decides on that read. A rule that appeared on a
+   * target not locked here means somebody published in between: busy, try again.
+   */
+  private async lockRuleTargets(
+    tx: any,
+    playlists: Array<{ id: string; tenantId: string }>,
+    extra: Array<{ tenantId: string; screenId: string | null; screenGroupId: string | null }> = [],
+  ): Promise<void> {
+    if (typeof tx?.$executeRawUnsafe !== 'function') return; // a unit-test fake has nothing to lock
+    // FOUR ROUND TRIPS, however many locations (a delete with 50 copies took
+    // about 200): one read for all playlists, one for the members of their
+    // groups, one lock statement in the order every door uses, one read again.
+    const tenantIds = [...new Set([...playlists, ...extra].map((p) => p.tenantId))];
+    const read = async (): Promise<Array<{ screenId: string | null; screenGroupId: string | null }>> => [
+      ...extra,
+      ...(playlists.length
+        ? await tx.schedule.findMany({
+            where: { tenantId: { in: tenantIds }, playlistId: { in: playlists.map((p) => p.id) } },
+            select: { screenId: true, screenGroupId: true },
+          })
+        : []),
+    ];
+    const first = await read();
+    const groupIds = [...new Set(first.map((r) => r.screenGroupId).filter((g): g is string => !!g))];
+    const members: Array<{ id: string }> = groupIds.length
+      ? await tx.screen.findMany({ where: { tenantId: { in: tenantIds }, screenGroupId: { in: groupIds } }, select: { id: true } })
+      : [];
+    await lockScheduleTargetKeys(tx, scheduleTargetLockKeys(first, members.map((m) => m.id)), 5_000);
+    const locked = new Set(scheduleTargetLockKeys(first));
+    if (scheduleTargetLockKeys(await read()).some((k) => !locked.has(k))) throw this.targetBusy();
+  }
+
+  private targetBusy() {
+    return new HttpException(
+      { code: 'SCHEDULE_TARGET_BUSY', message: 'Another change to these screens is being saved. Try again in a moment.' },
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+  }
+
+  /** A lock that was not free in time reads like the other doors' refusal. */
+  private orBusy = (e: unknown): never => {
+    throw isLockTimeout(e) ? this.targetBusy() : e;
+  };
+
+  /**
+   * Of the rules read (and asked about a playback copy) before the lock, the
+   * ones that are still parked behind it, on the same target. A rule another door moved since is
+   * left to that door; one that appeared since was not asked about its copy.
+   */
+  private async stillParked(tx: any, tenantId: string, playlistId: string, parked: RuleTarget[]): Promise<RuleTarget[]> {
+    if (!parked.length) return parked;
+    const now: RuleTarget[] = await tx.schedule.findMany({
+      where: { id: { in: parked.map((r) => r.id) }, tenantId, playlistId, isActive: false, pendingMedia: false },
+      select: { id: true, screenId: true, screenGroupId: true },
+    });
+    // Still on the target its copy was asked for: a rule moved to another
+    // screen since was prepared for the wrong one and is left alone.
+    const target = (r: RuleTarget) => `${r.id}:${r.screenId ?? ''}:${r.screenGroupId ?? ''}`;
+    const same = new Set(now.map(target));
+    return parked.filter((r) => same.has(target(r)));
+  }
+
+  /**
+   * Rules switched on again begin now: the newest decision goes first on a
+   * screen. A date still ahead stays, and so does a rule that is over. Held
+   * rules get theirs when their copy lands (`pendingMedia` leaves them out).
+   */
+  private async beginNow(tx: any, tenantId: string, playlistId: string, switchedOn: RuleTarget[]) {
+    if (!switchedOn.length) return;
+    const now = new Date();
+    await tx.schedule.updateMany({
+      where: {
+        id: { in: switchedOn.map((r) => r.id) }, tenantId, playlistId, pendingMedia: false,
+        startTime: { lt: now }, OR: [{ endTime: null }, { endTime: { gte: now } }],
+      },
+      data: { startTime: now },
+    });
   }
 
   private async notifySync(tenantId: string) {
@@ -958,12 +1048,20 @@ export class PlaylistsController {
       }
     }
 
-    // Replace all items in a transaction
-    await this.prisma.client.$transaction([
-      this.prisma.client.playlistItem.deleteMany({ where: { playlistId: id } }),
-      ...body.items.map((item) =>
-        this.prisma.client.playlistItem.create({
-          data: {
+    // Replace all items in ONE transaction, behind the playlist's lock, and ask
+    // the live-content question again there: an approval that committed since
+    // the check above made this playlist live, and this save would land on the
+    // wall unseen (2026-12-26). The approval takes the same lock.
+    const blockedBy = await this.prisma.client.$transaction(async (tx) => {
+      await lockPlaylists(tx, req.user.tenantId, [id]);
+      if (actorNeedsApprovalToEditLiveContent(req?.user)) {
+        const binding = await findLivePlaylistBinding({ client: tx }, req.user.tenantId, id, { isProtected: !!(playlist as any).isProtected });
+        if (binding) return binding;
+      }
+      await tx.playlistItem.deleteMany({ where: { playlistId: id } });
+      if (body.items.length) {
+        await tx.playlistItem.createMany({
+          data: body.items.map((item) => ({
             playlistId: id,
             // Exactly one of the two (PlaylistItemInputSchema refines it).
             assetId: item.assetId || null,
@@ -977,14 +1075,19 @@ export class PlaylistsController {
             // 2026-05-05 — default TRUE matches the previous always-
             // muted behavior. Operator flips per-item via the editor.
             muted: typeof item.muted === 'boolean' ? item.muted : true,
-          },
-        }),
-      ),
-      this.prisma.client.playlist.update({
+          })),
+        });
+      }
+      await tx.playlist.update({
         where: { id, tenantId: req.user.tenantId },
         data: { updatedAt: new Date() },
-      }),
-    ]);
+      });
+      return null;
+    }, { timeout: 15_000, maxWait: 5_000 });
+    if (blockedBy) {
+      await auditBlockedLiveEdit(this.prisma, req, 'playlist', id, blockedBy);
+      throw requiresApprovalException('playlist', blockedBy);
+    }
 
     const updated = await this.prisma.client.playlist.findUnique({
       where: { id, tenantId: req.user.tenantId },
@@ -1082,27 +1185,50 @@ export class PlaylistsController {
           select: { id: true, screenId: true, screenGroupId: true },
         })
       : [];
+    // Drafts are asked for BEFORE any copy is prepared: a draft's file must
+    // never queue a copy or refuse the Play of the other rules. Asked again in
+    // the transaction, which decides.
+    const mayStart = body.active ? (await this.approvedOnly(this.prisma.client, req.user.tenantId, parked)).wake : parked;
     // Video gate (2026-10-12): warnings for THIS location's screens ride the response.
     const playbackWarnings: PlaybackGateWarning[] = [];
-    const waiting = body.active && this.mediaPublication && parked.length
-      ? await this.mediaPublication.prepareRules(req.user.tenantId, id, parked, { warnings: playbackWarnings })
+    const waiting = body.active && this.mediaPublication && mayStart.length
+      ? await this.mediaPublication.prepareRules(req.user.tenantId, id, mayStart, { warnings: playbackWarnings })
       : new Set<string>();
-    const { result, held } = await this.prisma.client.$transaction(async (tx) => {
+    const { result, held, waitingForReview, started } = await this.prisma.client.$transaction(async (tx) => {
+      await this.lockRuleTargets(tx, [{ id, tenantId: req.user.tenantId }]);
+      const behindLock = body.active
+        ? await this.approvedOnly(tx, req.user.tenantId, await this.stillParked(tx, req.user.tenantId, id, parked))
+        : { wake: parked, drafts: [] as string[] };
+      const drafts = behindLock.drafts;
+      // Only what was asked about its copy above is switched on.
+      const wake = behindLock.wake.filter((r) => mayStart.includes(r));
+      // Refused only when nothing of this playlist plays here afterwards.
+      if (drafts.length && !wake.length
+        && !(await tx.schedule.count({ where: { playlistId: id, tenantId: req.user.tenantId, isActive: true } }))) {
+        throw new HttpException({
+          code: 'SCHEDULE_PENDING_REVIEW',
+          message: 'This playlist was sent for review and is not approved yet. Approve it under Reviews to put it on the screens.',
+        }, HttpStatus.CONFLICT);
+      }
       const held = body.active
-        ? await this.holdRulesNeedingPlaybackCopy(tx, req.user.tenantId, id, parked, waiting)
+        ? await this.holdRulesNeedingPlaybackCopy(tx, req.user.tenantId, id, wake, waiting)
         : [];
       const result = await tx.schedule.updateMany({
         // The predicate is the concurrency guard: a worker could queue a copy
         // after the read above. A generic "Play" must never activate it early.
-        where: { playlistId: id, tenantId: req.user.tenantId, ...(body.active ? { pendingMedia: false } : {}) },
+        // Only the rules read above are woken: a draft filed since stays off.
+        where: body.active
+          ? { playlistId: id, tenantId: req.user.tenantId, pendingMedia: false, OR: [{ isActive: true }, { id: { in: wake.map((r) => r.id) } }] }
+          : { playlistId: id, tenantId: req.user.tenantId },
         // Pausing also cancels an in-flight publish. Otherwise the background
         // sweep would reactivate the rule after the operator stopped it.
         data: body.active
           ? { isActive: true }
           : { isActive: false, pendingMedia: false, pendingMediaError: null },
       });
-      return { result, held };
-    });
+      await this.beginNow(tx, req.user.tenantId, id, wake);
+      return { result, held, waitingForReview: drafts, started: wake.map((r) => r.id).filter((rid) => !held.includes(rid)) };
+    }, { timeout: 15_000, maxWait: 5_000 }).catch(this.orBusy);
     // Turning a playlist's schedules off takes its content OFF the wall —
     // the same class of change SCHEDULE_TOGGLED already audits one schedule
     // at a time. This bulk door had no trail at all.
@@ -1143,21 +1269,31 @@ export class PlaylistsController {
                 select: { id: true, screenId: true, screenGroupId: true },
               })
             : [];
-          const copyWaiting = body.active && this.mediaPublication && copyParked.length
-            ? await this.mediaPublication.prepareRules(copy.tenantId, copy.id, copyParked)
+          const copyMayStart = body.active ? (await this.approvedOnly(this.prisma.client, copy.tenantId, copyParked)).wake : copyParked;
+          const copyWaiting = body.active && this.mediaPublication && copyMayStart.length
+            ? await this.mediaPublication.prepareRules(copy.tenantId, copy.id, copyMayStart)
             : new Set<string>();
           const casc = await this.prisma.client.$transaction(async (tx) => {
+            await this.lockRuleTargets(tx, [copy]);
+            // A location's own Editor drafts of the copy stay off, uncounted.
+            const wake = body.active
+              ? (await this.approvedOnly(tx, copy.tenantId, await this.stillParked(tx, copy.tenantId, copy.id, copyParked))).wake
+                  .filter((r) => copyMayStart.includes(r))
+              : copyParked;
             const held = body.active
-              ? await this.holdRulesNeedingPlaybackCopy(tx, copy.tenantId, copy.id, copyParked, copyWaiting)
+              ? await this.holdRulesNeedingPlaybackCopy(tx, copy.tenantId, copy.id, wake, copyWaiting)
               : [];
             const flipped = await tx.schedule.updateMany({
-              where: { playlistId: copy.id, tenantId: copy.tenantId, ...(body.active ? { pendingMedia: false } : {}) },
+              where: body.active
+                ? { playlistId: copy.id, tenantId: copy.tenantId, pendingMedia: false, OR: [{ isActive: true }, { id: { in: wake.map((r) => r.id) } }] }
+                : { playlistId: copy.id, tenantId: copy.tenantId },
               data: body.active
                 ? { isActive: true }
                 : { isActive: false, pendingMedia: false, pendingMediaError: null },
             });
+            await this.beginNow(tx, copy.tenantId, copy.id, wake);
             return { count: flipped.count, held: held.length };
-          });
+          }, { timeout: 15_000, maxWait: 5_000 });
           cascadedSchedules += casc.count;
           cascadedHeld += casc.held;
           tenantIds.add(copy.tenantId);
@@ -1180,6 +1316,12 @@ export class PlaylistsController {
       // lands. The dashboard reads the rules themselves (PREPARING 1080P).
       heldForPlaybackCopy: held.length,
       cascadedHeldForPlaybackCopy: cascadedHeld,
+      // Editor drafts nobody approved, left off at this location.
+      ...(waitingForReview.length ? { waitingForReview } : {}),
+      // The rules of this location switched on by this call and playing now
+      // (a held one is not among them). The page stands other playlists down
+      // only where one of these plays.
+      ...(body.active ? { started } : {}),
       ...(playbackWarnings.length ? { playbackWarnings } : {}),
     };
   }
@@ -1250,32 +1392,26 @@ export class PlaylistsController {
     const isPreparing = (r?: GatedRule) => !!r && r.pendingMedia && !r.pendingMediaError;
     const isFailed = (r?: GatedRule) => !!r && r.pendingMedia && !!r.pendingMediaError;
 
+    // An Editor's drafts nobody approved: waiting, sent back, or never sent.
+    // They are not switched on from here and a group one is not split (the new
+    // rows would have no request and no author). Asked again in the write.
+    const parkedIds = rules.filter((r) => !r.isActive).map((r) => r.id);
+    const unapproved = new Set(await unapprovedDrafts(this.prisma.client, tenantId, parkedIds));
+    const pendingReview = () => new HttpException(
+      {
+        code: 'SCHEDULE_PENDING_REVIEW',
+        message: 'Part of this playlist was sent for review and is not approved. Decide it under Reviews, or delete that schedule, then change individual screens.',
+      },
+      HttpStatus.CONFLICT,
+    );
+
     const groupId = screen.screenGroupId ?? null;
-    const splitting = groupId ? rules.filter((r) => !r.screenId && r.screenGroupId === groupId) : [];
+    const reaching = (r: GatedRule) => r.screenId === screenId || (!r.screenId && !!groupId && r.screenGroupId === groupId);
+    const draftsHere = rules.filter((r) => unapproved.has(r.id) && reaching(r));
+    const splitting = groupId ? rules.filter((r) => !r.screenId && r.screenGroupId === groupId && !unapproved.has(r.id)) : [];
     let memberIds: string[] = [];
     let competitors: RuleRow[] = [];
     if (splitting.length && groupId) {
-      // ⚠️ A group rule an Editor has staged for review must not be split: the
-      // approval path activates rows by id and silently drops one that no
-      // longer exists (submissions.controller `findMany({ id: { in } })`), so
-      // the Editor's approved publish would simply never happen.
-      const pending = await this.prisma.client.submission.findFirst({
-        where: {
-          tenantId,
-          status: 'PENDING',
-          OR: splitting.map((r) => ({ scheduleIds: { contains: r.id } })),
-        },
-        select: { id: true },
-      });
-      if (pending) {
-        throw new HttpException(
-          {
-            code: 'SCHEDULE_PENDING_REVIEW',
-            message: 'This playlist has a publish waiting for review. Approve or reject it first, then change individual screens.',
-          },
-          HttpStatus.CONFLICT,
-        );
-      }
       const members = await this.prisma.client.screen.findMany({
         where: { tenantId, screenGroupId: groupId },
         select: { id: true },
@@ -1293,8 +1429,11 @@ export class PlaylistsController {
     }
 
     const plan = planScreenRuleChange({
-      rules, screenId, screenGroupId: groupId, groupMemberIds: memberIds, competitors, action,
+      rules, screenId, screenGroupId: groupId, groupMemberIds: memberIds, competitors, action, unapproved,
     });
+    // Only a group draft reaches this screen: nothing here may be changed
+    // without taking the draft apart.
+    if (plan.notInPlaylist && draftsHere.length) throw pendingReview();
     if (plan.notInPlaylist) {
       throw new HttpException(
         { code: 'SCREEN_NOT_IN_PLAYLIST', message: `${screen.name || 'That screen'} is not on this playlist.` },
@@ -1334,6 +1473,10 @@ export class PlaylistsController {
       plan.setActive.some((u) => u.isActive && pressedOwnIds.has(u.id))
       || plan.splits.some((s) => s.create.some((r) => r.screenId === screenId && r.isActive))
     );
+    // "On", and nothing of this playlist plays on the screen afterwards because
+    // only a draft is left: say so. Otherwise the draft stays off and is named.
+    if (action.kind === 'set-active' && action.active && draftsHere.length && !activatesPressed
+      && !rules.some((r) => r.isActive && reaching(r))) throw pendingReview();
     const playbackWarnings: PlaybackGateWarning[] = [];
     const holdPressed = activatesPressed && !!this.mediaPublication
       && await this.mediaPublication.prepare(tenantId, id, screenId, null, { warnings: playbackWarnings });
@@ -1347,16 +1490,53 @@ export class PlaylistsController {
 
     const takesOffAir = action.kind === 'remove' || !action.active;
     await this.prisma.client.$transaction(async (tx) => {
-      for (const u of plan.setActive) {
+      // The plan was made on rules read before the lock. Behind it they are
+      // read again: the same rules and rivals, or somebody else was first.
+      await this.lockRuleTargets(tx, [{ id, tenantId }], [{ tenantId, screenId, screenGroupId: groupId }]);
+      // Every column the plan was made on (RULE), and who is in the group.
+      const seen = (rows: unknown[]) =>
+        JSON.stringify((rows as Array<Record<string, unknown>>)
+          .map((r) => Object.keys(RULE).map((k) => (r[k] instanceof Date ? (r[k] as Date).getTime() : r[k] ?? null)))
+          .sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+      const rulesNow = await tx.schedule.findMany({ where: { tenantId, playlistId: id }, select: RULE });
+      const screenNow = await tx.screen.findFirst({ where: { id: screenId, tenantId }, select: { screenGroupId: true } });
+      const membersNow: Array<{ id: string }> = splitting.length && groupId
+        ? await tx.screen.findMany({ where: { tenantId, screenGroupId: groupId }, select: { id: true } })
+        : [];
+      if ((screenNow?.screenGroupId ?? null) !== groupId
+        || membersNow.map((m) => m.id).sort().join() !== [...memberIds].sort().join()) throw this.targetBusy();
+      const rivalsNow = memberIds.length && groupId
+        ? await tx.schedule.findMany({
+            where: { tenantId, isActive: true, playlistId: { not: id }, OR: [{ screenId: { in: memberIds } }, { screenGroupId: groupId }] },
+            select: RULE,
+          })
+        : [];
+      if (seen(rulesNow) !== seen(rules) || seen(rivalsNow) !== seen(competitors)) throw this.targetBusy();
+      // A request filed between the read and this write: its rule is a draft now.
+      const touched = [...plan.setActive.filter((u) => u.isActive).map((u) => u.id), ...plan.splits.map((s) => s.groupRuleId)]
+        .filter((rid) => !ruleById.get(rid)?.isActive);
+      if ((await unapprovedDrafts(tx, tenantId, touched)).length) throw pendingReview();
+      // Rows that get the same values go in ONE statement: a split that wakes
+      // 199 parked pins was 199 round trips. Behind the lock the rows are as
+      // read, so a count that differs means another door was first.
+      const sameForAll = async (ids: string[], where: Record<string, unknown>, data: Record<string, unknown>) => {
+        if (!ids.length) return;
+        const done = await tx.schedule.updateMany({ where: { id: { in: ids }, tenantId, ...where }, data });
+        if (done.count !== ids.length) throw this.targetBusy();
+      };
+      // Off: also cancels a pending or failed publish for the rule. The same
+      // for the pressed screen's rows the planner does not list (cancelOwn).
+      await sameForAll(
+        [...plan.setActive.filter((u) => !u.isActive).map((u) => u.id), ...cancelOwn.map((r) => r.id)],
+        {},
+        { isActive: false, pendingMedia: false, pendingMediaError: null },
+      );
+      // Woken for ANOTHER screen: it keeps its start, because that screen must
+      // go on showing what it shows.
+      const wokenForOthers = plan.setActive.filter((u) => u.isActive && !pressedOwnIds.has(u.id) && !isFailed(ruleById.get(u.id)));
+      await sameForAll(wokenForOthers.map((u) => u.id), { pendingMedia: false }, { isActive: true, pendingMedia: false, pendingMediaError: null });
+      for (const u of plan.setActive.filter((x) => x.isActive && !wokenForOthers.includes(x))) {
         const before = ruleById.get(u.id);
-        if (!u.isActive) {
-          // Off: also cancels a pending or failed publish for this rule.
-          await tx.schedule.update({
-            where: { id: u.id, tenantId },
-            data: { isActive: false, pendingMedia: false, pendingMediaError: null },
-          });
-          continue;
-        }
         const hold = holdPressed && pressedOwnIds.has(u.id);
         await tx.schedule.update({
           // The guard is the row's state as READ: a parked rule must still be
@@ -1367,13 +1547,11 @@ export class PlaylistsController {
             : { pendingMedia: false }) },
           data: hold
             ? { isActive: false, pendingMedia: true, pendingMediaError: null }
-            : { isActive: true, pendingMedia: false, pendingMediaError: null },
-        });
-      }
-      for (const r of cancelOwn) {
-        await tx.schedule.update({
-          where: { id: r.id, tenantId },
-          data: { isActive: false, pendingMedia: false, pendingMediaError: null },
+            : {
+                isActive: true, pendingMedia: false, pendingMediaError: null,
+                // The pressed screen: the newest decision, so it begins now.
+                ...(before && pressedOwnIds.has(u.id) ? liveFrom(before) : {}),
+              },
         });
       }
       if (plan.deleteOwn.length) {
@@ -1386,6 +1564,7 @@ export class PlaylistsController {
               ...r,
               tenantId,
               startTime: new Date(r.startTime),
+              ...(r.screenId === screenId && r.isActive ? liveFrom(r) : {}),
               endTime: r.endTime ? new Date(r.endTime) : null,
               // The pressed screen's new rule waits for its copy like an own
               // rule would; everyone else's row is created exactly as planned.
@@ -1430,31 +1609,18 @@ export class PlaylistsController {
         },
       });
       if (takesOffAir) {
-        // Same "never go dark" protection the single-rule toggle has — but only
-        // when the screen really is dark. The shared helper looks at per-screen
-        // rules alone, so a screen still covered by ANOTHER playlist's active
-        // group rule would get a stale pin promoted over content that is
-        // already playing. And it must never re-promote this playlist.
-        const stillCovered = await tx.schedule.findFirst({
-          where: {
-            tenantId,
-            isActive: true,
-            OR: [{ screenId }, ...(groupId ? [{ screenId: null, screenGroupId: groupId }] : [])],
-          },
-          select: { id: true },
+        // Same "never go dark" protection the single-rule toggle has. It must
+        // never re-promote this playlist.
+        await reactivateFallbackIfDark(tx, {
+          tenantId,
+          userId: req.user.userId ?? req.user.id ?? null,
+          screenId,
+          screenGroupId: null,
+          removedScheduleId: plan.setActive[0]?.id ?? plan.deleteOwn[0] ?? plan.splits[0]?.groupRuleId ?? '',
+          excludePlaylistId: id,
         });
-        if (!stillCovered) {
-          await reactivateFallbackIfDark(tx, {
-            tenantId,
-            userId: req.user.userId ?? req.user.id ?? null,
-            screenId,
-            screenGroupId: null,
-            removedScheduleId: plan.setActive[0]?.id ?? plan.deleteOwn[0] ?? plan.splits[0]?.groupRuleId ?? '',
-            excludePlaylistId: id,
-          });
-        }
       }
-    });
+    }, { timeout: 15_000, maxWait: 5_000 }).catch(this.orBusy);
     this.notifySync(tenantId);
     return {
       screenId,
@@ -1465,6 +1631,10 @@ export class PlaylistsController {
       // on yet, and starts by itself when the copy lands.
       heldForPlaybackCopy: holdPressed,
       ...(playbackWarnings.length ? { playbackWarnings } : {}),
+      // Editor drafts nobody approved that reach this screen and stayed off.
+      ...(action.kind === 'set-active' && action.active && draftsHere.length
+        ? { waitingForReview: draftsHere.map((r) => r.id) }
+        : {}),
     };
   }
 
@@ -1536,6 +1706,20 @@ export class PlaylistsController {
   }
 
   /**
+   * What `DELETE :id` does to the screens, for the dialog that asks first: where
+   * an older playlist comes back, where nothing is left, which bookings go. For
+   * the people who may delete it, under the same tenant rule. Changes nothing.
+   */
+  @Get(':id/removal')
+  @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
+  async removalPreview(@Request() req: any, @Param('id') id: string): Promise<PlaylistRemovalPreview> {
+    const tenantId = req.user.tenantId;
+    const playlist = await this.prisma.client.playlist.findFirst({ where: { id, tenantId }, select: { id: true } });
+    if (!playlist) throw new HttpException({ code: 'PLAYLIST_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    return previewPlaylistRemoval(this.prisma.client, id, { tenantId });
+  }
+
+  /**
    * `?confirm=in-use` (2026-09-26): a playlist with publishing rules or
    * location copies is deleted only when the request says the operator
    * confirmed it — the dashboard sends it from its published-playlist
@@ -1595,6 +1779,8 @@ export class PlaylistsController {
         throw new HttpException({ code: 'PLAYLIST_PROTECTED', message: 'A distributed copy contains protected emergency content.' }, HttpStatus.FORBIDDEN);
       }
       const targets = [...copies, playlist];
+      // Before any rule is read for the decision: see lockRuleTargets.
+      await this.lockRuleTargets(tx, targets);
       // `isProtected` is not the only way a playlist becomes alert media
       // (2026-09-26 review of ba1a8ed): a tenant's panic default, a screen's
       // per-type emergency playlist and a live override all accept an
@@ -1652,7 +1838,8 @@ export class PlaylistsController {
         if (attachedSchedules.length) {
           await tx.schedule.deleteMany({ where: { tenantId: target.tenantId, playlistId: target.id } });
           for (const schedule of attachedSchedules) {
-            if (!schedule.isActive) continue;
+            // Something booked for later took nothing off the screen.
+            if (!schedule.isActive || !isOnByDate(schedule)) continue;
             await reactivateFallbackIfDark(tx, {
               tenantId: target.tenantId,
               userId: req.user.id ?? null,
@@ -1671,6 +1858,7 @@ export class PlaylistsController {
         const { copies } = (e as InUseDeleteUnconfirmed<{ copies: Array<{ id: string; tenantId: string }> }>).facts;
         throw await this.playlistPublishedConflict(playlist, copies);
       }
+      if (isLockTimeout(e)) throw this.targetBusy();
       throw e;
     });
     await Promise.all(affectedTenantIds.map((tenantId) => this.notifySync(tenantId)));

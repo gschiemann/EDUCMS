@@ -30,7 +30,7 @@
  *    §26), and the workspace's Delivery tab says so out loud.
  */
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
@@ -50,6 +50,7 @@ import { PublishToLocationsModal } from '@/components/playlists/PublishToLocatio
 import { useUsbExport, UsbExportToast } from '@/components/playlists/UsbExport';
 import { PlaylistGalleryV2 } from '@/components/playlists/v2/PlaylistGalleryV2';
 import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
+import { askPlaylistRemoval, useRemovalWords, withLines } from '@/components/playlists/v1/removalPreview';
 import { startPlaylist } from '@/components/playlists/v1/startPlaylist';
 import { planStopOnScreen } from '@/components/playlists/v2/stopOnScreen';
 import type { TemplateLookupEntry } from '@/components/playlists/PlaylistPreviewThumb';
@@ -115,6 +116,7 @@ export default function PlaylistsPage() {
   const usb = useUsbExport();
   const tUsb = useTranslations('usbDelivery');
   const { say } = usePlaylistWords();
+  const removalWords = useRemovalWords();
   // False on the server, so hydration agrees; no effect and no local state.
   const usbMovedHint = useSyncExternalStore(subscribeUsbMoved, readUsbMoved, () => false);
   const [publishToLocationsOpen, setPublishToLocationsOpen] = useState(false);
@@ -267,8 +269,19 @@ export default function PlaylistsPage() {
    * see), the server keeps it and answers 409 PLAYLIST_PUBLISHED with its
    * reach, and the operator gets the published warning with the server's
    * numbers before anything is deleted.
+   *
+   * The published warning also says what plays on those screens next
+   * (2026-12-26): an older playlist may come back.
    */
+  const askingRemoval = useRef(false);
   const handleRemove = useCallback(async (row: PlaylistSummaryRow) => {
+    if (askingRemoval.current) return;
+    const saysWhatIsNext = async (sentence: string) => {
+      askingRemoval.current = true;
+      const removal = await askPlaylistRemoval(row.id);
+      askingRemoval.current = false;
+      return withLines(sentence, removalWords.playlist(removal));
+    };
     const ruleCount = schedules.filter((s) => s.playlistId === row.id).length;
     const failed = (err: unknown) => appAlert({
       title: tx('couldntDeleteThePlaylist'),
@@ -278,7 +291,7 @@ export default function PlaylistsPage() {
     const decision = removePlaylistCopy(row, ruleCount, { say });
     const ok = await appConfirm({
       title: decision.title,
-      message: decision.message,
+      message: decision.inUse ? await saysWhatIsNext(decision.message) : decision.message,
       confirmLabel: decision.confirmLabel,
       tone: 'danger',
     });
@@ -296,7 +309,7 @@ export default function PlaylistsPage() {
       }
       const confirmed = await appConfirm({
         title: serverDecision.title,
-        message: serverDecision.message,
+        message: await saysWhatIsNext(serverDecision.message),
         confirmLabel: serverDecision.confirmLabel,
         tone: 'danger',
       });
@@ -307,7 +320,7 @@ export default function PlaylistsPage() {
         await failed(again);
       }
     }
-  }, [schedules, deletePlaylist, say, tx]);
+  }, [schedules, deletePlaylist, say, removalWords, tx]);
 
   /**
    * Remove several playlists at once (Greg, 2026-09-28).
@@ -331,7 +344,8 @@ export default function PlaylistsPage() {
     const decision = removePlaylistsCopy(targets, ruleCountOf, say);
     const ok = await appConfirm({
       title: decision.title,
-      message: decision.message,
+      // One sentence for all of them: no question per playlist.
+      message: decision.publishedCount > 0 ? `${decision.message} ${say('after.many')}` : decision.message,
       confirmLabel: decision.confirmLabel,
       tone: 'danger',
     });

@@ -25,6 +25,7 @@ import {
   describeScreenConflicts,
   findScreenConflicts,
   isTimeLimited,
+  strongestOutcome,
   type OpsGroupRef,
   type OpsPlaylistRef,
   type OpsScheduleRef,
@@ -328,12 +329,12 @@ describe('describeScreenConflicts — what the operator reads', () => {
 // an ALWAYS-ON playlist KEEPS that one for the other hours (the server's
 // `keepAlwaysOnAsFallback`). The prompt must say exactly that.
 describe('a time-limited publish keeps an always-on playlist (U15)', () => {
+  const WEEKDAYS = 'Mon,Tue,Wed,Thu,Fri';
   const findLimited = (targets: string[], schedules: OpsScheduleRef[]) =>
     findScreenConflicts({
       targetScreenIds: targets,
       excludePlaylistId: 'p1',
-      windows: [{ daysOfWeek: 'Mon,Tue,Wed,Thu,Fri', timeStart: '08:00', timeEnd: '15:00' }],
-      limited: true,
+      windows: [{ daysOfWeek: WEEKDAYS, timeStart: '08:00', timeEnd: '15:00' }],
       playlists: PLAYLISTS,
       schedules,
       screens: SCREENS,
@@ -346,16 +347,18 @@ describe('a time-limited publish keeps an always-on playlist (U15)', () => {
     expect(out[0].scheduleIds).toEqual(['a']);
     expect(out[0].fallbackScheduleIds).toEqual(['a']);
     expect(out[0].fallbackScreenNames).toEqual(['Cafeteria']);
+    // ...and it is the one kind that becomes the fallback.
+    expect(out[0].demoteScheduleIds).toEqual(['a']);
   });
 
-  it('without `limited` nothing is kept — the old prompt, exactly', () => {
+  it('a publish that is always on itself keeps nothing — the old prompt, exactly', () => {
     const out = find(['s3'], [sched({ id: 'a', playlistId: 'p2', screenId: 's3' })]);
     expect(out[0].fallbackScheduleIds).toEqual([]);
     expect(describeScreenConflicts(out, 'Fall Assembly')!.alternateLabel).toBeUndefined();
   });
 
   it('an overlapping WINDOWED competitor is still a plain replacement', () => {
-    const out = findLimited(['s3'], [sched({ id: 'a', playlistId: 'p2', screenId: 's3', timeStart: '11:00', timeEnd: '13:00' })]);
+    const out = findLimited(['s3'], [sched({ id: 'a', playlistId: 'p2', screenId: 's3', daysOfWeek: WEEKDAYS, timeStart: '11:00', timeEnd: '13:00' })]);
     expect(out[0].fallbackScheduleIds).toEqual([]);
     const p = describeScreenConflicts(out, 'School hours', 'add-screens')!;
     expect(p.title).toBe('Replace on 1 screen?');
@@ -381,7 +384,7 @@ describe('a time-limited publish keeps an always-on playlist (U15)', () => {
     expect(p.message).toContain('“School hours” plays only at its scheduled times.');
     expect(p.message).toContain('The rest of the time, “Kings Portrait” keeps playing on Cafeteria, so that screen is never blank.');
     expect(p.message).toContain('Replace everything stops “Kings Portrait” on Cafeteria instead.');
-    expect(p.message).toContain('that screen would then have nothing to play');
+    expect(p.message).toContain('that screen may then have nothing to play');
     expect(p.confirmLabel).toBe('Keep both');
     expect(p.alternateLabel).toBe('Replace everything');
     expect(p.screenCount).toBe(1);
@@ -400,7 +403,7 @@ describe('a time-limited publish keeps an always-on playlist (U15)', () => {
 
     const mixed = findLimited(['s3', 's4'], [
       sched({ id: 'a', playlistId: 'p2', screenId: 's3' }),
-      sched({ id: 'b', playlistId: 'p3', screenId: 's4', timeStart: '09:00', timeEnd: '10:00' }),
+      sched({ id: 'b', playlistId: 'p3', screenId: 's4', daysOfWeek: WEEKDAYS, timeStart: '09:00', timeEnd: '10:00' }),
     ]);
     const m = describeScreenConflicts(mixed, 'School hours', 'add-screens')!;
     expect(m.title).toBe('Keep “Kings Portrait” playing the rest of the time?');
@@ -419,9 +422,9 @@ describe('a time-limited publish keeps an always-on playlist (U15)', () => {
   });
 });
 
-describe('isTimeLimited — the web port of the server rule (U15)', () => {
+describe('isTimeLimited — the shared rule, under the name this module has always used', () => {
   const NOW = Date.parse('2026-10-24T12:00:00Z');
-  it('mirrors apps/api schedule-window-overlap.ts case for case', () => {
+  it('a day or time window, an end date, a start still ahead', () => {
     expect(isTimeLimited({ daysOfWeek: 'Mon,Tue,Wed,Thu,Fri', timeStart: '08:00', timeEnd: '15:00' }, NOW)).toBe(true);
     expect(isTimeLimited({ endTime: '2026-12-31T23:59:59Z' }, NOW)).toBe(true);
     expect(isTimeLimited({ startTime: new Date(NOW + 120_000).toISOString() }, NOW)).toBe(true);
@@ -429,5 +432,130 @@ describe('isTimeLimited — the web port of the server rule (U15)', () => {
     expect(isTimeLimited({ startTime: '2026-01-01T00:00:00Z', endTime: null }, NOW)).toBe(false);
     expect(isTimeLimited({}, NOW)).toBe(false);
     expect(isTimeLimited({ startTime: 'not a date' }, NOW)).toBe(false);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// First customer rehearsal (2026-12-25): a special for one future day switched
+// the daily Lunch and Dinner menus off at once and for good. A new rule takes
+// its own dates and nothing else (`ruleOutcome`, @cms/api-types).
+describe('dates: a special for one day never ends the daily menus', () => {
+  const NOW = Date.parse('2026-12-26T12:00:00Z');
+  const since = '2026-11-01T00:00:00Z';
+  /** Booked for a later day, and one that begins now and ends tonight. */
+  const special = { startTime: '2027-01-02T00:00:00', endTime: '2027-01-02T23:59:59' };
+  const tonight = { startTime: '2026-12-26T00:00:00Z', endTime: '2026-12-27T07:59:59Z' };
+  const daily = [
+    sched({ id: 'lunch', playlistId: 'p2', screenId: 's3', startTime: since, timeStart: '11:00', timeEnd: '14:00' }),
+    sched({ id: 'dinner', playlistId: 'p3', screenId: 's3', startTime: since, timeStart: '17:00', timeEnd: '21:00' }),
+  ];
+  const findAt = (window: Record<string, unknown>, schedules: OpsScheduleRef[], targets = ['s3']) =>
+    findScreenConflicts({
+      targetScreenIds: targets, windows: [window], excludePlaylistId: 'p1', nowMs: NOW,
+      playlists: PLAYLISTS, schedules, screens: SCREENS, groups: GROUPS,
+    });
+
+  it('the report: booked for a later day it stops nothing, whatever the answer, so nothing is asked', () => {
+    const loop = sched({ id: 'loop', playlistId: 'p2', screenId: 's3', startTime: since });
+    expect(findAt(special, daily)).toEqual([]);
+    expect(findAt(special, [loop, ...daily])).toEqual([]);
+    expect(findAt({ startTime: special.startTime }, [loop, ...daily])).toEqual([]);
+  });
+
+  it('for today: both daily menus are kept as they are, neither is replaced nor made the fallback', () => {
+    const out = findAt(tonight, daily);
+    expect(out.map((c) => c.playlistName).sort()).toEqual(['Kings Portrait', 'New URL']);
+    for (const c of out) {
+      expect(c.fallbackScheduleIds).toEqual(c.scheduleIds);
+      expect(c.demoteScheduleIds).toEqual([]);
+    }
+    const p = describeScreenConflicts(out, 'New Year', 'add-screens')!;
+    expect(p.title).toBe('Keep the other playlists playing the rest of the time?');
+    expect(p.confirmLabel).toBe('Keep them all');
+    expect(p.message).not.toContain('replaced');
+    // They fill their own hours, not the whole day: no promise about a blank screen.
+    expect(p.message).toContain('these keep playing as before');
+    expect(p.message).not.toContain('blank');
+  });
+
+  it('one kept daily menu is named, without the promise either', () => {
+    const p = describeScreenConflicts(findAt(tonight, [daily[0]]), 'New Year', 'add-screens')!;
+    expect(p.title).toBe('Keep “Kings Portrait” playing the rest of the time?');
+    expect(p.message).toContain('“Kings Portrait” keeps playing on Cafeteria as before.');
+    expect(p.message).not.toContain('blank');
+    expect(p.alternateLabel).toBe('Replace everything');
+  });
+
+  it('a special booked by its hours leaves the menus at other hours out of the question', () => {
+    const out = findAt({ ...tonight, timeStart: '11:00', timeEnd: '15:00' }, daily);
+    expect(out.map((c) => c.scheduleIds)).toEqual([['lunch']]);
+  });
+
+  it('dates that never meet: nothing is asked', () => {
+    const other = sched({ id: 'easter', playlistId: 'p2', screenId: 's3', startTime: '2027-03-28T00:00:00', endTime: '2027-03-28T23:59:59' });
+    expect(findAt(special, [other])).toEqual([]);
+  });
+
+  it('something booked for a later date is not mentioned by a publish that begins now', () => {
+    const booked = sched({ id: 'jan', playlistId: 'p2', screenId: 's3', ...special });
+    expect(findAt({}, [booked])).toEqual([]);
+  });
+
+  it('an all-day promotion with an end date is kept, but never called the fallback', () => {
+    const promo = sched({ id: 'promo', playlistId: 'p2', screenId: 's3', startTime: since, endTime: '2027-01-31T23:59:59' });
+    const out = findAt(tonight, [promo]);
+    expect(out[0]).toMatchObject({ scheduleIds: ['promo'], fallbackScheduleIds: ['promo'], demoteScheduleIds: [] });
+    expect(describeScreenConflicts(out, 'New Year')!.message).toContain('keeps playing on Cafeteria as before');
+  });
+
+  it('two specials for the same day: the newer one takes it, and the older one is "scheduled", not "currently playing"', () => {
+    const booked = sched({ id: 'jan', playlistId: 'p2', screenId: 's3', ...special });
+    // The daily menu beside it stays either way: not mentioned.
+    const out = findAt(special, [booked, daily[1]]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ scheduleIds: ['jan'], fallbackScheduleIds: [], replacedIsBooked: true });
+    const p = describeScreenConflicts(out, 'New Year', 'add-screens')!;
+    expect(p.title).toBe('Replace on 1 screen?');
+    expect(p.message).toContain('“Kings Portrait” is scheduled on Cafeteria for the same time.');
+    expect(p.message).not.toContain('currently playing');
+    expect(p.alternateLabel).toBeUndefined();
+  });
+
+  it('hours past midnight: a bar menu until 02:00 meets a late show', () => {
+    const bar = sched({ id: 'bar', playlistId: 'p2', screenId: 's3', startTime: since, timeStart: '17:00', timeEnd: '02:00' });
+    expect(findAt({ timeStart: '23:00', timeEnd: '01:00' }, [bar]).map((c) => c.scheduleIds)).toEqual([['bar']]);
+    expect(findAt({ timeStart: '02:00', timeEnd: '17:00' }, [bar])).toEqual([]);
+  });
+
+  it('one playlist with a rule kept and a rule replaced names each screen where it belongs', () => {
+    const out = findAt(tonight, [
+      { ...daily[0], id: 'keeps' },
+      sched({ id: 'goes', playlistId: 'p2', screenId: 's4', ...tonight }),
+    ], ['s3', 's4']);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ scheduleIds: ['keeps', 'goes'], fallbackScheduleIds: ['keeps'], fallbackScreenNames: ['Cafeteria'], replacedScreenNames: ['The Den'] });
+    const p = describeScreenConflicts(out, 'New Year')!;
+    expect(p.message).toContain('“Kings Portrait” keeps playing on Cafeteria as before.');
+    expect(p.message).toContain('“Kings Portrait” on The Den overlaps those times and will be replaced there.');
+  });
+});
+
+describe('strongestOutcome — several rules going live together', () => {
+  const NOW = Date.parse('2026-12-26T12:00:00Z');
+  const lunch = { startTime: '2026-11-01T00:00:00Z', timeStart: '11:00', timeEnd: '14:00' };
+  const day = { startTime: '2027-01-02T00:00:00', endTime: '2027-01-02T23:59:59' };
+
+  it('the strongest answer counts', () => {
+    expect(strongestOutcome(lunch, [day], { nowMs: NOW })).toBe('kept');
+    expect(strongestOutcome(lunch, [day, { timeStart: '10:00', timeEnd: '15:00' }], { nowMs: NOW })).toBe('replaced');
+    expect(strongestOutcome(lunch, [{ timeStart: '17:00', timeEnd: '21:00' }], { nowMs: NOW })).toBe('apart');
+  });
+
+  it('a rule that is added ("append") takes nothing away', () => {
+    expect(strongestOutcome(lunch, [{ mode: 'append' }], { nowMs: NOW })).toBe('apart');
+  });
+
+  it('nothing going live: nothing to expect', () => {
+    expect(strongestOutcome(lunch, [], { nowMs: NOW })).toBe('apart');
   });
 });

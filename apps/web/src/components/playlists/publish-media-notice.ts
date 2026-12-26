@@ -34,7 +34,7 @@ export function publicationOptimizationNotice(assets: MediaAsset[], targets: rea
   });
   if (say) {
     const files = say(videos && images ? 'copyBoth' : videos ? 'copyVideos' : 'copyImages', { videos, images });
-    return say(unknownSize ? 'copyMayBeNeeded' : 'copyNeeded', { files, screens: targets.length });
+    return say(unknownSize ? 'copyMayBeNeeded' : 'copyNeeded', { files, screens: targets.length, total: affected.length });
   }
-  return `${names} ${unknownSize ? 'may need' : 'need'} a 1080p playback copy for your selected screen${targets.length === 1 ? '' : 's'}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens.`;
+  return `${names} ${unknownSize ? 'may need' : affected.length === 1 ? 'needs' : 'need'} a 1080p playback copy for your selected screen${targets.length === 1 ? '' : 's'}. We’ll prepare it automatically before playback. The 4K version stays available for 4K screens.`;
 }

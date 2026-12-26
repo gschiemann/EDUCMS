@@ -12,11 +12,11 @@
  *
  * `askAgain` words the server's 409 list the same way, for sendReplacingRules.
  */
+import type { RuleFields } from '@cms/api-types';
 import { askScreenConflicts } from './conflictPrompt';
 import {
   describeScreenConflicts,
   findScreenConflicts,
-  isTimeLimited,
   type ConflictTranslator,
   type OpsGroupRef,
   type OpsPlaylistRef,
@@ -24,7 +24,6 @@ import {
   type OpsScreenRef,
 } from './playlistOps';
 import {
-  confirmedIdsFor,
   conflictsFromRefusal,
   predictDisplaced,
   type DisplacedRule,
@@ -47,10 +46,8 @@ export type ReplacementAnswer =
 export async function confirmReplacement(opts: {
   lists: Known<ReplacementLists>;
   targets: RuleTarget[];
-  window: {
-    daysOfWeek?: string | null; timeStart?: string | null; timeEnd?: string | null;
-    startTime?: string | null; endTime?: string | null;
-  };
+  /** The rule about to be sent: its hours and its own dates. */
+  window: RuleFields;
   excludePlaylistId: string;
   playlistName: string;
   t: ConflictTranslator;
@@ -69,18 +66,8 @@ export async function confirmReplacement(opts: {
       for (const m of members) if (m?.id) targetScreenIds.add(m.id);
     }
   }
-  const window = {
-    daysOfWeek: opts.window.daysOfWeek ?? null,
-    timeStart: opts.window.timeStart ?? null,
-    timeEnd: opts.window.timeEnd ?? null,
-  };
   const conflicts = findScreenConflicts({
-    windows: [window],
-    limited: isTimeLimited({
-      ...window,
-      startTime: opts.window.startTime ?? new Date().toISOString(),
-      endTime: opts.window.endTime ?? null,
-    }),
+    windows: [opts.window],
     targetScreenIds,
     excludePlaylistId: opts.excludePlaylistId,
     playlists,
@@ -95,7 +82,10 @@ export async function confirmReplacement(opts: {
   if (!answer.proceed) return { state: 'cancelled' };
   return {
     state: 'confirmed',
-    confirmed: confirmedIdsFor(conflicts, predictDisplaced({ targets: opts.targets, window, schedules, screens, groups })),
+    confirmed: predictDisplaced({
+      targets: opts.targets, window: opts.window, playlistId: opts.excludePlaylistId,
+      replaceEverything: answer.replaceAlwaysOn, schedules, screens, groups,
+    }),
     replaceAlwaysOn: answer.replaceAlwaysOn,
   };
 }

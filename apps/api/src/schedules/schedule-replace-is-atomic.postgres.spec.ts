@@ -257,6 +257,52 @@ suite('POST /schedules is one transaction — real Postgres', () => {
     });
   });
 
+  describe('a special for one day (2026-12-26)', () => {
+    const DAY = 24 * 3_600_000;
+    const inDays = (n: number) => new Date(Date.now() + n * DAY);
+    const bookedFor = (n: number) => ({ startTime: inDays(n).toISOString(), endTime: inDays(n + 1).toISOString() });
+    const EVERY_DAY = 'Mon,Tue,Wed,Thu,Fri,Sat,Sun';
+
+    it('leaves the daily menus on, asks about nothing, and a second date is a second booking', async () => {
+      const [lunch, dinner, special] = [await makePlaylist('Lunch'), await makePlaylist('Dinner'), await makePlaylist('Special')];
+      const kept = [
+        await makeRule(lunch, { daysOfWeek: EVERY_DAY, timeStart: '11:00', timeEnd: '14:00' }),
+        await makeRule(dinner, { daysOfWeek: EVERY_DAY, timeStart: '17:00', timeEnd: '22:00' }),
+      ];
+      await ctrl.create(req() as any, body(special, { ...bookedFor(3), confirmedDisplacedScheduleIds: [] }));
+      await ctrl.create(req() as any, body(special, { ...bookedFor(10), confirmedDisplacedScheduleIds: [] }));
+      const rules = await rulesOn();
+      expect(rules.filter((r) => kept.includes(r.id)).every((r) => r.isActive && r.priority === 0)).toBe(true);
+      expect(rules.filter((r) => r.playlistId === special)).toHaveLength(2);
+      expect(rules.every((r) => r.isActive)).toBe(true);
+    });
+
+    it('a group booking made after a screen’s own for the same first day begins a second later: it goes first there', async () => {
+      const [own, groups, last] = [await makePlaylist('Own'), await makePlaylist('Group'), await makePlaylist('Last')];
+      const startTime = inDays(5);
+      const lunch = { timeStart: '11:00', timeEnd: '14:00', startTime: startTime.toISOString() };
+      await ctrl.create(req() as any, body(own, { ...lunch, screenId: memberScreenId }));
+      await ctrl.create(req() as any, body(groups, { screenId: undefined, screenGroupId: groupId, startTime: startTime.toISOString(), daysOfWeek: 'Mon,Tue' }));
+      // And the other way round: the screen's own, made last, after its group's.
+      await ctrl.create(req() as any, body(last, { ...lunch, timeStart: '12:00', timeEnd: '13:00', daysOfWeek: 'Mon', screenId: memberScreenId }));
+      const starts = await db.schedule.findMany({
+        where: { tenantId, isActive: true }, select: { playlistId: true, startTime: true }, orderBy: { startTime: 'asc' },
+      });
+      expect(starts.map((r) => [r.playlistId, r.startTime.getTime() - startTime.getTime()])).toEqual([[own, 0], [groups, 1000], [last, 2000]]);
+    });
+
+    it('a later publish for the same hours leaves the booked date alone and stores its own start', async () => {
+      const [special, lunch] = [await makePlaylist('Special'), await makePlaylist('Lunch')];
+      await ctrl.create(req() as any, body(special, bookedFor(3)));
+      const before = Date.now();
+      const made: any = await ctrl.create(req() as any, body(lunch, { startTime: inDays(-1).toISOString(), confirmedDisplacedScheduleIds: [] }));
+      expect(made.startTime.getTime()).toBeGreaterThanOrEqual(before - 1);
+      const rules = await rulesOn();
+      expect(rules).toHaveLength(2);
+      expect(rules.every((r) => r.isActive)).toBe(true);
+    });
+  });
+
   describe('two publishes racing for one screen', () => {
     it(`leave exactly one active replacing rule (${RACE_ROUNDS} rounds)`, async () => {
       const a = await makePlaylist('A');

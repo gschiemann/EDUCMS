@@ -174,6 +174,7 @@ describe('user-scope policy — decisions', () => {
     ['GET', '/api/v1/playlists/p1', 'pass'],
     ['PUT', '/api/v1/playlists/p1', 'playlist'],
     ['DELETE', '/api/v1/playlists/p1', 'playlist'],
+    ['GET', '/api/v1/playlists/p1/removal', 'playlist'],
     ['PUT', '/api/v1/playlists/p1/active', 'playlist'],
     ['DELETE', '/api/v1/playlists/p1/screens/s1', 'screen'],
     ['POST', '/api/v1/playlists/p1/publish-to-fleet', 'deny'],

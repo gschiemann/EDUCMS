@@ -355,7 +355,7 @@ describe('§11.5 / §14.2 — the schedule section states intent, never delivery
     draw({ schedule });
     const section = rtl.getByRole('region', { name: 'Scheduled today' });
     expect(section.textContent).toContain('Morning Loop');
-    expect(section.textContent).toContain('08:00–10:00');
+    expect(section.textContent).toMatch(/8:00\sAM – 10:00\sAM/);
     expect(section.textContent).not.toMatch(/\blive\b|\bplaying\b|\bon screen\b/i);
   });
 

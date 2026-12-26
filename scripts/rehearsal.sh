@@ -16,9 +16,11 @@
 # publishing.
 #
 # Needs Node 22, PostgreSQL 16 (initdb, pg_ctl, psql) and redis-server on PATH.
-# State: .rehearsal/ (gitignored). Ports: web 3210, API 8110, PostgreSQL 55440,
-# Redis 6391. Every process gets an EMPTY environment plus what is written
-# here, so no mail, storage, payment or AI key of the caller can reach it.
+# State: .rehearsal/ (gitignored). Ports: web 3210, API 8110, files 8120,
+# PostgreSQL 55440, Redis 6391; REHEARSAL_PORT_SHIFT=1 moves all of them by one,
+# for a second copy beside the first (set it for `build` too). Every process gets
+# an EMPTY environment plus what is written here, so no mail, storage, payment or
+# AI key of the caller can reach it. Uploads go to rehearsal-storage.cjs.
 
 set -euo pipefail
 # PostgreSQL on macOS refuses to start without a plain locale.
@@ -26,9 +28,11 @@ export LC_ALL=C
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE="$ROOT/.rehearsal"
-WEB_PORT=3210 API_PORT=8110 PG_PORT=55440 REDIS_PORT=6391
+SHIFT="${REHEARSAL_PORT_SHIFT:-0}"
+WEB_PORT=$((3210 + SHIFT)) API_PORT=$((8110 + SHIFT)) FILES_PORT=$((8120 + SHIFT)) PG_PORT=$((55440 + SHIFT)) REDIS_PORT=$((6391 + SHIFT))
 WEB="http://localhost:$WEB_PORT"
 API="http://localhost:$API_PORT/api/v1"
+FILES="http://localhost:$FILES_PORT"
 DB="postgresql://rehearsal@127.0.0.1:$PG_PORT/rehearsal"
 
 die() { echo "rehearsal: $*" >&2; exit 1; }
@@ -55,7 +59,7 @@ build() {
   clean pnpm --filter "./packages/*" --if-present run build > /dev/null
   mkdir -p -m 700 "$STATE"
   (cd apps/api && clean pnpm run build) > "$STATE/build-api.log" 2>&1 & local api=$!
-  (cd apps/web && rm -rf .next && clean NEXT_PUBLIC_API_URL="$API" pnpm exec next build) > "$STATE/build-web.log" 2>&1 & local web=$!
+  (cd apps/web && rm -rf .next && clean node scripts/emit-locale-catalogs.cjs && clean NEXT_PUBLIC_API_URL="$API" NEXT_PUBLIC_SUPABASE_URL="$FILES" pnpm exec next build) > "$STATE/build-web.log" 2>&1 & local web=$!
   wait "$api" || { tail -20 "$STATE/build-api.log"; die "the API did not build"; }
   wait "$web" || { tail -20 "$STATE/build-web.log"; die "the web app did not build"; }
 }
@@ -64,7 +68,7 @@ up() {
   local t p i
   no_settings_files
   for t in node pnpm initdb pg_ctl psql redis-server curl lsof; do command -v "$t" > /dev/null || die "$t is not on PATH"; done
-  for p in $WEB_PORT $API_PORT $PG_PORT $REDIS_PORT; do
+  for p in $WEB_PORT $API_PORT $FILES_PORT $PG_PORT $REDIS_PORT; do
     if [ -n "$(listener "$p")" ]; then die "port $p is in use: 'scripts/rehearsal.sh down', or stop what runs there"; fi
   done
   [ -f "$ROOT/apps/api/dist/main.js" ] && grep -rqF "$API" "$ROOT/apps/web/.next/static" 2>/dev/null || die "nothing built for this copy: run 'scripts/rehearsal.sh build'"
@@ -87,10 +91,12 @@ up() {
   (cd "$ROOT/packages/database" && clean DATABASE_URL="$DB" DIRECT_URL="$DB" npx prisma migrate deploy) > "$STATE/migrate.log" 2>&1 || { tail -20 "$STATE/migrate.log"; die "a migration failed"; }
   (cd "$ROOT" && clean DATABASE_URL="$DB" DIRECT_URL="$DB" NODE_ENV=development SEED_PASSWORD="$(cat "$STATE/owner-password")" pnpm db:seed) > "$STATE/seed.log" 2>&1 || { tail -20 "$STATE/seed.log"; die "the seed failed"; }
 
-  say "starting the API and the web app"
+  say "starting the file storage, the API and the web app"
+  (cd "$ROOT/apps/api" && exec nohup env -i PATH="$PATH" node "$ROOT/scripts/rehearsal-storage.cjs" "$FILES_PORT" "$STATE/files") > "$STATE/files.log" 2>&1 < /dev/null &
   (cd "$ROOT/apps/api" && exec nohup env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=development PORT=$API_PORT \
     DATABASE_URL="$DB?connection_limit=10" DIRECT_URL="$DB" REDIS_URL="redis://127.0.0.1:$REDIS_PORT" \
-    ALLOWED_ORIGINS="$WEB" PUBLIC_WEB_URL="$WEB" node dist/main.js) > "$STATE/api.log" 2>&1 < /dev/null &
+    ALLOWED_ORIGINS="$WEB" PUBLIC_WEB_URL="$WEB" SUPABASE_URL="$FILES" SUPABASE_SERVICE_ROLE_KEY=rehearsal \
+    AI_MODEL_SYNC_DISABLED=1 node dist/main.js) > "$STATE/api.log" 2>&1 < /dev/null &
   (cd "$ROOT/apps/web" && exec nohup env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=production \
     NEXT_PUBLIC_API_URL="$API" node node_modules/next/dist/bin/next start -p $WEB_PORT) > "$STATE/web.log" 2>&1 < /dev/null &
   for i in $(seq 1 90); do
@@ -111,7 +117,7 @@ down() {
   local p pid
   [ -d "$STATE" ] || return 0
   # Only what listens on this copy's own ports AND was started from this checkout.
-  for p in $WEB_PORT $API_PORT; do
+  for p in $WEB_PORT $API_PORT $FILES_PORT; do
     pid="$(listener "$p")"
     if [ -n "$pid" ] && lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | grep -qF "n$ROOT/apps/"; then kill "$pid"; fi
   done

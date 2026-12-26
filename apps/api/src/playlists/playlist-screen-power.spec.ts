@@ -65,6 +65,7 @@ const rule = (over: Row): Row => ({
 function makeHarness(opts: {
   schedules: Row[];
   submissions?: Row[];
+  editorRuleIds?: string[];
   playlistOver?: Row;
 }) {
   const screens: Row[] = [
@@ -108,6 +109,9 @@ function makeHarness(opts: {
         async ({ where }: any) =>
           (opts.submissions ?? []).find((s) => matches(s, where)) ?? null,
       ),
+      findMany: jest.fn(async ({ where }: any) =>
+        (opts.submissions ?? []).filter((s) => matches(s, where)),
+      ),
     },
     schedule: {
       findMany: jest.fn(async ({ where }: any) =>
@@ -129,6 +133,11 @@ function makeHarness(opts: {
         if (!r) throw new Error('update: row not found');
         Object.assign(r, data);
         return { ...r };
+      }),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const hits = table.filter((x) => matches(x, where));
+        for (const r of hits) Object.assign(r, data);
+        return { count: hits.length };
       }),
       delete: jest.fn(async ({ where }: any) => {
         const i = table.findIndex((x) => matches(x, where));
@@ -152,6 +161,12 @@ function makeHarness(opts: {
         audit.push(data);
         return data;
       }),
+      // `unapprovedDrafts`: the rules an Editor created (`editorRuleIds`).
+      findMany: jest.fn(async ({ where }: any) =>
+        (opts.editorRuleIds ?? [])
+          .filter((id) => where?.targetId?.in?.includes(id))
+          .map((targetId) => ({ targetId })),
+      ),
     },
   };
   client.$transaction = jest.fn(async (fn: any) => fn(client));
@@ -325,11 +340,36 @@ describe('a screen that is only on the playlist THROUGH A GROUP', () => {
   });
 });
 
+describe('a group rule that ADDS to what plays (mode append)', () => {
+  it.each([
+    ['by day', '07:00', '10:00'],
+    ['overnight', '22:00', '06:00'],
+  ])('taking one screen out %s leaves the other members with it, switched on', async (_n, timeStart, timeEnd) => {
+    const h = makeHarness({ schedules: [rule({ id: 'g-add', screenGroupId: 'G1', mode: 'append', timeStart, timeEnd })] });
+    const members = h.screens.filter((s) => s.screenGroupId === 'G1' && s.id !== 'A').map((s) => s.id);
+    expect(members.length).toBeGreaterThan(0);
+    await h.controller.removeScreen(req as any, 'P', 'A');
+    expect(h.table.filter((r) => r.screenId === 'A')).toEqual([]);
+    for (const m of members) {
+      expect(h.table.filter((r) => r.screenId === m)).toEqual([
+        expect.objectContaining({ playlistId: 'P', mode: 'append', isActive: true, timeStart, timeEnd }),
+      ]);
+    }
+    expect(h.table.find((r) => r.id === 'g-add')).toBeUndefined();
+  });
+
+  it('a paused one stays paused on the others, and only the pressed screen goes on', async () => {
+    const h = makeHarness({ schedules: [rule({ id: 'g-add', screenGroupId: 'G1', mode: 'append', isActive: false })] });
+    await h.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any);
+    expect(h.table.filter((r) => r.isActive).map((r) => r.screenId)).toEqual(['A']);
+    expect(h.table.filter((r) => !r.isActive).length).toBeGreaterThan(0);
+  });
+});
+
 describe('THE INVARIANT — no other screen changes what it shows', () => {
   it("a member showing ANOTHER playlist's pin keeps showing it (its new rule lands OFF)", async () => {
-    // C is overridden: Q was pinned to it AFTER the group publish. A pin outranks
-    // a group rule, so C shows Q. Split naively and P's new pin — newer startTime
-    // here — would take C over because someone pressed a button on screen A.
+    // C is overridden: Q was pinned to it AFTER the group publish, so C shows Q
+    // and goes on showing it when someone presses a button on screen A.
     const h = makeHarness({
       schedules: [
         rule({
@@ -341,7 +381,7 @@ describe('THE INVARIANT — no other screen changes what it shows', () => {
           id: 'q',
           playlistId: 'Q',
           screenId: 'C',
-          startTime: new Date('2026-09-05T00:00:00Z'),
+          startTime: new Date('2026-09-12T00:00:00Z'),
         }),
       ],
     });
@@ -359,6 +399,20 @@ describe('THE INVARIANT — no other screen changes what it shows', () => {
       h.audit.find((a) => a.action === 'PLAYLIST_SCREEN_TOGGLED')!.details,
     ).groupRulesSplit[0];
     expect(split.shadowedScreenIds).toEqual(['C']);
+  });
+
+  it("a member whose older pin the group's rule took over goes on showing the group's playlist", async () => {
+    // Q was on C first; the group rule began later, so C shows P (2026-12-26).
+    const h = makeHarness({
+      schedules: [
+        rule({ id: 'g', screenGroupId: 'G1', startTime: new Date('2026-09-10T00:00:00Z') }),
+        rule({ id: 'q', playlistId: 'Q', screenId: 'C', startTime: new Date('2026-09-05T00:00:00Z') }),
+      ],
+    });
+    const before = glass(h.table, h.screens);
+    expect(before.C).toBe('P'.repeat(PROBES.length));
+    await h.controller.setScreenActive(req as any, 'P', 'A', { active: false } as any);
+    expect(others(glass(h.table, h.screens), 'A')).toEqual(others(before, 'A'));
   });
 
   it('a pin in a DIFFERENT window shadows nothing — breakfast and dinner coexist', async () => {
@@ -406,6 +460,25 @@ describe('THE INVARIANT — no other screen changes what it shows', () => {
 
     expect(others(glass(h.table, h.screens), 'A')).toEqual(others(before, 'A'));
     expect(h.table.filter((r) => r.screenId === 'B')).toHaveLength(1); // no duplicate
+    expect(h.table.find((r) => r.id === 'ownB')!.isActive).toBe(true);
+  });
+
+  it("a member's parked rule for two of the group's days is switched on once, and the switch works", async () => {
+    // Both days' simulations choose it. Named twice, the write counted one row
+    // instead of two and refused as "busy", on every try (the review, 2026-12-26).
+    const h = makeHarness({
+      schedules: [
+        rule({ id: 'mon', screenGroupId: 'G1', daysOfWeek: 'Mon' }),
+        rule({ id: 'tue', screenGroupId: 'G1', daysOfWeek: 'Tue' }),
+        rule({ id: 'ownB', screenId: 'B', daysOfWeek: 'Mon,Tue', isActive: false }),
+      ],
+    });
+    const before = glass(h.table, h.screens);
+
+    await h.controller.setScreenActive(req as any, 'P', 'A', { active: false } as any);
+
+    expect(others(glass(h.table, h.screens), 'A')).toEqual(others(before, 'A'));
+    expect(h.table.filter((r) => r.screenId === 'B')).toHaveLength(1);
     expect(h.table.find((r) => r.id === 'ownB')!.isActive).toBe(true);
   });
 
@@ -595,6 +668,101 @@ describe('refusals and the paper trail', () => {
     ).toBe('SCHEDULE_PENDING_REVIEW');
     expect(JSON.stringify(h.table)).toBe(snapshot);
     expect(h.audit).toHaveLength(0);
+  });
+
+  it('a REJECTED group draft is never split into rows without a record (the review, finding 2)', async () => {
+    const h = makeHarness({
+      schedules: [rule({ id: 'g-rejected', screenGroupId: 'G1', isActive: false })],
+      submissions: [{ id: 'sub1', tenantId: T, status: 'REJECTED', scheduleIds: 'g-rejected' }],
+    });
+    const snapshot = JSON.stringify(h.table);
+    for (const press of [
+      () => h.controller.removeScreen(req as any, 'P', 'A'),
+      () => h.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any),
+      () => h.controller.setScreenActive(req as any, 'P', 'A', { active: false } as any),
+    ]) {
+      expect(await code(press())).toBe('SCHEDULE_PENDING_REVIEW');
+      expect(JSON.stringify(h.table)).toBe(snapshot);
+    }
+    expect(h.audit).toHaveLength(0);
+  });
+
+  it('an approved group rule beside a draft: the approved one is split, the draft is left whole', async () => {
+    const h = makeHarness({
+      schedules: [
+        rule({ id: 'g-live', screenGroupId: 'G1' }),
+        rule({ id: 'g-draft', screenGroupId: 'G1', isActive: false }),
+      ],
+      editorRuleIds: ['g-draft'],
+    });
+    const before = glass(h.table, h.screens);
+    expect(await code(h.controller.setScreenActive(req as any, 'P', 'A', { active: false } as any))).toBe('NO THROW');
+    expect(h.table.find((r) => r.id === 'g-live')).toBeUndefined();
+    expect(h.table.find((r) => r.id === 'g-draft')).toMatchObject({ screenGroupId: 'G1', isActive: false });
+    expect(activeOn(h.table, 'A')).toBe(0);
+    expect(others(glass(h.table, h.screens), 'A')).toEqual(others(before, 'A'));
+  });
+
+  it("the pressed screen's own draft is not switched on: 409 alone, left off beside a rule that goes on", async () => {
+    const alone = makeHarness({
+      schedules: [rule({ id: 'own-draft', screenId: 'A', isActive: false })],
+      submissions: [{ id: 'sub1', tenantId: T, status: 'PENDING', scheduleIds: 'own-draft' }],
+    });
+    expect(await code(alone.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any))).toBe('SCHEDULE_PENDING_REVIEW');
+    expect(alone.table[0].isActive).toBe(false);
+    // Taking it out stays possible.
+    expect(await code(alone.controller.removeScreen(req as any, 'P', 'A'))).toBe('NO THROW');
+    expect(alone.table).toHaveLength(0);
+
+    const beside = makeHarness({
+      schedules: [
+        rule({ id: 'own', screenId: 'A', isActive: false, timeStart: '07:00', timeEnd: '10:00' }),
+        rule({ id: 'own-draft', screenId: 'A', isActive: false, timeStart: '17:00', timeEnd: '21:00' }),
+      ],
+      editorRuleIds: ['own-draft'],
+    });
+    expect(await beside.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any))
+      .toMatchObject({ active: true, waitingForReview: ['own-draft'] });
+    expect(beside.table.find((r) => r.id === 'own')!.isActive).toBe(true);
+    expect(beside.table.find((r) => r.id === 'own-draft')!.isActive).toBe(false);
+  });
+
+  it('the refusal is true for a rejected draft too, and a screen that already plays is not refused', async () => {
+    const h = makeHarness({
+      schedules: [
+        rule({ id: 'own', screenId: 'A', timeStart: '07:00', timeEnd: '10:00' }),
+        rule({ id: 'own-draft', screenId: 'A', isActive: false, timeStart: '17:00', timeEnd: '21:00' }),
+      ],
+      submissions: [{ id: 'sub1', tenantId: T, status: 'REJECTED', scheduleIds: 'own-draft' }],
+    });
+    expect(await h.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any))
+      .toMatchObject({ waitingForReview: ['own-draft'] });
+    expect(h.table.find((r) => r.id === 'own-draft')!.isActive).toBe(false);
+
+    const alone = makeHarness({
+      schedules: [rule({ id: 'own-draft', screenId: 'A', isActive: false })],
+      submissions: [{ id: 'sub1', tenantId: T, status: 'REJECTED', scheduleIds: 'own-draft' }],
+    });
+    const refusal = await alone.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any).catch((e) => e.getResponse());
+    expect(refusal).toEqual({
+      code: 'SCHEDULE_PENDING_REVIEW',
+      message: 'Part of this playlist was sent for review and is not approved. Decide it under Reviews, or delete that schedule, then change individual screens.',
+    });
+  });
+
+  it("another member's parked DRAFT is never woken to keep it playing: it gets a rule of its own instead", async () => {
+    const h = makeHarness({
+      schedules: [
+        rule({ id: 'g-live', screenGroupId: 'G1' }),
+        rule({ id: 'b-draft', screenId: 'B', isActive: false }),
+      ],
+      submissions: [{ id: 'sub1', tenantId: T, status: 'REJECTED', scheduleIds: 'b-draft' }],
+    });
+    const before = glass(h.table, h.screens);
+    await h.controller.setScreenActive(req as any, 'P', 'A', { active: false } as any);
+    expect(h.table.find((r) => r.id === 'b-draft')!.isActive).toBe(false);
+    expect(activeOn(h.table, 'B')).toBe(1);
+    expect(others(glass(h.table, h.screens), 'A')).toEqual(others(before, 'A'));
   });
 
   it('a DECIDED review does not block', async () => {

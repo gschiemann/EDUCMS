@@ -5,27 +5,27 @@
  * Reviewer can Approve (promotes to PUBLISHED, notifies uploader) or
  * Reject (archives + notifies with optional reason). The list
  * auto-refreshes every 30s so new uploads appear without refresh.
+ *
+ * A decided file leaves the list at once and the next one stands where it was.
+ * So only one decision is on its way at a time, and the second press of a
+ * double click or double tap decides nothing (2026-12-26).
  */
 'use client';
 
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import Image from 'next/image';
-import Link from 'next/link';
-import { Check, X, Clock, ShieldCheck, Loader2, FileText, Video, Music, ImageIcon, AlertCircle } from 'lucide-react';
+import { Check, X, Clock, ShieldCheck, Loader2 } from 'lucide-react';
 import { usePendingAssets, useApproveAsset, useRejectAsset } from '@/hooks/use-api';
-import { useAppStore } from '@/lib/store';
 import { RoleGate } from '@/components/RoleGate';
 import { appConfirm } from '@/components/ui/app-dialog';
+import { StatusPill } from '@/components/ui/status-pill';
+import { Button, SettingsKitScope } from '@/components/settings/shell/kit';
+import { AssetPreviewOverlay } from '@/components/playlists/AssetPreviewOverlay';
+import { PlaylistPreviewThumb } from '@/components/playlists/PlaylistPreviewThumb';
+import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
+import { LoadFailed } from '@/components/reviews/LoadFailed';
+import { isSecondPress } from '@/components/reviews/secondPress';
 import { transformedImageUrl } from '@/lib/asset-image';
-
-function typeIcon(mime: string | undefined) {
-  if (!mime) return FileText;
-  if (mime.startsWith('image/')) return ImageIcon;
-  if (mime.startsWith('video/')) return Video;
-  if (mime.startsWith('audio/')) return Music;
-  return FileText;
-}
 
 function fmtBytes(n: number | undefined) {
   if (!n) return '';
@@ -36,17 +36,18 @@ function fmtBytes(n: number | undefined) {
 
 export default function ReviewQueuePage() {
   const t = useTranslations();
-  const user = useAppStore((s) => s.user);
-  const { data: pending, isLoading } = usePendingAssets();
+  const words = usePlaylistWords();
+  const { data: pending, isLoading, isError, isFetching, refetch } = usePendingAssets();
   const approve = useApproveAsset();
   const reject = useRejectAsset();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const handleApprove = async (id: string) => {
     setBusyId(id);
     try {
       await approve.mutateAsync(id);
-    } finally { setBusyId(null); }
+    } catch { /* the app's error toast has said so */ } finally { setBusyId(null); }
   };
   const handleReject = async (id: string, name: string) => {
     const ok = await appConfirm({
@@ -60,10 +61,10 @@ export default function ReviewQueuePage() {
     setBusyId(id);
     try {
       await reject.mutateAsync({ id, reason: '' });
-    } finally { setBusyId(null); }
+    } catch { /* the app's error toast has said so */ } finally { setBusyId(null); }
   };
 
-  const rows = pending || [];
+  const rows: any[] = Array.isArray(pending) ? pending : [];
   const grouped = useMemo(() => {
     const by: Record<string, any[]> = {};
     for (const a of rows) {
@@ -72,12 +73,17 @@ export default function ReviewQueuePage() {
     }
     return by;
   }, [rows]);
+  // The preview steps through the files in the order they are listed.
+  const listed = Object.values(grouped).flat();
+  const at = listed.findIndex((a) => a.id === openId);
+  const open = listed[at];
+  const nameOf = (a: any): string => a.originalName || a.fileUrl?.split('/').pop() || t('reviewsPage.untitled');
 
   return (
     <RoleGate allowedRoles={['SUPER_ADMIN', 'DISTRICT_ADMIN', 'SCHOOL_ADMIN']}>
       <div className="max-w-6xl space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <h1 className="text-2xl font-bold tracking-tight text-slate-800 flex items-center gap-2">
               <ShieldCheck className="w-7 h-7 text-indigo-500" /> {t('reviewsPage.reviewQueueHeading')}
             </h1>
@@ -85,10 +91,10 @@ export default function ReviewQueuePage() {
               {t('reviewsPage.reviewQueueSubtitle')}
             </p>
           </div>
-          {pending && pending.length > 0 && (
-            <div className="px-3 py-1.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" /> {t('reviewsPage.pendingCount', { count: pending.length })}
-            </div>
+          {rows.length > 0 && (
+            <StatusPill tone="warning" icon={<Clock className="w-3.5 h-3.5" aria-hidden />}>
+              {t('reviewsPage.pendingCount', { count: rows.length })}
+            </StatusPill>
           )}
         </div>
 
@@ -96,6 +102,11 @@ export default function ReviewQueuePage() {
           <div className="flex items-center justify-center py-16 text-slate-400">
             <Loader2 className="w-5 h-5 animate-spin mr-2" /> {t('reviewsPage.loadingQueue')}
           </div>
+        ) : rows.length === 0 && (isError || !pending) ? (
+          <LoadFailed
+            className="rounded-xl border border-slate-200 bg-white p-12"
+            text={t('reviewsPage.listFailed')} onRetry={() => void refetch()} busy={isFetching}
+          />
         ) : rows.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 p-12 text-center">
             <ShieldCheck className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
@@ -107,72 +118,61 @@ export default function ReviewQueuePage() {
         ) : (
           Object.entries(grouped).map(([who, items]) => (
             <div key={who} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-6 py-3 border-b border-slate-100 flex justify-between items-center">
-                <div className="text-sm font-bold text-slate-700">{who}</div>
-                <div className="text-xs text-slate-400">{t('reviewsPage.assetCount', { count: items.length })}</div>
+              <div className="px-4 py-3 border-b border-slate-100 flex justify-between items-center gap-3">
+                <div className="min-w-0 text-sm font-bold text-slate-700 break-words">{who}</div>
+                <div className="shrink-0 whitespace-nowrap text-xs text-slate-500">{t('reviewsPage.assetCount', { count: items.length })}</div>
               </div>
               <ul className="divide-y divide-slate-100">
-                {items.map((a: any) => {
-                  const Icon = typeIcon(a.mimeType);
-                  const isImage = a.mimeType?.startsWith('image/');
-                  const isBusy = busyId === a.id;
-                  return (
-                    <li key={a.id} className="p-4 flex items-start gap-4">
-                      <div className="flex-shrink-0 w-20 h-20 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden">
-                        {isImage && a.fileUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          // 2026-05-30 — EGRESS FIX: 80px review thumb → 160px transform
-                          <img src={transformedImageUrl(a.fileUrl, { width: 160, quality: 60 })} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <Icon className="w-7 h-7 text-slate-400" />
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-bold text-slate-800 truncate">
-                          {a.originalName || a.fileUrl?.split('/').pop() || t('reviewsPage.untitled')}
-                        </div>
-                        <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-3">
-                          <span>{a.mimeType}</span>
-                          <span>{fmtBytes(a.fileSize)}</span>
-                          <span>{t('reviewsPage.uploadedAt', { date: new Date(a.createdAt).toLocaleString() })}</span>
-                          {a.folder?.name && <span>{t('reviewsPage.inFolderPrefix')} <strong>{a.folder.name}</strong></span>}
-                        </div>
-                        {a.fileUrl && (
-                          <a
-                            href={a.fileUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[11px] font-semibold text-indigo-600 hover:underline mt-1 inline-block"
-                          >
-                            {t('reviewsPage.previewInNewTab')}
-                          </a>
-                        )}
-                      </div>
-                      <div className="flex gap-2">
+                {items.map((a: any) => (
+                    <li key={a.id} className="p-4 sm:flex sm:items-start sm:gap-4" data-testid="queued-file">
+                      <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
                         <button
                           type="button"
-                          onClick={() => handleApprove(a.id)}
-                          disabled={isBusy}
-                          className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg flex items-center gap-1.5"
+                          onClick={() => setOpenId(a.id)}
+                          aria-label={t('reviewsPage.openPicture', { name: nameOf(a) })}
+                          className="w-28 shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1"
                         >
-                          {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                          <PlaylistPreviewThumb playlist={{ name: nameOf(a), template: null, items: [{ asset: a }] }} size="tile" />
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-bold text-slate-800 line-clamp-2 break-words">{nameOf(a)}</div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
+                            <span>{fmtBytes(a.fileSize)}</span>
+                            <span>{t('reviewsPage.uploadedAt', { date: words.exact(a.createdAt) })}</span>
+                            {a.folder?.name && <span>{t('reviewsPage.inFolderPrefix')} <strong>{a.folder.name}</strong></span>}
+                          </div>
+                        </div>
+                      </div>
+                      <SettingsKitScope className="mt-3 flex gap-2 sm:mt-0">
+                        <Button
+                          variant="danger" icon={X} className="flex-1" disabled={busyId !== null}
+                          onClick={(e) => { if (!isSecondPress(e)) void handleReject(a.id, a.originalName || t('reviewsPage.thisAsset')); }}
+                        >
+                          {t('reviewsPage.reject')}
+                        </Button>
+                        <Button
+                          variant="primary" icon={Check} className="flex-1" loading={busyId === a.id} disabled={busyId !== null}
+                          onClick={(e) => { if (!isSecondPress(e)) void handleApprove(a.id); }}
+                        >
                           {t('reviewsPage.approve')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReject(a.id, a.originalName || t('reviewsPage.thisAsset'))}
-                          disabled={isBusy}
-                          className="px-3 py-2 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-bold rounded-lg border border-rose-200 flex items-center gap-1.5"
-                        >
-                          <X className="w-3.5 h-3.5" /> {t('reviewsPage.reject')}
-                        </button>
-                      </div>
+                        </Button>
+                      </SettingsKitScope>
                     </li>
-                  );
-                })}
+                ))}
               </ul>
             </div>
           ))
+        )}
+        {open && (
+          <AssetPreviewOverlay
+            url={open.mimeType?.startsWith('image/') ? transformedImageUrl(open.fileUrl, { width: 1600, quality: 75 }) : open.fileUrl}
+            mimeType={open.mimeType}
+            name={nameOf(open)}
+            position={listed.length > 1 ? t('reviewsPage.position', { n: at + 1, total: listed.length }) : undefined}
+            onClose={() => setOpenId(null)}
+            onPrev={at > 0 ? () => setOpenId(listed[at - 1].id) : undefined}
+            onNext={at < listed.length - 1 ? () => setOpenId(listed[at + 1].id) : undefined}
+          />
         )}
       </div>
     </RoleGate>

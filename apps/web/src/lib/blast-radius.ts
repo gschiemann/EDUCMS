@@ -18,6 +18,8 @@
  * `src/lib/__tests__/blast-radius.test.ts` proves it.
  */
 
+import { datesWithoutPickedDay, formatDateDisplay } from './date-time-entry';
+
 export interface BlastScreenRef {
   id: string;
   name?: string | null;
@@ -208,7 +210,7 @@ export function blastRadiusLine(
   return `${head} across ${plural(radius.groupCount, groupNoun)}`;
 }
 
-export type ReachWarningKind = 'no-days' | 'empty-groups' | 'no-screens';
+export type ReachWarningKind = 'no-days' | 'no-day-between' | 'empty-groups' | 'no-screens';
 
 export interface ReachWarning {
   kind: ReachWarningKind;
@@ -224,8 +226,45 @@ export interface ReachScheduleInput {
   windowed?: boolean;
   /** Days picked for that window. */
   days?: string[] | null;
+  /** First and last date picked for it, '' or YYYY-MM-DD. */
+  startDate?: string;
+  endDate?: string;
   /** How this surface labels its always-on option, for the escape-hatch copy. */
   alwaysLabel?: string;
+  /** The reader's language, for the dates a warning names. */
+  locale?: string;
+}
+
+/**
+ * The blocking reason of a window whose dates hold none of its weekdays: a
+ * special for one Saturday on "Monday to Friday" plays on no day at all. Null
+ * when it plays. The dates are named as the date fields write them.
+ */
+export function noDayBetweenWarning(
+  days: string[],
+  startDate: string,
+  endDate: string,
+  locale = 'en',
+): ReachWarning | null {
+  const dates = datesWithoutPickedDay(days, startDate, endDate);
+  if (!dates) return null;
+  const named = (iso: string) => formatDateDisplay(iso, locale === 'en' ? undefined : locale);
+  const from = named(dates.from);
+  const to = named(dates.to);
+  const lead = 'This will not appear on any screen: ';
+  return {
+    kind: 'no-day-between',
+    blocking: true,
+    ...(dates.from === dates.to
+      ? {
+          message: `${lead}${from} is not one of the days picked. Add that day, or change the date.`,
+          words: { key: 'dayNotPicked', values: { date: from } },
+        }
+      : {
+          message: `${lead}none of the days picked falls between ${from} and ${to}. Add a day, or change the dates.`,
+          words: { key: 'noDayBetween', values: { from, to } },
+        }),
+  };
 }
 
 /**
@@ -235,6 +274,8 @@ export interface ReachScheduleInput {
  * schedule that runs zero days — it is never what the operator meant, and it
  * used to sail through the wizard's Review step reading "No days picked"
  * beside a confident "Create Playlist" button (live-test finding P7).
+ * `no-day-between` is the same trap with dates: days are picked, but none of
+ * them lies between the first and the last date.
  *
  * The other two are informational: publishing with no screens (or into an
  * empty group) is a legitimate stage-it-now choice, so the surface says so
@@ -253,6 +294,11 @@ export function reachWarnings(
       message: `This will not appear on any screen — no days selected. Pick at least one day, or switch to ${sched.alwaysLabel ?? 'always-on'}.`,
       words: { key: 'noDays', ...(sched.alwaysLabel ? { values: { always: sched.alwaysLabel } } : {}) },
     });
+  }
+
+  if (sched?.windowed) {
+    const never = noDayBetweenWarning(sched.days ?? [], sched.startDate ?? '', sched.endDate ?? '', sched.locale);
+    if (never) out.push(never);
   }
 
   if (radius.emptyGroupNames.length > 0) {

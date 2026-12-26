@@ -13,19 +13,11 @@
  * member screens — see schedule-displacement.ts), both rows legitimately
  * coexist; the missing piece was a deterministic precedence.
  *
- * THE RULE (replace-mode rows compete; append rows never compete):
- *   0. the FALLBACK tier rides last              (2026-10-24, launch QA U15 —
- *      an always-on rule at a negative priority, see
- *      schedule-window-overlap.ts FALLBACK_PRIORITY: a time-limited publish
- *      keeps the always-on playlist it lands on as the fallback outside its
- *      hours. Without this key a fallback PINNED to the screen would outrank a
- *      GROUP-wide school-hours rule by key 1 and the new playlist would never
- *      play there.)
- *   1. screen-pinned beats group-targeted        (the override the operator
- *                                                 just published wins)
- *   2. higher numeric priority beats lower
- *   3. later startTime beats earlier             (newest publish wins ties)
- *   4. stable id tie-breaker                     (identical across replicas)
+ * THE RULE itself is `orderRules` in `@cms/api-types` (packages/api-types/src/
+ * schedule-rules.ts): the dashboard names "what should be on now" with the same
+ * function. Replace rows compete, append rows never do; the screen's own rule
+ * goes before its group's unless the group's began later; then priority, then
+ * the newest start, and the id so that every replica gives the same answer.
  *
  * The API SORTS (winner first) and LABELS (`pin`, `mode`) — the player picks
  * the first replace row whose day/time window is open right now, which keeps
@@ -35,67 +27,21 @@
  *
  * Pure and Prisma-free so it unit-tests in microseconds.
  */
+import { orderRules, type OrderableRule } from '@cms/api-types';
 
-export interface OrderableSchedule {
-  id: string;
-  screenId?: string | null;
-  screenGroupId?: string | null;
-  priority?: number | null;
-  mode?: string | null;
-  startTime?: Date | string | null;
-  /** The window fields — only read to recognise the fallback tier (key 0). */
-  daysOfWeek?: string | null;
-  timeStart?: string | null;
-  timeEnd?: string | null;
-}
-
-/**
- * The fallback tier: ALWAYS-ON (no day/time window) at a NEGATIVE priority.
- * Mirrors `isFallbackRule` in schedules/schedule-window-overlap.ts (kept as a
- * local copy so this file stays dependency-free, like the web mirror in
- * screens/v3/screenOps.ts). Nothing wrote a negative priority before the
- * fallback tier existed, so every pre-existing manifest orders exactly as
- * before.
- */
-function isFallbackTier(s: OrderableSchedule): boolean {
-  return (s.priority ?? 0) < 0 && !s.daysOfWeek && !s.timeStart && !s.timeEnd;
-}
+export type OrderableSchedule = OrderableRule & { screenGroupId?: string | null };
 
 /** 'screen' when the row is pinned to this exact screen, else 'group'. */
 export function schedulePin(s: OrderableSchedule): 'screen' | 'group' {
   return s.screenId ? 'screen' : 'group';
 }
 
-function startMs(s: OrderableSchedule): number {
-  if (!s.startTime) return 0;
-  const t = new Date(s.startTime).getTime();
-  return Number.isFinite(t) ? t : 0;
-}
-
 /**
  * Sort schedules into manifest order: effective replace winner FIRST, then
  * the rest of the replace rows in precedence order, then append rows (which
- * keep the same precedence order among themselves — their order only
+ * keep the same precedence order among themselves: their order only
  * matters for item concatenation).
  */
 export function orderSchedulesForManifest<T extends OrderableSchedule>(schedules: T[]): T[] {
-  const rank = (s: OrderableSchedule): number => (schedulePin(s) === 'screen' ? 0 : 1);
-  return [...schedules].sort((a, b) => {
-    const aAppend = (a.mode ?? 'replace') === 'append' ? 1 : 0;
-    const bAppend = (b.mode ?? 'replace') === 'append' ? 1 : 0;
-    if (aAppend !== bAppend) return aAppend - bAppend; // replace rows first
-    if (!aAppend) {
-      const aFallback = isFallbackTier(a) ? 1 : 0;
-      const bFallback = isFallbackTier(b) ? 1 : 0;
-      if (aFallback !== bFallback) return aFallback - bFallback; // fallback tier last
-    }
-    if (rank(a) !== rank(b)) return rank(a) - rank(b); // screen-pin first
-    const ap = a.priority ?? 0;
-    const bp = b.priority ?? 0;
-    if (ap !== bp) return bp - ap;                     // higher priority first
-    const at = startMs(a);
-    const bt = startMs(b);
-    if (at !== bt) return bt - at;                     // newest start first
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;     // replica-stable tie
-  });
+  return orderRules(schedules);
 }

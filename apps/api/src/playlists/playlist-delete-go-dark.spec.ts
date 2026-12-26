@@ -100,8 +100,8 @@ function makeController(
       findMany: jest.fn(async () => copies),
     },
     schedule: {
-      findMany: jest.fn(async ({ where }: any) =>
-        scheduleRows.filter((r) => matchScheduleWhere(r, where)),
+      findMany: jest.fn(async ({ where, orderBy }: any) =>
+        sortRows(scheduleRows.filter((r) => matchScheduleWhere(r, where)), orderBy),
       ),
       deleteMany: jest.fn(async ({ where }: any) => {
         for (let i = scheduleRows.length - 1; i >= 0; i--) {
@@ -127,7 +127,10 @@ function makeController(
         auditRows.push(data);
         return data;
       }),
+      findMany: jest.fn(async () => []),
     },
+    // No rule here is an Editor's draft (schedule-go-dark-fallback.spec.ts).
+    submission: { findMany: jest.fn(async () => []) },
     // Alert-pipeline columns the shared emergency guard reads on delete
     // (emergency-content-use.ts). Default: the playlist is wired nowhere.
     tenant: { findFirst: jest.fn(async () => emergencyWiring.tenant ?? null) },
@@ -248,6 +251,19 @@ describe('playlist delete — go-dark fallback (P0-1)', () => {
     await controller.remove(req as any, 'pl-dying', 'in-use');
 
     expect(scheduleRows.find((r) => r.id === 's-unrelated')?.isActive).toBe(false);
+    expect(auditRows.some((a) => a.action === 'SCHEDULE_AUTO_REACTIVATED')).toBe(false);
+  });
+
+  it('a playlist that was only booked for next week took nothing off the screen: nothing old comes back', async () => {
+    const inDays = (n: number) => new Date(Date.now() + n * 24 * 3_600_000);
+    const { controller, auditRows, scheduleRows } = makeController([
+      row({ id: 's-special', playlistId: 'pl-dying', screenId: 'scr1', isActive: true, startTime: inDays(7), endTime: inDays(8) }),
+      row({ id: 's-old', playlistId: 'pl-other', screenId: 'scr1' }),
+    ]);
+
+    await controller.remove(req as any, 'pl-dying', 'in-use');
+
+    expect(scheduleRows.map((r) => [r.id, r.isActive])).toEqual([['s-old', false]]);
     expect(auditRows.some((a) => a.action === 'SCHEDULE_AUTO_REACTIVATED')).toBe(false);
   });
 

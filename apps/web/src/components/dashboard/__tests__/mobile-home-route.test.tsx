@@ -31,6 +31,7 @@ jest.mock('@/components/dashboard/StarterBoardCard', () => ({
 
 let fleetResult: any = { data: undefined, isPending: true };
 const schedulesResult: any = { data: [] };
+const playlistsResult: any = { data: [] };
 
 jest.mock('@/hooks/use-api', () => ({
   useFleet: (o?: { enabled?: boolean }) =>
@@ -39,7 +40,7 @@ jest.mock('@/hooks/use-api', () => ({
   useDistrictPendingApprovals: () => ({ data: undefined }),
   useSchedules: () => schedulesResult,
   useScreens: () => ({ data: [] }),
-  usePlaylists: () => ({ data: [] }),
+  usePlaylists: () => playlistsResult,
   useAssets: () => ({ data: [] }),
   useSubmissions: () => ({ data: [] }),
   useTenantStatus: () => ({ data: { name: 'Iron Peak' } }),
@@ -123,6 +124,37 @@ describe('roles that cannot read a fleet', () => {
     render(<MobileDashboard schoolId="hq" />);
     expect(rtl.queryByTestId('mobile-fleet-command')).toBeNull();
     expect(rtl.getByTestId('starter-board')).toBeInTheDocument();
+  });
+});
+
+// First customer rehearsal (2026-12-25): a special booked for next week stood in
+// today's list, and so did a schedule for another weekday.
+describe('what the home lists as scheduled', () => {
+  const at = (days: number) => new Date(Date.now() + days * 86400_000).toISOString();
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const today = DAYS[new Date().getDay()];
+  const rule = (name: string, over: Record<string, unknown> = {}) => ({
+    id: name, isActive: true, playlistId: name, playlist: { name }, screen: { name: 'Lobby' }, startTime: at(-30), ...over,
+  });
+  beforeEach(() => {
+    schedulesResult.data = [
+      rule('Daily', { daysOfWeek: DAYS.join(',') }),
+      rule('Today only', { daysOfWeek: today }),
+      rule('Next week', { startTime: at(7), endTime: at(8) }),
+      rule('Last week', { endTime: at(-1) }),
+      rule('Other day', { daysOfWeek: DAYS.filter((d) => d !== today).join(',') }),
+      rule('Paused', { isActive: false }),
+    ];
+    playlistsResult.data = schedulesResult.data.map((s: any) => ({ id: s.playlistId, name: s.playlist.name }));
+  });
+  afterEach(() => { schedulesResult.data = []; playlistsResult.data = []; });
+
+  it.each([['v1', 'mobile-fleet-command'], ['classic', 'starter-board']])('the %s home names today\'s, by date and weekday', (shell, marker) => {
+    window.localStorage.setItem(MOBILE_SHELL_KEY, shell);
+    render(<MobileDashboard schoolId="hq" />);
+    expect(rtl.getByTestId(marker)).toBeInTheDocument();
+    for (const name of ['Daily', 'Today only']) expect(rtl.getByText(name)).toBeInTheDocument();
+    for (const name of ['Next week', 'Last week', 'Other day', 'Paused']) expect(rtl.queryByText(name)).toBeNull();
   });
 });
 

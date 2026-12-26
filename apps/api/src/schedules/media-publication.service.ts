@@ -5,7 +5,7 @@
  * resumes work after an API restart.
  */
 import { HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
-import type { Asset, Prisma } from '@cms/database';
+import { AppRole, type Asset, type Prisma } from '@cms/database';
 import { createHash, randomUUID } from 'crypto';
 import { extname } from 'path';
 import { openPicture } from '../common/draw-svg';
@@ -17,7 +17,13 @@ import { WebsocketSignerService } from '../security/websocket-signer.service';
 import { VideoTranscodeService } from '../storage/video-transcode/video-transcode.service';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
 import { MediaOptimizationService } from '../storage/media-optimization.service';
-import { displaceCompetingActiveSchedules, lockScheduleTargets } from './schedule-displacement';
+import {
+  displaceCompetingActiveSchedules,
+  keepAlwaysOnAsFallback,
+  lockScheduleTargets,
+  rulesDecidedSince,
+  startWhenLive,
+} from './schedule-displacement';
 import { PlaybackGateService, type PlaybackGateWarning } from './playback-gate.service';
 import { ScreenEventsService } from '../screens/events/screen-events.service';
 
@@ -27,6 +33,28 @@ import { ScreenEventsService } from '../screens/events/screen-events.service';
  */
 export interface PrepareOptions {
   warnings?: PlaybackGateWarning[];
+  /** The review approval: the playlist's waiting files are published with it. */
+  approvesFiles?: boolean;
+}
+
+/**
+ * A playlist whose files are all still waiting for approval (or rejected) has
+ * nothing a screen may show: switching it on switches the running content off
+ * and leaves the screen black (2026-12-26). An EMPTY playlist is not judged
+ * here; the pages refuse it before they ask.
+ */
+function refuseUnapprovedPlaylist(playlist: { templateId: string | null; items: Array<{ templateId?: string | null; asset: Asset | null }> }): void {
+  const files = [...new Map(fileAssetsOf(playlist.items).map((a) => [a.id, a] as const)).values()];
+  const blocked = files.filter((a) => a.status && a.status !== 'PUBLISHED');
+  if (!files.length || blocked.length < files.length || playlist.templateId || playlist.items.some((i) => i.templateId)) return;
+  throw new HttpException(
+    {
+      code: 'PLAYLIST_FILES_NOT_APPROVED',
+      message: 'No file in this playlist is approved yet, so the screen would stay black. Approve the files under Reviews, then publish.',
+      files: blocked.slice(0, FILES_IN_BODY).map((a) => ({ assetId: a.id, name: assetDisplayName(a) })),
+    },
+    HttpStatus.CONFLICT,
+  );
 }
 
 /**
@@ -414,6 +442,7 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
         select: { resolution: true },
       }),
     ]);
+    if (playlist && !opts?.approvesFiles) refuseUnapprovedPlaylist(playlist);
     if (!playlist || screens.length === 0) return false;
     const needsImage = (asset: Asset) => screens.some((screen) => needs1080ImageCopy(asset, screen.resolution));
     const needsVideo = (asset: Asset) => screens.some((screen) => needs1080VideoCopy(asset, screen.resolution));
@@ -468,6 +497,106 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
       if (await this.prepare(tenantId, playlistId, rule.screenId, rule.screenGroupId, opts)) waiting.add(rule.id);
     }
     return waiting;
+  }
+
+  /**
+   * When was this held publish decided, and was the answer "Replace
+   * everything"? The rule itself does not say; the audit trail does. What was
+   * published while its copy was being made is the newer decision, and without
+   * that answer an always-on playlist is kept as the fallback, as it would be
+   * for a publish that goes live at once.
+   *
+   * An Editor's draft is decided by its approval, and the reviewer is not shown
+   * the Editor's answer: it does not count, here as in the approval itself
+   * (submissions.controller.ts). Without a trail the publish counts as decided
+   * now.
+   */
+  private async decisionOf(
+    tx: any,
+    rule: { id: string; tenantId: string; playlistId: string },
+    nowMs: number,
+  ): Promise<{ decidedMs: number; replaceEverything: boolean }> {
+    const { tenantId } = rule;
+    const made = await tx.auditLog.findFirst({
+      where: { tenantId, action: 'SCHEDULE_CREATED', targetId: rule.id },
+      select: { details: true, createdAt: true, user: { select: { role: true } } },
+    });
+    const byEditor = made?.user?.role === AppRole.CONTRIBUTOR;
+    const approval = byEditor
+      ? await tx.submission.findFirst({
+          where: { tenantId, status: 'APPROVED', scheduleIds: { contains: rule.id } },
+          orderBy: { decidedAt: 'desc' },
+          select: { decidedAt: true },
+        })
+      : { decidedAt: made?.createdAt };
+    // Stopped and switched on again since: by its id, or with its playlist.
+    const again = await tx.auditLog.findFirst({
+      where: { tenantId, OR: [
+        { action: 'SCHEDULE_TOGGLED', targetId: rule.id },
+        { action: { in: ['PLAYLIST_SCHEDULES_TOGGLED', 'PLAYLIST_SCREEN_TOGGLED'] }, targetId: rule.playlistId },
+      ] },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    const moments = [approval?.decidedAt, again?.createdAt].flatMap((at) => (at ? [new Date(at).getTime()] : []));
+    let replaceEverything = false;
+    try {
+      replaceEverything = !byEditor && JSON.parse(made?.details || '{}')?.replaceAlwaysOn === true;
+    } catch {
+      /* an unreadable row is no such answer */
+    }
+    return { decidedMs: moments.length ? Math.min(nowMs, Math.max(...moments)) : nowMs, replaceEverything };
+  }
+
+  /**
+   * A held publish whose copies are ready goes live, as if it had done so the
+   * moment it was decided: it replaces what the screen showed then, and what
+   * was published since stays and goes first (2026-12-26). True when it is on.
+   */
+  private async goLive(
+    seen: { id: string; tenantId: string; playlistId: string; screenId: string | null; screenGroupId: string | null },
+  ): Promise<boolean> {
+    const { id, tenantId, playlistId, screenId, screenGroupId } = seen;
+    return this.prisma.client.$transaction(async (tx) => {
+      // Same per-screen lock as POST /schedules (2026-12-14): a publish
+      // racing this activation must not leave two active replacing rules.
+      await lockScheduleTargets(tx, { tenantId, screenId, screenGroupId, lockTimeoutMs: 5_000 });
+      // The lock and the check of the copies were for this playlist on this
+      // target. Moved or cancelled while we waited: the next round decides.
+      const claim = await tx.schedule.updateMany({
+        where: { id, tenantId, playlistId, screenId, screenGroupId, pendingMedia: true, isActive: false },
+        data: { pendingMedia: false, pendingMediaError: null },
+      });
+      if (!claim.count) return false;
+      // Its hours and dates as they are now, not as the round first saw them.
+      const rule = await tx.schedule.findFirst({ where: { id, tenantId } });
+      if (!rule) return false;
+      const nowMs = Date.now();
+      const { decidedMs, replaceEverything } = await this.decisionOf(tx, rule, nowMs);
+      const newerRuleIds = await rulesDecidedSince(tx, { tenantId, screenId, screenGroupId, sinceMs: decidedMs, nowMs });
+      if (rule.mode !== 'append') {
+        // What the publish itself would do if it went live now, the
+        // operator's "Replace everything" included.
+        const target = { tenantId, screenId, screenGroupId, incomingPlaylistId: playlistId, incoming: rule, newerRuleIds, nowMs };
+        if (!replaceEverything) await keepAlwaysOnAsFallback(tx, target);
+        await displaceCompetingActiveSchedules(tx, { ...target, replaceEverything });
+      }
+      await tx.schedule.update({
+        where: { id, tenantId },
+        data: { isActive: true, ...(await startWhenLive(tx, rule, decidedMs, newerRuleIds)) },
+      });
+      await tx.auditLog.create({
+        data: {
+          tenantId,
+          userId: null,
+          action: 'SCHEDULE_MEDIA_READY_PUBLISHED',
+          targetType: 'Schedule',
+          targetId: id,
+          details: JSON.stringify({ playlistId, screenId, screenGroupId }),
+        },
+      });
+      return true;
+    }, { timeout: 15_000, maxWait: 5_000 });
   }
 
   /**
@@ -560,44 +689,13 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
           }
           continue;
         }
-        const activated = await this.prisma.client.$transaction(async (tx) => {
-          // Same per-screen lock as POST /schedules (2026-12-14): a publish
-          // racing this activation must not leave two active replacing rules.
-          await lockScheduleTargets(tx, { tenantId: rule.tenantId, screenId: rule.screenId, screenGroupId: rule.screenGroupId });
-          const claim = await tx.schedule.updateMany({
-            where: { id: rule.id, tenantId: rule.tenantId, pendingMedia: true, isActive: false },
-            data: { pendingMedia: false, pendingMediaError: null },
-          });
-          if (!claim.count) return false;
-          if (rule.mode !== 'append') {
-            await displaceCompetingActiveSchedules(tx, {
-              tenantId: rule.tenantId,
-              screenId: rule.screenId,
-              screenGroupId: rule.screenGroupId,
-              incoming: {
-                daysOfWeek: rule.daysOfWeek,
-                timeStart: rule.timeStart,
-                timeEnd: rule.timeEnd,
-                priority: rule.priority,
-              },
-            });
-          }
-          await tx.schedule.update({ where: { id: rule.id, tenantId: rule.tenantId }, data: { isActive: true } });
-          await tx.auditLog.create({
-            data: {
-              tenantId: rule.tenantId,
-              userId: null,
-              action: 'SCHEDULE_MEDIA_READY_PUBLISHED',
-              targetType: 'Schedule',
-              targetId: rule.id,
-              details: JSON.stringify({ playlistId: rule.playlistId, screenId: rule.screenId, screenGroupId: rule.screenGroupId }),
-            },
-          });
-          return true;
-        });
-        if (activated) {
+        try {
+          if (!(await this.goLive(rule))) continue;
           const signed = this.signer.signMessage('SYNC', { source: 'media_ready' });
           await this.redis.publish(`tenant:${rule.tenantId}`, signed);
+        } catch (error) {
+          // One screen that is busy must not keep every other publish waiting.
+          this.logger.warn(`Held publish ${rule.id} did not go live this round: ${(error as Error).message}`);
         }
       }
       if (Date.now() - this.lastLegacyBackfillAt < 15 * 60_000) return;

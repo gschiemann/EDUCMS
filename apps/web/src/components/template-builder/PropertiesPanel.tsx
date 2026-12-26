@@ -111,7 +111,7 @@ import { AiImageGenerateButton } from '@/components/ai/AiImageGenerateButton';
 // Wave B / editor-crush B2/B5 (2026-07-02) — SHAPE + ICON element editors.
 import { SHAPE_KINDS } from '@/components/widgets/ShapeWidget.kinds';
 import { searchIconNames, isValidIconName } from '@/components/widgets/IconWidget';
-import { DynamicIcon } from 'lucide-react/dynamic';
+import { LazyIcon } from '@/components/widgets/LazyIcon';
 // 2026-05-03 — Time formatting helpers. The BellScheduleEditor uses
 // the native `<input type="time">` picker (so the operator gets the
 // browser's familiar AM/PM toggle and HH:MM typing). We read existing
@@ -4537,7 +4537,7 @@ export function ContentFields({ zone, updateZone }: { zone: any; updateZone: any
       break;
     }
     // Wave B / editor-crush B5 (2026-07-02) — lucide icon element with a
-    // searchable picker (~1500 names, lazy-loaded per icon).
+    // searchable picker (~1,900 names, one file per first letter).
     case 'ICON': {
       fields.push(
         <IconPickerField
@@ -8613,10 +8613,9 @@ export function ColorField({ label, value, onChange, allowTransparent }: { label
 }
 
 // Wave B / editor-crush B5 (2026-07-02) — searchable lucide icon picker for
-// the ICON widget. Type-to-filter across ~1500 icon names; the grid renders
-// the real icons (DynamicIcon lazy-loads each glyph's module, so showing 48
-// results costs 48 tiny chunks, not the whole set). Results capped so the
-// panel stays snappy on a phone.
+// the ICON widget. Type-to-filter across ~1,900 icon names; the grid renders
+// the real icons (LazyIcon downloads one file per first letter). Results
+// capped so the panel stays snappy on a phone.
 function IconPickerField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const tx = useTranslations('builderProps');
   const [query, setQuery] = useState('');
@@ -8652,7 +8651,7 @@ function IconPickerField({ value, onChange }: { value: string; onChange: (v: str
                   : 'bg-white text-slate-600 border border-slate-200 hover:border-indigo-400 hover:text-indigo-600'
               }`}
             >
-              <DynamicIcon name={name} className="w-4 h-4" fallback={() => null} />
+              <LazyIcon name={name} className="w-4 h-4" />
             </button>
           ))
         )}

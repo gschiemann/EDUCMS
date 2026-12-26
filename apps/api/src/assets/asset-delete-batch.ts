@@ -4,6 +4,25 @@ export type AssetDeleteResult =
   | { id: string; deleted: true }
   | { id: string; deleted: false; code: string; message: string };
 
+/** The files a request names: at least one, at most `max`, each once. */
+export function assetSelection(ids: unknown, max: number): string[] {
+  if (
+    !Array.isArray(ids) ||
+    ids.length === 0 ||
+    ids.length > max ||
+    ids.some((id) => typeof id !== 'string' || !id.trim() || id.length > 160)
+  ) {
+    throw new HttpException(
+      {
+        code: 'INVALID_ASSET_SELECTION',
+        message: `Select between 1 and ${max} files per batch.`,
+      },
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+  return [...new Set(ids as string[])];
+}
+
 /** A process-wide limit for this controller, including concurrent batches. */
 export class AssetDeleteBatch {
   private active = 0;
@@ -26,23 +45,8 @@ export class AssetDeleteBatch {
     ids: unknown,
     remove: (id: string) => Promise<unknown>,
   ): Promise<AssetDeleteResult[]> {
-    if (
-      !Array.isArray(ids) ||
-      ids.length === 0 ||
-      ids.length > 20 ||
-      ids.some((id) => typeof id !== 'string' || !id.trim() || id.length > 160)
-    ) {
-      throw new HttpException(
-        {
-          code: 'INVALID_ASSET_SELECTION',
-          message: 'Select between 1 and 20 files per batch.',
-        },
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const unique = [...new Set(ids as string[])];
     return Promise.all(
-      unique.map((id) =>
+      assetSelection(ids, 20).map((id) =>
         this.slot(async (): Promise<AssetDeleteResult> => {
           try {
             await remove(id);

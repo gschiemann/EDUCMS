@@ -458,7 +458,7 @@ export function AppDialogHost() {
                   {current.title}
                 </h2>
               )}
-              <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">{current.message}</p>
+              <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line max-h-[60vh] overflow-y-auto">{current.message}</p>
               {current.kind === 'prompt' && (
                 <input
                   ref={inputRef}

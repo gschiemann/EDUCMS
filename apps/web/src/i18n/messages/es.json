@@ -723,6 +723,23 @@
         "openai": "Activa todo: textos, diseño de pantallas e imágenes con IA.",
         "google": "Activa todo: textos, diseño de pantallas e imágenes con IA.",
         "anthropic": "Solo escribe textos y conversa. Esta clave no genera imágenes con IA y el diseño de pantallas se haría con Claude, por eso recomendamos OpenAI o Google."
+      },
+      "catalog": {
+        "description": {
+          "anthropic": "Recomendado.",
+          "openai": "Úsalo si ya tienes una cuenta de OpenAI.",
+          "google": "El más económico. Plan gratuito amplio."
+        },
+        "tier": {
+          "standard": "Estándar",
+          "balanced": "Equilibrado",
+          "premium": "Premium"
+        },
+        "tagline": {
+          "standard": "Lo mejor para textos y avisos del día a día.",
+          "balanced": "Mejor para textos más largos.",
+          "premium": "Lo mejor para diseños de plantillas creados con IA."
+        }
       }
     },
     "aiVoice": {
@@ -734,12 +751,12 @@
       "fieldLabel": "Cómo debe sonar tu texto"
     },
     "approval": {
-      "appliedOn": "La aprobación está activada. Un administrador revisa el contenido antes de publicarlo.",
-      "appliedOff": "La aprobación está desactivada. El contenido se publica de inmediato.",
-      "title": "Requerir aprobación antes de publicar contenido",
-      "description": "Cuando está activo, la publicación de un editor pasa a la cola de revisión de un",
-      "turnOffTitle": "Desactivar el control de aprobación",
-      "turnOnTitle": "Requerir aprobación del administrador antes de publicar",
+      "appliedOn": "Activado. Lo que programan los editores pasa solo a Revisiones.",
+      "appliedOff": "Desactivado. Los editores envían el contenido a revisión cuando está listo.",
+      "title": "Enviar a revisión automáticamente el contenido de los editores",
+      "description": "Si está activado, todo lo que programa un editor pasa solo a Revisiones. Si está desactivado, el editor lo envía cuando está listo. En ambos casos, un administrador decide antes de que se reproduzca.",
+      "turnOffTitle": "Desactivar el envío automático",
+      "turnOnTitle": "Activar el envío automático",
       "pillOn": "Activada",
       "pillOff": "Desactivada"
     },
@@ -1740,8 +1757,8 @@
         "ssoProvisioningDescription": "Qué dominio de correo puede iniciar sesión y qué recibe una cuenta recién creada.",
         "ssoTestTitle": "Probar la configuración",
         "ssoTestDescription": "Revisa tu configuración guardada. No inicia la sesión de nadie.",
-        "approvalOnNote": "Las publicaciones de los editores pasan por la cola de revisión. Los administradores publican directamente.",
-        "approvalOffNote": "Los editores publican directamente y usan «Enviar a revisión» solo cuando lo eligen.",
+        "approvalOnNote": "Lo que programa un editor pasa solo a Revisiones. Los administradores publican directamente.",
+        "approvalOffNote": "Lo que programa un editor queda como borrador hasta que lo envía a revisión. Los administradores publican directamente.",
         "railAppliesTo": "Se aplica a",
         "railAppliesToHelp": "Cuentas y política de acceso de esta organización.",
         "railThisOrganization": "Esta organización",
@@ -2033,6 +2050,7 @@
         "addressOptional": "Opcional",
         "create": "Crear ubicación",
         "createFailed": "No se pudo crear la ubicación.",
+        "nameTaken": "Ya existe una ubicación con este nombre. Elige otro nombre.",
         "primaryBadge": "Principal",
         "youAreHere": "Estás aquí",
         "editPrimary": "Editar en Organización",
@@ -2407,14 +2425,12 @@
     "activityAppearHere": "La actividad aparecerá aquí.",
     "pendingApprovals": "Revisiones pendientes",
     "approve": "Aprobar",
-    "readOnlyViewer": "Solo lectura: rol de visualizador",
     "untitled": "Sin título",
     "screensDown": "Pantallas caídas",
     "viewAll": "Ver todo →",
     "mySubmissions": "Mis envíos",
     "noSubmissions": "Aún no hay envíos.",
     "buildAndSubmit": "Crea una lista y pulsa Enviar para revisión para mandarla a un administrador.",
-    "submissionItems": "{count, plural, one {# elemento} other {# elementos}}",
     "nothingNeedsAttention": "No hay nada que requiera atención.",
     "noPendingNoOffline": "Sin revisiones pendientes ni pantallas desconectadas.",
     "statusPending": "Pendiente",
@@ -4595,7 +4611,7 @@
       "counts": "{files, plural, one {# archivo} other {# archivos}} · {folders, plural, one {# subcarpeta} other {# subcarpetas}}",
       "checkFailed": "No se pudo comprobar el contenido. Cierra e inténtalo de nuevo.",
       "checking": "Comprobando el contenido de la carpeta…",
-      "contentsNote": "Se quitarán de las listas de reproducción que los usen. No se puede deshacer.",
+      "contentsNote": "Se quitarán de las listas de reproducción que los usen. No se puede deshacer. Una lista que se quede sin archivos pierde su programación.",
       "keepNote": "Los archivos se conservan en Todos los archivos. Las subcarpetas suben un nivel.",
       "cancel": "Cancelar",
       "confirmContents": "Eliminar la carpeta y su contenido",
@@ -4772,6 +4788,7 @@
       "showThePlaylists": "Mostrar las listas",
       "scheduled": "Programadas",
       "notScheduled": "Sin programar",
+      "scheduledForLater": "Programada para más adelante",
       "activeNow": "Activa ahora",
       "thisFileIsInUse": "Este archivo está en uso",
       "cancel": "Cancelar",
@@ -4780,6 +4797,8 @@
       "usedIn": "Se usa en {count, plural, one {# lista} other {# listas}}",
       "reaching": "Llega ahora a {screens, plural, one {# pantalla} other {# pantallas}}",
       "reachingAcross": "Llega ahora a {screens, plural, one {# pantalla} other {# pantallas}} de {locations, plural, one {# ubicación} other {# ubicaciones}}",
+      "scheduledOn": "Programado en {screens, plural, one {# pantalla} other {# pantallas}}",
+      "scheduledOnAcross": "Programado en {screens, plural, one {# pantalla} other {# pantallas}} de {locations, plural, one {# ubicación} other {# ubicaciones}}",
       "items": "{count, plural, one {# elemento} other {# elementos}}",
       "inUse": "Está en {count, plural, one {# lista. Si lo eliminas, se quitará de esa lista} other {# listas. Si lo eliminas, se quitará de esas listas}}.",
       "inUseReaching": "Está en {count, plural, one {# lista} other {# listas}} y llega a {screens, plural, one {# pantalla} other {# pantallas}}. Si lo eliminas, se quitará de {count, plural, one {esa lista} other {esas listas}}.",
@@ -4800,7 +4819,7 @@
       "create": "Crear",
       "cancel": "Cancelar",
       "allFilesRoot": "Todos los archivos (raíz)",
-      "noFoldersYetCloseAndCreate": "Aún no hay carpetas. Cierra y crea una en la barra lateral.",
+      "noFoldersYetCloseAndCreate": "Aún no hay carpetas. Usa “Nueva carpeta” para crear una.",
       "noFoldersMatch": "Ninguna carpeta coincide con «{query}».",
       "selectedAllFilesRoot": "Elegida: Todos los archivos (raíz)",
       "selected": "Elegida: {name}",
@@ -4966,7 +4985,7 @@
     "noScreensPairFirst": "No hay pantallas ni grupos. Vincula un dispositivo en la página Pantallas primero.",
     "whenToPlay": "Cuándo reproducir",
     "conflictResolution": "Resolución de conflictos",
-    "conflictReplace": "Elimina el contenido ya programado en este equipo.",
+    "conflictReplace": "Tiene prioridad en estas pantallas mientras se reproduce. Te preguntamos antes de desactivar otra lista.",
     "conflictAppend": "Se reproducirá en secuencia junto con las listas ya programadas.",
     "conflictReplaceAll": "Reemplazar todo",
     "conflictCombine": "Añadir (combinar)",
@@ -5475,6 +5494,24 @@
         "outcomeTitle": "Se eliminaron {count} de {total} listas",
         "outcome": "{n, plural, one {Esta no se eliminó} other {Estas # no se eliminaron}}:"
       },
+      "after": {
+        "nothing": "{place}: no hay nada más que reproducir",
+        "nothingGroup": "{place}: no hay nada más programado para este grupo",
+        "back": "{place}: vuelve «{playlist}»",
+        "backScreens": "{place}: {n, plural, one {# pantalla vuelve} other {# pantallas vuelven}} a «{playlist}»",
+        "backOwn": "{place}: {n, plural, one {# pantalla vuelve a su propia lista} other {# pantallas vuelven a sus propias listas}}",
+        "empty": "{text}, {n, plural, one {# se queda vacía} other {# se quedan vacías}}",
+        "limited": "{place}: solo queda programada «{playlist}»",
+        "limitedMore": "{place}: solo quedan programadas «{playlist}» y {n} más, en horarios fijos",
+        "booked": "{place}: su programación futura también se elimina",
+        "when": "{text} ({when})",
+        "copies": "En {n, plural, one {otra ubicación} other {otras # ubicaciones}}, donde no haya nada más programado, vuelve la lista que se reproducía antes.",
+        "many": "Donde no haya nada más programado, vuelve la lista que se reproducía antes.",
+        "emptied": "«{playlist}» no tiene más archivos. {n, plural, one {Su programación} other {Sus programaciones}} en {places} también se {n, plural, one {elimina} other {eliminan}}.",
+        "emptiedAll": "«{playlist}» no tiene más archivos. {n, plural, one {Su programación también se elimina} other {Sus programaciones también se eliminan}}.",
+        "emptiedMore": "{n, plural, one {# lista más pierde su programación} other {# listas más pierden su programación}}.",
+        "others": "{n} más"
+      },
       "status": {
         "active": "Activa",
         "paused": "En pausa",
@@ -5497,6 +5534,12 @@
         "from": "{days} · desde las {start}",
         "until": "{days} · hasta las {end}",
         "more": "{window} +{n} más"
+      },
+      "dates": {
+        "only": "Solo el {date}",
+        "span": "Del {from} al {to}",
+        "from": "Desde el {date}",
+        "until": "Hasta el {date}"
       }
     },
     "reach": {
@@ -5512,6 +5555,8 @@
       "screens": "{n, plural, one {# pantalla} other {# pantallas}}",
       "picked": "Elegidas una a una",
       "noDays": "Esto no aparecerá en ninguna pantalla: no hay días elegidos. Elige al menos un día o cambia a {always}.",
+      "dayNotPicked": "Esto no aparecerá en ninguna pantalla: el {date} no está entre los días elegidos. Agrega ese día o cambia la fecha.",
+      "noDayBetween": "Esto no aparecerá en ninguna pantalla: ninguno de los días elegidos cae entre el {from} y el {to}. Agrega un día o cambia las fechas.",
       "alwaysOn": "siempre activa",
       "emptyOne": "{names} no tiene pantallas: aún no se mostrará nada ahí.",
       "emptyMany": "{names} no tienen pantallas: aún no se mostrará nada ahí.",
@@ -5519,8 +5564,8 @@
       "copyBoth": "{videos, plural, one {# video} other {# videos}} y {images, plural, one {# imagen} other {# imágenes}}",
       "copyVideos": "{videos, plural, one {# video} other {# videos}}",
       "copyImages": "{images, plural, one {# imagen} other {# imágenes}}",
-      "copyNeeded": "{files}: hace falta una copia de reproducción de 1080p para {screens, plural, one {la pantalla elegida} other {las pantallas elegidas}}. La prepararemos automáticamente antes de reproducir. La versión 4K sigue disponible para las pantallas 4K.",
-      "copyMayBeNeeded": "{files}: puede hacer falta una copia de reproducción de 1080p para {screens, plural, one {la pantalla elegida} other {las pantallas elegidas}}. La prepararemos automáticamente antes de reproducir. La versión 4K sigue disponible para las pantallas 4K."
+      "copyNeeded": "{files}: {total, plural, one {hace falta una copia} other {hacen falta copias}} de reproducción de 1080p para {screens, plural, one {la pantalla elegida} other {las pantallas elegidas}}. Lo haremos automáticamente antes de reproducir. La versión 4K sigue disponible para las pantallas 4K.",
+      "copyMayBeNeeded": "{files}: {total, plural, one {puede hacer falta una copia} other {pueden hacer falta copias}} de reproducción de 1080p para {screens, plural, one {la pantalla elegida} other {las pantallas elegidas}}. Lo haremos automáticamente antes de reproducir. La versión 4K sigue disponible para las pantallas 4K."
     },
     "workspace": {
       "tabs": {
@@ -5902,38 +5947,65 @@
     "chatDecline": "No uso un POS; escribiré mi menú."
   },
   "reviewsPage": {
-    "reviewerAccessOnly": "Solo para revisores. Los colaboradores pueden ver sus propios envíos en el panel.",
+    "reviewerAccessOnly": "Esta página es para quienes revisan y para quienes envían contenido a revisión.",
     "backToDashboard": "← Volver al panel",
+    "mineSubtitle": "Lo que enviaste a revisión y lo que se decidió.",
+    "mineEmpty": "Todavía no has enviado nada a revisión.",
+    "mineSelect": "Selecciona un envío a la izquierda para verlo.",
+    "filesWaiting": "{count, plural, one {# archivo subido espera aprobación} other {# archivos subidos esperan aprobación}}",
+    "submissionFallback": "Envío",
+    "filesCount": "{count, plural, one {# archivo} other {# archivos}}",
+    "sentBy": "Enviado por {person} · {date}",
+    "sentOn": "Enviado el {date}",
+    "decidedBy": "{status, select, APPROVED {Aprobado} other {Rechazado}} por {person} · {date}",
+    "submissionGone": "Este envío no está disponible. Es posible que se haya eliminado.",
+    "loadFailed": "No se pudo cargar este envío.",
+    "listFailed": "No se pudo cargar esta lista.",
+    "tryAgain": "Reintentar",
+    "nothingLeft": "El contenido de este envío se eliminó después de enviarlo.",
+    "whereAndWhen": "Dónde y cuándo se reproduce",
+    "addedToPlaying": "se suma a lo que ya se reproduce ahí",
+    "unknownScreen": "una pantalla que se quitó",
+    "noScreens": "En este envío no se eligió ninguna pantalla para esta lista.",
+    "emptyPlaylist": "Esta lista de reproducción está vacía.",
+    "designPlays": "Las pantallas muestran este diseño, no los archivos de abajo.",
+    "nothingToShow": "«{name}» no tiene nada que una pantalla pueda mostrar: está vacía o sus archivos fueron rechazados. Si la apruebas, la pantalla quedaría en negro. Recházala e indica qué falta.",
+    "nothingToShowNow": "Aprobar esto dejaría una pantalla en negro. La lista de arriba indica qué falta.",
+    "newFiles": "{count, plural, one {# archivo aún no está aprobado. Al aprobar este envío también se aprueba.} other {# archivos aún no están aprobados. Al aprobar este envío también se aprueban.}}",
+    "skippedFiles": "{count, plural, one {# archivo fue rechazado antes. Las pantallas lo omiten.} other {# archivos fueron rechazados antes. Las pantallas los omiten.}}",
+    "fileNew": "Sin aprobar aún",
+    "fileSkipped": "Rechazado",
+    "templateFallback": "Plantilla",
+    "openPicture": "Abrir {name}",
+    "seconds": "{seconds} s",
+    "position": "{n} de {total}",
+    "changed": "Este envío cambió desde que lo abriste.",
+    "showNewVersion": "Mostrar la versión nueva",
+    "newVersionFailed": "No se pudo cargar la versión nueva.",
+    "noRevision": "VenueOS se está actualizando, así que ahora no se puede aprobar nada. Recarga esta página en unos minutos.",
+    "screensBusy": "Otra persona está cambiando estas pantallas ahora mismo. Inténtalo de nuevo en un momento.",
+    "alreadyDecided": "Ya se decidió sobre este envío.",
+    "approvedLive": "Aprobado. Ya está en las pantallas.",
+    "approvedAtItsTimes": "Aprobado. Se reproduce en sus pantallas a las horas elegidas.",
+    "approvedWaits": "Aprobado. Se publica solo en cuanto su video esté listo.",
+    "approvedFilesOnly": "Aprobado. No se eligió ninguna pantalla; se puede publicar cuando quieras.",
+    "approvedPlain": "Aprobado.",
+    "rejectedDone": "Rechazado.",
+    "notApproved": "«{name}» no se aprobó.",
+    "notRejected": "«{name}» no se rechazó.",
     "reviewsHeading": "Revisiones",
     "reviewsSubtitle": "Revisa los envíos de los colaboradores antes de publicarlos.",
     "tabLabel": "{status, select, PENDING {Pendientes} APPROVED {Aprobados} REJECTED {Rechazados} other {{status}}}",
     "emptyStateList": "No hay envíos {status, select, PENDING {pendientes} APPROVED {aprobados} REJECTED {rechazados} other {}}.",
     "selectSubmission": "Selecciona un envío a la izquierda para revisarlo.",
     "unknown": "desconocido",
-    "rowMeta": "{date} · {count, plural, one {# elemento} other {# elementos}}",
     "statusBadge": "{status, select, PENDING {PENDIENTE} APPROVED {APROBADO} REJECTED {RECHAZADO} other {{status}}}",
-    "decideErrorTitle": "No se pudo {decision, select, approve {aprobar} reject {rechazar} other {procesar}} este envío",
     "decideErrorMessage": "Ocurrió un problema al guardar la decisión. Inténtalo de nuevo.",
     "backToList": "Volver a la lista",
-    "submissionFrom": "Envío de {submitter}",
-    "detailMeta": "{count, plural, one {# elemento} other {# elementos}} · enviado {date}",
     "submitterNote": "Nota del remitente",
     "reviewerNote": "Nota del revisor",
-    "assetsSection": "Recursos ({count})",
-    "playlistsSection": "Listas de reproducción ({count})",
-    "itemsCount": "{count, plural, one {# elemento} other {# elementos}}",
-    "assetFallback": "(recurso)",
-    "andMore": "…y {count} más",
-    "schedulesSection": "Programaciones ({count})",
-    "playlistFallback": "lista de reproducción",
-    "scheduleTarget": "Destino",
-    "unset": "(sin definir)",
-    "scheduleActive": "Activo",
-    "yes": "sí",
-    "no": "no",
     "noteToSubmitter": "Nota para quien envió (opcional)",
     "notePlaceholder": "¡Se ve bien!  /  Vuelve a tomar la foto…  /  Muévelo primero a la carpeta del personal…",
-    "readOnlyViewer": "Solo lectura: rol de visualizador",
     "approveAndPublish": "Aprobar y publicar",
     "reject": "Rechazar",
     "fileFallback": "archivo",
@@ -5942,7 +6014,7 @@
     "cancel": "Cancelar",
     "reviewQueueHeading": "Cola de revisión",
     "reviewQueueSubtitle": "Aprueba o rechaza las cargas de los colaboradores antes de poder programarlas en las pantallas.",
-    "pendingCount": "{count} pendientes",
+    "pendingCount": "{count, plural, one {# pendiente} other {# pendientes}}",
     "loadingQueue": "Cargando la cola…",
     "allClear": "Todo en orden ✓",
     "emptyQueueMessage": "No hay recursos pendientes de revisión. Las nuevas cargas de los colaboradores aparecerán aquí automáticamente.",
@@ -5950,7 +6022,6 @@
     "untitled": "Sin título",
     "uploadedAt": "Subido {date}",
     "inFolderPrefix": "en",
-    "previewInNewTab": "Vista previa en pestaña nueva →",
     "approve": "Aprobar",
     "thisAsset": "este recurso"
   },
@@ -6947,6 +7018,8 @@
   "playbackCopy": {
     "cannotPrepare": "{count, plural, one {{files} no se puede preparar para las pantallas 1080p. Quítalo o reemplázalo y vuelve a publicar.} other {Estos archivos no se pueden preparar para las pantallas 1080p: {files}. Quítalos o reemplázalos y vuelve a publicar.}} El contenido anterior sigue en pantalla.",
     "notNow": "{count, plural, one {La copia 1080p de {files} no se pudo crear en este momento.} other {Las copias 1080p de {files} no se pudieron crear en este momento.}} El contenido anterior sigue en pantalla: vuelve a publicar en un minuto.",
+    "notApproved": "{count, plural, one {{files} aún no está aprobado, así que la pantalla quedaría en negro. Apruébalo en Revisiones y vuelve a publicar.} other {Ninguno de estos archivos está aprobado todavía, así que la pantalla quedaría en negro: {files}. Apruébalos en Revisiones y vuelve a publicar.}} El contenido anterior sigue en pantalla.",
+    "notApprovedForLocations": "{count, plural, one {{files} aún no está aprobado, así que esta lista no se envió a las ubicaciones. Apruébalo en Revisiones y vuelve a publicar.} other {Estos archivos aún no están aprobados, así que esta lista no se envió a las ubicaciones: {files}. Apruébalos en Revisiones y vuelve a publicar.}} En las pantallas no cambió nada.",
     "quoted": "“{name}”",
     "separator": ", ",
     "andMore": "{names} y {count} más"
@@ -9616,7 +9689,8 @@
       "services": "Servicios religiosos",
       "sermons": "Sermones",
       "giving": "Donaciones",
-      "template": "Plantilla"
+      "template": "Plantilla",
+      "custom": "Personalizada"
     },
     "holiday": {
       "all": "Todos los días festivos",
@@ -9737,6 +9811,10 @@
       "staff_none": "Elige quién puede enviar alertas en Ajustes → Equipo.",
       "exercise": "Haz un simulacro para que la primera alerta real nunca sea la primera vez.",
       "delivery_fallback": "No tienes que hacer nada: VenueOS está vigilando el canal instantáneo."
+    },
+    "drillContent": {
+      "none": "Ningún tipo de alerta tiene contenido propio de simulacro: un simulacro muestra el contenido real. El mensaje estándar lleva la marca DRILL; tus imágenes y videos se reproducen tal como son.",
+      "some": "{count} de {total} tipos de alerta tienen contenido propio de simulacro; los demás usan su contenido real. El mensaje estándar lleva la marca DRILL; tus imágenes y videos se reproducen tal como son."
     }
   },
   "ledPoster": {
@@ -9993,6 +10071,9 @@
       "submissionScheduleBody": "Se envió una programación para aprobación antes de publicarse.",
       "submissionItemsBody": "{count, plural, one {Se envió # elemento} other {Se enviaron # elementos}} para aprobación.",
       "submissionLiveBody": "El contenido ya está publicado.",
+      "submissionAtItsTimesBody": "Se reproduce en las pantallas y a las horas que elegiste.",
+      "submissionWaitsForCopyBody": "Se publicará solo en cuanto su video esté listo para estas pantallas.",
+      "submissionFilesOnlyBody": "Los archivos ya se pueden usar. No se puso nada en ninguna pantalla.",
       "submissionNoFeedbackBody": "El revisor no dejó comentarios. Edítalo y vuelve a enviarlo cuando esté listo.",
       "ownerLinkBody": "Se emitió un enlace de inicio de sesión de un solo uso para un nuevo propietario de la organización, con base en el acceso de soporte que aprobaste. Si no lo esperabas, revoca el acceso de soporte en Ajustes.",
       "supportRequestedBody": "{who} solicitó acceso a {org} durante {duration}: \"{reason}\". Apruébalo o recházalo en Ajustes → Soporte y API → Soporte de VenueOS.",
@@ -10200,6 +10281,8 @@
       "TEMPLATE_IMPORTED": "{actor} importó una plantilla",
       "IMPORT_DESIGN": "{actor} importó un diseño",
       "SUBMISSION_CREATED": "{actor} envió contenido para aprobación",
+      "SUBMISSION_APPROVED": "{actor} aprobó contenido enviado para revisión",
+      "SUBMISSION_REJECTED": "{actor} devolvió contenido tras una revisión",
       "USB_BUNDLE_EXPORTED": "{actor} copió contenido a una memoria USB",
       "SCREEN_PAIRED": "{actor} vinculó {subject}",
       "SCREEN_RENAMED": {
@@ -10477,7 +10560,11 @@
       "notAnImage": "Elige un archivo de imagen (PNG, JPG, SVG o WebP).",
       "logoTooLarge": "Ese logotipo es demasiado grande: el límite es de 2 MB.",
       "readFailed": "No se pudo leer ese archivo: prueba con otro.",
-      "adoptFailed": "No se pudo guardar tu marca. Inténtalo de nuevo."
+      "adoptFailed": "No se pudo guardar tu marca. Inténtalo de nuevo.",
+      "loadFailed": "No pudimos cargar tu marca.",
+      "scanFailedFor": "No pudimos escanear {address}. {reason}",
+      "paletteFailed": "No pudimos calcular los colores. Inténtalo de nuevo.",
+      "badColor": "Escribe un color como #0f766e."
     },
     "confidence": {
       "title": "Qué tan seguros estamos",
@@ -10506,7 +10593,8 @@
         "mask": "Icono de un color",
         "og": "Imagen para compartir",
         "twitter": "Imagen para redes sociales"
-      }
+      },
+      "titleByHand": "Tu logotipo"
     },
     "logoBackground": {
       "title": "Fondo del logotipo",
@@ -10581,7 +10669,8 @@
       "adopt": "Usar esta marca",
       "adopting": "Aplicando…",
       "adoptDemo": "Usar (inicia sesión)",
-      "adoptDemoHint": "Inicia sesión para usar esta marca"
+      "adoptDemoHint": "Inicia sesión para usar esta marca",
+      "tryAgain": "Intentar de nuevo"
     },
     "footer": {
       "source": "Fuente:",
@@ -10625,8 +10714,76 @@
         "cafeteria": "Cafetería A"
       },
       "live": "En vivo",
-      "offline": "Sin conexión"
-    }
+      "offline": "Sin conexión",
+      "heroLineOther": "23 pantallas en línea · 2 listas programadas",
+      "samples": {
+        "dining": {
+          "row1": "Entrada principal",
+          "row2": "Comedor",
+          "row3": "Terraza",
+          "row4": "Barra",
+          "kpi": "Especiales"
+        },
+        "retail": {
+          "row1": "Escaparate",
+          "row2": "Caja",
+          "row3": "Probadores",
+          "row4": "Sala de ventas",
+          "kpi": "Promociones"
+        },
+        "gym": {
+          "row1": "Recepción",
+          "row2": "Sala de pesas",
+          "row3": "Estudio A",
+          "row4": "Vestuarios",
+          "kpi": "Clases de hoy"
+        },
+        "health": {
+          "row1": "Recepción",
+          "row2": "Sala de espera",
+          "row3": "Registro",
+          "row4": "Pasillo",
+          "kpi": "Consejos de salud"
+        },
+        "hotel": {
+          "row1": "Recepción",
+          "row2": "Vestíbulo",
+          "row3": "Zona de la piscina",
+          "row4": "Salón de fiestas",
+          "kpi": "Eventos de hoy"
+        },
+        "worship": {
+          "row1": "Entrada principal",
+          "row2": "Vestíbulo",
+          "row3": "Santuario",
+          "row4": "Salón social",
+          "kpi": "Eventos especiales"
+        },
+        "sports": {
+          "row1": "Puerta principal",
+          "row2": "Pasillo central",
+          "row3": "Tienda del equipo",
+          "row4": "Taquilla",
+          "kpi": "Días de partido"
+        },
+        "office": {
+          "row1": "Recepción",
+          "row2": "Vestíbulo",
+          "row3": "Sala de descanso",
+          "row4": "Sala de reuniones",
+          "kpi": "Anuncios"
+        },
+        "neutral": {
+          "row1": "Entrada principal",
+          "row2": "Vestíbulo",
+          "row3": "Pasillo",
+          "row4": "Sala de descanso",
+          "kpi": "Eventos especiales"
+        }
+      }
+    },
+    "byHand": "¿No tienes un sitio web? Añade aquí tu logotipo y tus colores.",
+    "loadingBrand": "Cargando tu marca..."
   },
   "playlistConflict": {
     "replaceTitleOne": "¿Reemplazar en 1 pantalla?",
@@ -10637,21 +10794,26 @@
     "leadAddMany": "Agregar esas pantallas a “{name}”",
     "replaceOneScreen": "“{other}” se está reproduciendo en {screens}. {lead} la reemplazará solo en esa pantalla; sus otras pantallas no cambian.",
     "replaceManyScreens": "“{other}” se está reproduciendo en {screens}. {lead} la reemplazará solo en esas pantallas; sus otras pantallas no cambian.",
+    "replaceBookedOneScreen": "“{other}” está programada en {screens} para el mismo horario. {lead} la reemplazará solo en esa pantalla; sus otras pantallas no cambian.",
+    "replaceBookedManyScreens": "“{other}” está programada en {screens} para el mismo horario. {lead} la reemplazará solo en esas pantallas; sus otras pantallas no cambian.",
     "replaceMany": "Estas listas coinciden con “{name}” en las pantallas indicadas:\n\n{list}\n\n{lead} las reemplazará solo en esas pantallas.",
     "listItem": "• “{other}” en {screens}",
     "keepTitleOne": "¿Mantener “{other}” el resto del tiempo?",
     "keepTitleMany": "¿Mantener las otras listas el resto del tiempo?",
     "keepOneScreen": "“{name}” solo se reproduce en su horario. El resto del tiempo, “{other}” sigue reproduciéndose en {screens}, así esa pantalla nunca queda en blanco.",
     "keepManyScreens": "“{name}” solo se reproduce en su horario. El resto del tiempo, “{other}” sigue reproduciéndose en {screens}, así esas pantallas nunca quedan en blanco.",
+    "keepAsBefore": "“{name}” solo se reproduce en su horario. El resto del tiempo, “{other}” sigue reproduciéndose en {screens} como hasta ahora.",
     "keepMany": "“{name}” solo se reproduce en su horario. El resto del tiempo, estas siguen reproduciéndose y ninguna pantalla queda en blanco:\n\n{list}",
+    "keepManyAsBefore": "“{name}” solo se reproduce en su horario. El resto del tiempo, estas siguen reproduciéndose como hasta ahora:\n\n{list}",
     "alsoReplaces": "“{other}” en {screens} coincide con ese horario y se reemplazará allí.",
-    "hintOneScreen": "Reemplazar todo detiene “{other}” en {screens}. Fuera del horario de “{name}”, esa pantalla no tendría nada que reproducir.",
-    "hintManyScreens": "Reemplazar todo detiene “{other}” en {screens}. Fuera del horario de “{name}”, esas pantallas no tendrían nada que reproducir.",
-    "hintMany": "Reemplazar todo las detiene en esas pantallas. Fuera del horario de “{name}”, esas pantallas no tendrían nada que reproducir.",
+    "hintOneScreen": "Reemplazar todo detiene “{other}” en {screens}. Fuera del horario de “{name}”, esa pantalla podría no tener nada que reproducir.",
+    "hintManyScreens": "Reemplazar todo detiene “{other}” en {screens}. Fuera del horario de “{name}”, esas pantallas podrían no tener nada que reproducir.",
+    "hintMany": "Reemplazar todo las detiene en esas pantallas. Fuera del horario de “{name}”, esas pantallas podrían no tener nada que reproducir.",
     "confirmKeepOne": "Mantener ambas",
     "confirmKeepMany": "Mantener todas",
     "replaceEverything": "Reemplazar todo",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "leftForReview": "{count, plural, one {# programación sigue apagada: no está aprobada. Mira Revisiones.} other {# programaciones siguen apagadas: no están aprobadas. Mira Revisiones.}}"
   },
   "termsGate": {
     "title": "Antes de continuar",
@@ -11721,7 +11883,6 @@
     "wizardUncheckedTitle": "Aún no se publicó",
     "wizardPartial": "Se agregó a {added} de {total}. No se agregó: {names}.",
     "overlaps": "Coincide con un horario que esta lista ya tiene ({window}). Elige días u horas en que aún no se reproduzca.",
-    "allDayInline": "todo el día",
     "scheduleNotSaved": "Ese horario no se guardó. Inténtalo de nuevo.",
     "editSchedule": "Editar horario",
     "addSchedule": "Agregar horario",
@@ -12250,7 +12411,10 @@
     "burst": "Varios cambios no se guardaron. ¿Problemas de conexión?",
     "busy": "El servidor está ocupado en este momento. Inténtalo de nuevo en un momento.",
     "reconnect": "No se pudo restablecer tu sesión. Inténtalo de nuevo.",
-    "sessionEnded": "La sesión caducó. Inicia sesión de nuevo."
+    "sessionEnded": "La sesión caducó. Inicia sesión de nuevo.",
+    "pendingReview": "Parte de esta lista no está aprobada. Decídelo en Revisiones o elimina esa programación.",
+    "screensBusy": "Se está guardando otro cambio en estas pantallas. Inténtalo de nuevo en un momento.",
+    "fileDecided": "Otra persona ya decidió sobre este archivo."
   },
   "uiKit": {
     "dialog": {

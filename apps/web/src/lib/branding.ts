@@ -71,6 +71,16 @@ export interface TenantBranding {
   appearanceMode?: 'branded' | 'neutral' | null;
 }
 
+/**
+ * The website a brand was read from, or '' when there is none. A brand saved by
+ * hand stores the marker `manual://admin` in `sourceUrl`; that marker is never
+ * an address to show, scan or be sure about.
+ */
+export function brandWebsite(sourceUrl: string | null | undefined): string {
+  const url = (sourceUrl || '').trim();
+  return /^manual:/i.test(url) ? '' : url;
+}
+
 /** Fetch current tenant branding by slug. Returns null on 404 / any error. */
 export async function getBrandingBySlug(slug: string): Promise<TenantBranding | null> {
   try {

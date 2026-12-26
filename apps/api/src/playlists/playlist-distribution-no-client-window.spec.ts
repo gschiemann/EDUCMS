@@ -40,6 +40,7 @@ describe('PlaylistDistributionService.publishToFleet — no client day/time wind
           scheduleRows.push(r);
           return { id: r.id };
         }),
+        findMany: jest.fn(async () => []),
         updateMany: jest.fn(async () => ({ count: 0 })),
       },
     };

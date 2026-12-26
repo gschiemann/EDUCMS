@@ -723,6 +723,23 @@
         "openai": "开启全部功能：文案、屏幕设计和 AI 图片。",
         "google": "开启全部功能：文案、屏幕设计和 AI 图片。",
         "anthropic": "仅用于撰写文案和对话。此密钥不能生成 AI 图片，屏幕设计将由 Claude 完成，因此我们推荐 OpenAI 或 Google。"
+      },
+      "catalog": {
+        "description": {
+          "anthropic": "推荐。",
+          "openai": "如果您已有 OpenAI 账户，请选择它。",
+          "google": "最便宜，免费额度充足。"
+        },
+        "tier": {
+          "standard": "标准",
+          "balanced": "均衡",
+          "premium": "高级"
+        },
+        "tagline": {
+          "standard": "最适合日常文案和通知。",
+          "balanced": "更适合较长的文案。",
+          "premium": "最适合用 AI 生成模板设计。"
+        }
       }
     },
     "aiVoice": {
@@ -734,12 +751,12 @@
       "fieldLabel": "文案应有的语气"
     },
     "approval": {
-      "appliedOn": "已开启审批。内容上线前由管理员审核。",
-      "appliedOff": "已关闭审批。内容发布后立即上线。",
-      "title": "内容上线前需要审批",
-      "description": "开启后，编辑的发布会进入审核队列，交由",
-      "turnOffTitle": "关闭审批门槛",
-      "turnOnTitle": "内容上线前需要管理员审批",
+      "appliedOn": "已开启。编辑排期的内容会自动进入审核。",
+      "appliedOff": "已关闭。编辑在内容准备好后自行提交审核。",
+      "title": "自动将编辑的内容送交审核",
+      "description": "开启后，编辑排期的所有内容会自动进入审核。关闭时，由编辑在准备好后自行提交。无论哪种情况，都要经管理员决定后才会播放。",
+      "turnOffTitle": "关闭自动送审",
+      "turnOnTitle": "开启自动送审",
       "pillOn": "已开启",
       "pillOff": "已关闭"
     },
@@ -1740,8 +1757,8 @@
         "ssoProvisioningDescription": "哪个邮箱域名可以登录，以及新开通的账户获得什么。",
         "ssoTestTitle": "测试配置",
         "ssoTestDescription": "检查你已保存的设置，不会让任何人登录。",
-        "approvalOnNote": "编辑的发布会进入审核队列。管理员直接发布。",
-        "approvalOffNote": "编辑直接发布，仅在自己选择时使用“提交审核”。",
+        "approvalOnNote": "编辑排期的内容会自动进入审核。管理员直接发布。",
+        "approvalOffNote": "编辑排期的内容在提交审核前一直是草稿。管理员直接发布。",
         "railAppliesTo": "适用范围",
         "railAppliesToHelp": "本组织的账户与访问策略。",
         "railThisOrganization": "本组织",
@@ -2033,6 +2050,7 @@
         "addressOptional": "选填",
         "create": "创建地点",
         "createFailed": "无法创建地点。",
+        "nameTaken": "已有同名的地点，请换一个名称。",
         "primaryBadge": "主账户",
         "youAreHere": "你在这里",
         "editPrimary": "在“组织”中编辑",
@@ -2407,14 +2425,12 @@
     "activityAppearHere": "活动记录将显示在此处。",
     "pendingApprovals": "待审核内容",
     "approve": "批准",
-    "readOnlyViewer": "只读 — 查看者角色",
     "untitled": "未命名",
     "screensDown": "离线屏幕",
     "viewAll": "查看全部 →",
     "mySubmissions": "我的提交",
     "noSubmissions": "暂无提交。",
     "buildAndSubmit": "创建播放列表并点击“提交审核”，即可发送给管理员。",
-    "submissionItems": "{count} 项",
     "nothingNeedsAttention": "暂无需处理事项。",
     "noPendingNoOffline": "没有待审核内容，也没有离线屏幕。",
     "statusPending": "待审核",
@@ -4595,7 +4611,7 @@
       "counts": "{files, plural, other {# 个文件}} · {folders, plural, other {# 个子文件夹}}",
       "checkFailed": "无法检查其中的内容。请关闭后重试。",
       "checking": "正在检查文件夹内容…",
-      "contentsNote": "它们将从使用它们的播放列表中移除。此操作无法撤销。",
+      "contentsNote": "它们将从使用它们的播放列表中移除。此操作无法撤销。没有剩余文件的播放列表会失去其排期。",
       "keepNote": "文件将保留在“全部文件”中。子文件夹上移一级。",
       "cancel": "取消",
       "confirmContents": "删除文件夹及其内容",
@@ -4772,6 +4788,7 @@
       "showThePlaylists": "显示播放列表",
       "scheduled": "已排期",
       "notScheduled": "未排期",
+      "scheduledForLater": "已排期，尚未开始",
       "activeNow": "当前启用",
       "thisFileIsInUse": "此文件正在使用中",
       "cancel": "取消",
@@ -4780,6 +4797,8 @@
       "usedIn": "被 {count, plural, other {# 个播放列表}}使用",
       "reaching": "目前覆盖 {screens, plural, other {# 块屏幕}}",
       "reachingAcross": "目前覆盖 {locations, plural, other {# 个地点}}的 {screens, plural, other {# 块屏幕}}",
+      "scheduledOn": "已在 {screens, plural, other {# 块屏幕}}上排期",
+      "scheduledOnAcross": "已在 {locations, plural, other {# 个地点}}的 {screens, plural, other {# 块屏幕}}上排期",
       "items": "{count, plural, other {# 个项目}}",
       "inUse": "它在 {count, plural, other {# 个播放列表}}中。删除后会从这些播放列表中移除。",
       "inUseReaching": "它在 {count, plural, other {# 个播放列表}}中，覆盖 {screens, plural, other {# 块屏幕}}。删除后会从{count, plural, other {这些播放列表}}中移除。",
@@ -4800,7 +4819,7 @@
       "create": "创建",
       "cancel": "取消",
       "allFilesRoot": "全部文件（根目录）",
-      "noFoldersYetCloseAndCreate": "还没有文件夹。请关闭并在侧边栏中创建。",
+      "noFoldersYetCloseAndCreate": "还没有文件夹。请使用“新建文件夹”创建一个。",
       "noFoldersMatch": "没有与“{query}”匹配的文件夹。",
       "selectedAllFilesRoot": "已选择：全部文件（根目录）",
       "selected": "已选择：{name}",
@@ -4966,7 +4985,7 @@
     "noScreensPairFirst": "尚无屏幕或分组。请先在“屏幕”页面配对设备。",
     "whenToPlay": "播放时间",
     "conflictResolution": "冲突处理",
-    "conflictReplace": "移除已排期到该设备的现有内容。",
+    "conflictReplace": "播放期间，它在这些屏幕上优先。关闭其他播放列表前会先询问。",
     "conflictAppend": "将与已排期的播放列表按顺序依次播放。",
     "conflictReplaceAll": "全部替换",
     "conflictCombine": "追加（合并）",
@@ -5475,6 +5494,24 @@
         "outcomeTitle": "已删除 {total} 个播放列表中的 {count} 个",
         "outcome": "{n, plural, other {以下 # 个}}未删除："
       },
+      "after": {
+        "nothing": "{place}：没有其他内容可播放",
+        "nothingGroup": "{place}：此分组没有其他排期",
+        "back": "{place}：“{playlist}”将恢复播放",
+        "backScreens": "{place}：{n, plural, other {# 块屏幕}}将恢复播放“{playlist}”",
+        "backOwn": "{place}：{n, plural, other {# 块屏幕}}将恢复各自的播放列表",
+        "empty": "{text}，{n, plural, other {# 块}}没有内容",
+        "limited": "{place}：只剩“{playlist}”仍有排期",
+        "limitedMore": "{place}：只剩“{playlist}”和另外 {n} 个播放列表仍有排期，仅在设定的时间播放",
+        "booked": "{place}：它之后的排期也会删除",
+        "when": "{text}（{when}）",
+        "copies": "在另外 {n, plural, other {# 个地点}}，没有其他排期的屏幕将恢复播放之前的播放列表。",
+        "many": "没有其他排期的屏幕将恢复播放之前的播放列表。",
+        "emptied": "“{playlist}”没有其他文件。它在{places}的 {n, plural, other {# 条排期}}{n, plural, other {也会}}删除。",
+        "emptiedAll": "“{playlist}”没有其他文件。它的 {n, plural, other {# 条排期}}也会删除。",
+        "emptiedMore": "另外 {n, plural, other {# 个播放列表}}的排期也会删除。",
+        "others": "另外 {n} 处"
+      },
       "status": {
         "active": "生效中",
         "paused": "已暂停",
@@ -5497,6 +5534,12 @@
         "from": "{days} · {start} 起",
         "until": "{days} · 至 {end}",
         "more": "{window} 及另外 {n} 个"
+      },
+      "dates": {
+        "only": "仅 {date}",
+        "span": "{from}至{to}",
+        "from": "{date}起",
+        "until": "至{date}"
       }
     },
     "reach": {
@@ -5512,6 +5555,8 @@
       "screens": "{n, plural, other {# 块屏幕}}",
       "picked": "单独选择",
       "noDays": "这不会出现在任何屏幕上——未选择日期。请至少选择一天，或切换到{always}。",
+      "dayNotPicked": "这不会出现在任何屏幕上——{date}不在所选的星期内。请加选那一天，或更改日期。",
+      "noDayBetween": "这不会出现在任何屏幕上——{from}至{to}之间没有所选的星期。请加选一天，或更改日期。",
       "alwaysOn": "始终播放",
       "emptyOne": "{names} 没有屏幕——暂时不会在那里显示内容。",
       "emptyMany": "{names} 没有屏幕——暂时不会在那里显示内容。",
@@ -5519,8 +5564,8 @@
       "copyBoth": "{videos, plural, other {# 个视频}}和 {images, plural, other {# 张图片}}",
       "copyVideos": "{videos, plural, other {# 个视频}}",
       "copyImages": "{images, plural, other {# 张图片}}",
-      "copyNeeded": "{files}需要为所选{screens, plural, other {屏幕}}准备 1080p 播放副本。我们会在播放前自动准备。4K 版本仍可用于 4K 屏幕。",
-      "copyMayBeNeeded": "{files}可能需要为所选{screens, plural, other {屏幕}}准备 1080p 播放副本。我们会在播放前自动准备。4K 版本仍可用于 4K 屏幕。"
+      "copyNeeded": "{files}{total, plural, other {需要}}为所选{screens, plural, other {屏幕}}准备 1080p 播放副本。我们会在播放前自动准备。4K 版本仍可用于 4K 屏幕。",
+      "copyMayBeNeeded": "{files}{total, plural, other {可能需要}}为所选{screens, plural, other {屏幕}}准备 1080p 播放副本。我们会在播放前自动准备。4K 版本仍可用于 4K 屏幕。"
     },
     "workspace": {
       "tabs": {
@@ -5902,38 +5947,65 @@
     "chatDecline": "我不使用 POS，我会自己输入菜单。"
   },
   "reviewsPage": {
-    "reviewerAccessOnly": "仅限审核者。贡献者可在仪表板中查看自己的提交。",
+    "reviewerAccessOnly": "此页面供审核者和提交内容审核的人使用。",
     "backToDashboard": "← 返回仪表板",
+    "mineSubtitle": "您提交审核的内容及审核结果。",
+    "mineEmpty": "您还没有提交任何内容进行审核。",
+    "mineSelect": "在左侧选择一个提交进行查看。",
+    "filesWaiting": "{count, plural, other {# 个已上传的文件等待批准}}",
+    "submissionFallback": "提交",
+    "filesCount": "{count, plural, other {# 个文件}}",
+    "sentBy": "由 {person} 提交 · {date}",
+    "sentOn": "提交于 {date}",
+    "decidedBy": "由 {person} {status, select, APPROVED {批准} other {拒绝}} · {date}",
+    "submissionGone": "此提交不可用，可能已被删除。",
+    "loadFailed": "无法加载此提交。",
+    "listFailed": "无法加载此列表。",
+    "tryAgain": "重试",
+    "nothingLeft": "此提交的内容在提交后已被删除。",
+    "whereAndWhen": "播放地点和时间",
+    "addedToPlaying": "与该处已在播放的内容一起播放",
+    "unknownScreen": "已移除的屏幕",
+    "noScreens": "此提交没有为这个播放列表选择屏幕。",
+    "emptyPlaylist": "此播放列表为空。",
+    "designPlays": "屏幕显示此设计，不播放下方的文件。",
+    "nothingToShow": "“{name}”没有屏幕可以显示的内容：它是空的，或者其中的文件已被拒绝。批准后屏幕会变黑。请拒绝并说明缺少什么。",
+    "nothingToShowNow": "批准此提交会使屏幕变黑。上方的播放列表说明了缺少什么。",
+    "newFiles": "{count, plural, other {# 个文件尚未获批准。批准此提交时会一并批准。}}",
+    "skippedFiles": "{count, plural, other {# 个文件之前已被拒绝，屏幕会跳过它们。}}",
+    "fileNew": "尚未批准",
+    "fileSkipped": "已拒绝",
+    "templateFallback": "模板",
+    "openPicture": "打开 {name}",
+    "seconds": "{seconds} 秒",
+    "position": "第 {n} 个，共 {total} 个",
+    "changed": "自您打开以来，此提交已更改。",
+    "showNewVersion": "显示新版本",
+    "newVersionFailed": "无法加载新版本。",
+    "noRevision": "VenueOS 正在更新，暂时无法批准。请几分钟后重新加载此页面。",
+    "screensBusy": "有人正在更改这些屏幕。请稍后重试。",
+    "alreadyDecided": "此提交已审核完毕。",
+    "approvedLive": "已批准。内容现已在屏幕上显示。",
+    "approvedAtItsTimes": "已批准。它会在所选屏幕上按所选时间播放。",
+    "approvedWaits": "已批准。视频准备好后会自动上线。",
+    "approvedFilesOnly": "已批准。未选择屏幕，您可以随时发布。",
+    "approvedPlain": "已批准。",
+    "rejectedDone": "已拒绝。",
+    "notApproved": "未能批准“{name}”。",
+    "notRejected": "未能拒绝“{name}”。",
     "reviewsHeading": "审核",
     "reviewsSubtitle": "在贡献者的提交上线前进行审核。",
     "tabLabel": "{status, select, PENDING {待审核} APPROVED {已批准} REJECTED {已拒绝} other {{status}}}",
     "emptyStateList": "没有{status, select, PENDING {待审核} APPROVED {已批准} REJECTED {已拒绝} other {}}的提交。",
     "selectSubmission": "在左侧选择一个提交进行审核。",
     "unknown": "未知",
-    "rowMeta": "{date} · {count, plural, other {# 个项目}}",
     "statusBadge": "{status, select, PENDING {待审核} APPROVED {已批准} REJECTED {已拒绝} other {{status}}}",
-    "decideErrorTitle": "无法{decision, select, approve {批准} reject {拒绝} other {处理}}此提交",
     "decideErrorMessage": "保存决定时出现问题，请重试。",
     "backToList": "返回列表",
-    "submissionFrom": "来自 {submitter} 的提交",
-    "detailMeta": "{count, plural, other {# 个项目}} · 提交于 {date}",
     "submitterNote": "提交者备注",
     "reviewerNote": "审核者备注",
-    "assetsSection": "素材（{count}）",
-    "playlistsSection": "播放列表（{count}）",
-    "itemsCount": "{count, plural, other {# 个项目}}",
-    "assetFallback": "（素材）",
-    "andMore": "…以及另外 {count} 个",
-    "schedulesSection": "排期（{count}）",
-    "playlistFallback": "播放列表",
-    "scheduleTarget": "目标",
-    "unset": "（未设置）",
-    "scheduleActive": "启用",
-    "yes": "是",
-    "no": "否",
     "noteToSubmitter": "给提交者的备注（可选）",
     "notePlaceholder": "看起来不错！ / 请重新拍摄照片… / 请先移动到员工文件夹…",
-    "readOnlyViewer": "只读 — 查看者角色",
     "approveAndPublish": "批准并发布",
     "reject": "拒绝",
     "fileFallback": "文件",
@@ -5950,7 +6022,6 @@
     "untitled": "无标题",
     "uploadedAt": "上传于 {date}",
     "inFolderPrefix": "位于",
-    "previewInNewTab": "在新标签页中预览 →",
     "approve": "批准",
     "thisAsset": "此素材"
   },
@@ -6947,6 +7018,8 @@
   "playbackCopy": {
     "cannotPrepare": "{count, plural, other {{files} 无法为 1080p 屏幕准备。请移除或替换后重新发布。}}之前的内容仍在屏幕上显示。",
     "notNow": "{count, plural, other {{files} 的 1080p 副本暂时无法生成。}}之前的内容仍在屏幕上显示——请一分钟后重新发布。",
+    "notApproved": "{count, plural, other {{files} 尚未获批准，屏幕会变黑。请先在“审核”中批准，然后重新发布。}}之前的内容仍在屏幕上显示。",
+    "notApprovedForLocations": "{count, plural, other {{files} 尚未获批准，因此此播放列表未发布到各地点。请先在“审核”中批准，然后重新发布。}}屏幕上的内容没有变化。",
     "quoted": "“{name}”",
     "separator": "、",
     "andMore": "{names}以及另外 {count} 个文件"
@@ -9616,7 +9689,8 @@
       "services": "礼拜",
       "sermons": "讲道",
       "giving": "奉献",
-      "template": "模板"
+      "template": "模板",
+      "custom": "自定义"
     },
     "holiday": {
       "all": "所有节日",
@@ -9737,6 +9811,10 @@
       "staff_none": "请在“设置 → 团队”中选择谁可以发送警报。",
       "exercise": "进行一次演习，让第一次真实警报不再是第一次使用。",
       "delivery_fallback": "无需操作——VenueOS 正在监控即时通道。"
+    },
+    "drillContent": {
+      "none": "还没有任何警报类型设置专用的演习内容，演习时会显示真实内容。标准消息会标注 DRILL；您自己的图片和视频按原样播放。",
+      "some": "{total} 种警报类型中有 {count} 种设置了专用的演习内容，其余在演习时使用真实内容。标准消息会标注 DRILL；您自己的图片和视频按原样播放。"
     }
   },
   "ledPoster": {
@@ -9993,6 +10071,9 @@
       "submissionScheduleBody": "有一个排期已提交审批，通过后才能上线。",
       "submissionItemsBody": "{count} 项内容已提交审批。",
       "submissionLiveBody": "内容现已上线。",
+      "submissionAtItsTimesBody": "它会在您选择的屏幕和时间播放。",
+      "submissionWaitsForCopyBody": "视频为这些屏幕准备好后，它会自动上线。",
+      "submissionFilesOnlyBody": "这些文件现在可以使用。没有内容被放到屏幕上。",
       "submissionNoFeedbackBody": "审核人未留下反馈。准备好后请修改并重新提交。",
       "ownerLinkBody": "根据您批准的支持访问，已为新的组织所有者签发一次性登录链接。如果这不在您的预期之内，请在“设置”中撤销支持访问。",
       "supportRequestedBody": "{who} 申请访问 {org}，时长 {duration}：“{reason}”。请在“设置 → 支持与 API → VenueOS 支持”中批准或拒绝。",
@@ -10200,6 +10281,8 @@
       "TEMPLATE_IMPORTED": "{actor}导入了一个模板",
       "IMPORT_DESIGN": "{actor}导入了一个设计",
       "SUBMISSION_CREATED": "{actor}提交了内容待审批",
+      "SUBMISSION_APPROVED": "{actor}批准了送审的内容",
+      "SUBMISSION_REJECTED": "{actor}在审核后退回了内容",
       "USB_BUNDLE_EXPORTED": "{actor}将内容复制到 U 盘",
       "SCREEN_PAIRED": "{actor}配对了{subject}",
       "SCREEN_RENAMED": {
@@ -10477,7 +10560,11 @@
       "notAnImage": "请选择图片文件（PNG、JPG、SVG 或 WebP）。",
       "logoTooLarge": "该标志文件过大——上限为 2 MB。",
       "readFailed": "无法读取该文件——请换一个试试。",
-      "adoptFailed": "无法保存你的品牌，请重试。"
+      "adoptFailed": "无法保存你的品牌，请重试。",
+      "loadFailed": "无法加载您的品牌。",
+      "scanFailedFor": "无法扫描 {address}。{reason}",
+      "paletteFailed": "无法计算颜色。请重试。",
+      "badColor": "请输入类似 #0f766e 的颜色。"
     },
     "confidence": {
       "title": "我们有多大把握",
@@ -10506,7 +10593,8 @@
         "mask": "单色图标",
         "og": "分享图片",
         "twitter": "社交媒体图片"
-      }
+      },
+      "titleByHand": "您的徽标"
     },
     "logoBackground": {
       "title": "标志背景",
@@ -10581,7 +10669,8 @@
       "adopt": "使用此品牌",
       "adopting": "正在应用…",
       "adoptDemo": "使用（需要登录）",
-      "adoptDemoHint": "登录后即可使用此品牌"
+      "adoptDemoHint": "登录后即可使用此品牌",
+      "tryAgain": "重试"
     },
     "footer": {
       "source": "来源：",
@@ -10625,8 +10714,76 @@
         "cafeteria": "餐厅 A"
       },
       "live": "播放中",
-      "offline": "离线"
-    }
+      "offline": "离线",
+      "heroLineOther": "23 块屏幕在线 · 2 个播放列表已排期",
+      "samples": {
+        "dining": {
+          "row1": "正门",
+          "row2": "用餐区",
+          "row3": "露台",
+          "row4": "吧台",
+          "kpi": "特色推荐"
+        },
+        "retail": {
+          "row1": "临街橱窗",
+          "row2": "收银台",
+          "row3": "试衣间",
+          "row4": "卖场",
+          "kpi": "促销活动"
+        },
+        "gym": {
+          "row1": "前台",
+          "row2": "力量训练区",
+          "row3": "A 教室",
+          "row4": "更衣室",
+          "kpi": "今日课程"
+        },
+        "health": {
+          "row1": "前台",
+          "row2": "候诊室",
+          "row3": "登记处",
+          "row4": "走廊",
+          "kpi": "健康提示"
+        },
+        "hotel": {
+          "row1": "前台",
+          "row2": "大堂",
+          "row3": "泳池区",
+          "row4": "宴会厅",
+          "kpi": "今日活动"
+        },
+        "worship": {
+          "row1": "正门",
+          "row2": "前厅",
+          "row3": "礼拜堂",
+          "row4": "团契厅",
+          "kpi": "特别活动"
+        },
+        "sports": {
+          "row1": "正门入口",
+          "row2": "观众大厅",
+          "row3": "球队商店",
+          "row4": "售票窗口",
+          "kpi": "比赛日"
+        },
+        "office": {
+          "row1": "前台",
+          "row2": "大堂",
+          "row3": "休息室",
+          "row4": "会议室",
+          "kpi": "公告"
+        },
+        "neutral": {
+          "row1": "正门",
+          "row2": "大厅",
+          "row3": "走廊",
+          "row4": "休息室",
+          "kpi": "特别活动"
+        }
+      }
+    },
+    "byHand": "没有可扫描的网站？请在这里添加您的徽标和颜色。",
+    "loadingBrand": "正在加载您的品牌..."
   },
   "playlistConflict": {
     "replaceTitleOne": "在 1 个屏幕上替换？",
@@ -10637,21 +10794,26 @@
     "leadAddMany": "将这些屏幕添加到“{name}”",
     "replaceOneScreen": "“{other}”正在{screens}上播放。{lead}后，只会在该屏幕上替换它，它的其他屏幕保持不变。",
     "replaceManyScreens": "“{other}”正在{screens}上播放。{lead}后，只会在这些屏幕上替换它，它的其他屏幕保持不变。",
+    "replaceBookedOneScreen": "“{other}”已安排在同一时间在{screens}上播放。{lead}后，只会在该屏幕上替换它，它的其他屏幕保持不变。",
+    "replaceBookedManyScreens": "“{other}”已安排在同一时间在{screens}上播放。{lead}后，只会在这些屏幕上替换它，它的其他屏幕保持不变。",
     "replaceMany": "以下播放列表与“{name}”在所列屏幕上重叠：\n\n{list}\n\n{lead}后，只会在这些屏幕上替换它们。",
     "listItem": "• {screens}上的“{other}”",
     "keepTitleOne": "其余时间继续播放“{other}”？",
     "keepTitleMany": "其余时间继续播放其他播放列表？",
     "keepOneScreen": "“{name}”只在设定的时间播放。其余时间，“{other}”会继续在{screens}上播放，该屏幕不会出现空白。",
     "keepManyScreens": "“{name}”只在设定的时间播放。其余时间，“{other}”会继续在{screens}上播放，这些屏幕不会出现空白。",
+    "keepAsBefore": "“{name}”只在设定的时间播放。其余时间，“{other}”会照常在{screens}上播放。",
     "keepMany": "“{name}”只在设定的时间播放。其余时间，以下播放列表会继续播放，屏幕不会出现空白：\n\n{list}",
+    "keepManyAsBefore": "“{name}”只在设定的时间播放。其余时间，以下播放列表会照常播放：\n\n{list}",
     "alsoReplaces": "{screens}上的“{other}”与这些时间重叠，将在那里被替换。",
-    "hintOneScreen": "选择“全部替换”会停止{screens}上的“{other}”。在“{name}”的时间之外，该屏幕将没有内容可播放。",
-    "hintManyScreens": "选择“全部替换”会停止{screens}上的“{other}”。在“{name}”的时间之外，这些屏幕将没有内容可播放。",
-    "hintMany": "选择“全部替换”会停止这些屏幕上的它们。在“{name}”的时间之外，这些屏幕将没有内容可播放。",
+    "hintOneScreen": "选择“全部替换”会停止{screens}上的“{other}”。在“{name}”的时间之外，该屏幕可能没有内容可播放。",
+    "hintManyScreens": "选择“全部替换”会停止{screens}上的“{other}”。在“{name}”的时间之外，这些屏幕可能没有内容可播放。",
+    "hintMany": "选择“全部替换”会停止这些屏幕上的它们。在“{name}”的时间之外，这些屏幕可能没有内容可播放。",
     "confirmKeepOne": "两者都保留",
     "confirmKeepMany": "全部保留",
     "replaceEverything": "全部替换",
-    "cancel": "取消"
+    "cancel": "取消",
+    "leftForReview": "{count, plural, other {# 个排期仍处于关闭状态：未获批准。请查看“审核”。}}"
   },
   "termsGate": {
     "title": "继续之前",
@@ -11721,7 +11883,6 @@
     "wizardUncheckedTitle": "尚未发布",
     "wizardPartial": "已添加到 {added}/{total} 个。未添加：{names}。",
     "overlaps": "这与此播放列表已有的排期（{window}）重叠。请选择尚未排期的日期或时间。",
-    "allDayInline": "全天",
     "scheduleNotSaved": "该排期未保存，请重试。",
     "editSchedule": "编辑排期",
     "addSchedule": "添加排期",
@@ -12250,7 +12411,10 @@
     "burst": "多项更改未保存——网络连接有问题吗？",
     "busy": "服务器目前繁忙，请稍后重试。",
     "reconnect": "无法恢复你的登录会话，请重试。",
-    "sessionEnded": "登录已过期，请重新登录。"
+    "sessionEnded": "登录已过期，请重新登录。",
+    "pendingReview": "此播放列表的一部分未获批准。请在“审核”中处理，或删除该排期。",
+    "screensBusy": "正在保存对这些屏幕的另一项更改，请稍后重试。",
+    "fileDecided": "其他人已经处理了此文件。"
   },
   "uiKit": {
     "dialog": {

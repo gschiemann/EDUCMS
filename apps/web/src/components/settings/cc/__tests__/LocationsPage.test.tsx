@@ -145,3 +145,20 @@ it.each([
   expect(await screen.findByText(message)).toHaveAttribute('role', 'alert');
   expect(screen.queryByText('server sentence')).not.toBeInTheDocument();
 });
+
+it('a name that is taken is refused in the customer\'s words, never "slug"', async () => {
+  routes([]);
+  const answer = apiFetch.getMockImplementation()!;
+  apiFetch.mockImplementation(async (path: string, opts?: any) => {
+    if (opts?.method === 'POST') throw Object.assign(new Error('That slug is already taken'), { status: 409, code: 'TENANT_SLUG_TAKEN' });
+    return answer(path, opts);
+  });
+  renderInShell(<SettingsLocationsPage />);
+
+  fireEvent.click(await screen.findByRole('button', { name: /Add a location/ }));
+  fireEvent.change(await screen.findByLabelText('Location name'), { target: { value: 'Lincoln High' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create location' }));
+
+  expect((await screen.findAllByText('A location with this name already exists. Choose another name.')).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/slug/i)).not.toBeInTheDocument();
+});

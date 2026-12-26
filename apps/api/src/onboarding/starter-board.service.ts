@@ -28,6 +28,9 @@
  * surface. Re-running after the wizard (or an operator hitting "apply brand to
  * templates") paints it for real.
  *
+ * THE CUSTOMER'S NAME. Where a board names a made-up business or place, the
+ * zone config gets the tenant's name instead (`starter-board-names.ts`).
+ *
  * NEVER FAILS SIGNUP. Same best-effort contract as SampleDataService: every
  * error is swallowed + logged. A tenant with no starter board is a slightly
  * worse first run; a tenant with no ACCOUNT is a lost customer.
@@ -57,6 +60,7 @@ import { RETAIL_TEMPLATE_PRESETS } from '../templates/retail-presets';
 import { SPORTS_TEMPLATE_PRESETS } from '../templates/sports-presets';
 import { WORSHIP_TEMPLATE_PRESETS } from '../templates/worship-presets';
 import { SUPERSEDED_PRESET_IDS } from '../templates/ensure-system-presets';
+import { applyStarterBoardNames } from './starter-board-names';
 
 /** The one playlist a new tenant gets. Deterministic — it is also the guard. */
 export const STARTER_PLAYLIST_NAME = 'My first playlist';
@@ -225,7 +229,7 @@ export class StarterBoardService {
    * @param tenantId   Newly created tenant id.
    * @param userId     The first DISTRICT_ADMIN (template/playlist author + audit actor).
    * @param vertical   Tenant vertical (K12 | GYM | QSR | …) — picks the board.
-   * @param tenantName Tenant display name — goes into the board's name.
+   * @param tenantName Tenant display name — goes into the board's name and onto the board.
    */
   async seedForNewTenant(
     tenantId: string,
@@ -282,7 +286,13 @@ export class StarterBoardService {
           createdById: userId,
           zones: {
             create: (preset.zones || []).map((z, i) => {
-              const cfg = applyBrandToZoneConfig(z.defaultConfig, brand);
+              // The sample business on the board becomes this customer's name.
+              const cfg = applyStarterBoardNames(
+                preset.id,
+                z.widgetType,
+                applyBrandToZoneConfig(z.defaultConfig, brand),
+                tenantName,
+              );
               return {
                 name: z.name,
                 widgetType: z.widgetType,

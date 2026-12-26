@@ -49,10 +49,14 @@ function makeController(over: Partial<Record<string, any>> = {}) {
       screenEmergencyOverride: { findFirst: jest.fn(async () => over.override ?? null) },
       emergencyMessage: { findFirst: jest.fn(async () => over.liveMessage ?? null) },
       schedule: {
-        findMany: jest.fn(async () => over.schedules ?? []),
+        findMany: jest.fn(async ({ where }: any) =>
+          where?.isActive === false
+            ? [over.fallbackSchedule].filter(Boolean)
+            : (over.schedules ?? []).filter((s: any) => !where?.id?.not || s.id !== where.id.not)),
         deleteMany: jest.fn(async () => ({ count: (over.schedules ?? []).length })),
-        findFirst: jest.fn(async ({ where }: any) => where.isActive === false ? over.fallbackSchedule ?? null : null),
+        findFirst: jest.fn(async () => null),
         update: jest.fn(async () => ({})),
+        updateMany: jest.fn(async () => ({ count: 0 })),
       },
       screen: {
         // First-call shape differs per usage: emergency probe uses OR on
@@ -64,7 +68,8 @@ function makeController(over: Partial<Record<string, any>> = {}) {
           return [];
         }),
       },
-      auditLog: { create: jest.fn(async () => ({})) },
+      auditLog: { create: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
+      submission: { findMany: jest.fn(async () => []) },
       $transaction: jest.fn(async (fn: any) => fn(prisma.client)),
     },
   };
@@ -135,7 +140,7 @@ describe('DELETE /assets/:id — in-use safety', () => {
     });
     await expect(controller.remove(req, 'a1', 'in-use')).resolves.toEqual({ deleted: true });
     expect(prisma.client.playlistItem.deleteMany).toHaveBeenCalledWith({ where: { assetId: 'a1', playlist: { tenantId: 't1' } } });
-    expect(prisma.client.schedule.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1', playlistId: 'p1' } });
+    expect(prisma.client.schedule.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1', playlistId: { in: ['p1'] } } });
     expect(prisma.client.asset.delete).toHaveBeenCalled();
     const audit = prisma.client.auditLog.create.mock.calls[0][0].data;
     expect(JSON.parse(audit.details)).toMatchObject({ removedPlaylistItems: 1, removedSchedules: [{ id: 's1' }] });
@@ -161,6 +166,21 @@ describe('DELETE /assets/:id — in-use safety', () => {
     await controller.remove(req, 'a1', 'in-use');
     expect(prisma.client.schedule.update).toHaveBeenCalledWith({ where: { id: 's2', tenantId: 't1' }, data: { isActive: true } });
     expect(prisma.client.auditLog.create.mock.calls.map(([arg]: any[]) => arg.data.action)).toContain('SCHEDULE_AUTO_REACTIVATED');
+  });
+
+  // The race itself: schedules/schedule-removal-race.postgres.spec.ts.
+  it('locks the screens first, then asks whether their rules changed, and only then writes', async () => {
+    const { controller, prisma } = makeController({
+      items: [{ playlistId: 'p1' }],
+      playlists: [{ id: 'p1', name: 'Summer Strength', isProtected: false }],
+      schedules: [{ id: 's1', playlistId: 'p1', screenId: 'screen1', screenGroupId: null, isActive: true }],
+    });
+    const order: string[] = [];
+    prisma.client.$executeRawUnsafe = jest.fn(async (sql: string) => { order.push(/pg_advisory/.test(sql) ? 'lock' : 'timeout'); });
+    prisma.client.schedule.updateMany.mockImplementation(async () => { order.push('check'); return { count: 1 }; });
+    prisma.client.playlistItem.deleteMany.mockImplementation(async () => { order.push('write'); return { count: 1 }; });
+    await controller.remove(req, 'a1', 'in-use');
+    expect(order).toEqual(['timeout', 'lock', 'check', 'write']);
   });
 
   it('keeps publishing when the playlist still has another item', async () => {
