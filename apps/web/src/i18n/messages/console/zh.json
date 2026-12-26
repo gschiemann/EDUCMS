@@ -38,20 +38,25 @@
       "something": "{count, plural, other {有 # 件事需要查看。}}",
       "checking": "正在检查…",
       "unknown": "部分信息无法加载。",
-      "screensOff": "{off, plural, other {# 块屏幕离线}}（共 {total} 块）",
+      "screensOff": "{off, plural, other {# 块屏幕离线}}，共 {total} 块",
       "screensOk": "{total, plural, =0 {还没有设置屏幕} other {全部 # 块屏幕在线}}",
-      "alertsOn": "{count, plural, other {# 个客户正在播放警报：{names}}}",
+      "alertsOn": "{count, plural, other {# 个组织正在播放警报}}",
       "alertsOk": "没有正在播放的警报",
       "bugsNew": "{count, plural, other {# 份新的问题报告}}",
       "bugsOk": "没有新的问题报告",
-      "setupOpen": "{count, plural, other {# 个客户的屏幕上还没有内容}}",
-      "setupOk": "每个客户的屏幕上都有内容",
+      "setupOpen": "{count, plural, other {# 个客户还没有在屏幕上发布内容}}",
+      "setupOk": "每个客户都已在屏幕上发布内容",
       "incidents": "{count, plural, other {过去 24 小时报告了 # 个屏幕问题}}",
       "incidentsOk": "过去 24 小时没有屏幕问题",
       "screensFailed": "无法检查屏幕和警报",
       "bugsFailed": "无法检查问题报告",
       "setupFailed": "无法检查客户的设置进度",
-      "look": "查看"
+      "look": "查看",
+      "followUps": "{count, plural, other {有 # 项付款、套餐或屏幕数量事项需要跟进}}",
+      "followUpsOk": "没有需要跟进的付款、套餐或屏幕数量事项",
+      "followUpsFailed": "无法检查付款和套餐",
+      "more": "另外 {count} 个",
+      "retry": "重试"
     },
     "ai": {
       "confirmTitle": "要为所有客户更改此项吗？",
@@ -72,13 +77,7 @@
     },
     "integrations": {
       "writesTo": "示例数据将写入：{name}",
-      "writesToHint": "这是您当前登录的组织。在您清除之前，该组织的人员可以看到示例数据。",
-      "confirmTitle": "要写入 {name} 吗？",
-      "confirmBody": "“{test}”会向 {name} 添加示例数据。之后可以清除。",
-      "confirmYes": "运行"
-    },
-    "bugs": {
-      "open": "打开报告：{title}"
+      "writesToHint": "这是您当前登录的组织。在您清除之前，该组织的人员可以看到示例数据。"
     }
   }
 }

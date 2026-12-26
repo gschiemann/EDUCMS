@@ -108,6 +108,16 @@ export function useBugList(filters: BugListFilters = {}) {
   });
 }
 
+/** The reports nobody has looked at, for the overview's one line: read once, unlike the list, which refreshes itself. */
+export function useNewBugReports() {
+  return useQuery<BugListItem[]>({
+    queryKey: ['super-bugs', 'overview'],
+    queryFn: () => apiFetch<BugListItem[]>('/bugs?status=NEW'),
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
 /** How the page's own read of one report is going, without reading it: asks only when `refetch` is called. */
 export function useBugDetailState(id: string) {
   return useQuery<BugDetail>({

@@ -38,20 +38,25 @@
       "something": "{count, plural, one {1 thing to look at.} other {# things to look at.}}",
       "checking": "Checking…",
       "unknown": "Some answers could not be loaded.",
-      "screensOff": "{off, plural, one {1 screen is offline} other {# screens are offline}} (of {total})",
+      "screensOff": "{off, plural, one {1 screen is offline} other {# screens are offline}}, of {total}",
       "screensOk": "{total, plural, =0 {No screens are set up yet} one {The only screen is online} other {All # screens are online}}",
-      "alertsOn": "{count, plural, one {An alert is on at 1 customer: {names}} other {An alert is on at # customers: {names}}}",
+      "alertsOn": "{count, plural, one {An alert is on at 1 organization} other {An alert is on at # organizations}}",
       "alertsOk": "No alert is on",
       "bugsNew": "{count, plural, one {1 new bug report} other {# new bug reports}}",
       "bugsOk": "No new bug reports",
-      "setupOpen": "{count, plural, one {1 customer has nothing on a screen yet} other {# customers have nothing on a screen yet}}",
-      "setupOk": "Every customer has something on a screen",
+      "setupOpen": "{count, plural, one {1 customer has not put anything on a screen yet} other {# customers have not put anything on a screen yet}}",
+      "setupOk": "Every customer has put something on a screen",
       "incidents": "{count, plural, one {1 screen problem was reported in the last 24 hours} other {# screen problems were reported in the last 24 hours}}",
       "incidentsOk": "No screen problems in the last 24 hours",
       "screensFailed": "Screens and alerts could not be checked",
       "bugsFailed": "Bug reports could not be checked",
       "setupFailed": "Customer set-ups could not be checked",
-      "look": "Look"
+      "look": "Look",
+      "followUps": "{count, plural, one {1 follow-up on a payment, a plan or a screen limit} other {# follow-ups on payments, plans or screen limits}}",
+      "followUpsOk": "No payment, plan or screen limit to follow up on",
+      "followUpsFailed": "Payments and plans could not be checked",
+      "more": "{count} more",
+      "retry": "Try again"
     },
     "ai": {
       "confirmTitle": "Change this for every customer?",
@@ -72,13 +77,7 @@
     },
     "integrations": {
       "writesTo": "Sample data goes into: {name}",
-      "writesToHint": "This is the organization you are signed in to. Its people can see the sample data until you wipe it.",
-      "confirmTitle": "Write to {name}?",
-      "confirmBody": "“{test}” adds sample data to {name}. You can wipe it afterwards.",
-      "confirmYes": "Run it"
-    },
-    "bugs": {
-      "open": "Open the report: {title}"
+      "writesToHint": "This is the organization you are signed in to. Its people can see the sample data until you wipe it."
     }
   }
 }

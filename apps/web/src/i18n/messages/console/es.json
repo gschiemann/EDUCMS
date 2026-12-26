@@ -38,20 +38,25 @@
       "something": "{count, plural, one {1 cosa que revisar.} other {# cosas que revisar.}}",
       "checking": "Comprobando…",
       "unknown": "Algunas respuestas no se pudieron cargar.",
-      "screensOff": "{off, plural, one {1 pantalla sin conexión} other {# pantallas sin conexión}} (de {total})",
+      "screensOff": "{off, plural, one {1 pantalla sin conexión} other {# pantallas sin conexión}}, de {total}",
       "screensOk": "{total, plural, =0 {Todavía no hay pantallas} one {La única pantalla está en línea} other {Las # pantallas están en línea}}",
-      "alertsOn": "{count, plural, one {Hay una alerta activa en 1 cliente: {names}} other {Hay una alerta activa en # clientes: {names}}}",
+      "alertsOn": "{count, plural, one {Hay una alerta activa en 1 organización} other {Hay una alerta activa en # organizaciones}}",
       "alertsOk": "No hay ninguna alerta activa",
       "bugsNew": "{count, plural, one {1 informe de error nuevo} other {# informes de errores nuevos}}",
       "bugsOk": "No hay informes de errores nuevos",
-      "setupOpen": "{count, plural, one {1 cliente aún no muestra nada en una pantalla} other {# clientes aún no muestran nada en una pantalla}}",
-      "setupOk": "Todos los clientes muestran algo en una pantalla",
+      "setupOpen": "{count, plural, one {1 cliente aún no ha puesto nada en una pantalla} other {# clientes aún no han puesto nada en una pantalla}}",
+      "setupOk": "Todos los clientes han puesto algo en una pantalla",
       "incidents": "{count, plural, one {Se informó de 1 problema de pantalla en las últimas 24 horas} other {Se informó de # problemas de pantalla en las últimas 24 horas}}",
       "incidentsOk": "Sin problemas de pantalla en las últimas 24 horas",
       "screensFailed": "No se pudieron comprobar las pantallas y alertas",
       "bugsFailed": "No se pudieron comprobar los informes de errores",
       "setupFailed": "No se pudo comprobar la puesta en marcha de los clientes",
-      "look": "Ver"
+      "look": "Ver",
+      "followUps": "{count, plural, one {1 asunto pendiente de pago, plan o límite de pantallas} other {# asuntos pendientes de pagos, planes o límites de pantallas}}",
+      "followUpsOk": "Nada pendiente de pagos, planes o límites de pantallas",
+      "followUpsFailed": "No se pudieron comprobar los pagos y planes",
+      "more": "{count} más",
+      "retry": "Intentar de nuevo"
     },
     "ai": {
       "confirmTitle": "¿Cambiar esto para todos los clientes?",
@@ -72,13 +77,7 @@
     },
     "integrations": {
       "writesTo": "Los datos de ejemplo van a: {name}",
-      "writesToHint": "Es la organización en la que iniciaste sesión. Sus usuarios verán los datos de ejemplo hasta que los borres.",
-      "confirmTitle": "¿Escribir en {name}?",
-      "confirmBody": "«{test}» añade datos de ejemplo a {name}. Puedes borrarlos después.",
-      "confirmYes": "Ejecutar"
-    },
-    "bugs": {
-      "open": "Abrir el informe: {title}"
+      "writesToHint": "Es la organización en la que iniciaste sesión. Sus usuarios verán los datos de ejemplo hasta que los borres."
     }
   }
 }

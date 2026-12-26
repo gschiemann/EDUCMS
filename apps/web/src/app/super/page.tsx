@@ -197,7 +197,7 @@ export default function SuperPage() {
   return (
     <div className="min-h-screen bg-slate-50 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
-        <BusinessOverview screens={tenants ? tenants.reduce((n, t) => n + t.seatsUsed, 0) : undefined} online={tenants ? tenants.reduce((n, t) => n + (t.screensOnline ?? 0), 0) : undefined} />
+        <BusinessOverview />
         <Suspense fallback={null}><OpenToolsWhenAsked onAsked={showTools} /></Suspense>
         <details ref={toolsRef} id="platform-tools" open={toolsOpen} onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
           <summary className="cursor-pointer text-sm font-semibold text-slate-700">{tb('advancedTools')}</summary>
