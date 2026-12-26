@@ -135,6 +135,24 @@ in under 90 seconds. The Docker check is slower locally but not CI-only:
 `node scripts/venueos.cjs env up` builds the real API image and boots it against an
 isolated Postgres, and `node scripts/venueos.cjs verify` runs every CI-wired gate locally.
 
+### The rehearsal: a customer's first day on the real server
+
+```bash
+node scripts/venueos.cjs rehearsal
+```
+
+Every spec in `apps/web/tests/e2e` answers the API itself, so a page and a server that both pass their
+own tests can still disagree: the owner console went out on 2026-12-26 saying 42 customers had nothing
+on a screen where there was one. This command mocks nothing. It builds the API and the web app, starts
+them with a throwaway PostgreSQL and Redis, and a browser walks `apps/web/tests/real/first-customer.spec.ts`:
+create a customer, invoice them, mark 12 months as paid, set up their sign-in from the link, pair a
+screen, put a board on it, add a location, let support in and out. It takes about two minutes.
+
+Run it before a release that touches sign-in, customer set-up, the owner console, pairing or publishing.
+`up`, `walk` and `down` do one part each. It needs PostgreSQL 16 and Redis on the machine, uses its own
+ports, gives every process an empty environment, and refuses to start where a settings file (`.env`)
+is present, because on the lead's machine those point at production. It is not part of CI.
+
 ### Post-push: WATCH CI TO GREEN — do not declare "done" before it resolves (2026-05-31)
 
 `pnpm preflight` is NOT proof CI will pass. It skips Docker AND it runs on

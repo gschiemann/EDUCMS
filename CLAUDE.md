@@ -25,7 +25,7 @@ VenueOS runs everyday signage, native life-safety alerts (lockdown, weather, eva
 
 **Stack:** NestJS 11 API on Node 22 (Railway, one replica, leader-leased workers), Next.js 16 / React 19 web on Vercel, a Kotlin Android player (`apps/player`, shipped APKs), a Chromium renderer service (`apps/renderer`, its own Railway service), Prisma 5 on Supabase Postgres, Redis for signed real-time fan-out, Sentry on API and web, Argon2 + JWT + HttpOnly cookies, TOTP MFA and WebAuthn passkeys, Stripe-hosted billing. **Layout:** `apps/{api,web,player,renderer,edge}`, `packages/{database,api-types,scoreboard-cts,signage-design}`; Turborepo + pnpm. `auth-core` and `ws-events` no longer exist — do not restore them.
 
-**Run:** `pnpm install` · `pnpm db:push` (local only) · `pnpm db:seed` · `pnpm dev`. Local checks: `node scripts/venueos.cjs verify` runs the CI-wired gates; `node scripts/venueos.cjs status` compares local HEAD, the deployed `/api/v1/health` `commit` and CI.
+**Run:** `pnpm install` · `pnpm db:push` (local only) · `pnpm db:seed` · `pnpm dev`. Local checks: `node scripts/venueos.cjs verify` runs the CI-wired gates; `node scripts/venueos.cjs status` compares local HEAD, the deployed `/api/v1/health` `commit` and CI; `node scripts/venueos.cjs rehearsal` walks a customer's first day in a real browser on a private API and database — the browser specs mock the API, this does not (`docs/DEPLOY.md`).
 
 ## 2. Schema and data
 

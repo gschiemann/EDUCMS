@@ -38,6 +38,8 @@ apps/api/uploads/
 
 # Playwright
 test-results/
+# The private copy of scripts/rehearsal.sh (throwaway database, passwords, logs)
+.rehearsal/
 playwright-report/
 
 .vercel
