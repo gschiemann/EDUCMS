@@ -79,5 +79,82 @@
       "writesTo": "Los datos de ejemplo van a: {name}",
       "writesToHint": "Es la organización en la que iniciaste sesión. Sus usuarios verán los datos de ejemplo hasta que los borres."
     }
+  },
+  "ownerCustomer": {
+    "inside": {
+      "open": "Abrir su panel",
+      "openNamed": "Abrir {name}",
+      "opening": "Abriendo…",
+      "openHint": "Verá lo mismo que ellos. Una línea arriba dice de quién es el panel y le trae de vuelta aquí.",
+      "failed": "No se pudo abrir. Inténtelo de nuevo.",
+      "over": "El acceso ha terminado. Pídaselo de nuevo al cliente.",
+      "twoStep": "Este cliente exige la verificación en dos pasos y su propia cuenta aún no la tiene.",
+      "twoStepLink": "Configúrela en la página de su cuenta",
+      "until": "Está en {name} como soporte de VenueOS, hasta {until}.",
+      "now": "Está en {name} como soporte de VenueOS.",
+      "leave": "Salir",
+      "leaving": "Saliendo…",
+      "leaveFailed": "Sigue en {name}. Inténtelo de nuevo.",
+      "console": "Volver a la consola del propietario"
+    },
+    "ownerLink": {
+      "madeFor": "Se creó un enlace de configuración para {email} el {date}. Nadie lo ha usado todavía.",
+      "unused": "Hay un enlace de configuración. Nadie lo ha usado todavía.",
+      "email": "Correo de la persona que administrará la cuenta",
+      "sentTo": "Enviado a {email}.",
+      "notSent": "No se pudo entregar el correo a {email}. Copie el enlace de abajo y envíelo usted."
+    },
+    "locations": {
+      "added": "Se añadió {name}.",
+      "shareSaved": "Guardado: {name} puede usar {count, plural, one {1 pantalla} other {# pantallas}}.",
+      "sharePool": "Guardado: {name} comparte las pantallas con las demás ubicaciones."
+    },
+    "cancel": {
+      "title": "¿Cancelar la licencia de {name}?",
+      "body": "Sus pantallas siguen reproduciendo y las alertas siguen funcionando. No podrán cambiar nada ni emparejar una pantalla hasta que usted la vuelva a activar.",
+      "yes": "Cancelar la licencia"
+    },
+    "activity": {
+      "CUSTOMER_CREATED": "Se creó el cliente.",
+      "CUSTOMER_LICENSE_UPDATED": "Licencia cambiada: {changes}.",
+      "CUSTOMER_SUSPENDED": "Suspendido. Motivo: {reason}",
+      "CUSTOMER_SUSPENDED_PLAIN": "Suspendido.",
+      "CUSTOMER_REACTIVATED": "Reactivado.",
+      "CUSTOMER_INVOICE_CREATED": "Factura {number} añadida: {amount}.",
+      "CUSTOMER_INVOICE_STATUS": "Factura {number}: {from} → {to}.",
+      "CUSTOMER_INVOICE_UPDATED": "Se editó la factura {number}.",
+      "CUSTOMER_PAID_YEAR": "Pagado por 12 meses, hasta el {date}.",
+      "CUSTOMER_PAID_YEAR_INVOICE": "Pagado por 12 meses, hasta el {date}, con la factura {number}.",
+      "CUSTOMER_STARTER_LINK_ISSUED": "Se creó un enlace de configuración.",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "Se pidió enviar el enlace de configuración por correo a {email}.",
+      "CUSTOMER_STARTER_LINK_CLAIMED": "El cliente abrió el enlace de configuración.",
+      "CUSTOMER_STARTER_LINK_DENIED": "Se rechazó un nuevo enlace de configuración: alguien de allí ya inició sesión, así que hace falta su aprobación.",
+      "CUSTOMER_BRANDING_UPDATED": "Cambió el logotipo, el nombre o los colores.",
+      "CUSTOMER_LOCATION_CREATED": "Ubicación {name} añadida.",
+      "CUSTOMER_ALLOCATION_UPDATED": "Pantallas de una ubicación: {from} → {to}.",
+      "pool": "compartidas",
+      "CUSTOMER_INVOICE_PDF_ATTACHED": "Se añadió un PDF a una factura.",
+      "CUSTOMER_INVOICE_PDF_DOWNLOADED": "Se abrió el PDF de una factura.",
+      "LICENSE_UPSERT": "El plan se cambió en la página de inicio de la consola.",
+      "LICENSE_STATUS_CHANGED": "Estado de la licencia: {to}.",
+      "LICENSE_RECONCILED": "El número de pantallas se ajustó a la suscripción con tarjeta.",
+      "other": "Otro cambio ({code}).",
+      "system": "por el sistema",
+      "field": {
+        "seatLimit": "licencias de pantalla {from} → {to}",
+        "status": "estado {from} → {to}",
+        "billingMode": "facturación {from} → {to}",
+        "tier": "plan {from} → {to}",
+        "monthlyPriceCents": "precio por pantalla",
+        "packageName": "paquete",
+        "packagePriceCents": "precio del paquete",
+        "pooledSeats": "pantallas compartidas",
+        "renewalDate": "fecha de renovación",
+        "expiresAt": "fecha de fin del pago",
+        "poNumber": "número de orden de compra",
+        "notes": "notas",
+        "aiIncluded": "IA"
+      }
+    }
   }
 }

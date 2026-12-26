@@ -79,5 +79,82 @@
       "writesTo": "Sample data goes into: {name}",
       "writesToHint": "This is the organization you are signed in to. Its people can see the sample data until you wipe it."
     }
+  },
+  "ownerCustomer": {
+    "inside": {
+      "open": "Open their dashboard",
+      "openNamed": "Open {name}",
+      "opening": "Opening…",
+      "openHint": "You see what they see. A line at the top says whose dashboard it is and takes you back here.",
+      "failed": "It could not be opened. Try again.",
+      "over": "The access has ended. Ask the customer again.",
+      "twoStep": "This customer requires two-step sign-in, and your own account does not have it yet.",
+      "twoStepLink": "Set it up on your account page",
+      "until": "You are in {name} as VenueOS support, until {until}.",
+      "now": "You are in {name} as VenueOS support.",
+      "leave": "Leave",
+      "leaving": "Leaving…",
+      "leaveFailed": "You are still in {name}. Try again.",
+      "console": "Back to the owner console"
+    },
+    "ownerLink": {
+      "madeFor": "A set-up link was made for {email} on {date}. Nobody has used it yet.",
+      "unused": "There is a set-up link. Nobody has used it yet.",
+      "email": "Email of the person who will run the account",
+      "sentTo": "Sent to {email}.",
+      "notSent": "The email to {email} could not be delivered. Copy the link below and send it yourself."
+    },
+    "locations": {
+      "added": "{name} was added.",
+      "shareSaved": "Saved: {name} may use {count, plural, one {1 screen} other {# screens}}.",
+      "sharePool": "Saved: {name} shares the pool with the other locations."
+    },
+    "cancel": {
+      "title": "Cancel the license of {name}?",
+      "body": "Their screens keep playing, and alerts keep working. They can no longer change anything or pair a screen until you set it back to active.",
+      "yes": "Cancel the license"
+    },
+    "activity": {
+      "CUSTOMER_CREATED": "The customer was created.",
+      "CUSTOMER_LICENSE_UPDATED": "License changed: {changes}.",
+      "CUSTOMER_SUSPENDED": "Suspended. Reason: {reason}",
+      "CUSTOMER_SUSPENDED_PLAIN": "Suspended.",
+      "CUSTOMER_REACTIVATED": "Reactivated.",
+      "CUSTOMER_INVOICE_CREATED": "Invoice {number} added: {amount}.",
+      "CUSTOMER_INVOICE_STATUS": "Invoice {number}: {from} → {to}.",
+      "CUSTOMER_INVOICE_UPDATED": "Invoice {number} was edited.",
+      "CUSTOMER_PAID_YEAR": "Paid for 12 months, until {date}.",
+      "CUSTOMER_PAID_YEAR_INVOICE": "Paid for 12 months, until {date}, with invoice {number}.",
+      "CUSTOMER_STARTER_LINK_ISSUED": "A set-up link was made.",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "An e-mail with the set-up link was requested for {email}.",
+      "CUSTOMER_STARTER_LINK_CLAIMED": "The customer opened the set-up link.",
+      "CUSTOMER_STARTER_LINK_DENIED": "A new set-up link was refused: somebody there has signed in, so their approval is needed.",
+      "CUSTOMER_BRANDING_UPDATED": "Logo, name or colors changed.",
+      "CUSTOMER_LOCATION_CREATED": "Location {name} added.",
+      "CUSTOMER_ALLOCATION_UPDATED": "Screens for one location: {from} → {to}.",
+      "pool": "shared",
+      "CUSTOMER_INVOICE_PDF_ATTACHED": "A PDF was added to an invoice.",
+      "CUSTOMER_INVOICE_PDF_DOWNLOADED": "The PDF of an invoice was opened.",
+      "LICENSE_UPSERT": "The plan was changed on the console's home page.",
+      "LICENSE_STATUS_CHANGED": "License status: {to}.",
+      "LICENSE_RECONCILED": "The number of screens was matched with the card subscription.",
+      "other": "Another change ({code}).",
+      "system": "by the system",
+      "field": {
+        "seatLimit": "screen licenses {from} → {to}",
+        "status": "status {from} → {to}",
+        "billingMode": "billing {from} → {to}",
+        "tier": "plan {from} → {to}",
+        "monthlyPriceCents": "price per screen",
+        "packageName": "package",
+        "packagePriceCents": "package price",
+        "pooledSeats": "shared screens",
+        "renewalDate": "renewal date",
+        "expiresAt": "paid-until date",
+        "poNumber": "PO number",
+        "notes": "notes",
+        "aiIncluded": "AI"
+      }
+    }
   }
 }

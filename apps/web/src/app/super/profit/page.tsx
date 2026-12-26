@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Activity, AlertTriangle, ArrowUpRight, Check, CircleDollarSign, Loader2, Plus, RefreshCw, Save, X } from 'lucide-react';
+import { ConsoleSelect } from '@/components/super/ConsoleSelect';
 import { useAppStore } from '@/lib/store';
 import { centsToDollarInput, dollarsToCents, formatUsd, optionalDate, type PlatformCost } from '@/lib/business-profit';
 import type { BusinessProfitResponse } from '@/lib/business-profit';
@@ -209,7 +210,7 @@ export default function BusinessProfitPage() {
                 {editing && <button type="button" onClick={beginCreate} className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden />{t('cancel')}</button>}
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <label className="sm:col-span-1"><span className={LABEL}>{t('provider')}</span><select aria-label={t('provider')} className={FIELD} value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>{PROVIDERS.map((provider) => <option key={provider} value={provider}>{provider === 'Other' ? t('other') : provider}</option>)}</select></label>
+                <label className="sm:col-span-1"><span className={LABEL}>{t('provider')}</span><ConsoleSelect aria-label={t('provider')} className="mt-1 min-h-11 border-slate-300 shadow-sm" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>{PROVIDERS.map((provider) => <option key={provider} value={provider}>{provider === 'Other' ? t('other') : provider}</option>)}</ConsoleSelect></label>
                 {form.provider === 'Other' && <label className="sm:col-span-1"><span className={LABEL}>{t('otherProvider')}</span><input required maxLength={100} className={FIELD} value={form.otherProvider} onChange={(e) => setForm({ ...form, otherProvider: e.target.value })} placeholder={t('otherProviderPlaceholder')} /></label>}
                 <label className="sm:col-span-1"><span className={LABEL}>{t('service')}</span><input required maxLength={100} className={FIELD} value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value })} placeholder={t('servicePlaceholder')} /></label>
                 <label><span className={LABEL}>{t('planName')}</span><input maxLength={100} className={FIELD} value={form.planName} onChange={(e) => setForm({ ...form, planName: e.target.value })} placeholder={t('optional')} /></label>

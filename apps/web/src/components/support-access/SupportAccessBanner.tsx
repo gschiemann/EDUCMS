@@ -61,7 +61,7 @@ export function SupportAccessBanner() {
       }`}
     >
       <Icon className="w-4 h-4 shrink-0" aria-hidden />
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1 basis-56 break-words">
         {active
           ? breakGlass
             ? t('breakGlass', { until: formatWhen(active.expiresAt, locale) })

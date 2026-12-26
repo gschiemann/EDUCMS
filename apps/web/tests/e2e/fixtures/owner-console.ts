@@ -144,7 +144,14 @@ export interface OwnerConsole {
   failing: Set<string>;
 }
 
-export async function mockOwnerConsole(target: Page, opts: { locale?: 'en' | 'es' | 'zh'; failing?: string[] } = {}): Promise<OwnerConsole> {
+interface MockOptions {
+  locale?: 'en' | 'es' | 'zh';
+  failing?: string[];
+  /** A spec's own answer to one request; `undefined` leaves it to the fixture. `status` makes it a refusal. */
+  answers?: (path: string, method: string, body: Record<string, unknown>) => { status?: number; json: unknown } | undefined;
+}
+
+export async function mockOwnerConsole(target: Page, opts: MockOptions = {}): Promise<OwnerConsole> {
   const state: OwnerConsole = { calls: [], errors: [], failing: new Set(opts.failing) };
   target.on('pageerror', (e) => state.errors.push(e.message));
   target.on('console', (m) => {
@@ -170,6 +177,8 @@ export async function mockOwnerConsole(target: Page, opts: { locale?: 'en' | 'es
     state.calls.push({ path, method: req.method(), body: req.postData() });
     if (UNKNOWN.test(path)) return route.fulfill({ status: 404, headers, json: { statusCode: 404, message: 'Not found' } });
     if (state.failing.has(path)) return route.fulfill({ status: 500, headers, json: { statusCode: 500, message: 'Internal server error' } });
+    const own = opts.answers?.(path, req.method(), (req.method() === 'GET' ? {} : (req.postDataJSON() ?? {})) as Record<string, unknown>);
+    if (own) return route.fulfill({ status: own.status ?? 200, headers, json: own.json as object });
     return route.fulfill({ headers, json: answer(path, url.searchParams) as object });
   });
   return state;

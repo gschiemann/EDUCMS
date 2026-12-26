@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { AlertCircle, CheckCircle2, ExternalLink, FlaskConical, Loader2, Send, XCircle } from 'lucide-react';
+import { ConsoleSelect } from '@/components/super/ConsoleSelect';
 import { useAppStore } from '@/lib/store';
 import { appConfirm } from '@/components/ui/app-dialog';
 import {
@@ -518,8 +519,8 @@ function ArmCard({
       <form onSubmit={onSubmit} className="mt-3 space-y-4">
         <label className="block">
           <span className="text-sm font-semibold text-slate-800">{t('arm.build')}</span>
-          <select
-            className="mt-1 w-full min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm"
+          <ConsoleSelect
+            className="mt-1 min-h-11"
             value={chosen}
             onChange={(e) => setCandidate(e.target.value)}
             disabled={candidatesLoading || allowed.length === 0}
@@ -531,7 +532,7 @@ function ArmCard({
                 {c.mirror.state === 'present' ? '' : ` — ${t('arm.notMirrored')}`}
               </option>
             ))}
-          </select>
+          </ConsoleSelect>
           {selectedCandidate && selectedCandidate.mirror.state !== 'present' && (
             <span className="mt-1 block text-xs text-amber-800">{t('arm.mirrorWarning')}</span>
           )}
@@ -615,8 +616,8 @@ function ArmCard({
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block">
             <span className="text-sm font-semibold text-slate-800">{t('arm.duration')}</span>
-            <select
-              className="mt-1 w-full min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm"
+            <ConsoleSelect
+              className="mt-1 min-h-11"
               value={duration}
               onChange={(e) => setDuration(Number(e.target.value))}
             >
@@ -625,7 +626,7 @@ function ArmCard({
                   {durationLabel(m)}
                 </option>
               ))}
-            </select>
+            </ConsoleSelect>
           </label>
           <label className="block">
             <span className="text-sm font-semibold text-slate-800">{t('arm.note')}</span>

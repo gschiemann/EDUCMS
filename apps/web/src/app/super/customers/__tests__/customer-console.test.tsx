@@ -186,6 +186,22 @@ describe('/super/customers roster', () => {
     }
   });
 
+  it('an invoiced customer without a paid term reads "Not paid yet", one with a term or a card does not', async () => {
+    const [acme, cafe] = LIST.rows;
+    LIST.rows = [
+      { ...acme, id: 'n1', name: 'New One', status: 'active', expiresAt: null },
+      { ...acme, id: 'n2', name: 'Paid One', status: 'active', expiresAt: '2027-12-24T00:00:00Z' },
+      { ...cafe, expiresAt: null },
+    ];
+    try {
+      wrap(<CustomersPage />);
+      const rows = await screen.findAllByTestId('customer-row');
+      expect(rows.map((r) => within(r).queryByText('Not paid yet.') !== null)).toEqual([true, false, false]);
+    } finally {
+      LIST.rows = [acme, cafe];
+    }
+  });
+
   it('filters on the SERVER: a filter change is a new query string, not client filtering', async () => {
     wrap(<CustomersPage />);
     await screen.findAllByTestId('customer-row');
@@ -248,7 +264,7 @@ describe('customer page', () => {
 
   it('suspends only after the confirm prompt, with the reason', async () => {
     wrap(<CustomerView c={DETAIL} />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Setup access' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Support access' }));
     fireEvent.click(screen.getByRole('button', { name: /Suspend/ }));
     await waitFor(() => expect(calls.some((c) => c.path === '/super/customers/c1/suspend')).toBe(true));
     expect(appPrompt).toHaveBeenCalled();

@@ -22,6 +22,8 @@ import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
 import { useBreakGlass, useEndOurSupportAccess, useOrgSupportAccess, useRequestSupportAccess } from '@/hooks/use-support-access';
 import { DURATION_PRESETS, MAX_REASON, formatWhen, grantTone, type SupportAccessLocation, type SupportGrant } from '@/lib/support-access';
 import { durationLabel } from '@/components/support-access/SupportAccessSettings';
+import { ConsoleSelect } from '@/components/super/ConsoleSelect';
+import { OpenCustomerDashboard, type DashboardPlace } from './OpenCustomerDashboard';
 
 const CARD = 'bg-white rounded-2xl border border-slate-200 p-4 sm:p-5';
 const BTN = 'inline-flex items-center justify-center gap-2 min-h-10 px-4 rounded-lg text-sm font-semibold disabled:opacity-50';
@@ -29,7 +31,7 @@ const INPUT = 'w-full min-h-10 rounded-lg border border-slate-200 bg-white px-3 
 const LABEL = 'block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1';
 const errMessage = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
-export function SupportAccessCard({ orgId, orgName }: { orgId: string; orgName: string }) {
+export function SupportAccessCard({ orgId, orgName, orgSlug }: { orgId: string; orgName: string; orgSlug: string }) {
   const t = useTranslations('customerConsole.support');
   const ts = useTranslations('supportAccess');
   // The customer's page says "approved by you"; here "you" is VenueOS.
@@ -57,6 +59,9 @@ export function SupportAccessCard({ orgId, orgName }: { orgId: string; orgName: 
   const historyRows = Array.isArray(data.history) ? data.history : [];
   const locations = Array.isArray(data.locations) ? data.locations : [];
   const pending = pendingRows[0] ?? null;
+  // What we may open right now: the whole organisation, or only the locations the customer named.
+  const covered = active?.scopeTenantIds ?? [];
+  const places: DashboardPlace[] = covered.length ? locations.filter((l) => covered.includes(l.id)) : [{ id: orgId, name: orgName, slug: orgSlug }];
   const scope = (g: SupportGrant) => (g.scopeTenantIds?.length ? g.scopeTenantIds.map((id) => locations.find((l) => l.id === id)?.name ?? id).join(', ') : ts('wholeOrg'));
 
   const ask = async (e: React.FormEvent) => {
@@ -98,8 +103,12 @@ export function SupportAccessCard({ orgId, orgName }: { orgId: string; orgName: 
       <p className="text-sm text-slate-600 mt-1">{t('explain')}</p>
 
       {data.internal ? (
-        <p className="mt-3 text-sm rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 px-3 py-2">{t('internal')}</p>
+        <>
+          <p className="mt-3 text-sm rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 px-3 py-2">{t('internal')}</p>
+          <OpenCustomerDashboard places={places} whole />
+        </>
       ) : active ? (
+        <>
         <div className={`mt-3 rounded-lg border px-3 py-2 text-sm ${active.kind === 'BREAK_GLASS' ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
           <div className="font-semibold inline-flex items-center gap-2">
             {active.kind === 'BREAK_GLASS' ? <ShieldAlert className="w-4 h-4" aria-hidden /> : <ShieldCheck className="w-4 h-4" aria-hidden />}
@@ -110,6 +119,8 @@ export function SupportAccessCard({ orgId, orgName }: { orgId: string; orgName: 
             <X className="w-4 h-4" aria-hidden /> {t('endNow')}
           </button>
         </div>
+        <OpenCustomerDashboard places={places} whole={covered.length === 0} />
+        </>
       ) : pending ? (
         <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
           <div className="font-semibold">{t('pending', { on: formatWhen(pending.createdAt, locale) })}</div>
@@ -128,9 +139,9 @@ export function SupportAccessCard({ orgId, orgName }: { orgId: string; orgName: 
             </label>
             <label>
               <span className={LABEL}>{ts('duration')}</span>
-              <select className={INPUT} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+              <ConsoleSelect value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
                 {DURATION_PRESETS.map((p) => <option key={p.minutes} value={p.minutes}>{ts(`durations.${p.key}`)}</option>)}
-              </select>
+              </ConsoleSelect>
             </label>
             {locations.length > 0 && (
               <fieldset>

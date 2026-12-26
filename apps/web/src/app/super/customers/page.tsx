@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/lib/store";
 import { useCustomerList } from "@/hooks/use-customer-console";
+import { ConsoleSelect } from "@/components/super/ConsoleSelect";
 import { ConsoleFailed, ConsoleLoading } from "@/components/super/ConsoleState";
 import {
   BILLING_MODES,
@@ -33,15 +34,13 @@ import {
   TONE_CLASSES,
   formatCents,
   formatDate,
+  isInvoiceBilled,
   monthlyBillCents,
   seatTone,
   statusTone,
   VERTICAL_IDS,
   type ListFilters,
 } from "@/lib/customer-console";
-
-const SELECT =
-  "min-h-10 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700";
 
 /** The filters an address asks for: the overview's tiles link here with one. */
 function filtersFromAddress(
@@ -185,9 +184,8 @@ function CustomersRoster({ query }: { query: string }) {
               {tb("filters")}
             </summary>
             <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
-              <select
+              <ConsoleSelect
                 aria-label={t("colIndustry")}
-                className={SELECT}
                 value={filters.vertical}
                 onChange={(e) => set({ vertical: e.target.value })}
               >
@@ -197,10 +195,9 @@ function CustomersRoster({ query }: { query: string }) {
                     {t(`vertical.${v}`)}
                   </option>
                 ))}
-              </select>
-              <select
+              </ConsoleSelect>
+              <ConsoleSelect
                 aria-label={t("colBilling")}
-                className={SELECT}
                 value={filters.billingMode}
                 onChange={(e) => set({ billingMode: e.target.value })}
               >
@@ -210,10 +207,9 @@ function CustomersRoster({ query }: { query: string }) {
                     {t(`billing.${m}`)}
                   </option>
                 ))}
-              </select>
-              <select
+              </ConsoleSelect>
+              <ConsoleSelect
                 aria-label={t("colStatus")}
-                className={SELECT}
                 value={filters.status}
                 onChange={(e) => set({ status: e.target.value })}
               >
@@ -223,10 +219,9 @@ function CustomersRoster({ query }: { query: string }) {
                     {t(`status.${s}`)}
                   </option>
                 ))}
-              </select>
-              <select
+              </ConsoleSelect>
+              <ConsoleSelect
                 aria-label={t("colPlan")}
-                className={SELECT}
                 value={filters.plan}
                 onChange={(e) => set({ plan: e.target.value })}
               >
@@ -236,30 +231,27 @@ function CustomersRoster({ query }: { query: string }) {
                     {t(`plan.${p}`)}
                   </option>
                 ))}
-              </select>
-              <select
+              </ConsoleSelect>
+              <ConsoleSelect
                 aria-label={t("colScreens")}
-                className={SELECT}
                 value={filters.seats}
                 onChange={(e) => set({ seats: e.target.value })}
               >
                 <option value="">{t("anySeats")}</option>
                 <option value="over">{t("seatsOver")}</option>
                 <option value="full">{t("seatsFull")}</option>
-              </select>
-              <select
+              </ConsoleSelect>
+              <ConsoleSelect
                 aria-label={t("colRenewal")}
-                className={SELECT}
                 value={filters.renewal}
                 onChange={(e) => set({ renewal: e.target.value })}
               >
                 <option value="">{t("anyRenewal")}</option>
                 <option value="due30">{t("renewalDue30")}</option>
                 <option value="overdue">{t("renewalOverdue")}</option>
-              </select>
-              <select
+              </ConsoleSelect>
+              <ConsoleSelect
                 aria-label={t("sortBy")}
-                className={SELECT}
                 value={filters.sort}
                 onChange={(e) => set({ sort: e.target.value })}
               >
@@ -276,16 +268,15 @@ function CustomersRoster({ query }: { query: string }) {
                     {t("sortBy")}: {t(`sort.${s}`)}
                   </option>
                 ))}
-              </select>
-              <select
+              </ConsoleSelect>
+              <ConsoleSelect
                 aria-label={t("sortDirection")}
-                className={SELECT}
                 value={filters.dir}
                 onChange={(e) => set({ dir: e.target.value as "asc" | "desc" })}
               >
                 <option value="asc">{t("ascending")}</option>
                 <option value="desc">{t("descending")}</option>
-              </select>
+              </ConsoleSelect>
             </div>
           </details>
           {filtered && (
@@ -381,6 +372,10 @@ function CustomersRoster({ query }: { query: string }) {
                           >
                             {t(`status.${r.status}`)}
                           </span>
+                          {/* "Active" alone read the same as a customer who has paid. */}
+                          {r.expiresAt === null && isInvoiceBilled(r.billingMode) && r.status === "active" && (
+                            <div className="text-xs text-amber-700 mt-1">{t("detail.paidYearNone")}</div>
+                          )}
                           {r.overdueInvoices > 0 && (
                             <div className="text-xs text-amber-700 mt-1">
                               {t("overdueInvoices", {

@@ -79,5 +79,82 @@
       "writesTo": "示例数据将写入：{name}",
       "writesToHint": "这是您当前登录的组织。在您清除之前，该组织的人员可以看到示例数据。"
     }
+  },
+  "ownerCustomer": {
+    "inside": {
+      "open": "打开客户的管理后台",
+      "openNamed": "打开 {name}",
+      "opening": "正在打开…",
+      "openHint": "您看到的与客户看到的一样。页面顶部的一行会说明这是谁的后台，并可带您返回这里。",
+      "failed": "无法打开，请重试。",
+      "over": "访问权限已结束，请再次向客户申请。",
+      "twoStep": "该客户要求两步登录，而您自己的帐户尚未设置。",
+      "twoStepLink": "在您的帐户页面进行设置",
+      "until": "您正以 VenueOS 支持人员身份在 {name} 中，截止时间：{until}。",
+      "now": "您正以 VenueOS 支持人员身份在 {name} 中。",
+      "leave": "离开",
+      "leaving": "正在离开…",
+      "leaveFailed": "您仍在 {name} 中，请重试。",
+      "console": "返回所有者控制台"
+    },
+    "ownerLink": {
+      "madeFor": "已于 {date} 为 {email} 创建设置链接，尚无人使用。",
+      "unused": "已有设置链接，尚无人使用。",
+      "email": "将管理该帐户的人员的电子邮件",
+      "sentTo": "已发送至 {email}。",
+      "notSent": "发送到 {email} 的邮件未能送达。请复制下方链接并自行发送。"
+    },
+    "locations": {
+      "added": "已添加 {name}。",
+      "shareSaved": "已保存：{name} 可使用 {count, plural, other {# 块屏幕}}。",
+      "sharePool": "已保存：{name} 与其他地点共用屏幕额度。"
+    },
+    "cancel": {
+      "title": "取消 {name} 的许可证？",
+      "body": "他们的屏幕会继续播放，警报也继续有效。在您恢复为有效之前，他们无法更改任何内容，也无法配对屏幕。",
+      "yes": "取消许可证"
+    },
+    "activity": {
+      "CUSTOMER_CREATED": "已创建该客户。",
+      "CUSTOMER_LICENSE_UPDATED": "许可证已更改：{changes}。",
+      "CUSTOMER_SUSPENDED": "已暂停。原因：{reason}",
+      "CUSTOMER_SUSPENDED_PLAIN": "已暂停。",
+      "CUSTOMER_REACTIVATED": "已恢复。",
+      "CUSTOMER_INVOICE_CREATED": "已添加发票 {number}：{amount}。",
+      "CUSTOMER_INVOICE_STATUS": "发票 {number}：{from} → {to}。",
+      "CUSTOMER_INVOICE_UPDATED": "已编辑发票 {number}。",
+      "CUSTOMER_PAID_YEAR": "已付 12 个月，有效至 {date}。",
+      "CUSTOMER_PAID_YEAR_INVOICE": "已付 12 个月，有效至 {date}，对应发票 {number}。",
+      "CUSTOMER_STARTER_LINK_ISSUED": "已创建设置链接。",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "已请求将设置链接通过电子邮件发送至 {email}。",
+      "CUSTOMER_STARTER_LINK_CLAIMED": "客户已打开设置链接。",
+      "CUSTOMER_STARTER_LINK_DENIED": "新的设置链接被拒绝：对方已有人登录，因此需要他们的批准。",
+      "CUSTOMER_BRANDING_UPDATED": "徽标、名称或颜色已更改。",
+      "CUSTOMER_LOCATION_CREATED": "已添加地点 {name}。",
+      "CUSTOMER_ALLOCATION_UPDATED": "某个地点的屏幕数：{from} → {to}。",
+      "pool": "共用",
+      "CUSTOMER_INVOICE_PDF_ATTACHED": "已为一张发票添加 PDF。",
+      "CUSTOMER_INVOICE_PDF_DOWNLOADED": "已打开一张发票的 PDF。",
+      "LICENSE_UPSERT": "方案已在控制台首页更改。",
+      "LICENSE_STATUS_CHANGED": "许可证状态：{to}。",
+      "LICENSE_RECONCILED": "屏幕数量已与银行卡订阅核对一致。",
+      "other": "其他更改（{code}）。",
+      "system": "由系统",
+      "field": {
+        "seatLimit": "屏幕许可数 {from} → {to}",
+        "status": "状态 {from} → {to}",
+        "billingMode": "计费方式 {from} → {to}",
+        "tier": "方案 {from} → {to}",
+        "monthlyPriceCents": "每屏价格",
+        "packageName": "套餐",
+        "packagePriceCents": "套餐价格",
+        "pooledSeats": "共用屏幕",
+        "renewalDate": "续订日期",
+        "expiresAt": "付费截止日期",
+        "poNumber": "采购订单号",
+        "notes": "备注",
+        "aiIncluded": "AI"
+      }
+    }
   }
 }

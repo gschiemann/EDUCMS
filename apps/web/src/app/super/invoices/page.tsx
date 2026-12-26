@@ -5,6 +5,7 @@ import { useBusinessHydrated } from "@/hooks/use-customer-console";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { FileText, Loader2, Plus, Search } from "lucide-react";
+import { ConsoleSelect } from "@/components/super/ConsoleSelect";
 import { useAppStore } from "@/lib/store";
 import {
   useBusinessInvoices,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/customer-console";
 import { InvoicesCard } from "@/components/super/customers/CustomerDetailView";
 import { InvoiceActions } from "@/components/super/customers/InvoiceActions";
+import { InvoiceStatusButtons } from "@/components/super/customers/InvoiceStatusButtons";
 
 export default function InvoicesPage() {
   const t = useTranslations("businessConsole");
@@ -97,8 +99,8 @@ export default function InvoicesPage() {
             </label>
             <label className="text-xs font-medium text-slate-600">
               {t("customers")}
-              <select
-                className="mt-1 min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
+              <ConsoleSelect
+                className="mt-1 min-h-11"
                 value={customer}
                 onChange={(e) => setCustomer(e.target.value)}
               >
@@ -114,7 +116,7 @@ export default function InvoicesPage() {
                       {c.name}
                     </option>
                   ))}
-              </select>
+              </ConsoleSelect>
             </label>
           </div>
           {customers.isError || detail.isError ? (
@@ -150,14 +152,14 @@ export default function InvoicesPage() {
               className="min-h-11 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-sm"
             />
           </label>
-          <select
+          <ConsoleSelect
             aria-label={t("invoiceStatus")}
             value={status}
             onChange={(e) => {
               setStatus(e.target.value);
               setPage(1);
             }}
-            className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm"
+            className="min-h-11 rounded-xl sm:w-52"
           >
             <option value="">{t("allInvoiceStatuses")}</option>
             {INVOICE_STATUSES.map((s) => (
@@ -165,7 +167,7 @@ export default function InvoicesPage() {
                 {tc(`detail.invoiceStatus.${s}`)}
               </option>
             ))}
-          </select>
+          </ConsoleSelect>
         </div>
         {invoices.isError ? (
           <p role="alert" className="p-6 text-sm text-rose-700">
@@ -238,7 +240,7 @@ function InvoiceRow({
         </Link>
         <InvoiceActions customerId={invoice.customerId} invoice={invoice} />
       </div>
-      <div className="flex shrink-0 items-center justify-between gap-6 sm:block sm:text-right">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 sm:block sm:text-right">
         <p className="text-lg font-semibold tabular-nums">
           {new Intl.NumberFormat(locale, {
             style: "currency",
@@ -254,6 +256,9 @@ function InvoiceRow({
           · {tc("detail.due")}{" "}
           {formatDate(invoice.dueAt, locale)}
         </p>
+        <div className="mt-1 basis-full text-sm empty:hidden">
+          <InvoiceStatusButtons customerId={invoice.customerId} customerName={invoice.customerName} invoice={invoice} />
+        </div>
       </div>
     </article>
   );
