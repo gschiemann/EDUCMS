@@ -506,8 +506,10 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
    * that answer an always-on playlist is kept as the fallback, as it would be
    * for a publish that goes live at once.
    *
-   * An Editor's draft is decided by its approval. Without a trail the publish
-   * counts as decided now.
+   * An Editor's draft is decided by its approval, and the reviewer is not shown
+   * the Editor's answer: it does not count, here as in the approval itself
+   * (submissions.controller.ts). Without a trail the publish counts as decided
+   * now.
    */
   private async decisionOf(
     tx: any,
@@ -519,7 +521,8 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
       where: { tenantId, action: 'SCHEDULE_CREATED', targetId: rule.id },
       select: { details: true, createdAt: true, user: { select: { role: true } } },
     });
-    const approval = made?.user?.role === AppRole.CONTRIBUTOR
+    const byEditor = made?.user?.role === AppRole.CONTRIBUTOR;
+    const approval = byEditor
       ? await tx.submission.findFirst({
           where: { tenantId, status: 'APPROVED', scheduleIds: { contains: rule.id } },
           orderBy: { decidedAt: 'desc' },
@@ -538,7 +541,7 @@ export class MediaPublicationService implements OnModuleInit, OnModuleDestroy {
     const moments = [approval?.decidedAt, again?.createdAt].flatMap((at) => (at ? [new Date(at).getTime()] : []));
     let replaceEverything = false;
     try {
-      replaceEverything = JSON.parse(made?.details || '{}')?.replaceAlwaysOn === true;
+      replaceEverything = !byEditor && JSON.parse(made?.details || '{}')?.replaceAlwaysOn === true;
     } catch {
       /* an unreadable row is no such answer */
     }

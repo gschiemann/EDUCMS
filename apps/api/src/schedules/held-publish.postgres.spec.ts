@@ -234,6 +234,35 @@ suite('a publish that waits for its copy — real Postgres', () => {
     });
   });
 
+  describe('"Replace everything" on a publish that waits', () => {
+    /** A screen with a loop (or a playlist for weekdays), and a lunch menu with that answer that has to wait. */
+    const lunchOver = async (hours: Record<string, unknown>, who: any) => {
+      const before = await publish(await playlist('before', 'picture'), { screenId: lobby }, hours);
+      const menu = await playlist('lunch', 'video');
+      const lunch = await publish(menu, { screenId: lobby }, { timeStart: '11:00', timeEnd: '14:00', replaceAlwaysOn: true }, who);
+      if (who === editor) {
+        const sub: any = await submissions.create(editor, { assetIds: [], playlistIds: [menu.id], scheduleIds: [lunch.id], notifyUserIds: [admin.user.id] } as any);
+        const seen: any = await submissions.get(admin, sub.id);
+        await submissions.approve(admin, sub.id, { revision: seen.revision } as any);
+      }
+      expect(await stateOf(lunch.id)).toBe('waiting');
+      await copyReady(menu);
+      return [await stateOf(lunch.id), await stateOf(before.id)];
+    };
+    const weekdays = { daysOfWeek: 'Mon,Tue,Wed,Thu,Fri' };
+
+    it('an administrator’s answer counts', async () => {
+      expect(await lunchOver(weekdays, admin)).toEqual(['on', 'off']);
+    });
+
+    // The approval keeps what fills the other hours, and so does the worker.
+    it.each([['a loop', {}], ['a playlist for weekdays', weekdays]])(
+      'an Editor’s does not, because the reviewer never saw it: %s stays on', async (_what, hours) => {
+        expect(await lunchOver(hours, editor)).toEqual(['on', 'on']);
+      },
+    );
+  });
+
   describe('the good path', () => {
     it('what the screen showed before the publish still makes room, and the rule begins when it was decided', async () => {
       const old = await publish(await playlist('old', 'picture'), { screenId: lobby });
