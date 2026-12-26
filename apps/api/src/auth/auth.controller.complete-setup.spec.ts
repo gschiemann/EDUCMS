@@ -112,7 +112,7 @@ function setup(
     },
   };
   const controller = new AuthController(authService as any, redisService as any, prisma as any);
-  return { controller, authService, auditCreate, userUpdate, markUserTokensInvalid, signSessionToken };
+  return { controller, authService, auditCreate, userUpdate, markUserTokensInvalid, signSessionToken, transaction: prisma.client.$transaction };
 }
 
 describe('AuthController.completeSetup', () => {
@@ -189,9 +189,18 @@ describe('AuthController.completeSetup', () => {
       expect(details).toMatchObject({
         previousEmail: PLACEHOLDER_EMAIL,
         newEmail: 'dana@riotcolor.com',
-        sessionsRevoked: true,
       });
       expect(details.ip).toBeTruthy();
+    });
+
+    it('the row is part of the write: an account cannot be finished without it', async () => {
+      const { controller, auditCreate, transaction, markUserTokensInvalid, signSessionToken } = setup();
+      auditCreate.mockRejectedValueOnce(new Error('audit unavailable'));
+      await expect(controller.completeSetup(BODY as any, makeReq())).rejects.toThrow('audit unavailable');
+      // The transaction that holds the account's write is the one that failed: the database undoes both.
+      await expect(transaction.mock.results[0].value).rejects.toThrow('audit unavailable');
+      expect(markUserTokensInvalid).not.toHaveBeenCalled();
+      expect(signSessionToken).not.toHaveBeenCalled();
     });
 
     it('returns the login-shaped user with the flag cleared, so the client can swap its session', async () => {

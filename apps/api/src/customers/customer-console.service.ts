@@ -920,7 +920,11 @@ export class CustomerConsoleService {
       await this.redis
         ?.markUserTokensInvalid(reissuedFor)
         .catch((e: any) => this.logger.warn(`ending set-up sessions of ${reissuedFor} failed: ${e?.message ?? e}`));
-      await this.sessions?.revokeAllForUser(reissuedFor, 'starter-link-replaced');
+      try {
+        await this.sessions?.revokeAllForUser(reissuedFor, 'starter-link-replaced');
+      } catch (e: any) {
+        this.logger.warn(`ending kept sessions of ${reissuedFor} failed: ${e?.message ?? e}`);
+      }
     }
     // V-4: an already-claimed organisation hears about it — a new admin-level
     // sign-in link exists. Best-effort; never blocks the link.

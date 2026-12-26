@@ -588,6 +588,7 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
       const owner = () => db.s.users.find((u) => u.tenantId === out.id)!;
       const token = (url: string) => url.split('/claim-account/')[1];
       const first = token(out.starterLink.url);
+      jest.advanceTimersByTime(60_000); // nobody opens a link in the second it was made
       await svc.claim(first);
       const wrong = { iat: seconds() };
       const signedIn = new AuthController(
@@ -601,8 +602,8 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
         signedIn.completeSetup({ email, password: 'my-own-password-1' } as any, {
           headers: {}, ip: '203.0.113.5', user: { id: owner().id, userId: owner().id, tokenIat: session.iat },
         } as any);
-      const replace = async () => {
-        jest.advanceTimersByTime(60_000);
+      const replace = async (after = 60_000) => {
+        jest.advanceTimersByTime(after);
         return token((await svc.issueStarterLink(out.id, SUPER)).url);
       };
       return { db, svc, auth, redis, sessions, out, owner, first, wrong, finish, replace };
@@ -631,6 +632,13 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
       await c.svc.claim(next);
       await expect(c.finish({ iat: seconds() }, 'right@person.example')).resolves.toMatchObject({ success: true });
       expect(c.owner()).toMatchObject({ email: 'right@person.example', mustSetupCredentials: false });
+    });
+
+    it('a session made in the very second of the replacement belongs to the old link', async () => {
+      const c = await openedByTheWrongPerson();
+      await c.replace(0);
+      expect(await code(c.finish(c.wrong, 'wrong@person.example'))).toEqual({ status: 401, code: 'SETUP_LINK_REPLACED' });
+      expect(c.owner().mustSetupCredentials).toBe(true);
     });
 
     it('the replacement is written while the old session is finishing: the old session loses', async () => {
@@ -668,6 +676,30 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
       c.redis.markUserTokensInvalid.mockRejectedValueOnce(new Error('redis down'));
       await c.replace();
       expect(await code(c.finish(c.wrong, 'wrong@person.example'))).toMatchObject({ status: 401 });
+    });
+
+    it('still hands out the new link when the sessions cannot be ended', async () => {
+      const c = await openedByTheWrongPerson();
+      c.sessions.revokeAllForUser.mockRejectedValueOnce(new Error('session store away'));
+      const next = await c.replace();
+      jest.advanceTimersByTime(60_000);
+      await expect(c.svc.claim(next)).resolves.toBeDefined();
+      expect(await code(c.finish(c.wrong, 'wrong@person.example'))).toMatchObject({ status: 401 });
+    });
+
+    it('an owner cannot finish without the record that proves it', async () => {
+      const c = await openedByTheWrongPerson();
+      const real = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(c.db), 'client')!.get!;
+      Object.defineProperty(c.db, 'client', {
+        get() {
+          const client = real.call(this);
+          client.auditLog.create = async () => { throw new Error('audit unavailable'); };
+          return client;
+        },
+      });
+      await expect(c.finish(c.wrong, 'one@person.example')).rejects.toThrow('audit unavailable');
+      expect(c.owner()).toMatchObject({ mustSetupCredentials: true });
+      expect(c.owner().email).not.toBe('one@person.example');
     });
   });
 

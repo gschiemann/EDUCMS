@@ -717,16 +717,40 @@ export class AuthController {
         });
         if (finished.count !== 1) throw setupNotRequired();
         // An owner link that was replaced: a session it opened is over, even one already in here.
+        // Session times are whole seconds: one from the very second of the replacement is the old link's.
         if (dbUser.email.toLowerCase().endsWith(`@${STARTER_EMAIL_DOMAIN}`)) {
           const link = await tx.userInvite.findFirst({
             where: { userId: dbUser.id, tenantId: dbUser.tenantId },
             select: { createdAt: true },
           });
           const signedInAt = typeof actor.tokenIat === 'number' ? actor.tokenIat : 0;
-          if (!link || signedInAt < Math.floor(link.createdAt.getTime() / 1000)) throw setupLinkReplaced();
+          if (!link || signedInAt <= Math.floor(link.createdAt.getTime() / 1000)) throw setupLinkReplaced();
         }
         if (codeRowId && !(await spendEmailCode(tx, codeRowId))) throw setupCodeInvalid();
         await expireResetLinks(tx, dbUser.id);
+        // Audit, in the same transaction: an account cannot be finished without this row, which is
+        // also what proves later that an organisation was claimed (`hasBeenClaimed`). The emails are
+        // stored in the clear ON PURPOSE, unlike the failed-login rows, which hash them: this row is
+        // the ONLY record of which real person took ownership of which provisioned account, and a
+        // hash cannot answer that. Both are in `users.email` anyway (before and after), so this
+        // discloses nothing more; it adds the WHEN and the FROM-WHERE.
+        await tx.auditLog.create({
+          data: {
+            tenantId: dbUser.tenantId,
+            userId: dbUser.id,
+            action: 'USER_CREDENTIAL_SETUP_COMPLETED',
+            targetType: 'User',
+            targetId: dbUser.id,
+            details: JSON.stringify({
+              ip: clientIpFromRequest(req),
+              ua: ((req.headers['user-agent'] as string | undefined) || '').slice(0, 256),
+              previousEmail: dbUser.email,
+              newEmail: email,
+              // S1 — the admin-set temporary password was retired; email kept.
+              ...(passwordOnly ? { passwordOnly: true } : {}),
+            }),
+          },
+        });
       });
     } catch (e: any) {
       // P2002 = unique constraint. Only `email` is unique on this write, so
@@ -787,37 +811,10 @@ export class AuthController {
             { iatSeconds: revocationEpoch },
           );
 
-    // 5. Audit. The emails are stored in the clear here ON PURPOSE and unlike
-    //    the failed-login rows, which hash them: this row is the ONLY record of
-    //    which real person took ownership of which provisioned location
-    //    account, and a hash cannot answer that question. Both addresses are
-    //    already stored in the clear in `users.email` anyway (before and after),
-    //    so this adds no disclosure — it adds the WHEN and the FROM-WHERE.
-    try {
-      await this.prisma.client.auditLog.create({
-        data: {
-          tenantId: dbUser.tenantId,
-          userId: dbUser.id,
-          action: 'USER_CREDENTIAL_SETUP_COMPLETED',
-          targetType: 'User',
-          targetId: dbUser.id,
-          details: JSON.stringify({
-            ip: clientIpFromRequest(req),
-            ua: ((req.headers['user-agent'] as string | undefined) || '').slice(0, 256),
-            previousEmail: dbUser.email,
-            newEmail: email,
-            // S1 — the admin-set temporary password was retired; email kept.
-            ...(passwordOnly ? { passwordOnly: true } : {}),
-            sessionsRevoked,
-            // The required two-step setup comes next (no session until it is done).
-            twoStepSetupNext: !!enrollment,
-          }),
-        },
-      });
-    } catch (e: any) {
-      // Best-effort, never silent (2026-05-21 lesson).
-      this.authLogger.warn(`audit(USER_CREDENTIAL_SETUP_COMPLETED) failed: ${e?.message ?? e}`);
-    }
+    // 5. What the audit row, written with the account itself, could not know yet.
+    this.authLogger.log(
+      `completeSetup(${dbUser.id}): finished, sessionsRevoked=${sessionsRevoked} twoStepSetupNext=${!!enrollment}`,
+    );
 
     // Mirror the login response's user shape so the client can replace its
     // stored session wholesale — the email it cached is now WRONG, and the

@@ -8,6 +8,7 @@ import { assertCallerCanAssignRole } from '../auth/role-assignment';
 import { isSsoProvisionedNoPassword } from '../auth/sso-provisioned-account';
 import { LoginAttemptLimiter } from '../auth/login-attempt-limiter';
 import { assertStillUnclaimed } from '../customers/claimed-organisation.policy';
+import { STARTER_EMAIL_DOMAIN } from '../customers/customer-console.policy';
 import { EmailService } from '../email/email.service';
 import { SampleDataService } from '../sample-data/sample-data.service';
 import { StarterBoardService } from './starter-board.service';
@@ -105,6 +106,11 @@ export function assertExistingUserIsReusable(
   // "re-creating" it with a password they chose).
   if (existing.role) assertCallerCanAssignRole(callerRole, existing.role);
 }
+
+const invitationInvalid = () => new BadRequestException('This invitation is no longer valid.');
+
+/** A new customer's owner link is a `UserInvite` too, but only its own page (`/claim-account`) takes it. */
+const isOwnerLink = (invite: { email: string }) => invite.email.toLowerCase().endsWith(`@${STARTER_EMAIL_DOMAIN}`);
 
 @Injectable()
 export class OnboardingService {
@@ -952,6 +958,7 @@ export class OnboardingService {
       include: { tenant: { select: { name: true, slug: true } } },
     });
     if (!invite) throw new NotFoundException('Invalid invite link.');
+    if (isOwnerLink(invite)) throw invitationInvalid();
     if (invite.acceptedAt) throw new BadRequestException('This invitation has already been accepted.');
     if (invite.expiresAt.getTime() < Date.now()) {
       throw new BadRequestException('This invitation has expired.');
@@ -974,6 +981,7 @@ export class OnboardingService {
       include: { user: true },
     });
     if (!invite) throw new BadRequestException('Invalid invite link.');
+    if (isOwnerLink(invite)) throw invitationInvalid();
     if (invite.acceptedAt) throw new BadRequestException('This invitation has already been accepted.');
     if (invite.expiresAt.getTime() < Date.now()) {
       throw new BadRequestException('This invitation has expired.');
@@ -1000,7 +1008,7 @@ export class OnboardingService {
     // FAIL CLOSED — every mismatch is one error ("no longer valid"), never a
     // description of what differed.
     const target: any = (invite as any).user;
-    const invalid = new BadRequestException('This invitation is no longer valid.');
+    const invalid = invitationInvalid();
     if (!target) throw invalid;
     if (target.deletedAt) throw invalid;
     // THE GUARD: invite tenant must equal the target user's tenant.
@@ -1030,20 +1038,28 @@ export class OnboardingService {
     const acceptedAt = new Date();
 
     const user = await this.prisma.client.$transaction(async (tx) => {
-      await expireResetLinks(tx, invite.userId!);
-      const user = await tx.user.update({
-        // `deletedAt` once more: the account may have been removed since it was read above.
-        where: { id: invite.userId!, tenantId: invite.tenantId, deletedAt: null },
+      // Both writes ask again for what was read above: the account may have been removed, switched off
+      // or set up since, and the invitation sent again, used or run out. Then nothing is written.
+      const taken = await tx.user.updateMany({
+        where: { id: invite.userId!, tenantId: invite.tenantId, email: target.email, status: 'INVITED', deletedAt: null },
         data: {
           passwordHash,
           status: 'ACTIVE',
           ...(termsAccepted ? { termsAcceptedVersion: EULA_VERSION, termsAcceptedAt: acceptedAt } : {}),
         } as any,
-      }).catch((e: any) => { throw e?.code === 'P2025' ? invalid : e; });
-      await tx.userInvite.update({
-        where: { id: invite.id, tenantId: invite.tenantId },
+      });
+      if (taken.count !== 1) throw invalid;
+      const used = await tx.userInvite.updateMany({
+        where: {
+          id: invite.id, tenantId: invite.tenantId, userId: invite.userId, tokenHash,
+          acceptedAt: null, expiresAt: { gt: new Date() },
+        },
         data: { acceptedAt },
       });
+      if (used.count !== 1) throw invalid;
+      await expireResetLinks(tx, invite.userId!);
+      const user = await tx.user.findUnique({ where: { id: invite.userId!, tenantId: invite.tenantId } });
+      if (!user) throw invalid;
       await tx.auditLog.create({
         data: {
           tenantId: invite.tenantId,
