@@ -47,7 +47,10 @@ function makePlaylistController(opts: { playlist?: any; scheduleCount?: number }
       update: jest.fn(async ({ where, data }: any) => ({ ...playlist, id: where.id, ...data })),
     },
     asset: { count: jest.fn(async ({ where }: any) => where.id.in.length) },
-    playlistItem: { deleteMany: jest.fn(async () => ({})), create: jest.fn(async () => ({})) },
+    playlistItem: {
+      deleteMany: jest.fn(async () => ({})), create: jest.fn(async () => ({})),
+      createMany: jest.fn(async ({ data }: any) => { for (const row of data) await client.playlistItem.create({ data: row }); return { count: data.length }; }),
+    },
     schedule: {
       updateMany: jest.fn(async () => ({ count: opts.scheduleCount ?? 3 })),
       // INJ-003 live-content gate probes this; null = not live-bound, so the

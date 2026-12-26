@@ -248,6 +248,28 @@ export async function findLivePlaylistBinding(
 }
 
 /**
+ * ONE WRITER PER PLAYLIST (2026-12-26). The gate above is asked, then the write
+ * happens; an approval that commits in between put an Editor's save on the wall
+ * with nobody having seen it. So the Editor's save and the approval take this
+ * lock for their playlists and ask their question again behind it: the save
+ * finds the playlist live and is refused, or the approval finds another
+ * revision and is refused.
+ *
+ * Advisory, like `lockScheduleTargets`: no table row is held, released at
+ * COMMIT or ROLLBACK, taken in sorted order. The approval takes its screens
+ * first, then these, then its own row. A client without raw SQL (a unit-test
+ * fake) has nothing to lock.
+ */
+export async function lockPlaylists(tx: any, tenantId: string, playlistIds: readonly string[]): Promise<void> {
+  if (typeof tx?.$executeRawUnsafe !== 'function' || !playlistIds.length) return;
+  await tx.$executeRawUnsafe(
+    `SELECT pg_advisory_xact_lock(hashtextextended(k, 0))
+       FROM (SELECT DISTINCT k FROM unnest($1::text[]) AS k ORDER BY k) AS ordered`,
+    playlistIds.map((id) => `playlist:${tenantId}:${id}`),
+  );
+}
+
+/**
  * Button actions that put another template on the screen: the ones the
  * player's `dispatchTouchAction` turns into a template change.
  */

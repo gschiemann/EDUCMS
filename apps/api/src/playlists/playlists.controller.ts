@@ -26,6 +26,7 @@ import {
   findLivePlaylistBinding,
   requiresApprovalException,
   auditBlockedLiveEdit,
+  lockPlaylists,
 } from '../submissions/live-content-gate';
 import {
   PlaylistCreateSchema, type PlaylistCreateInput,
@@ -975,12 +976,20 @@ export class PlaylistsController {
       }
     }
 
-    // Replace all items in a transaction
-    await this.prisma.client.$transaction([
-      this.prisma.client.playlistItem.deleteMany({ where: { playlistId: id } }),
-      ...body.items.map((item) =>
-        this.prisma.client.playlistItem.create({
-          data: {
+    // Replace all items in ONE transaction, behind the playlist's lock, and ask
+    // the live-content question again there: an approval that committed since
+    // the check above made this playlist live, and this save would land on the
+    // wall unseen (2026-12-26). The approval takes the same lock.
+    const blockedBy = await this.prisma.client.$transaction(async (tx) => {
+      await lockPlaylists(tx, req.user.tenantId, [id]);
+      if (actorNeedsApprovalToEditLiveContent(req?.user)) {
+        const binding = await findLivePlaylistBinding({ client: tx }, req.user.tenantId, id, { isProtected: !!(playlist as any).isProtected });
+        if (binding) return binding;
+      }
+      await tx.playlistItem.deleteMany({ where: { playlistId: id } });
+      if (body.items.length) {
+        await tx.playlistItem.createMany({
+          data: body.items.map((item) => ({
             playlistId: id,
             // Exactly one of the two (PlaylistItemInputSchema refines it).
             assetId: item.assetId || null,
@@ -994,14 +1003,19 @@ export class PlaylistsController {
             // 2026-05-05 — default TRUE matches the previous always-
             // muted behavior. Operator flips per-item via the editor.
             muted: typeof item.muted === 'boolean' ? item.muted : true,
-          },
-        }),
-      ),
-      this.prisma.client.playlist.update({
+          })),
+        });
+      }
+      await tx.playlist.update({
         where: { id, tenantId: req.user.tenantId },
         data: { updatedAt: new Date() },
-      }),
-    ]);
+      });
+      return null;
+    }, { timeout: 15_000, maxWait: 5_000 });
+    if (blockedBy) {
+      await auditBlockedLiveEdit(this.prisma, req, 'playlist', id, blockedBy);
+      throw requiresApprovalException('playlist', blockedBy);
+    }
 
     const updated = await this.prisma.client.playlist.findUnique({
       where: { id, tenantId: req.user.tenantId },

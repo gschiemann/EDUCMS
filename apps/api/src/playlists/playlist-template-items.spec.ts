@@ -51,8 +51,10 @@ function makeController(over: Record<string, unknown> = {}) {
     playlistItem: {
       deleteMany: jest.fn(async (args: any) => { deleted.push(args); return { count: 0 }; }),
       create: jest.fn(async ({ data }: any) => { created.push(data); return data; }),
+      createMany: jest.fn(async ({ data }: any) => { for (const row of data) await client.playlistItem.create({ data: row }); return { count: data.length }; }),
     },
-    $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
+    // The replace-all runs in one interactive transaction (2026-12-26).
+    $transaction: jest.fn(async (run: any) => run(client)),
     auditLog: { create: jest.fn(async ({ data }: any) => { auditRows.push(data); return data; }) },
   };
   const prisma = { client, ensurePlaylistMetadataColumns: jest.fn(async () => undefined) } as any;

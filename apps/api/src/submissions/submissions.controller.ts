@@ -45,6 +45,7 @@ import {
 // interleaves the old + new playlists. (P1, 2026-07-03.)
 import { displaceCompetingActiveSchedules, isLockTimeout, keepAlwaysOnAsFallback, lockScheduleTargets, startWhenLive } from '../schedules/schedule-displacement';
 import { MediaPublicationService } from '../schedules/media-publication.service';
+import { lockPlaylists } from './live-content-gate';
 import {
   bundleRevision,
   fileSubmission,
@@ -474,6 +475,9 @@ export class SubmissionsController {
           targets: shown.schedules.map((r) => ({ screenId: r.screenId, screenGroupId: r.screenGroupId })),
           lockTimeoutMs: 5_000,
         });
+        // Then the playlists: an Editor's save of one of them waits here or
+        // was first (then the revision below is another one). See lockPlaylists.
+        await lockPlaylists(tx, tenantId, shown.playlists.map((p) => p.id));
         // Read again behind the lock: preparing took a while, and what goes
         // live is what was looked at. The request itself is locked as well: the
         // Editor's next "Send for review" joins an open request, and one that
