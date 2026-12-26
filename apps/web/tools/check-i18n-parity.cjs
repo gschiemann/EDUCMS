@@ -23,6 +23,13 @@ const fs = require('fs');
 const path = require('path');
 
 const DIR = process.env.I18N_DIR || path.join(__dirname, '..', 'src', 'i18n', 'messages');
+// The owner console's sentences are a second set in messages/console, held to
+// the same rules by a second run of this same check.
+if (!process.env.I18N_DIR && fs.existsSync(path.join(DIR, 'console'))) {
+  const { spawnSync } = require('child_process');
+  const run = spawnSync(process.execPath, [__filename], { stdio: 'inherit', env: { ...process.env, I18N_DIR: path.join(DIR, 'console') } });
+  if (run.status !== 0) process.exit(run.status || 1);
+}
 const BASE = 'en.json';
 const locales = fs.readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== BASE);
 

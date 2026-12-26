@@ -1,8 +1,8 @@
 "use client";
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Loader2, Crown, Building2, AlertCircle, Search, X, Filter, HardDrive, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
@@ -11,8 +11,28 @@ import { appConfirm, appPrompt } from '@/components/ui/app-dialog';
 import { apiFetch } from '@/lib/api-client';
 import { useBusinessHydrated } from '@/hooks/use-customer-console';
 import { BusinessOverview } from '@/components/super/BusinessOverview';
+import { OPEN_PLATFORM_TOOLS } from '@/components/super/console-menu';
 import ActivationFunnelPanel from './ActivationFunnelPanel';
 import { SelectionCheckbox, selectAllTitle, selectionState } from '@/components/common/SelectionCheckbox';
+
+/**
+ * Unfolds the platform tools when the address asks for them (`?tools`), read
+ * from the router: `window.location` still shows the page the person came from
+ * while an in-app link renders this one. The menu entry also announces itself,
+ * for a click while the address already says so.
+ */
+function OpenToolsWhenAsked({ onAsked }: { onAsked: () => void }) {
+  const asked = useSearchParams()?.has('tools') ?? false;
+  const latest = useRef(onAsked);
+  useEffect(() => { latest.current = onAsked; });
+  useEffect(() => { if (asked) latest.current(); }, [asked]);
+  useEffect(() => {
+    const open = () => latest.current();
+    window.addEventListener(OPEN_PLATFORM_TOOLS, open);
+    return () => window.removeEventListener(OPEN_PLATFORM_TOOLS, open);
+  }, []);
+  return null;
+}
 
 /**
  * Owner-only control panel. Lists every tenant across the platform,
@@ -24,8 +44,13 @@ export default function SuperPage() {
   const router = useRouter();
   const tc = useTranslations('customerConsole');
   const tb = useTranslations('businessConsole');
-  const [toolsOpen, setToolsOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('tools'));
-  useEffect(() => { const openTools = () => setToolsOpen(true); window.addEventListener('venueos-open-platform-tools', openTools); return () => window.removeEventListener('venueos-open-platform-tools', openTools); }, []);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDetailsElement>(null);
+  const showTools = () => {
+    setToolsOpen(true);
+    // After the section has unfolded, so there is something to scroll to.
+    requestAnimationFrame(() => toolsRef.current?.scrollIntoView?.({ block: 'start' }));
+  };
   const user = useAppStore(s => s.user);
   const { data: tenants, isLoading } = useSuperTenants();
   const comp = useCompSeats();
@@ -172,7 +197,8 @@ export default function SuperPage() {
     <div className="min-h-screen bg-slate-50 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
         <BusinessOverview screens={tenants ? tenants.reduce((n, t) => n + t.seatsUsed, 0) : undefined} online={tenants ? tenants.reduce((n, t) => n + (t.screensOnline ?? 0), 0) : undefined} />
-        <details id="platform-tools" open={toolsOpen} onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
+        <Suspense fallback={null}><OpenToolsWhenAsked onAsked={showTools} /></Suspense>
+        <details ref={toolsRef} id="platform-tools" open={toolsOpen} onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
           <summary className="cursor-pointer text-sm font-semibold text-slate-700">{tb('advancedTools')}</summary>
           <p className="mt-2 mb-6 text-sm text-slate-500">{tb('advancedToolsBody')}</p>
         <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

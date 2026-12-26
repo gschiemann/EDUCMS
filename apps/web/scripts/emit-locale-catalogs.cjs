@@ -25,4 +25,10 @@ for (const locale of ['es', 'zh']) {
   fs.writeFileSync(path.join(OUT, `${locale}.json`), JSON.stringify(parsed));
   n += 1;
 }
+// The owner console's own sentences (messages/console), read only under /super.
+for (const locale of ['es', 'zh']) {
+  const parsed = JSON.parse(fs.readFileSync(path.join(SRC, 'console', `${locale}.json`), 'utf8'));
+  fs.writeFileSync(path.join(OUT, `console-${locale}.json`), JSON.stringify(parsed));
+  n += 1;
+}
 console.log(`[i18n] emitted ${n} locale catalog(s) → public/locales/`);

@@ -14,7 +14,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as ts from 'typescript';
-import en from '../messages/en.json';
+import mainEn from '../messages/en.json';
+import consoleEn from '../messages/console/en.json';
+
+const en = { ...mainEn, ...consoleEn };
 
 const SRC = path.join(__dirname, '..', '..');
 
@@ -206,6 +209,16 @@ it('every key in apps/web/src is in the catalog and gets the values it needs', (
   expect(KNOWN.filter((k) => !found.has(k))).toEqual([]);
   // The read itself still works: a refactor that hides the calls must not pass as "no problems".
   expect(total.checked).toBeGreaterThan(5000);
+});
+
+it('the owner console\'s own sentences are read only inside the console, where they are loaded', () => {
+  const names = Object.keys(consoleEn);
+  expect(names.filter((n) => n in mainEn)).toEqual([]);
+  const read = new RegExp(`useTranslations\\(\\s*['"\`](?:${names.join('|')})\\b|['"\`](?:${names.join('|')})\\.`);
+  const outside = sourceFiles(SRC)
+    .map((p) => path.relative(SRC, p).split(path.sep).join('/'))
+    .filter((p) => !/^(app|components)\/super\//.test(p) && read.test(fs.readFileSync(path.join(SRC, p), 'utf8')));
+  expect(outside).toEqual([]);
 });
 
 describe('what the read catches', () => {

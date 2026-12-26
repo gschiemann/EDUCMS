@@ -137,7 +137,7 @@ export default function BusinessProfitPage() {
   const loadError = query.error instanceof Error ? query.error.message : t('loadError');
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-5 sm:p-6">
+    <div className="min-h-screen bg-slate-50 px-4 py-5 sm:p-6">
       <div className="mx-auto max-w-7xl space-y-5 sm:space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -227,7 +227,7 @@ export default function BusinessProfitPage() {
           <CapacityCard />
         </>}
       </div>
-    </main>
+    </div>
   );
 }
 

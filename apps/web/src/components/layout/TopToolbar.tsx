@@ -4,22 +4,19 @@ import { useAppStore } from '@/lib/store';
 import { hasPanicAuthority } from '@/lib/emergency-capability';
 import { showsAlertTrigger } from '@/lib/emergency-content';
 import { canSeeSettings } from '@/components/settings/shell/registry';
-import { fullName as userFullName, initials as userInitials } from '@/lib/user-display';
-import { ShieldAlert, LogOut, Menu, UserCog, Fingerprint, UserRound } from 'lucide-react';
+import { ShieldAlert, Menu } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { LanguageMenuRows } from './LanguageMenu';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { usePasskeys, useTenantStatus } from '@/hooks/use-api';
+import { useTenantStatus } from '@/hooks/use-api';
 import { useEmergencyDrillOnly } from '@/hooks/use-emergency-drill';
-import { passkeysSupported } from '@/lib/passkeys';
 import { useState, useEffect } from 'react';
 import { EmergencyTriggerModal } from '../emergency/EmergencyTriggerModal';
 import { HelpDrawer } from '../help/HelpDrawer';
 import { NotificationsBell } from './NotificationsBell';
 import { SchoolSwitcher } from './SchoolSwitcher';
+import { AccountMenu } from './AccountMenu';
 import { ProfileEditModal } from './ProfileEditModal';
-import { useTenantCopy } from '@/hooks/use-tenant-copy';
 import { useMobileShell } from '@/lib/mobile-shell-pref';
 import { BrandMark } from './BrandMark';
 import { cn } from '@/lib/utils';
@@ -28,10 +25,6 @@ export function TopToolbar() {
   const t = useTranslations();
   const isEmergencyActive = useAppStore((state) => state.isEmergencyActive);
   const user = useAppStore((state) => state.user);
-  // 2026-05-25 — resolve user.role through useTenantCopy so the
-  // dropdown label reads "Super Admin" / "Admin" / etc. instead of
-  // raw "DISTRICT_ADMIN" / "SCHOOL_ADMIN".
-  const topToolbarTenantCopy = useTenantCopy();
   const params = useParams<{ schoolId?: string }>();
   const schoolId = params?.schoolId || '';
   // Mirror the Sidebar's gate: only ARM the trigger once the tenant has
@@ -47,10 +40,8 @@ export function TopToolbar() {
   // staff (who cannot open Emergency settings) always get the trigger. The
   // one rule, shared with the Sidebar: @/lib/emergency-content.
   const hasEmergencyContent = showsAlertTrigger(tenantInfo, canSeeSettings(user?.role));
-  const logout = useAppStore((state) => state.logout);
   const toggleMobileSidebar = useAppStore((state) => state.toggleMobileSidebar);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [showUserMenu, setShowUserMenu] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [mounted, setMounted] = useState(false);
   // Which mobile shell this browser gets. `shellLoaded` gates every v1/classic
@@ -58,25 +49,6 @@ export function TopToolbar() {
   const { shell, loaded: shellLoaded } = useMobileShell();
 
   useEffect(() => { setMounted(true); }, []);
-
-  // THE ALWAYS-THERE WAY TO A PASSKEY (2026-09-24). Operator: "it seems like
-  // the passkey still has no way to get setup for me" — the sign-in offer is
-  // one screen, once per sign-in, and nothing in the app named the Settings
-  // path. This menu row does. Shown only on a device that can hold a passkey
-  // (`passkeysSupported()`, read after mount so SSR and the first paint
-  // agree), and labelled from the list the Security page already maintains —
-  // one GET per cold load, cached, invalidated on add/remove, never polled
-  // (mobile-perf standard: nothing new in the chrome runs on a timer).
-  const [passkeyCapable, setPasskeyCapable] = useState(false);
-  useEffect(() => { setPasskeyCapable(passkeysSupported()); }, []);
-  const { data: passkeyList } = usePasskeys({ enabled: passkeyCapable && !!user });
-  const hasPasskey = (passkeyList?.passkeys?.length ?? 0) > 0;
-  // Settings live under the tenant slug; off a slugged route (/super) fall
-  // back to the operator's home slug.
-  const securitySlug = schoolId || user?.tenantSlug || user?.tenantId || '';
-  const passkeyHref = hasPasskey
-    ? `/${securitySlug}/account#sec-passkeys`
-    : `/${securitySlug}/account?add=passkey`;
 
   /**
    * The active alert's own name, when the tenant row carries one
@@ -90,12 +62,6 @@ export function TopToolbar() {
     if (!raw || raw.toUpperCase() === 'INACTIVE' || raw.toUpperCase() === 'ACTIVE') return null;
     return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
   })();
-
-  // 2026-05-11 — operator: "say Hi Greg not gschiemann." Use the
-  // user-display helper so initials prefer firstName+lastName, with
-  // email-prefix as a graceful fallback for legacy accounts.
-  const initials = mounted ? userInitials(user) : '··';
-  const fullDisplayName = mounted ? userFullName(user) : '';
 
   return (
     <>
@@ -255,81 +221,7 @@ export function TopToolbar() {
               spec names (location · notifications · emergency). Classic keeps
               the avatar where it was. */}
           <div className={cn('relative', shellLoaded && shell === 'v1' && 'hidden md:block')}>
-            <button
-              onClick={() => setShowUserMenu(!showUserMenu)}
-              // 2026-05-25 — restored takeover sprint #1: avatar
-              // gradient reads var(--brand-primary) + mix toward
-              // violet so the chrome picks up the tenant primary
-              // instead of hardcoded indigo. ProfileEditModal +
-              // Sidebar use this exact same gradient recipe so the
-              // avatar reads consistently across surfaces.
-              className="w-11 h-11 md:w-9 md:h-9 rounded-xl flex items-center justify-center text-white text-xs font-bold shadow-md hover:scale-105 transition-transform"
-              style={{
-                background:
-                  'linear-gradient(135deg, var(--brand-primary, #4f46e5), color-mix(in srgb, var(--brand-primary, #4f46e5) 60%, #8b5cf6))',
-                boxShadow:
-                  '0 4px 12px color-mix(in srgb, var(--brand-primary, #4f46e5) 25%, transparent)',
-              }}
-              title={mounted ? user?.email : undefined}
-            >
-              {initials}
-            </button>
-
-            {showUserMenu && (
-              <div className="absolute right-0 left-auto top-12 w-56 max-w-[calc(100vw-1rem)] bg-white border border-slate-200 rounded-xl shadow-xl py-2 z-50">
-                <div className="px-4 py-2 border-b border-slate-100">
-                  <p className="text-xs font-semibold text-slate-800 truncate">{fullDisplayName || user?.email}</p>
-                  {fullDisplayName && user?.email && (
-                    <p className="text-[10px] text-slate-400 mt-0.5 truncate">{user.email}</p>
-                  )}
-                  <p className="text-[10px] text-slate-400 mt-0.5">{topToolbarTenantCopy.roleLabel(user?.role || '')}</p>
-                </div>
-                {/* 2026-10-26 — My account: profile, password, passkeys,
-                    two-step sign-in, language and alert emails, for every
-                    role (Settings simplification, owner decision 1). */}
-                {securitySlug && (
-                  <Link
-                    href={`/${securitySlug}/account`}
-                    data-testid="account-menu-entry"
-                    onClick={() => setShowUserMenu(false)}
-                    className="w-full text-left px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                  >
-                    <UserRound className="w-3.5 h-3.5 text-slate-400" aria-hidden /> {t('nav.account')}
-                  </Link>
-                )}
-                {/* 2026-05-11 — Edit profile lives here, not in
-                    /settings (operator: "settings page is fucking
-                    crazy now"). Opens a small modal with name fields
-                    + live "Hi, Greg" preview. */}
-                <button
-                  onClick={() => { setShowUserMenu(false); setShowProfileModal(true); }}
-                  className="w-full text-left px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                >
-                  <UserCog className="w-3.5 h-3.5 text-slate-400" /> {t('toolbar.editProfile')}
-                </button>
-                {/* 2026-09-24 — "Set up a passkey" opens My account's passkey
-                    Add panel (`?add=passkey`); once the account has one it
-                    reads "Manage passkeys" and lands on the list. */}
-                {passkeyCapable && securitySlug && (
-                  <Link
-                    href={passkeyHref}
-                    data-testid="passkey-menu-entry"
-                    onClick={() => setShowUserMenu(false)}
-                    className="w-full text-left px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                  >
-                    <Fingerprint className="w-3.5 h-3.5 text-slate-400" aria-hidden />
-                    {hasPasskey ? t('toolbar.managePasskeys') : t('toolbar.setUpPasskey')}
-                  </Link>
-                )}
-                <LanguageMenuRows onPicked={() => setShowUserMenu(false)} />
-                <button
-                  onClick={() => { setShowUserMenu(false); logout(); window.location.replace('/login'); }}
-                  className="w-full text-left px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 flex items-center gap-2 border-t border-slate-100"
-                >
-                  <LogOut className="w-3.5 h-3.5" /> {t('toolbar.signOut')}
-                </button>
-              </div>
-            )}
+            <AccountMenu settingsSlug={schoolId} onEditProfile={() => setShowProfileModal(true)} />
           </div>
         </div>
       </header>

@@ -91,7 +91,7 @@ export default function CtsSimulatorPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1920px] px-6 py-6">
+      <div className="mx-auto max-w-[1920px] px-6 py-6">
         {selectedGameId ? (
           <SimulatorPanel
             gameId={selectedGameId}
@@ -100,7 +100,7 @@ export default function CtsSimulatorPage() {
         ) : (
           <GamePicker onPick={setSelectedGameId} />
         )}
-      </main>
+      </div>
     </div>
   );
 }

@@ -1,0 +1,84 @@
+{
+  "ownerShell": {
+    "title": "所有者控制台",
+    "mainMenu": "主菜单",
+    "forDevelopers": "开发人员工具",
+    "nav": {
+      "overview": "概览",
+      "customers": "客户",
+      "invoices": "发票",
+      "profit": "利润",
+      "playerUpdates": "屏幕更新",
+      "fieldBuilds": "测试版本",
+      "bugs": "问题报告",
+      "ai": "AI",
+      "platformTools": "平台工具",
+      "efficiency": "速度与用量",
+      "simulator": "记分牌模拟器",
+      "testIntegrations": "集成测试",
+      "emergencyDrill": "测试屏幕警报演练"
+    },
+    "state": {
+      "loading": "正在加载…",
+      "failedTitle": "无法加载",
+      "failedBody": "服务器没有响应。没有任何更改。请稍后再试。",
+      "retry": "重试",
+      "customerMissingTitle": "此地址没有对应的客户",
+      "customerMissingBody": "链接可能已过期或输入有误。",
+      "backToCustomers": "查看所有客户",
+      "bugMissingTitle": "此地址没有对应的问题报告",
+      "bugMissingBody": "链接可能已过期或输入有误。",
+      "backToBugs": "查看所有问题报告",
+      "noGamesTitle": "还没有比赛",
+      "noGamesBody": "请先在您当前登录的组织的“体育”中创建一场比赛，然后回到这里。"
+    },
+    "health": {
+      "title": "有需要我处理的事吗？",
+      "nothing": "目前没有需要您处理的事。",
+      "something": "{count, plural, other {有 # 件事需要查看。}}",
+      "checking": "正在检查…",
+      "unknown": "部分信息无法加载。",
+      "screensOff": "{off, plural, other {# 块屏幕离线}}（共 {total} 块）",
+      "screensOk": "{total, plural, =0 {还没有设置屏幕} other {全部 # 块屏幕在线}}",
+      "alertsOn": "{count, plural, other {# 个客户正在播放警报：{names}}}",
+      "alertsOk": "没有正在播放的警报",
+      "bugsNew": "{count, plural, other {# 份新的问题报告}}",
+      "bugsOk": "没有新的问题报告",
+      "setupOpen": "{count, plural, other {# 个客户的屏幕上还没有内容}}",
+      "setupOk": "每个客户的屏幕上都有内容",
+      "incidents": "{count, plural, other {过去 24 小时报告了 # 个屏幕问题}}",
+      "incidentsOk": "过去 24 小时没有屏幕问题",
+      "screensFailed": "无法检查屏幕和警报",
+      "bugsFailed": "无法检查问题报告",
+      "setupFailed": "无法检查客户的设置进度",
+      "look": "查看"
+    },
+    "ai": {
+      "confirmTitle": "要为所有客户更改此项吗？",
+      "confirmYes": "为所有客户更改",
+      "confirmDesign": "5 分钟内，所有客户使用 VenueOS 密钥的看板都将由 {model} 设计。",
+      "confirmEffort": "5 分钟内，所有客户的设计思考程度将改为“{level}”。思考越多，每个看板的费用越高。",
+      "confirmPin": "{tier} 将对所有客户始终使用 {model}，直到您改回自动。",
+      "confirmUnpin": "{tier} 将对所有客户恢复使用最新的已测试模型。",
+      "confirmSyncTitle": "现在检查新模型吗？",
+      "confirmSyncBody": "每个新模型都会先经过测试。通过测试的模型会立即用于所有客户。",
+      "confirmSyncYes": "立即检查",
+      "designOther": "{model}（当前，在别处设置）"
+    },
+    "simulator": {
+      "confirmTitle": "要替换这场比赛的比分吗？",
+      "confirmBody": "排练会覆盖 {game} 的比分、时钟和节次。当前比分为 {home}–{away}，结束时为 5–4。正在显示这场比赛的屏幕也会随之变化。",
+      "confirmYes": "开始排练"
+    },
+    "integrations": {
+      "writesTo": "示例数据将写入：{name}",
+      "writesToHint": "这是您当前登录的组织。在您清除之前，该组织的人员可以看到示例数据。",
+      "confirmTitle": "要写入 {name} 吗？",
+      "confirmBody": "“{test}”会向 {name} 添加示例数据。之后可以清除。",
+      "confirmYes": "运行"
+    },
+    "bugs": {
+      "open": "打开报告：{title}"
+    }
+  }
+}

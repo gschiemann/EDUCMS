@@ -1,0 +1,84 @@
+{
+  "ownerShell": {
+    "title": "Owner console",
+    "mainMenu": "Main menu",
+    "forDevelopers": "For developers",
+    "nav": {
+      "overview": "Overview",
+      "customers": "Customers",
+      "invoices": "Invoices",
+      "profit": "Profit",
+      "playerUpdates": "Screen updates",
+      "fieldBuilds": "Field builds",
+      "bugs": "Bug reports",
+      "ai": "AI",
+      "platformTools": "Platform tools",
+      "efficiency": "Speed and usage",
+      "simulator": "Scoreboard simulator",
+      "testIntegrations": "Integration tests",
+      "emergencyDrill": "Alert test on bench screens"
+    },
+    "state": {
+      "loading": "Loading…",
+      "failedTitle": "This could not be loaded",
+      "failedBody": "The server did not answer. Nothing was changed. Try again in a moment.",
+      "retry": "Try again",
+      "customerMissingTitle": "There is no customer at this address",
+      "customerMissingBody": "The link may be old or mistyped.",
+      "backToCustomers": "See all customers",
+      "bugMissingTitle": "There is no bug report at this address",
+      "bugMissingBody": "The link may be old or mistyped.",
+      "backToBugs": "See all bug reports",
+      "noGamesTitle": "No games yet",
+      "noGamesBody": "Create a game under Sports in the organization you are signed in to, then come back here."
+    },
+    "health": {
+      "title": "Does anything need me?",
+      "nothing": "Nothing needs you right now.",
+      "something": "{count, plural, one {1 thing to look at.} other {# things to look at.}}",
+      "checking": "Checking…",
+      "unknown": "Some answers could not be loaded.",
+      "screensOff": "{off, plural, one {1 screen is offline} other {# screens are offline}} (of {total})",
+      "screensOk": "{total, plural, =0 {No screens are set up yet} one {The only screen is online} other {All # screens are online}}",
+      "alertsOn": "{count, plural, one {An alert is on at 1 customer: {names}} other {An alert is on at # customers: {names}}}",
+      "alertsOk": "No alert is on",
+      "bugsNew": "{count, plural, one {1 new bug report} other {# new bug reports}}",
+      "bugsOk": "No new bug reports",
+      "setupOpen": "{count, plural, one {1 customer has nothing on a screen yet} other {# customers have nothing on a screen yet}}",
+      "setupOk": "Every customer has something on a screen",
+      "incidents": "{count, plural, one {1 screen problem was reported in the last 24 hours} other {# screen problems were reported in the last 24 hours}}",
+      "incidentsOk": "No screen problems in the last 24 hours",
+      "screensFailed": "Screens and alerts could not be checked",
+      "bugsFailed": "Bug reports could not be checked",
+      "setupFailed": "Customer set-ups could not be checked",
+      "look": "Look"
+    },
+    "ai": {
+      "confirmTitle": "Change this for every customer?",
+      "confirmYes": "Change for everyone",
+      "confirmDesign": "Boards on the VenueOS key will be designed by {model}, for every customer, within 5 minutes.",
+      "confirmEffort": "Design thinking changes to “{level}” for every customer, within 5 minutes. More thinking costs more per board.",
+      "confirmPin": "{tier} will always use {model}, for every customer, until you set it back to automatic.",
+      "confirmUnpin": "{tier} goes back to the newest tested model, for every customer.",
+      "confirmSyncTitle": "Check for new models now?",
+      "confirmSyncBody": "Each newer model is tested first. One that passes is used for every customer straight away.",
+      "confirmSyncYes": "Check now",
+      "designOther": "{model} (current, set elsewhere)"
+    },
+    "simulator": {
+      "confirmTitle": "Replace the score of this game?",
+      "confirmBody": "The rehearsal overwrites the score, clock and period of {game}. It is {home}–{away} now and ends at 5–4. Screens showing this game follow along.",
+      "confirmYes": "Run the rehearsal"
+    },
+    "integrations": {
+      "writesTo": "Sample data goes into: {name}",
+      "writesToHint": "This is the organization you are signed in to. Its people can see the sample data until you wipe it.",
+      "confirmTitle": "Write to {name}?",
+      "confirmBody": "“{test}” adds sample data to {name}. You can wipe it afterwards.",
+      "confirmYes": "Run it"
+    },
+    "bugs": {
+      "open": "Open the report: {title}"
+    }
+  }
+}

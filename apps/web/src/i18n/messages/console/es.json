@@ -1,0 +1,84 @@
+{
+  "ownerShell": {
+    "title": "Consola del propietario",
+    "mainMenu": "Menú principal",
+    "forDevelopers": "Para desarrolladores",
+    "nav": {
+      "overview": "Resumen",
+      "customers": "Clientes",
+      "invoices": "Facturas",
+      "profit": "Ganancias",
+      "playerUpdates": "Actualizar pantallas",
+      "fieldBuilds": "Versiones de prueba",
+      "bugs": "Informes de errores",
+      "ai": "IA",
+      "platformTools": "Herramientas de la plataforma",
+      "efficiency": "Velocidad y uso",
+      "simulator": "Simulador de marcador",
+      "testIntegrations": "Pruebas de integraciones",
+      "emergencyDrill": "Prueba de alerta en pantallas de taller"
+    },
+    "state": {
+      "loading": "Cargando…",
+      "failedTitle": "No se pudo cargar",
+      "failedBody": "El servidor no respondió. No se cambió nada. Inténtalo de nuevo en un momento.",
+      "retry": "Intentar de nuevo",
+      "customerMissingTitle": "No hay ningún cliente en esta dirección",
+      "customerMissingBody": "Puede que el enlace sea antiguo o esté mal escrito.",
+      "backToCustomers": "Ver todos los clientes",
+      "bugMissingTitle": "No hay ningún informe de error en esta dirección",
+      "bugMissingBody": "Puede que el enlace sea antiguo o esté mal escrito.",
+      "backToBugs": "Ver todos los informes",
+      "noGamesTitle": "Todavía no hay partidos",
+      "noGamesBody": "Crea un partido en Deportes, en la organización en la que iniciaste sesión, y vuelve aquí."
+    },
+    "health": {
+      "title": "¿Hay algo que me necesite?",
+      "nothing": "Ahora mismo nada te necesita.",
+      "something": "{count, plural, one {1 cosa que revisar.} other {# cosas que revisar.}}",
+      "checking": "Comprobando…",
+      "unknown": "Algunas respuestas no se pudieron cargar.",
+      "screensOff": "{off, plural, one {1 pantalla sin conexión} other {# pantallas sin conexión}} (de {total})",
+      "screensOk": "{total, plural, =0 {Todavía no hay pantallas} one {La única pantalla está en línea} other {Las # pantallas están en línea}}",
+      "alertsOn": "{count, plural, one {Hay una alerta activa en 1 cliente: {names}} other {Hay una alerta activa en # clientes: {names}}}",
+      "alertsOk": "No hay ninguna alerta activa",
+      "bugsNew": "{count, plural, one {1 informe de error nuevo} other {# informes de errores nuevos}}",
+      "bugsOk": "No hay informes de errores nuevos",
+      "setupOpen": "{count, plural, one {1 cliente aún no muestra nada en una pantalla} other {# clientes aún no muestran nada en una pantalla}}",
+      "setupOk": "Todos los clientes muestran algo en una pantalla",
+      "incidents": "{count, plural, one {Se informó de 1 problema de pantalla en las últimas 24 horas} other {Se informó de # problemas de pantalla en las últimas 24 horas}}",
+      "incidentsOk": "Sin problemas de pantalla en las últimas 24 horas",
+      "screensFailed": "No se pudieron comprobar las pantallas y alertas",
+      "bugsFailed": "No se pudieron comprobar los informes de errores",
+      "setupFailed": "No se pudo comprobar la puesta en marcha de los clientes",
+      "look": "Ver"
+    },
+    "ai": {
+      "confirmTitle": "¿Cambiar esto para todos los clientes?",
+      "confirmYes": "Cambiar para todos",
+      "confirmDesign": "{model} diseñará los tableros que usan la clave de VenueOS, para todos los clientes, en menos de 5 minutos.",
+      "confirmEffort": "El razonamiento de diseño cambia a «{level}» para todos los clientes, en menos de 5 minutos. Más razonamiento cuesta más por tablero.",
+      "confirmPin": "{tier} usará siempre {model}, para todos los clientes, hasta que lo vuelvas a poner en automático.",
+      "confirmUnpin": "{tier} vuelve al modelo probado más reciente, para todos los clientes.",
+      "confirmSyncTitle": "¿Buscar modelos nuevos ahora?",
+      "confirmSyncBody": "Cada modelo más nuevo se prueba primero. El que pasa la prueba se usa enseguida para todos los clientes.",
+      "confirmSyncYes": "Buscar ahora",
+      "designOther": "{model} (actual, elegido en otro lugar)"
+    },
+    "simulator": {
+      "confirmTitle": "¿Reemplazar el marcador de este partido?",
+      "confirmBody": "El ensayo sobrescribe el marcador, el reloj y el periodo de {game}. Ahora va {home}–{away} y terminará 5–4. Las pantallas que muestran este partido también cambian.",
+      "confirmYes": "Iniciar el ensayo"
+    },
+    "integrations": {
+      "writesTo": "Los datos de ejemplo van a: {name}",
+      "writesToHint": "Es la organización en la que iniciaste sesión. Sus usuarios verán los datos de ejemplo hasta que los borres.",
+      "confirmTitle": "¿Escribir en {name}?",
+      "confirmBody": "«{test}» añade datos de ejemplo a {name}. Puedes borrarlos después.",
+      "confirmYes": "Ejecutar"
+    },
+    "bugs": {
+      "open": "Abrir el informe: {title}"
+    }
+  }
+}

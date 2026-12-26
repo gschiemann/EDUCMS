@@ -11,7 +11,8 @@ import * as path from 'node:path';
 import { render } from '@testing-library/react';
 
 let mockParams: Record<string, string> = {};
-jest.mock('next/navigation', () => ({ useParams: () => mockParams }));
+let mockPath = '/';
+jest.mock('next/navigation', () => ({ useParams: () => mockParams, usePathname: () => mockPath }));
 let mockBranding: { displayName?: string } | null | undefined;
 jest.mock('@/hooks/use-api', () => ({ useTenantBranding: () => ({ data: mockBranding }) }));
 
@@ -35,6 +36,14 @@ describe('one main landmark per page', () => {
     const { container } = render(<RootContentFrame className="x"><main id="main-content">page</main></RootContentFrame>);
     expect(container.querySelectorAll('main')).toHaveLength(1);
     expect(container.firstElementChild?.tagName).toBe('DIV');
+  });
+
+  it('in the owner console the frame is a plain wrapper too: the console draws its own main', () => {
+    mockParams = {};
+    mockPath = '/super/customers';
+    const { container } = render(<RootContentFrame className="x"><main id="main-content">page</main></RootContentFrame>);
+    expect(container.querySelectorAll('main')).toHaveLength(1);
+    mockPath = '/';
   });
 
   it('on any other route the frame itself is the main landmark', () => {
