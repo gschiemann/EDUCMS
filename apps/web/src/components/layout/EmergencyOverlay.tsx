@@ -261,21 +261,30 @@ export function EmergencyOverlay() {
   const selectedIdentity = selected ? alertKey(selected) : null;
   const selectedScope = selected ? `${selected.scopeType}:${selected.scopeId}` : null;
   const lastSelectedRef = useRef<{ key: string; scope: string | null } | null>(null);
+  // 2026-12-26 — "no longer the selected one" includes "none is selected now":
+  // the typed CLEAR goes then, not later when another alert is selected. With
+  // nothing selected before, it was typed for the alert GET /tenants names (the
+  // list was not there yet), and stays only for that one.
   useEffect(() => {
     const prev = lastSelectedRef.current;
     lastSelectedRef.current = selectedIdentity !== null ? { key: selectedIdentity, scope: selectedScope } : null;
-    const movedUnderTypedClear =
-      prev !== null &&
-      selectedIdentity !== null &&
-      prev.key !== selectedIdentity &&
-      selectedIdentity !== selectedKey &&
-      confirmKey !== '';
-    if (movedUnderTypedClear) {
-      setConfirmKey('');
-      setClearError(
-        prev.scope === selectedScope ? alertChangedMessage(selected?.type) : t('emergency.overlay.selectionChanged'),
-      );
+    if (confirmKey === '' || prev?.key === selectedIdentity) return;
+    if (selectedIdentity !== null && selectedIdentity === selectedKey) {
+      // Their own choice needs no message. Typed before any choice, it was
+      // typed for no other alert and stays.
+      if (prev) setConfirmKey('');
+      return;
     }
+    const describedBefore = (tenant as { emergencyAlertId?: string | null } | undefined)?.emergencyAlertId;
+    if (!prev && (!selected || (describedBefore && selected.alertId === describedBefore))) return;
+    setConfirmKey('');
+    // An all-clear on its way answers for itself.
+    if (isPending) return;
+    setClearError(
+      selected && (!prev || prev.scope === selectedScope)
+        ? alertChangedMessage(selected.type)
+        : t('emergency.overlay.selectionChanged'),
+    );
     // `selected` / `selectedKey` / `confirmKey` are read only when the identity moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedIdentity]);

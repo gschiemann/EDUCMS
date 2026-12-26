@@ -642,6 +642,82 @@ describe('EmergencyOverlay — an alert raised by an organisation above (2026-12
     });
   });
 });
+
+describe('EmergencyOverlay — a typed CLEAR belongs to one alert (2026-12-26)', () => {
+  const GYM = {
+    ...tenantAlert('ovr_gym', 'MEDICAL'),
+    scopeType: 'group', scopeId: 'g1', targetName: 'Gym', clearScopeType: 'group', clearScopeId: 'g1',
+  };
+  const CAFE = { ...GYM, alertId: 'ovr_cafe', scopeId: 'g2', targetName: 'Cafe', clearScopeId: 'g2' };
+  const refresh = () => act(async () => {
+    await qc.refetchQueries({ queryKey: ['emergency-active'] });
+  });
+  const box = () => screen.getByPlaceholderText('Type CLEAR');
+
+  it.each([
+    ['two others remain, so none is selected', [GYM, CAFE], [GYM]],
+    ['none is listed for a moment', [], [GYM]],
+  ])('the alert it was typed for goes and %s: the box is emptied, and stays so when one is selected again', async (_n, between, after) => {
+    fetchActiveAlerts.mockResolvedValueOnce([HOLD]).mockResolvedValueOnce(between).mockResolvedValue(after);
+    await renderOverlay();
+    await screen.findByTestId('emergency-active-alerts');
+    typeClear();
+    await refresh();
+    await waitFor(() => expect(box()).toHaveValue(''));
+    expect(screen.getByText(/The alert you picked is no longer listed, so nothing was cleared/)).toBeInTheDocument();
+    await refresh();
+    await waitFor(() => expect(screen.getByTestId('emergency-active-alerts')).toHaveTextContent('Gym'));
+    expect(box()).toHaveValue('');
+    expect(screen.getByTestId('emergency-overlay-terminate')).toBeDisabled();
+    expect(allClearEmergency).not.toHaveBeenCalled();
+  });
+
+  it('typed before the list came, for the alert GET /tenants names: kept for that one, dropped for another', async () => {
+    mockTenant = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false, emergencyAlertId: 'ovr_hold' };
+    fetchActiveAlerts.mockRejectedValueOnce(new Error('503')).mockResolvedValueOnce([HOLD]);
+    await renderOverlay();
+    typeClear();
+    await refresh();
+    await screen.findByTestId('emergency-active-alerts');
+    expect(box()).toHaveValue('clear');
+  });
+
+  it('the operator picks another alert: the CLEAR typed for the first one does not go with it', async () => {
+    fetchActiveAlerts.mockResolvedValue([GYM, CAFE]);
+    await renderOverlay();
+    await screen.findByTestId('emergency-active-alerts');
+    fireEvent.click(screen.getByText(/Gym/));
+    typeClear();
+    fireEvent.click(screen.getByText(/Cafe/));
+    expect(box()).toHaveValue('');
+    expect(screen.getByTestId('emergency-overlay-terminate')).toBeDisabled();
+  });
+
+  it('typed before the list came, and the list holds another alert: emptied', async () => {
+    mockTenant = { emergencyStatus: 'CRITICAL', emergencyIsDrill: false, emergencyAlertId: 'ovr_hold' };
+    fetchActiveAlerts.mockRejectedValueOnce(new Error('503')).mockResolvedValue([LOCKDOWN]);
+    await renderOverlay();
+    typeClear();
+    await refresh();
+    await screen.findByTestId('emergency-active-alerts');
+    expect(box()).toHaveValue('');
+  });
+
+  it('while the all-clear is on its way, the list losing that alert says nothing false', async () => {
+    let answer!: (v: unknown) => void;
+    allClearEmergency.mockReturnValue(new Promise((r) => { answer = r; }));
+    fetchActiveAlerts.mockResolvedValueOnce([HOLD]).mockResolvedValue([GYM, CAFE]);
+    await renderOverlay();
+    await screen.findByTestId('emergency-active-alerts');
+    typeClear();
+    await terminate();
+    await refresh();
+    expect(screen.queryByText(/nothing was cleared/i)).toBeNull();
+    await act(async () => { answer({ success: true }); });
+    expect(screen.queryByText(/nothing was cleared/i)).toBeNull();
+  });
+});
+
 describe('EmergencyOverlay — the newest answer decides DRILL or live (2026-12-26)', () => {
   const DRILL = { ...HOLD, isDrill: true };
   const isDrill = () => screen.getByTestId('emergency-overlay').getAttribute('data-drill');
