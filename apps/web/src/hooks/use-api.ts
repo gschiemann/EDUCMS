@@ -1775,6 +1775,7 @@ export function usePendingAssets(enabled: boolean = true) {
     queryKey: ['assets', 'pending'],
     queryFn: () => apiFetch<any[]>('/assets/pending'),
     refetchInterval: 30_000,
+    retry: false, // apiFetch has already tried a server error again; the queue offers Try again
     // 2026-06-16 mobile-perf: no focus-burst — the 30s interval keeps the
     // reviewer badge fresh while the tab is visible; firing an extra refetch
     // on every app-switch just adds tap-time contention on mobile.

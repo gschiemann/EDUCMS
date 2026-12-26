@@ -5960,6 +5960,7 @@
     "decidedBy": "{status, select, APPROVED {Approved} other {Rejected}} by {person} · {date}",
     "submissionGone": "This submission is not available. It may have been deleted.",
     "loadFailed": "This submission could not be loaded.",
+    "listFailed": "This list could not be loaded.",
     "tryAgain": "Try again",
     "nothingLeft": "The content of this submission has been deleted since it was sent.",
     "whereAndWhen": "Where and when it plays",

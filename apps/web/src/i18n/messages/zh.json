@@ -5960,6 +5960,7 @@
     "decidedBy": "由 {person} {status, select, APPROVED {批准} other {拒绝}} · {date}",
     "submissionGone": "此提交不可用，可能已被删除。",
     "loadFailed": "无法加载此提交。",
+    "listFailed": "无法加载此列表。",
     "tryAgain": "重试",
     "nothingLeft": "此提交的内容在提交后已被删除。",
     "whereAndWhen": "播放地点和时间",

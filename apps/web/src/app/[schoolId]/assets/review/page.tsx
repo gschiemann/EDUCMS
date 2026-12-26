@@ -5,6 +5,10 @@
  * Reviewer can Approve (promotes to PUBLISHED, notifies uploader) or
  * Reject (archives + notifies with optional reason). The list
  * auto-refreshes every 30s so new uploads appear without refresh.
+ *
+ * A decided file leaves the list at once and the next one stands where it was.
+ * So only one decision is on its way at a time, and the second press of a
+ * double click or double tap decides nothing (2026-12-26).
  */
 'use client';
 
@@ -19,6 +23,8 @@ import { Button, SettingsKitScope } from '@/components/settings/shell/kit';
 import { AssetPreviewOverlay } from '@/components/playlists/AssetPreviewOverlay';
 import { PlaylistPreviewThumb } from '@/components/playlists/PlaylistPreviewThumb';
 import { usePlaylistWords } from '@/components/playlists/v1/playlistWords';
+import { LoadFailed } from '@/components/reviews/LoadFailed';
+import { isSecondPress } from '@/components/reviews/secondPress';
 import { transformedImageUrl } from '@/lib/asset-image';
 
 function fmtBytes(n: number | undefined) {
@@ -31,7 +37,7 @@ function fmtBytes(n: number | undefined) {
 export default function ReviewQueuePage() {
   const t = useTranslations();
   const words = usePlaylistWords();
-  const { data: pending, isLoading } = usePendingAssets();
+  const { data: pending, isLoading, isError, isFetching, refetch } = usePendingAssets();
   const approve = useApproveAsset();
   const reject = useRejectAsset();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -58,7 +64,7 @@ export default function ReviewQueuePage() {
     } catch { /* the app's error toast has said so */ } finally { setBusyId(null); }
   };
 
-  const rows = pending || [];
+  const rows: any[] = Array.isArray(pending) ? pending : [];
   const grouped = useMemo(() => {
     const by: Record<string, any[]> = {};
     for (const a of rows) {
@@ -85,9 +91,9 @@ export default function ReviewQueuePage() {
               {t('reviewsPage.reviewQueueSubtitle')}
             </p>
           </div>
-          {pending && pending.length > 0 && (
+          {rows.length > 0 && (
             <StatusPill tone="warning" icon={<Clock className="w-3.5 h-3.5" aria-hidden />}>
-              {t('reviewsPage.pendingCount', { count: pending.length })}
+              {t('reviewsPage.pendingCount', { count: rows.length })}
             </StatusPill>
           )}
         </div>
@@ -96,6 +102,11 @@ export default function ReviewQueuePage() {
           <div className="flex items-center justify-center py-16 text-slate-400">
             <Loader2 className="w-5 h-5 animate-spin mr-2" /> {t('reviewsPage.loadingQueue')}
           </div>
+        ) : rows.length === 0 && (isError || !pending) ? (
+          <LoadFailed
+            className="rounded-xl border border-slate-200 bg-white p-12"
+            text={t('reviewsPage.listFailed')} onRetry={() => void refetch()} busy={isFetching}
+          />
         ) : rows.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 p-12 text-center">
             <ShieldCheck className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
@@ -112,9 +123,7 @@ export default function ReviewQueuePage() {
                 <div className="shrink-0 whitespace-nowrap text-xs text-slate-500">{t('reviewsPage.assetCount', { count: items.length })}</div>
               </div>
               <ul className="divide-y divide-slate-100">
-                {items.map((a: any) => {
-                  const isBusy = busyId === a.id;
-                  return (
+                {items.map((a: any) => (
                     <li key={a.id} className="p-4 sm:flex sm:items-start sm:gap-4" data-testid="queued-file">
                       <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
                         <button
@@ -136,18 +145,20 @@ export default function ReviewQueuePage() {
                       </div>
                       <SettingsKitScope className="mt-3 flex gap-2 sm:mt-0">
                         <Button
-                          variant="danger" icon={X} className="flex-1" disabled={isBusy}
-                          onClick={() => void handleReject(a.id, a.originalName || t('reviewsPage.thisAsset'))}
+                          variant="danger" icon={X} className="flex-1" disabled={busyId !== null}
+                          onClick={(e) => { if (!isSecondPress(e)) void handleReject(a.id, a.originalName || t('reviewsPage.thisAsset')); }}
                         >
                           {t('reviewsPage.reject')}
                         </Button>
-                        <Button variant="primary" icon={Check} className="flex-1" loading={isBusy} onClick={() => void handleApprove(a.id)}>
+                        <Button
+                          variant="primary" icon={Check} className="flex-1" loading={busyId === a.id} disabled={busyId !== null}
+                          onClick={(e) => { if (!isSecondPress(e)) void handleApprove(a.id); }}
+                        >
                           {t('reviewsPage.approve')}
                         </Button>
                       </SettingsKitScope>
                     </li>
-                  );
-                })}
+                ))}
               </ul>
             </div>
           ))
