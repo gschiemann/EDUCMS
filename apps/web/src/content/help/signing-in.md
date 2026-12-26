@@ -31,7 +31,7 @@ The first person in a new organization gets a set-up link by email from VenueOS.
 2. Press **Save and continue**. If VenueOS asks for a code, type the one it just sent to that address.
 3. Set up two-step sign-in with an authenticator app or a passkey (see **Two-step sign-in** below), and save your backup codes.
 
-The link works once and expires after 7 days. Do all the steps in one sitting, because pressing **Get started** uses the link. If it no longer works before you have finished, email support@venue-os.app for a new one.
+The link works until you have finished setting up, and expires after 7 days. If you close the page before you finish, open the link again and carry on. Once your email and password are saved the link stops working. If it has expired, email support@venue-os.app for a new one.
 
 ### From an email invitation
 

@@ -31,7 +31,7 @@ La primera persona de una organización nueva recibe por correo un enlace de con
 2. Pulse **Guardar y continuar**. Si VenueOS le pide un código, escriba el que acaba de enviar a esa dirección.
 3. Configure la verificación en dos pasos con una app de autenticación o una clave de acceso (vea **Verificación en dos pasos** más abajo) y guarde sus códigos de respaldo.
 
-El enlace funciona una sola vez y vence a los 7 días. Haga todos los pasos de una vez, porque al pulsar **Empezar** el enlace queda usado. Si deja de funcionar antes de que termine, escriba a support@venue-os.app para pedir uno nuevo.
+El enlace funciona hasta que termine la configuración y vence a los 7 días. Si cierra la página antes de terminar, abra el enlace otra vez y continúe. Cuando su correo y su contraseña estén guardados, el enlace deja de funcionar. Si ha vencido, escriba a support@venue-os.app para pedir uno nuevo.
 
 ### Con una invitación por correo
 

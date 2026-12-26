@@ -423,20 +423,122 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
     expect(await code(svc.createCustomer({ ...body, slug: 'super' }, SUPER))).toEqual({ status: 409, code: 'CUSTOMER_SLUG_TAKEN' });
   });
 
-  it('claims ONCE: signs in through first-login setup, then the link is spent', async () => {
+  it('opens as often as needed until the account is finished, then never again', async () => {
     const { svc, db, auth } = setup();
     const out = await svc.createCustomer(body, SUPER);
     const token = out.starterLink.url.split('/claim-account/')[1];
+    const owner = db.s.users.find((u) => u.tenantId === out.id)!;
+    const invite = db.s.invites.find((i) => i.userId === owner.id)!;
+    const expiresAt = invite.expiresAt.getTime();
     await expect(svc.claimPreview(token)).resolves.toMatchObject({ organizationName: 'Riverside Unified' });
 
     const session: any = await svc.claim(token);
     expect(session.access_token).toBe('tok');
     expect(session.user.mustSetupCredentials).toBe(true); // the dashboard renders CredentialSetupGate
-    expect(auth.login.mock.calls[0][2]).toEqual({ skipPolicyGate: true });
-    expect(db.s.audit.some((a) => a.action === 'CUSTOMER_STARTER_LINK_CLAIMED')).toBe(true);
+    const firstOpened = invite.acceptedAt;
+    expect(firstOpened).toBeInstanceOf(Date);
+    expect((await svc.detail(out.id)).starterLogin).toMatchObject({ state: 'claimed' });
 
+    // The tab was closed before an email and password were saved: the same link carries on.
+    await expect(svc.claimPreview(token)).resolves.toMatchObject({ organizationName: 'Riverside Unified' });
+    const again: any = await svc.claim(token);
+    expect(again.user).toEqual({ id: owner.id, mustSetupCredentials: true });
+    // Every opening is the same plain set-up sign-in: never "keep me signed in".
+    expect(auth.login.mock.calls.map((c) => c.slice(1))).toEqual([[false, { skipPolicyGate: true }], [false, { skipPolicyGate: true }]]);
+    // One row per opening; "Opened" keeps the first time; the expiry has not moved.
+    expect(db.s.audit.filter((a) => a.action === 'CUSTOMER_STARTER_LINK_CLAIMED')).toHaveLength(2);
+    expect(invite.acceptedAt).toEqual(firstOpened);
+    expect(invite.expiresAt.getTime()).toBe(expiresAt);
+    expect((await svc.detail(out.id)).starterLogin).toMatchObject({ state: 'claimed', claimedAt: firstOpened.toISOString() });
+
+    owner.mustSetupCredentials = false;
+    owner.email = 'pat@riverside.example';
     expect(await code(svc.claim(token))).toEqual({ status: 400, code: 'CLAIM_LINK_INVALID' });
     expect(await code(svc.claimPreview(token))).toEqual({ status: 410, code: 'CLAIM_LINK_USED' });
+    invite.expiresAt = new Date(Date.now() - 1000); // and it still says "used" once it has also run out
+    expect(await code(svc.claimPreview(token))).toEqual({ status: 410, code: 'CLAIM_LINK_USED' });
+    expect(auth.login).toHaveBeenCalledTimes(2);
+  });
+
+  describe('an opened link that must not open again', () => {
+    async function opened() {
+      const ctx = setup();
+      const out = await ctx.svc.createCustomer(body, SUPER);
+      const token = out.starterLink.url.split('/claim-account/')[1];
+      await ctx.svc.claim(token);
+      const owner = ctx.db.s.users.find((u) => u.tenantId === out.id)!;
+      const invite = ctx.db.s.invites.find((i) => i.userId === owner.id)!;
+      return { ...ctx, out, token, owner, invite };
+    }
+    const stillOnce = (c: Awaited<ReturnType<typeof opened>>) => {
+      expect(c.auth.login).toHaveBeenCalledTimes(1);
+      expect(c.db.s.audit.filter((a) => a.action === 'CUSTOMER_STARTER_LINK_CLAIMED')).toHaveLength(1);
+    };
+
+    it('expired', async () => {
+      const c = await opened();
+      c.invite.expiresAt = new Date(Date.now() - 1000);
+      expect(await code(c.svc.claimPreview(c.token))).toEqual({ status: 410, code: 'CLAIM_LINK_EXPIRED' });
+      expect(await code(c.svc.claim(c.token))).toEqual({ status: 400, code: 'CLAIM_LINK_INVALID' });
+      stillOnce(c);
+    });
+
+    it('replaced by a newer link', async () => {
+      const c = await opened();
+      const next = (await c.svc.issueStarterLink(c.out.id, SUPER)).url.split('/claim-account/')[1];
+      expect(await code(c.svc.claimPreview(c.token))).toEqual({ status: 410, code: 'CLAIM_LINK_USED' });
+      expect(await code(c.svc.claim(c.token))).toEqual({ status: 400, code: 'CLAIM_LINK_INVALID' });
+      stillOnce(c);
+      await expect(c.svc.claim(next)).resolves.toMatchObject({ access_token: 'tok' });
+    });
+
+    it.each([
+      ['switched off', { status: 'DISABLED' }],
+      ['removed', { deletedAt: new Date() }],
+      ['in another organisation', { tenantId: ORG_B }],
+      ['under another address', { email: 'someone@else.example' }],
+    ])('its account is %s', async (_, over) => {
+      const c = await opened();
+      Object.assign(c.owner, over);
+      expect(await code(c.svc.claimPreview(c.token))).toEqual({ status: 410, code: 'CLAIM_LINK_USED' });
+      expect(await code(c.svc.claim(c.token))).toEqual({ status: 400, code: 'CLAIM_LINK_INVALID' });
+      stillOnce(c);
+    });
+
+    it('a wrong token', async () => {
+      const c = await opened();
+      expect(await code(c.svc.claimPreview(`${c.token}x`))).toEqual({ status: 404, code: 'CLAIM_LINK_INVALID' });
+      expect(await code(c.svc.claim(`${c.token}x`))).toEqual({ status: 400, code: 'CLAIM_LINK_INVALID' });
+      stillOnce(c);
+    });
+
+    // Another tab changes something between reading the link and opening it.
+    it.each([
+      ['the account is finished', (c: any) => { c.owner.mustSetupCredentials = false; }],
+      ['the account is switched off', (c: any) => { c.owner.status = 'DISABLED'; }],
+      ['a newer link replaces it', (c: any) => { c.invite.userId = null; c.invite.expiresAt = new Date(); }],
+    ])('%s at the same moment', async (what, change) => {
+      const c = await opened();
+      const read = (c.svc as any).findClaimable.bind(c.svc);
+      jest.spyOn(c.svc as any, 'findClaimable').mockImplementationOnce(async (t: any) => {
+        const found = structuredClone(await read(t));
+        change(c);
+        return found;
+      });
+      const before = c.owner.status;
+      expect(await code(c.svc.claim(c.token))).toEqual({ status: 400, code: 'CLAIM_LINK_INVALID' });
+      expect(c.db.s.users.find((u) => u.id === c.owner.id)!.status).toBe(what === 'the account is switched off' ? 'DISABLED' : before);
+      stillOnce(c);
+    });
+
+    it('hands out no session when the account is finished while the session is being made', async () => {
+      const c = await opened();
+      c.auth.login.mockImplementationOnce(async () => {
+        c.db.s.users.find((u) => u.id === c.owner.id)!.mustSetupCredentials = false;
+        return { access_token: 'late' } as any;
+      });
+      expect(await code(c.svc.claim(c.token))).toEqual({ status: 400, code: 'CLAIM_LINK_INVALID' });
+    });
   });
 
   it('a link is dead once the owner has finished setup, and an ordinary staff invite token is never a claim link', async () => {
@@ -444,6 +546,7 @@ describe('CustomerConsoleService.createCustomer + the single-use owner link', ()
     const out = await svc.createCustomer(body, SUPER);
     const token = out.starterLink.url.split('/claim-account/')[1];
     db.s.users.find((u) => u.tenantId === out.id)!.mustSetupCredentials = false;
+    expect(await code(svc.claimPreview(token))).toEqual({ status: 410, code: 'CLAIM_LINK_USED' });
     expect(await code(svc.claim(token))).toEqual({ status: 400, code: 'CLAIM_LINK_INVALID' });
 
     db.s.invites.push({ id: 'inv-staff', tenantId: ORG_A, email: 'teacher@acme.org', tokenHash: createHash('sha256').update('staff-token').digest('hex'), userId: null, acceptedAt: null, expiresAt: new Date(Date.now() + 1e6), createdAt: new Date() });

@@ -7864,7 +7864,7 @@
       "linkReady": "Enlace de configuración de un solo uso: envíalo al propietario del cliente:",
       "copy": "Copiar enlace",
       "copied": "Copiado",
-      "linkSingleUse": "Funciona una vez y caduca el {date}. El cliente configura su propio correo, contraseña y verificación en dos pasos, y pasa a ser el propietario.",
+      "linkSingleUse": "Funciona hasta que la cuenta esté configurada y caduca el {date}. El cliente configura su propio correo, contraseña y verificación en dos pasos, y pasa a ser el propietario.",
       "locationsSection": "Sedes",
       "noLocations": "Aún no hay sedes.",
       "adminsSection": "Administradores",

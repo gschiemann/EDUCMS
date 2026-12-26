@@ -510,7 +510,15 @@ export class OnboardingService {
     // login, instead of guessing from the email prefix.
     firstName?: string;
     lastName?: string;
-  }) {
+  }, opts: {
+    /**
+     * The owner console only (CustomerBusinessService.invite), after it established that the
+     * customer has no working administrator who could approve support access. A second argument
+     * on purpose: nothing in a request body can reach it. It lifts the support-access check and
+     * nothing else, and it is written on the audit row.
+     */
+    provisioning?: true;
+  } = {}) {
     const email = (input.email || '').trim().toLowerCase();
     const role = input.role;
     if (!isValidEmail(email)) throw new BadRequestException('A valid email is required.');
@@ -550,7 +558,7 @@ export class OnboardingService {
     // design; DISTRICT_ADMIN may invite into their own district OR a child
     // school of their district; everyone else is locked to their own
     // tenant.
-    await assertSupportReach(inviter, input.tenantId); // SUPPORT ACCESS (2026-10-11)
+    if (!opts.provisioning) await assertSupportReach(inviter, input.tenantId); // SUPPORT ACCESS (2026-10-11)
     if (inviter.role !== 'SUPER_ADMIN' && inviter.tenantId !== input.tenantId) {
       // Allow DISTRICT_ADMIN to invite into a child school of their district.
       if (inviter.role === 'DISTRICT_ADMIN') {
@@ -675,6 +683,7 @@ export class OnboardingService {
             ...(earlier ? { reissued: true } : {}),
             ...(existing?.status === 'INVITED' && existing.role !== role ? { fromRole: existing.role } : {}),
             ...(lapsed ? { replacedExpiredInvitation: true } : {}),
+            ...(opts.provisioning ? { provisioning: true } : {}),
           }),
         },
       });

@@ -7864,7 +7864,7 @@
       "linkReady": "One-time set-up link — send it to the customer’s owner:",
       "copy": "Copy link",
       "copied": "Copied",
-      "linkSingleUse": "Works once and expires {date}. The customer sets their own email, password and two-step sign-in, and becomes the owner.",
+      "linkSingleUse": "Works until the account is set up, and expires {date}. The customer sets their own email, password and two-step sign-in, and becomes the owner.",
       "locationsSection": "Locations",
       "noLocations": "No locations yet.",
       "adminsSection": "Admins",
