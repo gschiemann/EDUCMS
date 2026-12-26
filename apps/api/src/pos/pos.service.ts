@@ -22,6 +22,7 @@ import { type CatalogSnapshot } from './providers/square';
 import { getConnector, posOAuthConfigured, posOAuthSandbox, type PosConnector } from './providers/registry';
 import { isPosCredentialRejection, isPosRefreshRejection, posReconnectReason } from './pos-sync-retry';
 import { MenuService } from './menu.service';
+import { menuFeed } from './menu-feed';
 import { discoverToastRestaurants, parseToastCredentials, toastMenusChanged } from './providers/toast';
 import {
   loadConciergePosContext,
@@ -292,6 +293,30 @@ export class PosService {
       available: r.available,
       updatedAt: r.syncedAt.toISOString(),
     }));
+  }
+
+  /**
+   * The menu a board in the builder's preview shows: resolved by the same code,
+   * for the same location and chain, as GET /screens/:id/menu resolves it for a
+   * screen of this tenant. (`listMenuItems` above is the raw synced list the
+   * item pickers offer; a screen does not read it.)
+   */
+  async previewMenu(
+    tenantId: string,
+    opts: { connectionId?: string; providerId?: string; category?: string; includeUnavailable?: boolean },
+  ) {
+    // ten-ok: the caller's OWN tenant row, read only to find its chain parent.
+    const me = await this.prisma.client.tenant.findUnique({
+      where: { id: tenantId },
+      select: { parentId: true },
+    });
+    const resolved = await this.menu.resolveMenuForLocation(tenantId, {
+      catalogTenantId: me?.parentId || tenantId,
+      includeUnavailable: opts.includeUnavailable === true,
+      connectionId: opts.connectionId || undefined,
+      providerId: opts.providerId || undefined,
+    });
+    return menuFeed(resolved, opts.category);
   }
 
   /** Distinct categories with item counts — drives the PosCategoryPicker

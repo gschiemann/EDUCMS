@@ -77,14 +77,16 @@ export function CocktailMenuWidget({
   // are 1:1; the item description becomes the ingredients line.
   const posItems = usePosMenuItems(!!c.posSync, c.posCategory);
   const liveCocktails: BarCocktail[] | null =
-    c.posSync && posItems && posItems.length > 0
+    // An EMPTY answer is data too: the frame stays, the list is empty, and the
+    // typed cocktails do not come back.
+    c.posSync && posItems
       ? posItems.map((it) => ({ name: it.name, price: it.price, ingredients: it.desc }))
       : null;
   const cocktails: BarCocktail[] = liveCocktails ?? (Array.isArray(c.cocktails)
     ? c.cocktails.filter((x) => x && ((x.name || '').trim() || (x.price || '').trim()))
     : []);
 
-  if (cocktails.length === 0) {
+  if (cocktails.length === 0 && !liveCocktails) {
     return (
       <WidgetEmptyState
         eyebrow="COCKTAILS"

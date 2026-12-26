@@ -5025,7 +5025,9 @@
     "couldntRevert": "无法恢复",
     "bulkUpdateApplied": "批量更新已应用",
     "bulkUpdateAppliedMessage": "{count, plural, other {已更新 # 个门店。}}",
-    "bulkUpdateFailed": "批量更新失败"
+    "bulkUpdateFailed": "批量更新失败",
+    "reachNoBoard": "你自己的看板都还没有显示这 {count} 个菜单项",
+    "reachOtherSection": "你的菜单看板设置为显示其他分类或其他菜单项。"
   },
   "conciergePos": {
     "cardLabel": "你的 POS 菜单",

@@ -4684,7 +4684,8 @@ function ExternalHtmlWidget({ config, freeze }: { config: any; freeze?: boolean 
     if (!win) return;
     // 2026-09-11 — an EMPTY array is posted, a NULL is not. `liveMenu` is null
     // only when the POS could not be reached or is not configured; then the
-    // board keeps whatever it has, which is the right failure behaviour. But an
+    // board keeps whatever it has, which is the right failure behaviour (and a
+    // source that was taken away reloads the board, below). But an
     // empty ARRAY is the POS answering "this category has nothing in it", and
     // the old `length === 0` guard swallowed it — so a sold-out or emptied
     // category left the board's baked-in items, and their prices, on the glass.
@@ -4709,6 +4710,21 @@ function ExternalHtmlWidget({ config, freeze }: { config: any; freeze?: boolean 
     el.addEventListener('load', postMenu);
     return () => { el.removeEventListener('load', postMenu); };
   }, [postMenu]);
+
+  // A packaged board writes live names and prices over its own text and has no
+  // way back to it. When the source behind it is taken away (the feed goes from
+  // a list to "no source"; a failed request never does that) load the board's
+  // page again: same frame, same address, so its own text returns and every
+  // load listener above runs. An AI board restores itself from the bindings
+  // message.
+  const hadLiveMenu = useRef(false);
+  useEffect(() => {
+    const has = Array.isArray(liveMenu);
+    const lost = hadLiveMenu.current && !has;
+    hadLiveMenu.current = has;
+    const el = frameRef.current;
+    if (lost && !inlineHtml && el) el.setAttribute('src', el.getAttribute('src') || '');
+  }, [liveMenu, inlineHtml]);
 
   // W0-02 (2026-07-13) — register this board frame's window + its
   // OPERATOR-SAVED action map with the parent-side registry. The player's

@@ -43,7 +43,7 @@ const MENU_ROWS = [
 ];
 
 async function captureMessages(config: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
-  (apiFetch as unknown as jest.Mock).mockImplementation(async (p: string) => (String(p).startsWith('/pos/items') ? MENU_ROWS : []));
+  (apiFetch as unknown as jest.Mock).mockImplementation(async (p: string) => (String(p).startsWith('/pos/menu') ? MENU_ROWS : []));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const { container } = render(
     <QueryClientProvider client={client}>

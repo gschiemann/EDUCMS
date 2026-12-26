@@ -101,6 +101,8 @@ import { StripeService } from '../billing/stripe.service';
 // Menu-mgmt-at-scale (2026-05-29) — device-authed GET /screens/:id/menu
 // resolves the screen's location → per-location menu via MenuService.
 import { MenuService } from '../pos/menu.service';
+import { menuFeed, wantsUnavailable } from '../pos/menu-feed';
+import { ResolvedMenuCache } from '../pos/resolved-menu-cache';
 import { deviceJwtSecretRing, keyIdOf } from '../security/key-ring';
 import { verifyDeviceJwt } from '../security/device-jwt';
 import { clientIpFromRequest } from '../security/client-ip';
@@ -611,6 +613,9 @@ export class ScreensController {
   private static readonly DEPLOYMENT_EVENT_FANOUT_CAP = 200;
 
   private readonly recentDowngrades = new RecentDowngrades();
+
+  /** Resolved menus for `GET /:id/menu`, 20 s, per tenant (resolved-menu-cache.ts). */
+  private readonly resolvedMenus = new ResolvedMenuCache();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -9650,7 +9655,7 @@ export class ScreensController {
     // INCLUDED in the feed flagged `available:false` so a menu board can
     // grey them out instead of dropping them. Default (absent) keeps the
     // existing behavior: unavailable items are omitted entirely.
-    const wantUnavailable = includeUnavailable === '1' || includeUnavailable === 'true';
+    const wantUnavailable = wantsUnavailable(includeUnavailable);
 
     // Single round-trip: the screen + its POS-location mapping + the
     // location-tenant's parent (chain) id.
@@ -9682,62 +9687,27 @@ export class ScreensController {
     const catalogTenantId: string =
       screen.tenant?.parentId || locationTenantId;
 
-    const resolved = await this.menu.resolveMenuForLocation(locationTenantId, {
+    // Every screen with a live menu asks each 30 s; the screens of a location
+    // share one resolution for 20 s. Device auth and the screen's own row above
+    // run on every request and are never part of this.
+    const menuOptions = {
       catalogTenantId,
       includeUnavailable: wantUnavailable,
       connectionId: connectionId || undefined,
       providerId: providerId || undefined,
-    });
+    };
+    const resolved = await this.resolvedMenus.get(
+      { locationTenantId, ...menuOptions },
+      () => this.menu.resolveMenuForLocation(locationTenantId, menuOptions),
+    );
 
-    // 2026-09-23 (POS-A) — the board's SECTION filter. The screen's menu feed
-    // (device-menu.ts) has always sent `?category=` for a menu board / tap list
-    // scoped to one section, and this endpoint ignored it: every wall showed
-    // the WHOLE menu while the builder preview (/pos/items, which filters)
-    // showed the one section the operator chose. DELIBERATE, named behaviour
-    // change (player rule 12): a section-scoped board now shows that section on
-    // screens too — what the operator already saw in the builder. Exact match
-    // on the section name, the same rule /pos/items applies; a section with
-    // nothing in it is an empty menu (data — the board clears), never the
-    // whole menu. No `category` → unchanged.
-    const section = typeof category === 'string' ? category.trim() : '';
-    const items = section
-      ? resolved.items.filter((it) => (it.category ?? '') === section)
-      : resolved.items;
-    const categories = section
-      ? resolved.categories.filter((c) => c.name === section)
-      : resolved.categories;
-
-    // Shape compatible with what MenuBoardWidget maps (name / description
-    // / priceCents / badges). `badges` mirrors PosMenuItem's contract so
-    // the existing renderer drops in; we alias allergens+tags → badges.
+    // The same body the builder's preview gets (pos/menu-feed.ts), section
+    // filter included.
     return {
       screenId: id,
       tenantId: screen.tenantId,
       locationTenantId,
-      generatedAt: resolved.generatedAt,
-      sourceConfigured: resolved.sourceConfigured,
-      categories,
-      items: items.map((it) => ({
-        id: it.id,
-        externalId: it.externalId,
-        name: it.name,
-        description: it.description ?? undefined,
-        priceCents: it.priceCents,
-        priceOverridden: it.priceOverridden,
-        category: it.category ?? undefined,
-        imageUrl: it.imageUrl ?? undefined,
-        // The widget reads `badges`; surface allergens + tags there.
-        badges: [...it.allergens, ...it.tags],
-        allergens: it.allergens,
-        tags: it.tags,
-        // Pass through the resolver's flags. When includeUnavailable is
-        // off, every item is available:true (86'd items were dropped);
-        // when on, 86'd items appear flagged available:false so the board
-        // can grey them out. soldOut distinguishes a timed temp-86.
-        available: it.available,
-        soldOut: it.soldOut,
-        ...(it.variants ? { variants: it.variants } : {}),
-      })),
+      ...menuFeed(resolved, category),
     };
   }
 }

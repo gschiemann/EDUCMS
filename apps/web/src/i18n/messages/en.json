@@ -5025,7 +5025,9 @@
     "couldntRevert": "Couldn’t revert",
     "bulkUpdateApplied": "Bulk update applied",
     "bulkUpdateAppliedMessage": "{count, plural, one {Updated # location.} other {Updated # locations.}}",
-    "bulkUpdateFailed": "Bulk update failed"
+    "bulkUpdateFailed": "Bulk update failed",
+    "reachNoBoard": "None of your own boards show {count, plural, one {this item} other {these # items}} yet",
+    "reachOtherSection": "Your menu boards are set to show other sections or other items."
   },
   "conciergePos": {
     "cardLabel": "Your POS menu",
