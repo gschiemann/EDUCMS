@@ -141,9 +141,14 @@ const RETRY_MS = 4000;
 export function useWidgetChunk(loader: WidgetChunkLoader): WidgetChunkModule | null {
   const st = stateFor(loader);
   const [, bump] = useState(0);
+  const { mod } = st;
 
   useEffect(() => {
-    if (st.mod) return undefined;
+    if (st.mod) {
+      // It arrived after this render and before anyone here was listening.
+      if (!mod) bump((n) => n + 1);
+      return undefined;
+    }
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const sub = () => {
@@ -151,8 +156,8 @@ export function useWidgetChunk(loader: WidgetChunkLoader): WidgetChunkModule | n
     };
     st.subs.add(sub);
     const attempt = () => {
-      loadWidgetChunk(loader).then((mod) => {
-        if (!alive || mod) return;
+      loadWidgetChunk(loader).then((loaded) => {
+        if (!alive || loaded) return;
         timer = setTimeout(attempt, RETRY_MS);
       });
     };
@@ -163,10 +168,10 @@ export function useWidgetChunk(loader: WidgetChunkLoader): WidgetChunkModule | n
       if (timer) clearTimeout(timer);
     };
     // `loader` is a module-scope constant and `st` is its stable state object,
-    // so this effect runs once per mount.
-  }, [loader, st]);
+    // so this effect runs on mount and once more when the chunk is there.
+  }, [loader, st, mod]);
 
-  return st.mod;
+  return mod;
 }
 
 /**

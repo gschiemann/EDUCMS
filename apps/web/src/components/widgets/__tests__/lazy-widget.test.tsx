@@ -19,6 +19,7 @@
  *      here would trip the per-zone error boundary and blank the zone
  *      permanently instead of for one retry cycle.
  */
+import { useLayoutEffect } from 'react';
 import { render, screen, act } from '@testing-library/react';
 import { lazyWidget, loadWidgetChunk, isWidgetChunkLoaded, type WidgetChunkModule } from '../lazy-widget';
 
@@ -68,6 +69,30 @@ describe('lazyWidget', () => {
     await flush();
 
     expect(screen.getByTestId('real').textContent).toBe('Cafeteria:3');
+  });
+
+  // Found in the review of 2026-12-26: a file started by an earlier widget can
+  // arrive after this one has rendered (nothing) and before its effect listens.
+  // It then stayed blank until something else drew it again.
+  it('a chunk that lands between the first render and the effect is still shown', () => {
+    let land: (() => void) | undefined;
+    const loader = () => ({
+      then: (ok: (m: WidgetChunkModule) => void) => {
+        land = () => ok({ Real });
+      },
+    }) as unknown as Promise<WidgetChunkModule>;
+    const Proxy = lazyWidget<{ label: string; count: number }>(loader, 'Real');
+    // Layout effects run after every render and before any effect.
+    const Lands = () => {
+      useLayoutEffect(() => { land?.(); }, []);
+      return null;
+    };
+    void loadWidgetChunk(loader);
+
+    render(<><Proxy label="Gym" count={2} /><Lands /></>);
+
+    expect(isWidgetChunkLoaded(loader)).toBe(true);
+    expect(screen.getByTestId('real').textContent).toBe('Gym:2');
   });
 
   it('does not latch a failed load — the next attempt still resolves', async () => {
