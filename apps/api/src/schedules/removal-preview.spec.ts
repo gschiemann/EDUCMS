@@ -73,6 +73,12 @@ function memoryDb(tables: Tables) {
       findFirst: async (args: any) => (await find(args))[0] ?? null,
       count: async (args: any) => (await find(args)).length,
       create: async ({ data }: any) => { tables[name].push({ ...data }); return data; },
+      createMany: async ({ data }: any) => { tables[name].push(...data.map((d: Row) => ({ ...d }))); return { count: data.length }; },
+      updateMany: async ({ where, data }: any) => {
+        const rows = tables[name].filter((r) => matches(r, where));
+        rows.forEach((r) => Object.assign(r, data));
+        return { count: rows.length };
+      },
       update: async ({ where, data }: any) => Object.assign(tables[name].find((r) => matches(r, where))!, data),
       delete: drop,
       deleteMany: drop,
@@ -141,23 +147,39 @@ function venue(schedule: Row[], more: Tables = {}) {
     { client: db } as any, { extractPath: () => null } as any, {} as any, {} as any, {} as any, {} as any,
   );
   const nameOf = (table: string, id: string) => tables[table].find((r) => r.id === id)?.name;
+  const before = schedule.map((r) => ({ ...r }));
+  /** The rules the delete switched back on, from the rows it wrote about them. */
+  const back = () => tables.schedule.filter((r) =>
+    r.isActive && tables.auditLog.some((a) => a.action === 'SCHEDULE_AUTO_REACTIVATED' && a.targetId === r.id));
+  const broughtBack = () => back().map((r) =>
+    `${r.screenId ? nameOf('screen', r.screenId) : nameOf('screenGroup', r.screenGroupId)}: ${nameOf('playlist', r.playlistId)}`).sort();
   /**
-   * What the delete switched back on, from the rows it wrote about it. A file in
-   * two playlists can bring the second one back and then take it away as well.
+   * What the dialog should have announced: one line for each screen or group that
+   * lost a rule which was on. Read from the rows before and after the real delete.
    */
-  const broughtBack = () => tables.auditLog.flatMap((a) => {
-    const r = a.action === 'SCHEDULE_AUTO_REACTIVATED' && tables.schedule.find((s) => s.id === a.targetId);
-    if (!r) return [];
-    const place = r.screenId ? nameOf('screen', r.screenId) : nameOf('screenGroup', r.screenGroupId);
-    return `${place}: ${nameOf('playlist', r.playlistId)}`;
-  }).sort();
-  return { tables, db, playlists, assets, broughtBack };
+  const happened = () => {
+    const lost = before.filter((r) => r.isActive && isOnByDate(r as any) && !tables.schedule.some((now) => now.id === r.id));
+    const on = tables.schedule.filter((r) => r.isActive && isOnByDate(r as any));
+    return [...new Set(lost.map((r) => r.screenId ?? `g:${r.screenGroupId}`))].flatMap((target) => {
+      const group = target.startsWith('g:') ? target.slice(2) : null;
+      const place = group ? nameOf('screenGroup', group) : nameOf('screen', target);
+      const own = back().find((r) => (group ? r.screenGroupId === group : r.screenId === target));
+      if (own) return `${place}: ${nameOf('playlist', own.playlistId)}`;
+      if (!group || on.some((r) => r.screenGroupId === group)) return [];
+      const members = tables.screen.filter((s) => s.screenGroupId === group).map((s) => s.id);
+      const theirs = back().filter((r) => members.includes(r.screenId)).map((r) => nameOf('playlist', r.playlistId));
+      if (!theirs.length) return [];
+      const empty = members.filter((id) => !on.some((r) => r.screenId === id)).length;
+      return `${place}: ${new Set(theirs).size === 1 ? theirs[0] : 'their own'} on ${theirs.length}, ${empty} empty`;
+    }).sort();
+  };
+  return { tables, db, playlists, assets, broughtBack, happened };
 }
 
 const boss = (userScope?: { screenIds: string[]; groupIds: string[] }): any =>
   ({ user: { id: 'boss', tenantId: 'ours', role: 'SCHOOL_ADMIN' }, userScope });
-const announced = (places: PlaceAfterRemoval[]) =>
-  places.filter((p) => p.next === 'back').map((p) => `${p.name}: ${p.playlist}`).sort();
+const announced = (places: PlaceAfterRemoval[]) => places.filter((p) => p.next === 'back')
+  .map((p) => `${p.name}: ${p.playlist ?? 'their own'}${p.screens ? ` on ${p.screens}, ${p.empty ?? 0} empty` : ''}`).sort();
 const inUse = (playlistId: string, ...assetIds: Array<string | null>) =>
   assetIds.map((assetId) => ({ id: `${playlistId}-${assetId}`, playlistId, assetId, templateId: assetId ? null : 'slide' }));
 
@@ -170,7 +192,7 @@ async function askThenDelete(schedule: Row[], more: Tables = {}) {
   expect(JSON.stringify(v.tables)).toBe(before); // asking changes nothing
   await v.playlists.remove(boss(), 'loop', 'in-use');
   expect(v.tables.playlist.some((p) => p.id === 'loop')).toBe(false);
-  expect(announced(preview.places)).toEqual(v.broughtBack());
+  expect(announced(preview.places)).toEqual(v.happened());
   return { ...preview, broughtBack: v.broughtBack() };
 }
 
@@ -280,8 +302,62 @@ describe('GET /playlists/:id/removal says what the delete does', () => {
   it('says for a group that nothing else is scheduled for it, unless all its screens have something of their own', async () => {
     const some = await askThenDelete([rule('loop', 'g:hall'), rule('old', 'hall-2')]);
     expect(some.places).toEqual([{ name: 'Hall', next: 'nothing', group: true }]);
-    const none = await askThenDelete([rule('loop', 'g:hall'), ...[1, 2, 3].map((n) => rule('old', `hall-${n}`))]);
-    expect(none.places).toEqual([]);
+    const onAll = (hours: Row) => [1, 2, 3].map((n) => rule('old', `hall-${n}`, hours));
+    expect((await askThenDelete([rule('loop', 'g:hall'), ...onAll({})])).places).toEqual([]);
+    // Breakfast on each of them leaves the hall empty from ten o'clock on.
+    expect((await askThenDelete([rule('loop', 'g:hall'), ...onAll(BREAKFAST)])).places).toEqual(some.places);
+  });
+
+  // Publishing to a group switched the rules of its screens off as well.
+  describe('a group that has no older playlist: its screens get their own back, in one line', () => {
+    it('each a different one', async () => {
+      const { places, broughtBack } = await askThenDelete([
+        rule('old', 'hall-1', REPLACED), rule('older', 'hall-2', REPLACED), rule('morning', 'hall-3', REPLACED), rule('loop', 'g:hall'),
+      ]);
+      expect(places).toEqual([{ name: 'Hall', next: 'back', screens: 3 }]);
+      expect(broughtBack).toEqual(['Hall 1: The old list', 'Hall 2: The older list', 'Hall 3: The morning list']);
+    });
+
+    it('names it when it is the same on all, with its hours when those are too', async () => {
+      const onAll = (...hours: Row[]) => [1, 2, 3].map((n) => rule('old', `hall-${n}`, { ...REPLACED, ...hours[n % hours.length] }));
+      const same = await askThenDelete([...onAll(BREAKFAST), rule('loop', 'g:hall')]);
+      expect(same.places).toEqual([
+        { name: 'Hall', next: 'back', screens: 3, playlist: 'The old list', when: expect.objectContaining(BREAKFAST) },
+      ]);
+      const differ = await askThenDelete([...onAll(BREAKFAST, {}), rule('loop', 'g:hall')]);
+      expect(differ.places).toEqual([{ name: 'Hall', next: 'back', screens: 3, playlist: 'The old list' }]);
+    });
+
+    it('counts the ones left empty, not the ones with something of their own on, and comes before what only changes', async () => {
+      const { places } = await askThenDelete([
+        rule('old', 'hall-1', REPLACED), rule('older', 'hall-2'),
+        rule('old', 'left', REPLACED), rule('loop', 'left'), rule('loop', 'g:hall'),
+      ]);
+      expect(places).toEqual([
+        expect.objectContaining({ name: 'Hall', next: 'back', screens: 1, empty: 1, playlist: 'The old list' }),
+        expect.objectContaining({ name: 'Counter left', next: 'back' }),
+      ]);
+    });
+
+    it('not one that is over, or that nobody approved; and not while another playlist of the group is on', async () => {
+      const draft = rule('special', 'hall-2', REPLACED);
+      const { places } = await askThenDelete(
+        [rule('old', 'hall-1', { ...REPLACED, endTime: new Date(Date.now() - DAY) }), draft, rule('loop', 'g:hall')],
+        { submission: [{ tenantId: 'ours', status: 'PENDING', scheduleIds: draft.id }] },
+      );
+      expect(places).toEqual([{ name: 'Hall', next: 'nothing', group: true }]);
+      const covered = await askThenDelete([rule('old', 'hall-1', REPLACED), rule('older', 'g:hall'), rule('loop', 'g:hall')]);
+      expect(covered.places).toEqual([]);
+    });
+
+    it('asks no question per screen', async () => {
+      const screen = Array.from({ length: 40 }, (_, i) => ({ id: `w${i}`, tenantId: 'ours', name: `Wall ${i}`, screenGroupId: 'hall' }));
+      const v = venue([rule('loop', 'g:hall'), ...screen.map((s) => rule('old', s.id, REPLACED))], { screen });
+      const { places } = await v.playlists.removalPreview(boss(), 'loop');
+      expect(places).toEqual([expect.objectContaining({ name: 'Hall', next: 'back', screens: 40, playlist: 'The old list' })]);
+      expect(v.db.schedule.findMany).toHaveBeenCalledTimes(3);
+      expect(v.db.screen.findMany).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('what was only booked for a group brings nothing back for it, so a screen in it gets its own', async () => {
@@ -338,7 +414,7 @@ describe('deleting files says which schedules go with them', () => {
     const usage = await v.assets.usage(boss(), 'photo');
     const removal = usage.removal as FilesRemovalPreview;
     await v.assets.remove(boss(), 'photo', 'in-use');
-    expect(announced(removal.places)).toEqual(v.broughtBack());
+    expect(announced(removal.places)).toEqual(v.happened());
     const gone = JSON.parse(v.tables.auditLog.find((a) => a.action === 'ASSET_DELETED')!.details).removedSchedules;
     return { usage, removal, gone };
   }
@@ -382,19 +458,17 @@ describe('deleting files says which schedules go with them', () => {
     expect(removal.playlists.map((p) => p.name)).toEqual(['The loop list']);
   });
 
-  // One of its playlists is on for the hall, another on a screen in it. Taken
-  // first, the screen's own finds the hall's still on, so nothing comes back for
-  // it; taken second, something does. The dialog says which.
+  // One of its playlists is on for the hall, another on a screen in it. While
+  // the hall's is still on nothing comes back for the screen; then something does.
   it.each([
-    ['the screen first', 'loop', 'old', []],
-    ['the hall first', 'old', 'loop', ['Hall 1: The older list']],
-  ])('one file in a playlist for a hall and in one for a screen in it: %s', async (_order, onScreen, onHall, back) => {
+    ['the screen first', 'loop', 'old'],
+    ['the hall first', 'old', 'loop'],
+  ])('one file in a playlist for a hall and in one for a screen in it: %s', async (_order, onScreen, onHall) => {
     const { removal } = await askThenDeletePhoto(
       [rule('older', 'hall-1', REPLACED), rule(onScreen, 'hall-1'), rule(onHall, 'g:hall')],
       [...inUse('loop', 'photo'), ...inUse('old', 'photo')],
     );
-    expect(announced(removal.places)).toEqual(back);
-    expect(removal.places).toContainEqual(expect.objectContaining({ name: 'Hall', next: 'nothing' }));
+    expect(announced(removal.places)).toEqual(['Hall 1: The older list', 'Hall: The older list on 1, 2 empty']);
   });
 
   it('a schedule for later is named, and the summary says when it begins instead of "not scheduled"', async () => {
@@ -426,7 +500,8 @@ describe('deleting files says which schedules go with them', () => {
     const { removal } = await v.assets.previewBatch(boss(), { ids: ['photo', 'film'] });
     expect(removal).toMatchObject({ playlists: [{ name: 'The loop list' }], places: [{ next: 'back', playlist: 'The old list' }] });
     await v.assets.removeBatch(boss(), { ids: ['photo', 'film'] }, 'in-use');
-    expect(announced(removal!.places)).toEqual(v.broughtBack());
+    expect(announced(removal!.places)).toEqual(v.happened());
+    expect(v.broughtBack()).toEqual(['Counter left: The old list']);
   });
 
   it("another location's file tells nothing", async () => {
@@ -478,13 +553,25 @@ describe('the preview and the delete agree on any venue', () => {
       return Math.floor((state / 4294967296) * n);
     };
     const one = <T,>(of: T[]): T => of[draw(of.length)];
-    const schedule = Array.from({ length: 3 + draw(14) }, () => rule(one(['loop', 'loop', 'old', 'older', 'morning', 'special']), one(['left', 'hall-1', 'hall-2', 'g:hall']), {
-      isActive: draw(3) === 0, // most rules of a wall in use were replaced by a later one
-      priority: one([0, 0, 0, 5, -100]),
-      startTime: new Date(one([LONG_AGO, LONG_AGO + DAY, LONG_AGO + 2 * DAY, Date.now() + DAY])),
-      endTime: one([null, null, new Date(Date.now() - DAY), new Date(Date.now() + DAY)]),
-      ...one([{}, {}, BREAKFAST, { daysOfWeek: 'Mon,Tue' }]),
-    })).map((r) => ({ ...r, pendingMedia: !r.isActive && draw(6) === 0 }));
+    // Half of the halls had no playlist before this one, only their screens did.
+    const hallHadOne = draw(2) === 0;
+    const schedule = Array.from({ length: 3 + draw(14) }, () => {
+      const playlistId = one(['loop', 'loop', 'old', 'older', 'morning', 'special']);
+      // Most rules of a wall in use were replaced by a later one.
+      const isActive = draw(playlistId === 'loop' ? 2 : 4) === 0;
+      const target = one(['left', 'hall-1', 'hall-2', 'hall-3', 'g:hall', 'g:hall']);
+      return rule(
+        playlistId,
+        target === 'g:hall' && !isActive && !hallHadOne ? one(['hall-1', 'hall-2', 'hall-3']) : target,
+        {
+          isActive,
+          priority: one([0, 0, 0, 5, -100]),
+          startTime: new Date(one([LONG_AGO, LONG_AGO + DAY, LONG_AGO + 2 * DAY, Date.now() + DAY])),
+          endTime: one([null, null, new Date(Date.now() - DAY), new Date(Date.now() + DAY)]),
+          ...one([{}, {}, BREAKFAST, { daysOfWeek: 'Mon,Tue' }]),
+        },
+      );
+    }).map((r) => ({ ...r, pendingMedia: !r.isActive && draw(6) === 0 }));
     const parked = schedule.filter((r) => !r.isActive);
     const submission = parked.filter(() => draw(4) === 0)
       .map((r) => ({ tenantId: 'ours', status: one(['PENDING', 'REJECTED', 'APPROVED']), scheduleIds: r.id }));
@@ -492,7 +579,7 @@ describe('the preview and the delete agree on any venue', () => {
   }
 
   it('deleting a playlist, 400 times', async () => {
-    const said: Record<string, number> = { nothing: 0, limited: 0, back: 0, unchanged: 0 };
+    const said: Record<string, number> = { nothing: 0, limited: 0, back: 0, unchanged: 0, theirOwn: 0, someEmpty: 0 };
     for (let seed = 1; seed <= 400; seed += 1) {
       const { schedule, submission } = madeUp(seed);
       const v = venue(schedule, { submission });
@@ -503,20 +590,24 @@ describe('the preview and the delete agree on any venue', () => {
       const { places, more } = await v.playlists.removalPreview(boss(), 'loop');
       await v.playlists.remove(boss(), 'loop', 'in-use');
 
-      expect({ seed, more, back: announced(places) }).toEqual({ seed, more: 0, back: v.broughtBack() });
+      expect({ seed, more, back: announced(places) }).toEqual({ seed, more: 0, back: v.happened() });
       // And what is on each place afterwards, read from the rows themselves.
       const on = v.tables.schedule.filter((r) => r.isActive && isOnByDate(r));
       expect({ seed, booked: places.filter((p) => p.next === 'booked').length }).toEqual({ seed, booked: booked.size });
       for (const target of wasOn) {
         const screen = v.tables.screen.find((s) => s.id === target);
         const name = screen?.name ?? 'Hall';
-        const next = places.find((p) => p.name === name)?.next ?? 'unchanged';
+        const place = places.find((p) => p.name === name);
+        const next = place?.next ?? 'unchanged';
         said[next] += 1;
-        const left = on.filter((r) => r.screenId === target || r.screenGroupId === (screen ? screen.screenGroupId ?? 'none' : 'hall'));
-        const allTheTime = left.some((r) => !r.daysOfWeek && !r.timeStart && !r.endTime);
-        const bare = v.tables.screen.some((s) => s.screenGroupId === 'hall' && !on.some((r) => r.screenId === s.id));
-        const expected = !left.length ? (screen || bare ? ['nothing'] : ['unchanged'])
-          : allTheTime ? ['back', 'unchanged'] : ['back', 'limited'];
+        if (place?.screens) said.theirOwn += 1;
+        if (place?.empty) said.someEmpty += 1;
+        const plays = (rules: Row[]) => (!rules.length ? 'nothing'
+          : rules.some((r) => !r.daysOfWeek && !r.timeStart && !r.endTime) ? 'all the time' : 'at times');
+        const left = plays(on.filter((r) => r.screenId === target || r.screenGroupId === (screen ? screen.screenGroupId ?? 'none' : 'hall')));
+        const each = v.tables.screen.filter((s) => s.screenGroupId === 'hall').map((s) => plays(on.filter((r) => r.screenId === s.id)));
+        const expected = left === 'all the time' ? ['back', 'unchanged'] : left === 'at times' ? ['back', 'limited']
+          : screen ? ['nothing'] : each.every((e) => e === 'all the time') ? ['back', 'unchanged'] : ['back', 'nothing'];
         expect({ seed, name, next, isOneOf: expected.includes(next) }).toEqual({ seed, name, next, isOneOf: true });
       }
     }
@@ -525,16 +616,18 @@ describe('the preview and the delete agree on any venue', () => {
   });
 
   it('deleting a file that is all there is in one or more playlists, 400 times', async () => {
-    let cameBack = 0;
+    const said = { cameBack: 0, theirOwn: 0, someEmpty: 0 };
     for (let seed = 1; seed <= 400; seed += 1) {
       const { schedule, submission } = madeUp(seed);
       const emptied = ['loop', 'morning', 'old', 'special'].filter((_, i) => i === seed % 4 || (seed >> 2) % 5 === i);
       const v = venue(schedule, { submission, playlistItem: emptied.flatMap((id) => inUse(id, 'photo')) });
       const { removal } = await v.assets.usage(boss(), 'photo');
       await v.assets.remove(boss(), 'photo', 'in-use');
-      expect({ seed, back: announced(removal!.places) }).toEqual({ seed, back: v.broughtBack() });
-      cameBack += v.broughtBack().length;
+      expect({ seed, back: announced(removal!.places) }).toEqual({ seed, back: v.happened() });
+      said.cameBack += v.broughtBack().length;
+      said.theirOwn += removal!.places.filter((p) => p.screens).length;
+      said.someEmpty += removal!.places.filter((p) => p.empty).length;
     }
-    expect(cameBack).toBeGreaterThan(30);
+    expect(Object.entries(said).filter(([, times]) => times < 20)).toEqual([]);
   });
 });

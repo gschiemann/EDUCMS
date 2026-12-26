@@ -31,20 +31,25 @@ export interface PlaceAfterRemoval {
   /**
    *   nothing  nothing else is on there
    *   limited  only rules with set hours, days or an end are left there
-   *   back     `playlist` is switched on again
+   *   back     an older playlist is switched on again: for the place itself or,
+   *            when a group has none, on `screens` of its screens their own
    *   booked   nothing of it is on there yet; its booking goes
    *
    * A place where something else plays all the time is not listed.
    */
   next: 'nothing' | 'limited' | 'back' | 'booked';
-  /** back, limited: what plays there. */
+  /** back, limited: what plays there. Left out when it is not the same on all `screens`. */
   playlist?: string;
   /** limited: how many more playlists are left there. */
   others?: number;
-  /** When that is, or what the booking was for. Left out when it is several rules. */
+  /** When that is, or what the booking was for. Left out when it is not one answer. */
   when?: RuleTimes;
-  /** nothing, for a group: its screens may still have something of their own. */
+  /** nothing, for a group: some of its screens may still have something of their own. */
   group?: true;
+  /** back, for a group: this many of its screens get something of their own back, */
+  screens?: number;
+  /** and this many are left with nothing. */
+  empty?: number;
 }
 
 export interface PlacesAfterRemoval {
@@ -205,19 +210,21 @@ const PLACED_RULE_SELECT = {
   startTime: true, endTime: true, daysOfWeek: true, timeStart: true, timeEnd: true,
 };
 
+type Target = Pick<PlacedRule, 'screenId' | 'screenGroupId'>;
+
 /** One text per target: a rule is for one screen or for one group. */
-const targetOf = (r: { screenId: string | null; screenGroupId: string | null }): string =>
-  r.screenId ? `screen:${r.screenId}` : `group:${r.screenGroupId}`;
+const targetOf = (r: Target): string => (r.screenId ? `screen:${r.screenId}` : `group:${r.screenGroupId}`);
+const onlyScreen = (screenId: string): Target => ({ screenId, screenGroupId: null });
 
 /**
  * READ-ONLY, before a delete: the rules that are on at these places once the
  * playlists are gone. One the delete switches back on still says `isActive: false`.
  *
- * `findFallbackRule` asks the database up to five times per place, one after the
- * other; a dialog cannot wait for that on twenty screens. This reads all places
- * together, four queries however many there are, and then walks as the deletes
- * do: playlist by playlist, because the one that goes next still covers its
- * screens, and rule by rule, because one brought back for a group covers the
+ * `findFallbackRules` asks the database up to nine times per place, one after
+ * the other; a dialog cannot wait for that on twenty screens. This reads all
+ * places together, four queries however many there are, and then walks as the
+ * deletes do: playlist by playlist, because the one that goes next still covers
+ * its screens, and rule by rule, because one brought back for a group covers the
  * screens in it. removal-preview.spec.ts runs this and the real deletes on the
  * same rows.
  */
@@ -246,6 +253,7 @@ async function rulesAfterRemoval(
     ],
   });
   const lostGroups = lost.map((r) => r.screenGroupId);
+  const members = screens.filter((s) => s.screenGroupId && lostGroups.includes(s.screenGroupId));
   const [others, parked]: [PlacedRule[], PlacedRule[]] = await Promise.all([
     tx.schedule.findMany({
       where: {
@@ -255,7 +263,10 @@ async function rulesAfterRemoval(
       select: PLACED_RULE_SELECT,
     }),
     tx.schedule.findMany({
-      where: { tenantId, ...MAY_COME_BACK, ...forTargets(lost.map((r) => r.screenId), lostGroups) },
+      where: {
+        tenantId, ...MAY_COME_BACK,
+        ...forTargets([...lost.map((r) => r.screenId), ...members.map((s) => s.id)], lostGroups),
+      },
       orderBy: BEST_FIRST,
       select: PLACED_RULE_SELECT,
     }),
@@ -263,21 +274,26 @@ async function rulesAfterRemoval(
 
   let on = others.filter((r) => isOnByDate(r, nowMs));
   // A screen is also covered by a rule of its group.
-  const covered = (r: PlacedRule) => on.some((o) =>
-    targetOf(o) === targetOf(r) || (!!r.screenId && !!o.screenGroupId && o.screenGroupId === groupOf.get(r.screenId)));
-  const dark = new Set(lost.filter((r) => !covered(r)).map(targetOf));
-  let candidates = parked.filter((c) => dark.has(targetOf(c)) && isOnByDate(c, nowMs));
+  const covered = (t: Target) => on.some((o) =>
+    targetOf(o) === targetOf(t) || (!!t.screenId && !!o.screenGroupId && o.screenGroupId === groupOf.get(t.screenId)));
+  let candidates = parked.filter((c) => isOnByDate(c, nowMs) && !covered(c));
   const drafts = new Set(await unapprovedDrafts(tx, tenantId, candidates.map((c) => c.id)));
   candidates = candidates.filter((c) => !drafts.has(c.id));
 
+  const bringBack = (t: Target): boolean => {
+    const best = covered(t) ? undefined : candidates.find((c) => targetOf(c) === targetOf(t));
+    if (best) on.push(best);
+    return !!best;
+  };
   on = [...lost, ...on];
   for (const playlistId of playlistIds) {
     const gone = on.filter((r) => r.playlistId === playlistId);
     on = on.filter((r) => r.playlistId !== playlistId);
     candidates = candidates.filter((c) => c.playlistId !== playlistId);
     for (const r of gone) {
-      const best = covered(r) ? undefined : candidates.find((c) => targetOf(c) === targetOf(r));
-      if (best) on.push(best);
+      if (bringBack(r) || !r.screenGroupId) continue;
+      // Nothing older for the group: each of its screens gets its own.
+      members.filter((s) => s.screenGroupId === r.screenGroupId).forEach((s) => bringBack(onlyScreen(s.id)));
     }
   }
   return on;
@@ -285,7 +301,7 @@ async function rulesAfterRemoval(
 
 /** What changes at one target: the line for the dialog, and the playlist it still has to name. */
 interface Change {
-  target: Pick<PlacedRule, 'screenId' | 'screenGroupId'>;
+  target: Target;
   playlistId?: string;
   place: PlaceAfterRemoval;
 }
@@ -322,9 +338,22 @@ async function changesAt(
       return change({ next: 'limited', others, ...(left.length === 1 ? { when: timesOf(left[0]) } : {}) }, left[0].playlistId);
     }
     if (screenId) return change({ next: 'nothing' });
-    // A group whose screens all have something of their own on loses nothing.
-    const members = targets.screens.filter((s) => s.screenGroupId === screenGroupId);
-    if (members.length && members.every((s) => on.some((o) => o.screenId === s.id))) return null;
+
+    // A group nothing is scheduled for any more: what is on at each of its screens.
+    const own = targets.screens.filter((s) => s.screenGroupId === screenGroupId).map((s) => on.filter((o) => o.screenId === s.id));
+    const back = own.flatMap((here) => here.find((o) => !o.isActive) ?? []);
+    if (back.length) {
+      const empty = own.filter((here) => !here.length).length;
+      const same = (of: (r: PlacedRule) => unknown) => back.every((r) => of(r) === of(back[0]));
+      const onePlaylist = same((r) => r.playlistId);
+      const oneTime = onePlaylist && same((r) => [r.endTime?.getTime(), r.daysOfWeek, r.timeStart, r.timeEnd].join());
+      return change(
+        { next: 'back', screens: back.length, ...(empty ? { empty } : {}), ...(oneTime ? { when: timesOf(back[0]) } : {}) },
+        onePlaylist ? back[0].playlistId : undefined,
+      );
+    }
+    // Where every screen has something of its own on all the time, nothing changes.
+    if (own.length && own.every((here) => here.some((o) => !isTimeLimited(o, nowMs)))) return null;
     return change({ next: 'nothing', group: true });
   };
 
@@ -334,12 +363,13 @@ async function changesAt(
 }
 
 const ORDER: Array<PlaceAfterRemoval['next']> = ['nothing', 'limited', 'back', 'booked'];
+const rank = (p: PlaceAfterRemoval): number => (p.empty ? 0 : ORDER.indexOf(p.next));
 
 /** The first few by name, what matters most in front, and the number of the others. */
 async function summary(db: any, tenantId: string, changes: Change[], scope: ScreenScope | null | undefined): Promise<PlacesAfterRemoval> {
   const first = changes
     .filter((c) => !scope || rowTargetInScope(scope, c.target))
-    .sort((a, b) => ORDER.indexOf(a.place.next) - ORDER.indexOf(b.place.next) || byName(a.place.name, b.place.name))
+    .sort((a, b) => rank(a.place) - rank(b.place) || byName(a.place.name, b.place.name))
     .slice(0, PLACES_NAMED);
   const ids = first.flatMap((c) => c.playlistId ?? []);
   const playlists: Array<{ id: string; name: string }> = ids.length
