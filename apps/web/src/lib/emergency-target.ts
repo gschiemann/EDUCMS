@@ -140,9 +140,10 @@ export interface ActiveAlert {
   /**
    * 2026-12-25 — an organisation above this one raised the alert, and only
    * they can end it (the server refuses anyone below, 403 ALERT_RAISED_ABOVE).
-   * Absent = this organisation's own to end.
+   * Absent = this organisation's own to end. `tenantId` is absent from an API
+   * older than this page: the raiser is then named, and no way to it offered.
    */
-  raisedAbove?: { tenantName: string | null };
+  raisedAbove?: { tenantId?: string | null; tenantName: string | null };
 }
 
 /** The alerts this person can end; the others are listed without an end control. */

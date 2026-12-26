@@ -24,6 +24,7 @@ import {
 } from '@/lib/emergency-target';
 import { EmergencyTriggerModal } from '@/components/emergency/EmergencyTriggerModal';
 import { useEmergencyAnnouncer } from '@/components/emergency/EmergencyLiveRegion';
+import { SwitchToRaiser } from '@/components/emergency/SwitchToRaiser';
 import { AlertDeliveryLine } from '@/components/emergency/AlertDeliveryLine';
 
 /**
@@ -97,6 +98,19 @@ export function EmergencyOverlay() {
   // end it, and is never offered to end: the server refuses it from here.
   const endable = useMemo(() => endableAlerts(alerts), [alerts]);
   const onlyRaisedAbove = alerts.length > 0 && endable.length === 0;
+  // The way to that organisation, for someone who works there too: this
+  // overlay covers the location switcher. It lands on their dashboard, where
+  // the alert is listed as their own to end.
+  const [switching, setSwitching] = useState(false);
+  const switchTo = (raisedAbove: ActiveAlert['raisedAbove'] | null, className?: string) => (
+    <SwitchToRaiser
+      raisedAbove={raisedAbove}
+      destination={(slug) => `/${slug}/dashboard`}
+      disabled={switching || isPending}
+      onBusyChange={setSwitching}
+      className={className}
+    />
+  );
   // One alert (the common case) is simply THE alert — no extra choice.
   const selected: ActiveAlert | null =
     endable.find((a) => alertKey(a) === selectedKey) ?? (endable.length === 1 ? endable[0] : null);
@@ -223,7 +237,7 @@ export function EmergencyOverlay() {
       if (focusables.length === 0) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === root)) {
         e.preventDefault(); last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
         e.preventDefault(); first.focus();
@@ -232,6 +246,12 @@ export function EmergencyOverlay() {
     document.addEventListener('keydown', trap);
     return () => document.removeEventListener('keydown', trap);
   }, []);
+
+  // The CLEAR field held the focus and has just been taken away (nothing here
+  // is this organisation's to end): keep the keyboard inside the dialog.
+  useEffect(() => {
+    if (onlyRaisedAbove && document.activeElement === document.body) overlayRef.current?.focus();
+  }, [onlyRaisedAbove]);
 
   // With several alerts the operator picks one first; with the list
   // unavailable the all-clear falls back to the whole tenant, exactly as
@@ -333,7 +353,7 @@ export function EmergencyOverlay() {
         // and nobody here can end it. Say who can, and show the list that way
         // (marked here too, in case the list cannot be re-read).
         if (result && result.success !== true && result.code === 'ALERT_RAISED_ABOVE') {
-          const raisedAbove = { tenantName: result.raisedByName ?? null };
+          const raisedAbove = { tenantId: result.raisedById ?? null, tenantName: result.raisedByName ?? null };
           setConfirmKey('');
           setSelectedKey(null);
           setClearError(
@@ -416,6 +436,7 @@ export function EmergencyOverlay() {
   return (
     <div
       ref={overlayRef}
+      tabIndex={-1}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="emergency-overlay-title"
@@ -443,7 +464,7 @@ export function EmergencyOverlay() {
       // unable to clear the emergency. `overflow-y-auto` lets it scroll; the
       // `my-auto` on the inner block keeps it centered when it DOES fit.
       // (Dashboard surface, not a Taurus player — inset-0 / blur are fine here.)
-      className={`absolute inset-0 z-[60] flex items-center justify-center p-6 overflow-y-auto backdrop-blur-3xl border-8 transition-all duration-300 ${tone.root}`}
+      className={`absolute inset-0 z-[60] flex items-center justify-center p-6 overflow-y-auto outline-none backdrop-blur-3xl border-8 transition-all duration-300 ${tone.root}`}
       data-testid="emergency-overlay"
       data-drill={drillOnly ? 'true' : 'false'}
     >
@@ -519,6 +540,7 @@ export function EmergencyOverlay() {
                           </span>
                         </span>
                       </div>
+                      {switchTo(a.raisedAbove, 'mt-2')}
                       <AlertDeliveryLine
                         alert={a}
                         testId="emergency-alert-delivery"
@@ -583,6 +605,7 @@ export function EmergencyOverlay() {
                   {raisedAboveLine(t, alerts[0].raisedAbove?.tenantName)}
                 </p>
               )}
+              {switchTo(alerts[0].raisedAbove)}
             </>
           ) : mayClear ? (
             <>

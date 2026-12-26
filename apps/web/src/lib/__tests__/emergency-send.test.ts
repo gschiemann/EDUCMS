@@ -170,11 +170,11 @@ describe('allClearEmergency', () => {
     fetchMock.mockResolvedValue({
       ok: false,
       status: 403,
-      json: async () => ({ error: true, code: 'ALERT_RAISED_ABOVE', message: 'm', raisedByName: 'Lincoln District' }),
+      json: async () => ({ error: true, code: 'ALERT_RAISED_ABOVE', message: 'm', raisedByName: 'Lincoln District', raisedById: 'd1' }),
     });
     expect(
       await allClearEmergency({ overrideId: 'ovr_1', scopeType: 'tenant', scopeId: 't1', clearedBy: 'u1', token: 'tok' } as never),
-    ).toMatchObject({ success: false, code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District' });
+    ).toMatchObject({ success: false, code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1' });
   });
 
   it('a 409 ALERT_CHANGED is reported with its code and the type of the alert that is live now', async () => {

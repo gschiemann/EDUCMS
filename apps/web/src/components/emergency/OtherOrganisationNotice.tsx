@@ -37,7 +37,7 @@ interface Props {
 }
 
 /** A notice that cannot be drawn is no notice; the trigger dialog around it stays. */
-class NoticeBoundary extends Component<{ children: ReactNode }, { broke: boolean }> {
+export class NoticeBoundary extends Component<{ children: ReactNode }, { broke: boolean }> {
   state = { broke: false };
   static getDerivedStateFromError() {
     return { broke: true };

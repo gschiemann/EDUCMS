@@ -51,6 +51,19 @@ jest.mock('@/lib/emergency-api', () => ({
   fetchEmergencyTargets: (...a: unknown[]) => (fetchEmergencyTargets as any)(...a),
 }));
 
+// The person's own organisations, and the switch call: the real switch hook runs.
+let mockOrgs: Record<string, unknown>[] = [];
+jest.mock('@/hooks/use-api', () => ({
+  useAccessibleTenants: () => ({ data: { current: 't1', tenants: mockOrgs } }),
+}));
+const apiFetch = jest.fn();
+jest.mock('@/lib/api-client', () => ({ apiFetch: (...a: unknown[]) => apiFetch(...a) }));
+const mockQueryClient = { clear: jest.fn() };
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => mockQueryClient,
+}));
+
 // The setup step's exits through sign-in are full navigations (jsdom has none).
 const hardNavigate = jest.fn();
 jest.mock('@/lib/hard-navigate', () => ({ hardNavigate: (url: string) => hardNavigate(url) }));
@@ -593,7 +606,7 @@ describe('6 — ending an alert that was replaced meanwhile', () => {
 // end, and "All Clear" is never said for it.
 describe('6b — an alert raised by an organisation above', () => {
   const DISTRICT_ALERT: ActiveAlert = {
-    ...LIVE_TENANT_ALERT, alertId: 'ovr_district', type: 'WEATHER', raisedAbove: { tenantName: 'Lincoln District' },
+    ...LIVE_TENANT_ALERT, alertId: 'ovr_district', type: 'WEATHER', raisedAbove: { tenantId: 'd1', tenantName: 'Lincoln District' },
   };
   const OWN: ActiveAlert = { ...LIVE_TENANT_ALERT, alertId: 'ovr_own', type: 'HOLD' };
   const NOT_YOURS = 'Raised by Lincoln District. Only they can end it.';
@@ -657,7 +670,7 @@ describe('6b — an alert raised by an organisation above', () => {
     allClearEmergency.mockImplementation(async () => {
       listed = [DISTRICT_ALERT];
       if (!readable) (fetchActiveAlerts as jest.Mock).mockRejectedValue(new Error('offline'));
-      return { success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District' };
+      return { success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1' };
     });
     await holdToEnd();
     const sheet = screen.getByTestId('panic-alerts-sheet');
@@ -667,6 +680,118 @@ describe('6b — an alert raised by an organisation above', () => {
     expect(screen.queryByTestId('panic-hold-to-end')).toBeNull();
     expect(screen.queryByText(/^All Clear$/i)).toBeNull();
     expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+  });
+
+  describe('the way to the organisation that raised it', () => {
+    const SCHOOL_ORG = { id: 't1', name: 'Lincoln High', slug: 'lincoln', parentId: 'd1' };
+    const DISTRICT_ORG = { id: 'd1', name: 'Lincoln District', slug: 'district', parentId: null };
+    const LOBBY = { id: 's1', name: 'Lobby', location: null, tenantId: 't1', tenantName: 'Lincoln High', online: true };
+    const buttons = () => screen.queryAllByTestId('emergency-switch-to-raiser');
+    beforeEach(() => {
+      mockOrgs = [SCHOOL_ORG, DISTRICT_ORG];
+      apiFetch.mockReset();
+      listed = [DISTRICT_ALERT];
+    });
+    afterEach(() => {
+      mockOrgs = [];
+      fetchEmergencyTargets.mockImplementation(async () => TARGETS);
+    });
+    const openSheet = async () => {
+      await open();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    };
+
+    it('switches here, stays on /panic, and the alert is then theirs to end', async () => {
+      fetchEmergencyTargets.mockResolvedValue({ ...TARGETS, screens: [LOBBY] } as never);
+      await open();
+      // A screen chosen in the school does not follow to the district.
+      fireEvent.click(screen.getByTestId('emergency-choose-screens'));
+      fireEvent.click(screen.getByTestId('target-option-screen-s1'));
+      await flush();
+      expect(screen.getByTestId('emergency-target-label')).toHaveTextContent('Lobby');
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      expect(buttons()).toHaveLength(1);
+      expect(buttons()[0]).toHaveAccessibleName('Switch to Lincoln District');
+
+      const answer = deferred<any>();
+      apiFetch.mockReturnValue(answer.promise);
+      fireEvent.click(buttons()[0]);
+      await flush();
+      expect(buttons()[0]).toBeDisabled();
+      expect(buttons()[0]).toHaveTextContent('Opening Lincoln District');
+      expect(apiFetch).toHaveBeenCalledWith('/tenants/switch', expect.objectContaining({ body: JSON.stringify({ tenantId: 'd1' }) }));
+
+      const OWN_NOW: ActiveAlert = { ...DISTRICT_ALERT, scopeId: 'd1', tenantId: 'd1', tenantName: 'Lincoln District', raisedAbove: undefined };
+      listed = [OWN_NOW];
+      fetchEmergencyTargets.mockResolvedValue({ ...TARGETS, tenantId: 'd1', tenantName: 'Lincoln District', allScreensCount: 90 } as never);
+      await act(async () => {
+        answer.resolve({ access_token: 'district.jwt', user: { ...TEACHER, tenantId: 'd1', tenantSlug: 'district' } });
+      });
+      await flush(10);
+
+      // The same page, never a dashboard and never sign-in.
+      expect(push).not.toHaveBeenCalled();
+      expect(replace.mock.calls.map((c) => c[0])).toEqual(['/panic']);
+      expect(fetchActiveAlerts).toHaveBeenLastCalledWith('district.jwt', expect.anything());
+      expect(buttons()).toHaveLength(0);
+      const sheet = screen.getByTestId('panic-alerts-sheet');
+      expect(sheet).not.toHaveTextContent(NOT_YOURS);
+      expect(sheet).toHaveFocus();
+      expect(allClearEmergency).not.toHaveBeenCalled();
+      expect(screen.getByTestId('emergency-target-label')).toHaveTextContent('All screens (90)');
+
+      // Ending it still takes its own hold.
+      allClearEmergency.mockImplementation(async () => { listed = []; return { success: true }; });
+      await holdToEnd();
+      expect(allClearEmergency.mock.calls[0][0]).toMatchObject({ overrideId: 'ovr_district', schoolId: 'd1', token: 'district.jwt' });
+    });
+
+    it('someone who does not work there sees the sentence only', async () => {
+      mockOrgs = [SCHOOL_ORG];
+      await openSheet();
+      expect(screen.getByTestId('panic-alerts-sheet')).toHaveTextContent(NOT_YOURS);
+      expect(buttons()).toHaveLength(0);
+    });
+
+    it('after a refused attempt the button stands with the error too', async () => {
+      listed = [{ ...DISTRICT_ALERT, raisedAbove: undefined }];
+      await openSheet();
+      expect(buttons()).toHaveLength(0);
+      allClearEmergency.mockImplementation(async () => {
+        listed = [DISTRICT_ALERT];
+        return { success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District', raisedById: 'd1' };
+      });
+      await holdToEnd();
+      const said = within(screen.getByTestId('panic-alerts-sheet')).getByRole('alert');
+      expect(buttons()).toHaveLength(2);
+      expect(said.compareDocumentPosition(buttons()[1])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('a refused switch says so and changes nothing: same session, same page', async () => {
+      apiFetch.mockRejectedValue(new Error('Forbidden'));
+      await openSheet();
+      fireEvent.click(buttons()[0]);
+      await flush(10);
+      expect(screen.getByTestId('emergency-switch-to-raiser-failed')).toHaveTextContent('Lincoln High');
+      expect(buttons()[0]).toBeEnabled();
+      expect(useUIStore.getState().token).toBe('tab.jwt');
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it('the sheet closed before the answer came: the session stays where it was', async () => {
+      const answer = deferred<any>();
+      apiFetch.mockReturnValue(answer.promise);
+      await openSheet();
+      fireEvent.click(buttons()[0]);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByTestId('panic-alerts-sheet')).toBeNull();
+      await act(async () => {
+        answer.resolve({ access_token: 'district.jwt', user: { ...TEACHER, tenantId: 'd1' } });
+      });
+      await flush();
+      expect(useUIStore.getState().token).toBe('tab.jwt');
+      expect(replace).not.toHaveBeenCalled();
+    });
   });
 
   it('the alert sent from this phone ended while the district’s is on: back to the panel, never "All Clear"', async () => {

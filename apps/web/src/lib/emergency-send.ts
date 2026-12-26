@@ -400,6 +400,7 @@ export interface AllClearEmergencyResult {
    * the alert. NOTHING was cleared; only they can end it.
    */
   raisedByName?: string | null;
+  raisedById?: string | null;
   /**
    * On success (review round 2): the child locations a district all-clear
    * left alone because each holds its own, different alert. They are still
@@ -498,7 +499,7 @@ export async function allClearEmergency(payload: {
       ...(code ? { code } : {}),
       ...(currentAlertType !== undefined ? { currentAlertType } : {}),
       ...(currentAlert ? { currentAlert } : {}),
-      ...(code === 'ALERT_RAISED_ABOVE' ? { raisedByName: str(body?.raisedByName) } : {}),
+      ...(code === 'ALERT_RAISED_ABOVE' ? { raisedByName: str(body?.raisedByName), raisedById: str(body?.raisedById) } : {}),
     };
   }
 

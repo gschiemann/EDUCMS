@@ -121,19 +121,24 @@ export function nearestAlertAbove(
 
 /** The 403 an all-clear for an alert raised above answers with. */
 export class AlertRaisedAbove extends ForbiddenException {
-  constructor(readonly raisedByName: string | null) {
+  constructor(
+    readonly raisedByName: string | null,
+    readonly raisedById: string,
+  ) {
     super({
       code: ALERT_RAISED_ABOVE_CODE,
       message: `This alert was raised by ${raisedByName ?? 'an organization above yours'}. Only they can end it, so nothing was cleared.`,
       raisedByName,
+      raisedById,
     });
   }
 }
 
 /**
- * Puts the raiser's name on the wire: the global filter keeps only
+ * Puts the raiser's name and id on the wire: the global filter keeps only
  * `{ error, code, message }` (see tenant-alert-changed.filter.ts, the same
- * remedy). The name is what the school's own alert list already shows.
+ * remedy). Both are what the school's own alert list already shows; the id lets
+ * a person who also works in that organisation switch to it.
  */
 @Catch(AlertRaisedAbove)
 export class AlertRaisedAboveFilter implements ExceptionFilter {
@@ -147,6 +152,7 @@ export class AlertRaisedAboveFilter implements ExceptionFilter {
       code: ALERT_RAISED_ABOVE_CODE,
       message: exception.message,
       raisedByName: exception.raisedByName,
+      raisedById: exception.raisedById,
       ...(typeof requestId === 'string' ? { requestId } : {}),
     });
   }

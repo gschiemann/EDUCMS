@@ -106,7 +106,7 @@ describe('a school ends an alert its district raised', () => {
       ),
     );
 
-    expect(res).toMatchObject({ code: CODE, raisedByName: 'district name' });
+    expect(res).toMatchObject({ code: CODE, raisedByName: 'district name', raisedById: DISTRICT });
     expect(res.message).toContain('district name');
     expect(w.tenants.get(SCHOOL)).toEqual(tenantBefore);
     expect([...w.overrides.values()]).toEqual(rowsBefore);
@@ -179,8 +179,8 @@ describe('a school ends an alert its district raised', () => {
     const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
     const annexAdmin = { user: { id: 'u-annex', role: 'SCHOOL_ADMIN', tenantId: 'annex' } };
     const res = await refusal(w.emergency.clearEmergency(raised.overrideId, clear('tenant', 'annex'), annexAdmin));
-    expect(res.raisedByName).toBe('district name');
-    expect((await listFor(w, annexAdmin))[0].raisedAbove).toEqual({ tenantName: 'district name' });
+    expect(res).toMatchObject({ raisedByName: 'district name', raisedById: DISTRICT });
+    expect((await listFor(w, annexAdmin))[0].raisedAbove).toEqual({ tenantId: DISTRICT, tenantName: 'district name' });
   });
 });
 
@@ -208,7 +208,7 @@ describe('what ends as before', () => {
     const before = await listFor(w, schoolAdmin);
     expect(before.map((a) => [a.alertId, a.type, a.raisedAbove ?? null])).toEqual([
       [own.overrideId, 'LOCKDOWN', null],
-      [district.overrideId, 'WEATHER', { tenantName: 'district name' }],
+      [district.overrideId, 'WEATHER', { tenantId: DISTRICT, tenantName: 'district name' }],
     ]);
     // The school's own alert is what its screens show, so nothing is claimed
     // about the glass for the one underneath.
@@ -226,7 +226,7 @@ describe('what ends as before', () => {
       scopeType: 'tenant',
       scopeId: SCHOOL,
       screenCount: SCHOOL_IDS.length,
-      raisedAbove: { tenantName: 'district name' },
+      raisedAbove: { tenantId: DISTRICT, tenantName: 'district name' },
     });
     // Its row is calm now; ending the district's is still refused.
     expect(
@@ -260,7 +260,7 @@ describe('what ends as before', () => {
     w.client.tenant.findUnique.mockImplementation(real);
     for (const id of DISTRICT_SCREENS) invalidateTenantState(id);
     expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
-    expect((await listFor(w, schoolAdmin))[0]).toMatchObject({ raisedAbove: { tenantName: 'district name' } });
+    expect((await listFor(w, schoolAdmin))[0]).toMatchObject({ raisedAbove: { tenantId: DISTRICT, tenantName: 'district name' } });
   });
 
   it('EMERGENCY_ALERT_IDENTITY_DISABLED turns the refusal and the marking off', async () => {
@@ -283,11 +283,20 @@ describe('GET /emergency/active for a school under a district alert', () => {
     expect(school[0]).toMatchObject({
       alertId: raised.overrideId,
       isDrill: true,
-      raisedAbove: { tenantName: 'district name' },
+      raisedAbove: { tenantId: DISTRICT, tenantName: 'district name' },
     });
     const district = await listFor(w, districtAdmin);
     expect(district).toHaveLength(1);
     expect(district[0].raisedAbove).toBeUndefined();
+  });
+
+  it('an alert raised beside or below the caller carries no organisation to go to', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(body(SIBLING, 'hold'), districtAdmin);
+    const own: any = await w.emergency.triggerEmergency(body(SCHOOL, 'secure'), schoolAdmin);
+    const lists = [...(await listFor(w, schoolAdmin)), ...(await listFor(w, districtAdmin))];
+    expect(lists.map((a) => a.alertId)).toContain(own.overrideId);
+    expect(lists.every((a) => a.raisedAbove === undefined)).toBe(true);
   });
 
   it('a school created after the alert went out sees it too', async () => {
@@ -296,7 +305,7 @@ describe('GET /emergency/active for a school under a district alert', () => {
     w.tenants.set('late', tenantRow('late', DISTRICT));
     const lateAdmin = { user: { id: 'u-late', role: 'SCHOOL_ADMIN', tenantId: 'late' } };
     expect(await listFor(w, lateAdmin)).toMatchObject([
-      { alertId: raised.overrideId, scopeId: 'late', raisedAbove: { tenantName: 'district name' } },
+      { alertId: raised.overrideId, scopeId: 'late', raisedAbove: { tenantId: DISTRICT, tenantName: 'district name' } },
     ]);
   });
 
@@ -317,7 +326,7 @@ describe('over real HTTP', () => {
     app = undefined;
   });
 
-  it('403 with the code and the raiser’s name on the wire, and nothing else about the district', async () => {
+  it('403 with the code and the raiser’s name and id on the wire, and nothing else about the district', async () => {
     const w = makeWorld();
     const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
     class SchoolSession implements CanActivate {
@@ -353,6 +362,7 @@ describe('over real HTTP', () => {
       code: CODE,
       message: 'This alert was raised by district name. Only they can end it, so nothing was cleared.',
       raisedByName: 'district name',
+      raisedById: DISTRICT,
     });
   });
 });

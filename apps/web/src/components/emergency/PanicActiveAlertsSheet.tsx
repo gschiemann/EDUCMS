@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CheckCircle2, Loader2, ShieldAlert, X } from 'lucide-react';
 import { endableAlerts, raisedAboveLine, type ActiveAlert } from '@/lib/emergency-target';
+import { SwitchToRaiser } from '@/components/emergency/SwitchToRaiser';
 import { HoldAlternativeConfirm, useHoldAlternative } from '@/components/emergency/HoldAlternative';
 
 const HOLD_TO_END_MS = 3000;
@@ -28,7 +29,13 @@ export interface PanicActiveAlertsSheetProps {
   labelOf: (alert: ActiveAlert) => string;
   keyOf: (alert: ActiveAlert) => string;
   /** Send the all-clear for one alert. Resolves with the server's verdict. */
-  onEnd: (alert: ActiveAlert) => Promise<{ ok: boolean; error?: string }>;
+  onEnd: (alert: ActiveAlert) => Promise<{ ok: boolean; error?: string; raisedAbove?: ActiveAlert['raisedAbove'] }>;
+  /**
+   * 2026-12-25 — this page works on a dashboard session, so a person who also
+   * works in the organisation that raised an alert can switch to it here and
+   * end the alert there. The page reads the alerts again under the new session.
+   */
+  maySwitch?: boolean;
   onClose: () => void;
   announce: (text: string) => void;
   /**
@@ -39,7 +46,7 @@ export interface PanicActiveAlertsSheetProps {
   endBlocked?: { message: string; signInLabel: string; onSignIn: () => void };
 }
 
-export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose, announce, endBlocked }: PanicActiveAlertsSheetProps) {
+export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, maySwitch, onClose, announce, endBlocked }: PanicActiveAlertsSheetProps) {
   const t = useTranslations();
   // An alert an organisation above raised is listed, never offered to end.
   const endable = endableAlerts(alerts);
@@ -48,6 +55,9 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
   const [progress, setProgress] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  /** With a refusal that named the organisation above: who that is. */
+  const [errorRaiser, setErrorRaiser] = useState<ActiveAlert['raisedAbove'] | null>(null);
+  const [switching, setSwitching] = useState(false);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -71,12 +81,14 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
     stopHold();
     setSending(true);
     setError('');
+    setErrorRaiser(null);
     announce(t('emergency.target.ending'));
     const result = await onEnd(alert);
     setSending(false);
     if (!result.ok) {
       const msg = result.error || t('emergency.panic.errGeneric');
       setError(msg);
+      setErrorRaiser(result.raisedAbove ?? null);
       announce(t('emergency.target.endFailed', { error: msg }));
       return;
     }
@@ -92,6 +104,25 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
       ? t.rich('emergency.target.endReachAll', { org: a.tenantName, count: a.screenCount, b })
       : t.rich('emergency.target.endReachOne', { org: a.tenantName, count: a.screenCount, b });
   };
+
+  const switchTo = (raisedAbove: ActiveAlert['raisedAbove'] | null, className: string) =>
+    maySwitch ? (
+      <SwitchToRaiser
+        raisedAbove={raisedAbove}
+        // The same page, under the other organisation.
+        destination={() => `/panic${window.location.search}`}
+        replace
+        disabled={switching || sending || holding}
+        onBusyChange={setSwitching}
+        onSwitched={() => {
+          setError('');
+          setErrorRaiser(null);
+          // The button goes; the reader stays in the sheet.
+          sheetRef.current?.focus();
+        }}
+        className={className}
+      />
+    ) : null;
 
   // Same 3-second press-and-hold as the trigger buttons on /panic.
   const startHold = () => {
@@ -186,12 +217,13 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
                     className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-white/10 bg-white/[0.03] flex items-center gap-3 text-left"
                   >
                     <ShieldAlert className="w-5 h-5 shrink-0 text-red-300" aria-hidden />
-                    <span className="flex-1 min-w-0 text-sm font-semibold">
+                    <div className="flex-1 min-w-0 text-sm font-semibold">
                       {labelOf(a)}
                       <span className="block mt-0.5 font-normal text-white/75">
                         {raisedAboveLine(t, a.raisedAbove.tenantName)}
                       </span>
-                    </span>
+                      {switchTo(a.raisedAbove, 'mt-2')}
+                    </div>
                   </li>
                 );
               }
@@ -230,6 +262,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
             {t('emergency.target.endFailed', { error })}
           </p>
         )}
+        {error && switchTo(errorRaiser, 'mb-3')}
 
         {selected && endBlocked && (
           <div className="space-y-3" data-testid="panic-end-blocked">

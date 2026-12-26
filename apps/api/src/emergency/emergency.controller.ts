@@ -1882,7 +1882,7 @@ export class EmergencyController {
         `[Emergency] audit row for a refused all-clear could not be written: ${String(e)}`,
       );
     }
-    throw new AlertRaisedAbove(raisedByName);
+    throw new AlertRaisedAbove(raisedByName, raiser.id);
   }
 
   @Post(':overrideId/all-clear')
@@ -3602,7 +3602,14 @@ export class EmergencyController {
               ? raisedAt
               : null,
         // 2026-12-25 — raised above the caller: shown here, ended there.
-        ...(raiser ? { raisedAbove: { tenantName: raiser.name ?? null } } : {}),
+        ...(raiser
+          ? {
+              raisedAbove: {
+                tenantId: raiser.id,
+                tenantName: raiser.name ?? null,
+              },
+            }
+          : {}),
       });
     }
     // An alert raised above that this organisation's own row does not carry:
@@ -3636,7 +3643,10 @@ export class EmergencyController {
           ? null
           : confirmedShowingCount(reached, paintProof, at),
         triggeredAt: at,
-        raisedAbove: { tenantName: raiser.name ?? null },
+        raisedAbove: {
+          tenantId: raiser.id,
+          tenantName: raiser.name ?? null,
+        },
       });
     }
 

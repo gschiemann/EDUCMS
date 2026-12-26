@@ -459,6 +459,21 @@ export default function MobilePanicPage() {
     }
   };
   const authorized = hasPanicAuthority(verifiedUser);
+  // 2026-12-25 — the person switched organisation from the active-alerts sheet:
+  // a group or screen chosen in the earlier one, and its screen count, do not
+  // carry over. "Send to" is All screens again; the reads below fill it in.
+  const targetsForRef = useRef<string | null>(null);
+  useEffect(() => {
+    const now = verifiedUser?.tenantId ?? null;
+    if (!now) return;
+    if (targetsForRef.current && targetsForRef.current !== now) {
+      setChosenTarget(null);
+      setTargets(null);
+      tenantOverrideIdRef.current = undefined;
+      supersededRef.current = null;
+    }
+    targetsForRef.current = now;
+  }, [verifiedUser?.tenantId]);
   useEffect(() => {
     if (!credential || !verifiedUser?.tenantId || !authorized || setupNeeded) return;
     void loadTargets(credential);
@@ -470,7 +485,7 @@ export default function MobilePanicPage() {
     t(`emergency.panic.refused.${refusal.kind}`, refusal.kind === 'server' ? { reason: refusal.message } : {});
 
   /** End exactly one live alert. Resolves with the server's verdict. */
-  const endAlert = async (alert: ActiveAlert): Promise<{ ok: boolean; error?: string }> => {
+  const endAlert = async (alert: ActiveAlert): Promise<{ ok: boolean; error?: string; raisedAbove?: ActiveAlert['raisedAbove'] }> => {
     // A panic phone can raise, never release: ending an alert needs a full sign-in.
     if (credential?.kind === 'device') return { ok: false, error: t('emergency.panic.endNeedsSignIn') };
     if (!verifiedToken || !verifiedUser?.tenantId) return { ok: false, error: t('emergency.panic.errNoToken') };
@@ -552,11 +567,11 @@ export default function MobilePanicPage() {
       // 2026-12-25 — an organisation above raised it. Nothing was cleared, and
       // nobody here can end it: show it that way, from the list or, when the
       // list cannot be read, from the refusal itself.
-      const raisedAbove = { tenantName: result.raisedByName ?? null };
+      const raisedAbove = { tenantId: result.raisedById ?? null, tenantName: result.raisedByName ?? null };
       let fresh: ActiveAlert[] | null = null;
       try { if (credential) fresh = await readActive(credential); } catch { /* next poll */ }
       setActiveAlerts((prev) => fresh ?? prev?.map((a) => (alertKey(a) === alertKey(alert) ? { ...a, raisedAbove } : a)) ?? prev);
-      return { ok: false, error: raisedAboveLine(t, raisedAbove.tenantName) };
+      return { ok: false, error: raisedAboveLine(t, raisedAbove.tenantName), raisedAbove };
     }
     if (!result?.success) {
       const raw = result?.error || '';
@@ -1577,6 +1592,8 @@ export default function MobilePanicPage() {
           labelOf={alertLabel}
           keyOf={alertKey}
           onEnd={endAlert}
+          // A panic phone sends with its own credential, which a switch would not change.
+          maySwitch={credential?.kind === 'session'}
           endBlocked={credential?.kind === 'device' ? { message: t('emergency.panic.endNeedsSignIn'), signInLabel: t('emergency.panic.signInButton'), onSignIn: goToSignInForm } : undefined}
           onClose={() => setAlertsSheetOpen(false)}
           announce={announce}
