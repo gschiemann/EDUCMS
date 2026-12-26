@@ -111,6 +111,37 @@ describe('BusinessService cost ledger', () => {
   });
 });
 
+describe('advice about capacity', () => {
+  const metric = (over: Record<string, unknown>) => ({
+    key: 'db_connections',
+    label: 'Database connections',
+    action: 'Raise the limit.',
+    level: 'ok',
+    daysToLimit: null,
+    ...over,
+  });
+  it('tells a reading near its limit from one that is only growing fast', async () => {
+    const { service, capacity } = setup();
+    capacity.getReport.mockResolvedValueOnce({
+      metrics: [
+        metric({ level: 'warning', daysToLimit: 3 }),
+        metric({ key: 'paired_screens', daysToLimit: 11.6 }),
+        metric({ key: 'db_size', daysToLimit: 90 }),
+        metric({ key: 'redis_memory' }),
+      ],
+    } as never);
+    const report = await service.report(now);
+    expect(
+      report.recommendations
+        .filter((item) => item.kind === 'capacity')
+        .map((item) => item.values),
+    ).toEqual([
+      { metric: 'db_connections' },
+      { metric: 'paired_screens', days: 12 },
+    ]);
+  });
+});
+
 describe('business server authorization', () => {
   it('requires authenticated owner role for the entire controller', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, BusinessController)).toEqual([

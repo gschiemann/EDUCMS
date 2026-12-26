@@ -36,7 +36,9 @@ function formFromCost(cost: PlatformCost): FormValues {
 type Recommendation = BusinessProfitResponse['recommendations'][number];
 type BusinessProfitTranslator = ReturnType<typeof useTranslations<'businessProfit'>>;
 
-function recommendationText(item: Recommendation, t: BusinessProfitTranslator, detail = false): string {
+type OwnerProfitTranslator = ReturnType<typeof useTranslations<'ownerProfit'>>;
+
+function recommendationText(item: Recommendation, t: BusinessProfitTranslator, to: OwnerProfitTranslator, detail = false): string {
   if (!item.kind) return detail ? item.detail : item.title;
   const key = `recommendationKinds.${item.kind}.${detail ? 'detail' : 'title'}`;
   const metricKey = String(item.values?.metric ?? '');
@@ -57,12 +59,16 @@ function recommendationText(item: Recommendation, t: BusinessProfitTranslator, d
     values.metric = metricPath === 'capacityMetrics.table'
       ? t(metricPath, { name: metricKey.slice('table:'.length) })
       : t(metricPath);
+    // Far from its limit today, but growing fast.
+    const days = Number(item.values?.days ?? 0);
+    if (days) return detail ? to('growingDetail', { metric: values.metric, days }) : to('growingTitle');
   }
   return t(key, values);
 }
 
 export default function BusinessProfitPage() {
   const t = useTranslations('businessProfit');
+  const to = useTranslations('ownerProfit');
   const locale = useLocale();
   const router = useRouter();
   const user = useAppStore((s) => s.user);
@@ -186,7 +192,7 @@ export default function BusinessProfitPage() {
             <h2 className="text-base font-extrabold text-slate-900">{t('recommendations')}</h2>
             <ul className="mt-3 grid gap-2 md:grid-cols-2">
               {data.recommendations.map((item) => <li key={item.id} className={`rounded-xl border p-3 ${item.tone === 'critical' ? 'border-rose-200 bg-rose-50' : item.tone === 'warning' ? 'border-amber-200 bg-amber-50' : 'border-indigo-100 bg-indigo-50/60'}`}>
-                <p className="text-sm font-bold text-slate-900">{recommendationText(item, t)}</p><p className="mt-1 text-sm text-slate-700">{recommendationText(item, t, true)}</p>
+                <p className="text-sm font-bold text-slate-900">{recommendationText(item, t, to)}</p><p className="mt-1 text-sm text-slate-700">{recommendationText(item, t, to, true)}</p>
                 {item.href && <a href={item.href} target={item.href.startsWith('/') ? undefined : '_blank'} rel={item.href.startsWith('/') ? undefined : 'noreferrer'} className="mt-2 inline-flex min-h-9 items-center gap-1 text-sm font-bold text-indigo-700 underline underline-offset-2">{t('reviewRecommendation')} <ArrowUpRight className="h-4 w-4" aria-hidden /></a>}
               </li>)}
             </ul>

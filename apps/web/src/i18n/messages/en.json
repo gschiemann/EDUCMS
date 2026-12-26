@@ -8667,7 +8667,7 @@
     "goBack": "Go back",
     "summary": "Business estimate summary",
     "monthlyRevenue": "Committed monthly revenue",
-    "revenueNote": "{customers} active customers · {screens} paid screens",
+    "revenueNote": "{customers} active customers · {screens} screens under contract",
     "recordedCosts": "Recorded monthly costs",
     "coverageComplete": "Known recurring costs marked complete",
     "coveragePartial": "Partial coverage · some bills are unknown",

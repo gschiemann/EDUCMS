@@ -366,6 +366,38 @@ describe('closing a report without an AI analysis', () => {
     expect(bugs[0].status).toBe('NEW');
   });
 
+  it('reopened and closed again, it does not show how it was closed the first time', async () => {
+    const { controller, bugs } = await unanalysed();
+    await controller.close(owner, 'bug-1', { note: 'Fixed in the menu page.' });
+    Object.assign(bugs[0], { fixCommitSha: 'abc123', fixPrNumber: 12, fixBranchName: 'fix/menu', approvedById: 'owner', approvedAt: new Date() });
+    await expect(controller.reopen(owner, 'bug-1')).resolves.toMatchObject({
+      status: 'NEW', rejectedReason: null, fixCommitSha: null, fixPrNumber: null, fixBranchName: null, approvedById: null, approvedAt: null, shippedAt: null,
+    });
+    await expect(controller.close(owner, 'bug-1', { note: 'Now it is.' })).resolves.toMatchObject({ rejectedReason: 'Now it is.', fixCommitSha: null });
+  });
+
+  it.each([
+    ['reject', (c: any) => c.reject(owner, 'bug-1', { reason: 'Not a bug.' })],
+    ['approve', (c: any) => c.approve(owner, 'bug-1', {})],
+  ])('%s: a report that changed after it was read is refused, and nothing is written', async (_name, act) => {
+    const { controller, bugs, audit, file, settled } = world();
+    await file('north');
+    await settled();
+    const rows = audit.length;
+    jest.spyOn(controller as any, 'loadBugWithRbac').mockResolvedValueOnce({ ...bugs[0] });
+    bugs[0].status = 'ANALYZING';
+    await expect(act(controller)).rejects.toMatchObject({ status: 409, response: { code: 'BUG_CHANGED' } });
+    expect(bugs[0].status).toBe('ANALYZING');
+    expect(audit).toHaveLength(rows);
+  });
+
+  it('a rejection of a report without an organisation is recorded too', async () => {
+    const { controller, bugs, audit } = await unanalysed();
+    bugs[0].tenantId = null;
+    await controller.reject(owner, 'bug-1', { reason: 'Not a bug.' });
+    expect(audit.filter((a) => a.action === 'BUG_REJECTED').map((a) => [a.tenantId, a.userId])).toEqual([[SYSTEM_TENANT_ID, 'owner']]);
+  });
+
   it('goes back to its proposal when there was one', async () => {
     const { controller, file, settled } = world();
     await file('north');

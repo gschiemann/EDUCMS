@@ -162,5 +162,9 @@
       "ask": "Ask for support access",
       "seeRequest": "See the request"
     }
+  },
+  "ownerProfit": {
+    "growingTitle": "A reading is growing fast",
+    "growingDetail": "The {metric} reading is fine today, but it is growing. At the pace of the last days it reaches its limit in about {days, plural, one {# day} other {# days}}. See Capacity below."
   }
 }

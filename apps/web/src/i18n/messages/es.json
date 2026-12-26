@@ -8667,7 +8667,7 @@
     "goBack": "Volver",
     "summary": "Resumen estimado del negocio",
     "monthlyRevenue": "Ingresos mensuales comprometidos",
-    "revenueNote": "{customers} clientes activos · {screens} pantallas de pago",
+    "revenueNote": "{customers} clientes activos · {screens} pantallas contratadas",
     "recordedCosts": "Costos mensuales registrados",
     "coverageComplete": "Costos recurrentes conocidos marcados como completos",
     "coveragePartial": "Cobertura parcial · algunos cargos son desconocidos",

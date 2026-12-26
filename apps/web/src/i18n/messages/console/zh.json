@@ -162,5 +162,9 @@
       "ask": "申请支持访问",
       "seeRequest": "查看请求"
     }
+  },
+  "ownerProfit": {
+    "growingTitle": "有一项读数增长很快",
+    "growingDetail": "{metric}目前正常，但在增长。按最近几天的速度，大约 {days, plural, other {# 天}}后会达到上限。请看下方的“容量”。"
   }
 }

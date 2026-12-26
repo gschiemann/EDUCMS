@@ -4846,15 +4846,8 @@ export function useUpdateOtaWindow() {
   return useMutation({
     mutationFn: (cfg: OtaWindowConfig) =>
       apiFetch('/tenants/me/ota-window', { method: 'PUT', body: JSON.stringify(cfg) }),
-    onMutate: async (cfg) => {
-      await qc.cancelQueries({ queryKey: ['ota-window-config'] });
-      const prev = qc.getQueryData<any>(['ota-window-config']);
-      qc.setQueryData(['ota-window-config'], cfg);
-      return { prev };
-    },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.prev !== undefined) qc.setQueryData(['ota-window-config'], ctx.prev);
-    },
+    // Nothing is shown as saved before the server answered. The form follows the saved window, so
+    // writing ahead and taking it back put the old times over what was typed.
     onSettled: () => qc.invalidateQueries({ queryKey: ['ota-window-config'] }),
   });
 }

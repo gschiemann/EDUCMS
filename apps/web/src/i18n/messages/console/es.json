@@ -162,5 +162,9 @@
       "ask": "Pedir acceso de soporte",
       "seeRequest": "Ver la solicitud"
     }
+  },
+  "ownerProfit": {
+    "growingTitle": "Un valor crece rápido",
+    "growingDetail": "La lectura de {metric} está bien hoy, pero crece. Al ritmo de los últimos días llega a su límite en {days, plural, one {# día} other {unos # días}}. Consulta Capacidad más abajo."
   }
 }
