@@ -14,6 +14,8 @@ import { emailCodeEligibility, lastPasswordResetAt } from '../auth/mfa-email-cod
 import { EmailService } from '../email/email.service';
 import { SsoService } from '../sso/sso.service';
 import { makeTwoTenantPrisma, type Row } from '../tenant-isolation/two-tenant-prisma';
+import { runWithSupportAccess } from '../support-access/support-access.context';
+import { SupportAccessService } from '../support-access/support-access.service';
 import { OnboardingService } from './onboarding.service';
 
 const PW = 'the-admins-password-1';
@@ -123,6 +125,26 @@ describe('inviting', () => {
     const principal = await w.db.user.findUnique({ where: { email: 'principal@people.test' } });
     await expect(w.invite(principal, 'north', 'teacher@people.test', CONTRIBUTOR)).resolves.toMatchObject({ role: CONTRIBUTOR });
     await expect(w.invite(principal, 'south', 'other@people.test', CONTRIBUTOR)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('the owner console: an invitation needs support access, except while it sets a new customer up', async () => {
+    const w = await world();
+    const owner = await w.person('venueos', AppRole.SUPER_ADMIN);
+    const invitation = (email: string) => ({ inviterId: owner.id, tenantId: 'shop', email, role: DISTRICT_ADMIN });
+    const service: any = { assertReach: async () => { throw SupportAccessService.refusal(); } };
+    const inRequest = <T>(fn: () => Promise<T>) => runWithSupportAccess({ service, workspace: null }, fn);
+
+    await expect(inRequest(() => w.onboarding.createInvite(invitation('one@people.test')))).rejects.toMatchObject(refused('SUPPORT_ACCESS_REQUIRED'));
+    // Nothing a caller puts among the invitation's own fields lifts it.
+    await expect(inRequest(() => w.onboarding.createInvite({ ...invitation('one@people.test'), provisioning: true } as any)))
+      .rejects.toMatchObject(refused('SUPPORT_ACCESS_REQUIRED'));
+    expect(w.mailed).toHaveLength(0);
+
+    await inRequest(() => w.onboarding.createInvite(invitation('two@people.test'), { provisioning: true }));
+    expect(w.link('invite', 'two@people.test')).toHaveLength(1);
+    const row = await w.db.auditLog.findFirst({ where: { tenantId: 'shop', action: 'USER_INVITED' } });
+    expect(row.userId).toBe(owner.id);
+    expect(JSON.parse(row.details)).toMatchObject({ email: 'two@people.test', provisioning: true });
   });
 
   it('"Send again", once and twice: the newest link works, the older ones do not, the person stays one account', async () => {

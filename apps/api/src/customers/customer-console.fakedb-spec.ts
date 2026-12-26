@@ -86,6 +86,14 @@ export class FakeDb {
     this.s.licenses.push(row);
     return row;
   }
+  addAdmin(tenantId: string, over: Partial<Row> = {}): Row {
+    const row = {
+      id: randomUUID(), tenantId, email: `${randomUUID()}@customer.test`, role: 'DISTRICT_ADMIN', status: 'ACTIVE',
+      mustSetupCredentials: false, deletedAt: null, createdAt: new Date(), ...over,
+    };
+    this.s.users.push(row);
+    return row;
+  }
   addScreens(tenantId: string, n: number, paired = true) {
     for (let i = 0; i < n; i++) this.s.screens.push({ id: randomUUID(), tenantId, pairedAt: paired ? new Date() : null });
   }
@@ -180,6 +188,11 @@ export class FakeDb {
         findFirst: async ({ where }: any) => s().users.filter((r) => matches(r, where)).sort((a, b) => b.createdAt - a.createdAt)[0] ?? null,
         findMany: async ({ where }: any) => s().users.filter((r) => matches(r, where)).map((r) => ({ ...r })),
         update: async ({ where, data }: any) => updateRow(s().users, where, data, ['email']),
+        updateMany: async ({ where, data }: any) => {
+          const rows = s().users.filter((r) => matches(r, where));
+          rows.forEach((r) => Object.assign(r, data));
+          return { count: rows.length };
+        },
       },
       userInvite: {
         create: async ({ data }: any) => {
@@ -220,6 +233,12 @@ export class FakeDb {
           return row;
         },
         findUnique: async ({ where }: any) => s().branding.find((b) => b.tenantId === where.tenantId) ?? null,
+        upsert: async ({ where, create, update }: any) => {
+          const row = s().branding.find((b) => b.tenantId === where.tenantId);
+          if (row) return Object.assign(row, update);
+          s().branding.push({ id: randomUUID(), ...create });
+          return s().branding.at(-1);
+        },
       },
       $queryRaw: async () => {
         // The list's "newest audit row per tenant" probe.

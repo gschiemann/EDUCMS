@@ -11,6 +11,7 @@ import { SampleDataService } from '../sample-data/sample-data.service';
 import { StarterBoardService } from '../onboarding/starter-board.service';
 import { hashToken, INVITE_TTL_MS } from '../onboarding/onboarding.service';
 import { derivePalette } from '../branding/color-utils';
+import { hasWorkingAdmin } from './working-admin.policy';
 import { OrgSuspensionGate } from './org-suspension.interceptor';
 import { SupportAccessService, type Principal } from '../support-access/support-access.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -793,13 +794,11 @@ export class CustomerConsoleService {
     // grant (or break-glass, or an internal org). Brand-new provisioning and
     // an organisation with no working admin stay open — that is the console's
     // job. The decision is audited either way.
-    const claimedOwner = await this.prisma.client.user.findFirst({
-      where: { tenantId: id, role: AppRole.DISTRICT_ADMIN, deletedAt: null, mustSetupCredentials: false, status: 'ACTIVE' },
-      select: { id: true },
-    });
+    // The same decision opens the console's other set-up actions (CustomerBusinessService).
+    const claimed = await hasWorkingAdmin(this.prisma.client, id);
     let supportGrantId: string | null = null;
     let supportBasis: string | null = null;
-    if (claimedOwner) {
+    if (claimed) {
       const decision = this.supportAccess && actor ? await this.supportAccess.reach(actor, id) : null;
       if (!decision?.allowed) {
         await this.prisma.client.auditLog
@@ -866,7 +865,7 @@ export class CustomerConsoleService {
           details: JSON.stringify({
             reissued,
             expiresAt: expiresAt.toISOString(),
-            claimedOrg: !!claimedOwner,
+            claimedOrg: claimed,
             supportBasis,
             supportGrantId,
           }),
@@ -875,7 +874,7 @@ export class CustomerConsoleService {
     });
     // V-4: an already-claimed organisation hears about it — a new admin-level
     // sign-in link exists. Best-effort; never blocks the link.
-    if (claimedOwner && this.notifications) {
+    if (claimed && this.notifications) {
       await this.notifications
         .notify({
           tenantId: id,

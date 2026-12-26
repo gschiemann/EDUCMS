@@ -3,8 +3,9 @@ import { CustomerConsoleService } from './customer-console.service';
 import { LicenseService } from '../license/license.service';
 import { SeatChangeError } from '../billing/stripe.service';
 import { FakeDb } from './customer-console.fakedb-spec';
+import { SupportAccessService } from '../support-access/support-access.service';
 
-function setup() {
+function setup({ claimed = true } = {}) {
   const db = new FakeDb();
   db.addTenant({ id: 'root', name: 'Root' });
   db.addTenant({ id: 'foreign', name: 'Foreign' });
@@ -14,6 +15,8 @@ function setup() {
     billingMode: 'CARD',
     stripeSubscriptionId: 'sub_test',
   });
+  // Most of this file is about a customer that is up and running: it has a working administrator.
+  if (claimed) db.addAdmin('root');
   const prisma = { client: db.client } as any;
   const license = new LicenseService(prisma);
   const console = new CustomerConsoleService(
@@ -22,7 +25,7 @@ function setup() {
     license,
     {} as any,
   );
-  const support = { assertReach: jest.fn(async () => undefined) };
+  const support = { assertReach: jest.fn(async (..._: any[]): Promise<any> => undefined) };
   const onboarding = {
     createInvite: jest.fn(async () => ({
       acceptUrl: '/invite',
@@ -391,5 +394,117 @@ describe('customer business boundaries', () => {
       }),
     ]);
     expect(storage.remove).toHaveBeenCalledWith('old/path.pdf');
+  });
+});
+
+describe('setting a customer up before it has a working administrator', () => {
+  /** No support access at all: only the "nobody has claimed it" rule can let an action through. */
+  const noAccess = (opts?: { claimed?: boolean }) => {
+    const ctx = setup(opts);
+    ctx.support.assertReach.mockImplementation(async () => {
+      throw SupportAccessService.refusal();
+    });
+    return ctx;
+  };
+  const refused = {
+    status: 403,
+    response: expect.objectContaining({ code: 'SUPPORT_ACCESS_REQUIRED' }),
+  };
+  const details = (db: FakeDb, action: string) =>
+    JSON.parse(db.s.audit.find((a) => a.action === action)!.details);
+  const everyAction = (svc: CustomerBusinessService) => [
+    () => svc.updateBranding('root', { displayName: 'New' }, actor),
+    () => svc.createLocation('root', { name: 'Downtown' }, actor),
+    () => svc.createLocation('root', { name: 'Uptown', parentId: 'location' }, actor),
+    () => svc.invite('root', { email: 'a@example.test' }, actor),
+    () => svc.invite('root', { email: 'b@example.test', tenantId: 'location' }, actor),
+  ];
+
+  it('saves branding, adds a location and invites without support access, and says so in the trail', async () => {
+    const { svc, db, onboarding, support } = noAccess({ claimed: false });
+    for (const act of everyAction(svc)) await act();
+
+    expect(db.s.branding).toEqual([expect.objectContaining({ tenantId: 'root', displayName: 'New' })]);
+    expect(db.s.tenants.find((t) => t.name === 'Downtown')).toMatchObject({ parentId: 'root' });
+    expect(db.s.tenants.find((t) => t.name === 'Uptown')).toMatchObject({ parentId: 'location' });
+    expect(onboarding.createInvite).toHaveBeenCalledTimes(2);
+    expect(onboarding.createInvite).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: 'root', role: 'DISTRICT_ADMIN', inviterId: 'owner' }),
+      { provisioning: true },
+    );
+    expect(details(db, 'CUSTOMER_BRANDING_UPDATED')).toMatchObject({ provisioning: true, after: { displayName: 'New' } });
+    expect(details(db, 'CUSTOMER_LOCATION_CREATED')).toMatchObject({ provisioning: true, name: 'Downtown' });
+    expect(db.s.audit.every((a) => a.tenantId === 'root' && a.userId === 'owner')).toBe(true);
+    expect(support.assertReach).not.toHaveBeenCalled();
+  });
+
+  it('needs support access again the moment a working administrator exists', async () => {
+    const { svc, db, onboarding } = noAccess({ claimed: false });
+    const admin = db.addAdmin('root', { mustSetupCredentials: true });
+    await svc.createLocation('root', { name: 'Before' }, actor);
+    admin.mustSetupCredentials = false;
+    const written = db.s.audit.length;
+    for (const act of everyAction(svc)) await expect(act()).rejects.toMatchObject(refused);
+    expect(db.s.audit).toHaveLength(written);
+    expect(db.s.branding).toHaveLength(0);
+    expect(db.s.tenants).toHaveLength(4);
+    expect(onboarding.createInvite).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['still setting up their sign-in', { mustSetupCredentials: true }],
+    ['invited and not here yet', { status: 'INVITED' }],
+    ['switched off', { status: 'DISABLED' }],
+    ['inactive', { status: 'INACTIVE' }],
+    ['removed', { deletedAt: new Date() }],
+    ['not an administrator of the organisation', { role: 'CONTRIBUTOR' }],
+    ['the administrator of another customer', { tenantId: 'foreign' }],
+  ])('a person who is %s is not a working administrator', async (_, over) => {
+    const { svc, db } = noAccess({ claimed: false });
+    db.addAdmin('root', over);
+    for (const act of everyAction(svc)) await expect(act()).resolves.toBeDefined();
+  });
+
+  it('with support access, a claimed customer is changed as before and the trail has no set-up marker', async () => {
+    const { svc, db, onboarding, support } = setup();
+    for (const act of everyAction(svc)) await act();
+    expect(support.assertReach.mock.calls.map((c) => c[1])).toEqual(['root', 'root', 'location', 'root', 'location']);
+    expect(details(db, 'CUSTOMER_BRANDING_UPDATED')).not.toHaveProperty('provisioning');
+    expect(details(db, 'CUSTOMER_LOCATION_CREATED')).not.toHaveProperty('provisioning');
+    expect((onboarding.createInvite.mock.calls as unknown[][]).every((c) => c.length === 1)).toBe(true);
+  });
+
+  it('never reaches another organisation, a location id, or an unknown id', async () => {
+    const { svc, db, onboarding } = noAccess({ claimed: false });
+    db.addAdmin('foreign');
+    const missing = { status: 404 };
+    await expect(svc.createLocation('root', { name: 'X', parentId: 'foreign' }, actor)).rejects.toMatchObject(missing);
+    await expect(svc.invite('root', { email: 'a@example.test', tenantId: 'foreign' }, actor)).rejects.toMatchObject(missing);
+    for (const id of ['location', 'nobody']) {
+      await expect(svc.updateBranding(id, { displayName: 'X' }, actor)).rejects.toMatchObject(missing);
+      await expect(svc.createLocation(id, { name: 'X' }, actor)).rejects.toMatchObject(missing);
+      await expect(svc.invite(id, { email: 'a@example.test' }, actor)).rejects.toMatchObject(missing);
+    }
+    // The claimed neighbour is judged on its own administrators.
+    await expect(svc.updateBranding('foreign', { displayName: 'X' }, actor)).rejects.toMatchObject(refused);
+    expect(db.s.tenants).toHaveLength(3);
+    expect(db.s.audit).toHaveLength(0);
+    expect(onboarding.createInvite).not.toHaveBeenCalled();
+  });
+
+  it('billing stays behind support access, claimed or not', async () => {
+    const { svc, stripe } = noAccess({ claimed: false });
+    await expect(
+      svc.cardSeats('root', { quantity: 2, confirmProration: true }, actor),
+    ).rejects.toMatchObject(refused);
+    expect(stripe.setSeatQuantity).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing when it cannot be established who runs the customer', async () => {
+    const { svc, db } = noAccess({ claimed: false });
+    const user = { findFirst: async () => { throw new Error('database away'); } };
+    (svc as any).prisma = { client: { ...db.client, user } };
+    await expect(svc.createLocation('root', { name: 'X' }, actor)).rejects.toThrow('database away');
+    expect(db.s.tenants).toHaveLength(3);
   });
 });

@@ -23,6 +23,7 @@ import {
   Principal,
 } from '../support-access/support-access.service';
 import { derivePalette } from '../branding/color-utils';
+import { hasWorkingAdmin } from './working-admin.policy';
 import { CustomerConsoleService, asHttp } from './customer-console.service';
 import {
   CustomerInvoiceStorageService,
@@ -78,6 +79,21 @@ export class CustomerBusinessService {
       throw new NotFoundException('Customer not found.');
     return org;
   }
+  /**
+   * May this person set `tenantId` up, inside the organisation `orgId`? Before the customer has a
+   * working administrator: yes, nobody there could approve support access yet. After: only with it.
+   * Returns the marker for the audit row, so the customer can tell what was done before they came.
+   */
+  private async assertMaySetUp(
+    actor: Principal,
+    orgId: string,
+    tenantId: string,
+  ): Promise<{ provisioning?: true }> {
+    if (!(await hasWorkingAdmin(this.prisma.client, orgId)))
+      return { provisioning: true };
+    await this.support.assertReach(actor, tenantId);
+    return {};
+  }
   private audit(
     tx: Prisma.TransactionClient,
     tenantId: string,
@@ -100,7 +116,7 @@ export class CustomerBusinessService {
 
   async updateBranding(id: string, raw: unknown, actor: Principal) {
     await this.org(id);
-    await this.support.assertReach(actor, id);
+    const setUp = await this.assertMaySetUp(actor, id, id);
     const b = object(raw);
     const data: {
       displayName?: string | null;
@@ -173,6 +189,7 @@ export class CustomerBusinessService {
             palette: before?.palette,
           },
           after: data,
+          ...setUp,
         },
       );
       return { ok: true };
@@ -186,19 +203,23 @@ export class CustomerBusinessService {
     const tree = await customerTree(this.prisma.client, id);
     if (!tree.some((t) => t.id === tenantId))
       throw new NotFoundException('Location not found in this customer.');
-    // Explicit here as well as OnboardingService's request-frame guard: this is never a consent bypass.
-    await this.support.assertReach(actor, tenantId);
+    // Decided here, on the organisation. OnboardingService's own request-frame guard still runs
+    // unless this says the customer has no working administrator yet.
+    const setUp = await this.assertMaySetUp(actor, id, tenantId);
     const inviterId = actorId(actor);
     if (!inviterId)
       throw new BadRequestException('An authenticated inviter is required.');
-    return this.onboarding.createInvite({
+    const invitation = {
       inviterId,
       tenantId,
       email: text(b.email, 254, true)!,
       role: tenantId === id ? AppRole.DISTRICT_ADMIN : AppRole.SCHOOL_ADMIN,
       firstName: text(b.firstName, 80) ?? undefined,
       lastName: text(b.lastName, 80) ?? undefined,
-    });
+    };
+    return setUp.provisioning
+      ? this.onboarding.createInvite(invitation, { provisioning: true })
+      : this.onboarding.createInvite(invitation);
   }
 
   async emailStarterLink(id: string, raw: unknown, actor: Principal) {
@@ -240,7 +261,7 @@ export class CustomerBusinessService {
       throw new BadRequestException('Choose another location URL.');
     const parentId = b.parentId == null ? id : text(b.parentId, 100, true)!;
     await this.org(id);
-    await this.support.assertReach(actor, parentId);
+    const setUp = await this.assertMaySetUp(actor, id, parentId);
     try {
       return await withDbRetry(
         () =>
@@ -271,7 +292,7 @@ export class CustomerBusinessService {
                 actorId(actor),
                 'CUSTOMER_LOCATION_CREATED',
                 location.id,
-                { name, slug, parentId },
+                { name, slug, parentId, ...setUp },
               );
               return location;
             },
