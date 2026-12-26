@@ -112,30 +112,31 @@ function hotp(secret: Buffer, counter: number): string {
 }
 
 /**
- * Verify a 6-digit code against a base32-encoded secret. Accepts the
- * current ±1 step (a ±30s window) to absorb minor clock drift on the
- * user's device. Uses timing-safe comparison so a slow-fast attacker
- * can't extract the code digit-by-digit.
+ * Which 30-second step a 6-digit code belongs to, or null when it matches
+ * none of the accepted ones: the current step ±1 (a ±30s window), to absorb
+ * minor clock drift on the user's device. The caller needs the step to accept
+ * a code once (`MfaRateLimiter.claimTotpStep`). Uses timing-safe comparison so
+ * a slow-fast attacker can't extract the code digit-by-digit.
  *
  * `nowMs` defaults to `Date.now()` but is overridable for tests.
  */
-export function verifyTotpCode(
+export function matchTotpStep(
   secretBase32: string,
   code: string,
   nowMs: number = Date.now(),
-): boolean {
-  if (!code || typeof code !== 'string') return false;
+): number | null {
+  if (!code || typeof code !== 'string') return null;
   // Strip whitespace and validate shape — 6 digits exactly. Anything
   // else, fail fast (some Authenticator apps render with a space in
   // the middle, e.g. "123 456" — be tolerant of that).
   const cleaned = code.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(cleaned)) return false;
+  if (!/^\d{6}$/.test(cleaned)) return null;
 
   let secret: Buffer;
   try {
     secret = base32Decode(secretBase32);
   } catch {
-    return false;
+    return null;
   }
 
   const step = Math.floor(nowMs / 1000 / TOTP_PERIOD_SECONDS);
@@ -146,10 +147,19 @@ export function verifyTotpCode(
     const a = Buffer.from(candidate, 'ascii');
     const b = Buffer.from(cleaned, 'ascii');
     if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-      return true;
+      return step + drift;
     }
   }
-  return false;
+  return null;
+}
+
+/** Does the code match at all? The yes/no form of {@link matchTotpStep}. */
+export function verifyTotpCode(
+  secretBase32: string,
+  code: string,
+  nowMs: number = Date.now(),
+): boolean {
+  return matchTotpStep(secretBase32, code, nowMs) !== null;
 }
 
 /**

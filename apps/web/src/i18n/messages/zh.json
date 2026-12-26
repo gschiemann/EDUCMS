@@ -529,6 +529,8 @@
     "mfaVerifyUnreachable": "无法连接服务器验证你的验证码，请稍后重试。",
     "mfaEnterCodeToFinish": "请输入验证器应用中的 6 位验证码。",
     "mfaCodeMismatch": "验证码不匹配，请重试。",
+    "mfaCodeAlreadyUsed": "这个验证码已经用过了，请等待下一个。",
+    "mfaDayLimit": "错误的验证码次数过多，验证码最多暂停使用 24 小时。请使用你的通行密钥，或请管理员重置你的两步验证。",
     "mfaBackupCodesTitle": "保存你的备用码",
     "mfaBackupCodesSubtitle": "这些备用码只显示这一次。",
     "mfaBackupCodesHelp": "手机丢失时，每个备用码可用于登录一次。请妥善保管——存入密码管理器，或打印后锁好。",
@@ -5741,6 +5743,9 @@
     "subtitle": "每次登录时都需要输入身份验证器应用中的验证码。",
     "enable2fa": "启用 2FA",
     "couldNotStart": "无法开始双重验证设置，请重试。",
+    "confirmPasswordEnable": "确认密码以添加身份验证器应用",
+    "confirmPasswordEnableWhy": "我们会核对一次你的密码，确保只有你本人可以更改登录方式。",
+    "signInAgain": "要添加身份验证器应用，请先退出并重新登录，然后在 10 分钟内回到这里。",
     "enterCodeError": "请输入身份验证器应用中的 6 位验证码。",
     "codeMismatch": "验证码不匹配。请使用应用中当前显示的验证码。",
     "enterPasswordDisable": "请输入密码以关闭双重验证。",
@@ -10315,7 +10320,10 @@
       },
       "AUTH_LOGIN_SUCCESS": "密码登录：{subject}",
       "AUTH_LOGIN_FAILED": "{subject}的密码输入错误",
-      "AUTH_LOGIN_LOCKED": "{subject}因密码错误次数过多，登录已暂停15分钟",
+      "AUTH_LOGIN_LOCKED": {
+        "everywhere": "{subject}因密码错误次数过多，登录已暂停15分钟",
+        "network": "{subject}在一个网络上密码错误次数过多，从该网络登录已暂停15分钟"
+      },
       "mfa": {
         "enabled": "{actor}开启了两步登录",
         "disabled": "{actor}关闭了两步登录"

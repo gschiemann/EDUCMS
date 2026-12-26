@@ -19,6 +19,7 @@ import { assertCallerCanAssignRole } from '../auth/role-assignment';
 // epoch in Redis; the audit row records the IP by the right-counted rule.
 import { accountHasNoOwnPassword, verifyReauthPassword } from '../auth/password-reauth';
 import { SessionRefreshService } from '../auth/session-refresh.service';
+import { MfaRateLimiter } from '../auth/mfa-rate-limiter';
 import { EmailService } from '../email/email.service';
 import { clientIpFromRequest } from '../security/client-ip';
 import {
@@ -99,6 +100,9 @@ export class UsersController {
     // 2026-11-14 — panic phones end with a 2FA reset too (resetUserMfa).
     // Optional: every spec that builds this controller by hand passes four.
     @Optional() private readonly panicDevices?: PanicDeviceService,
+    // 2026-12-25 — the wrong sign-in codes counted against the old factors go
+    // with them (resetUserMfa).
+    @Optional() private readonly mfaRateLimiter?: MfaRateLimiter,
   ) {}
 
   /**
@@ -1128,6 +1132,17 @@ export class UsersController {
       await this.panicDevices?.revokeAllForUser({ userId: id, tenantId, byUserId: actorId, reason: 'admin-mfa-reset', ip });
     } catch (e: any) {
       this.logger.warn(`Panic phone revoke for user ${id} (two-factor reset) did not take: ${e?.message ?? e}.`);
+    }
+    // 2026-12-25 — wrong codes were counted against the factors that are gone
+    // now. Without this, someone whose codes were paused would set up two-step
+    // sign-in again and still have their new codes refused.
+    try {
+      await this.mfaRateLimiter?.clear(id);
+    } catch (e: any) {
+      this.logger.warn(
+        `The count of wrong sign-in codes for user ${id} (two-factor reset) was not cleared: ${e?.message ?? e}. ` +
+          `If their codes were paused they stay paused until the 24 hours are over, or until another reset.`,
+      );
     }
 
     // 6. Tell the account owner. Never awaited into the response path.

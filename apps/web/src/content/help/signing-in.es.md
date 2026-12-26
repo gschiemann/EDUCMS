@@ -85,7 +85,7 @@ Las claves de acceso guardadas en el Llavero de iCloud (dispositivos Apple) o en
 
 ## App de autenticación y códigos de respaldo
 
-Para usar una app de autenticación, abra **Mi cuenta → Inicio de sesión y seguridad**, vaya a **Verificación en dos pasos** y pulse **Activar 2FA**. Escanee el código QR (o escriba la clave de configuración), introduzca el código de 6 dígitos y pulse **Verificar y activar**.
+Para usar una app de autenticación, abra **Mi cuenta → Inicio de sesión y seguridad**, vaya a **Verificación en dos pasos**, pulse **Activar 2FA** y confirme su contraseña. Después escanee el código QR (o escriba la clave de configuración), introduzca el código de 6 dígitos y pulse **Verificar y activar**. Si su organización usa inicio de sesión único y usted no tiene contraseña de VenueOS, hágalo en los 10 minutos siguientes a iniciar sesión.
 
 **Códigos de respaldo.** La primera vez que configura la verificación en dos pasos, VenueOS muestra 10 códigos de respaldo, una sola vez. Cada código le permite entrar una vez si pierde el teléfono o no puede usar su clave de acceso. Cópielos o descárguelos y guárdelos en un lugar seguro: un gestor de contraseñas, o impresos y bajo llave. **Regenerar códigos de respaldo** (pide su contraseña) crea un juego nuevo, y los códigos anteriores sin usar dejan de funcionar.
 
@@ -105,8 +105,8 @@ Al entrar con un código por correo también recibe un correo de "nuevo inicio d
 | Qué pasó | Qué hacer |
 |---|---|
 | Olvidó su contraseña | En el paso de la contraseña, pulse **¿Olvidaste tu contraseña?** y escriba su correo. El enlace para restablecerla funciona durante una hora. La contraseña nueva cierra la sesión en todos sus dispositivos, y la verificación en dos pasos sigue aplicándose. |
-| "Demasiados intentos de inicio de sesión con este correo" | VenueOS frena el inicio de sesión tras varias contraseñas incorrectas y, después de 20 en 15 minutos, bloquea ese correo durante 15 minutos, incluso con la contraseña correcta. Espere o restablezca su contraseña. |
-| Demasiados códigos incorrectos | Tras 5 códigos incorrectos en un minuto, espere 5 minutos antes de volver a intentarlo. |
+| "Demasiados intentos de inicio de sesión con este correo" | VenueOS frena el inicio de sesión tras varias contraseñas incorrectas desde una misma red y, después de 20 en 15 minutos, bloquea ese correo durante 15 minutos en esa red, incluso con la contraseña correcta. Después de 100 entre todas las redes, lo bloquea en todas. Espere o restablezca su contraseña. |
+| Demasiados códigos incorrectos | Tras 5 códigos incorrectos en un minuto, espere 5 minutos antes de volver a intentarlo. Tras 20 en 24 horas, los códigos dejan de servirle hasta que pasen esas 24 horas: entre con una clave de acceso o pida a un administrador que pulse **Restablecer 2FA** en su fila. |
 | Perdió el teléfono, sus claves de acceso y sus códigos de respaldo | Pida a un administrador con un rol superior al suyo que abra **Ajustes → Equipo → Personas** y pulse **Restablecer 2FA** en su fila. Eso quita su app de autenticación y sus claves de acceso y cierra su sesión. Su contraseña no cambia, y volverá a configurar la verificación en dos pasos en su próximo inicio de sesión. |
 | El correo de su cuenta está mal | Un administrador puede corregirlo con **Cambiar correo** en su fila de **Ajustes → Equipo → Personas**. |
 | Un enlace de invitación o de configuración venció o ya se usó | Pida uno nuevo a su administrador. |

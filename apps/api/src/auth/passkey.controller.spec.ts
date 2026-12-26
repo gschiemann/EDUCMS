@@ -612,6 +612,7 @@ describe('GET /auth/mfa/status', () => {
     expect(await h.mfa.status(h.req())).toEqual({
       enabled: false,
       passkeyCount: 0,
+      hasPassword: true,
     });
     await register(h);
     // `enabled` keeps meaning TOTP specifically — widening it would make the
@@ -619,6 +620,7 @@ describe('GET /auth/mfa/status', () => {
     expect(await h.mfa.status(h.req())).toEqual({
       enabled: false,
       passkeyCount: 1,
+      hasPassword: true,
     });
   });
 });

@@ -380,6 +380,18 @@ describe('POST /users/:id/mfa/reset — the recovery path', () => {
     ).resolves.toMatchObject({ ok: true });
   });
 
+  it('2026-12-25 — clears the wrong sign-in codes counted against the old factors, and a failure there never fails the reset', async () => {
+    const actor = actorRow();
+    const d = makeDeps([actor, targetRow()]);
+    const limiter: any = { clear: jest.fn(async () => undefined) };
+    const c = new UsersController(d.prisma, d.redis, d.sessions, d.email, undefined, limiter);
+    await expect(c.resetUserMfa(req(actor), 'u-target', body())).resolves.toMatchObject({ ok: true });
+    expect(limiter.clear.mock.calls).toEqual([['u-target']]);
+
+    limiter.clear.mockRejectedValue(new Error('redis down'));
+    await expect(c.resetUserMfa(req(actor), 'u-target', body())).resolves.toMatchObject({ ok: true });
+  });
+
   it('writes an immutable USER_MFA_RESET row naming actor, target, tenant, what was removed, the reason and the IP', async () => {
     const actor = actorRow();
     const d = makeDeps(

@@ -529,6 +529,8 @@
     "mfaVerifyUnreachable": "No se puede contactar con el servidor para verificar tu código. Inténtalo en un momento.",
     "mfaEnterCodeToFinish": "Introduce el código de 6 dígitos de tu app de autenticación.",
     "mfaCodeMismatch": "Ese código no coincide. Inténtalo de nuevo.",
+    "mfaCodeAlreadyUsed": "Ese código ya se usó. Espera el siguiente.",
+    "mfaDayLimit": "Demasiados códigos incorrectos: los códigos quedan en pausa hasta 24 horas. Usa tu clave de acceso o pide a un administrador que restablezca tu verificación en dos pasos.",
     "mfaBackupCodesTitle": "Guarda tus códigos de respaldo",
     "mfaBackupCodesSubtitle": "Se muestran una sola vez.",
     "mfaBackupCodesHelp": "Cada código sirve para entrar una vez si pierdes el teléfono. Guárdalos en un lugar seguro: un gestor de contraseñas, o impresos y bajo llave.",
@@ -5741,6 +5743,9 @@
     "subtitle": "Solicita un código de tu app de autenticación cada vez que inicies sesión.",
     "enable2fa": "Activar 2FA",
     "couldNotStart": "No se pudo iniciar la configuración de dos factores. Inténtalo de nuevo.",
+    "confirmPasswordEnable": "Confirma tu contraseña para añadir una app de autenticación",
+    "confirmPasswordEnableWhy": "Comprobamos tu contraseña una vez, para que solo tú puedas cambiar cómo inicias sesión.",
+    "signInAgain": "Para añadir una app de autenticación, primero cierra la sesión y vuelve a iniciarla. Luego regresa aquí en menos de 10 minutos.",
     "enterCodeError": "Ingresa el código de 6 dígitos de tu app de autenticación.",
     "codeMismatch": "Ese código no coincide. Prueba con el código actual de tu app.",
     "enterPasswordDisable": "Ingresa tu contraseña para desactivar la verificación en dos factores.",
@@ -10315,7 +10320,10 @@
       },
       "AUTH_LOGIN_SUCCESS": "Inicio de sesión con contraseña: {subject}",
       "AUTH_LOGIN_FAILED": "Contraseña incorrecta para {subject}",
-      "AUTH_LOGIN_LOCKED": "Inicio de sesión de {subject} en pausa durante 15 minutos tras demasiadas contraseñas incorrectas",
+      "AUTH_LOGIN_LOCKED": {
+        "everywhere": "Inicio de sesión de {subject} en pausa durante 15 minutos tras demasiadas contraseñas incorrectas",
+        "network": "Inicio de sesión de {subject} desde una red en pausa durante 15 minutos tras demasiadas contraseñas incorrectas"
+      },
       "mfa": {
         "enabled": "{actor} activó el inicio de sesión en dos pasos",
         "disabled": "{actor} desactivó el inicio de sesión en dos pasos"

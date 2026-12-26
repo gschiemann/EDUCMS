@@ -13,7 +13,10 @@ jest.mock('@simplewebauthn/browser', () => ({
 }));
 
 import en from '../../i18n/messages/en.json';
+import es from '../../i18n/messages/es.json';
+import zh from '../../i18n/messages/zh.json';
 import {
+  codeRefusalKey,
   emailCodeSendErrorKey,
   emailCodeVerifyError,
   otherWaysFor,
@@ -56,12 +59,25 @@ describe('otherWaysFor — what the list offers', () => {
   });
 });
 
+describe('codeRefusalKey — a refusal with a sentence of its own', () => {
+  it.each([
+    ['MFA_CODE_ALREADY_USED', 'mfaCodeAlreadyUsed'],
+    ['MFA_DAY_LIMIT', 'mfaDayLimit'],
+    ['MFA_INVALID_CODE', null],
+    [undefined, null],
+  ])('%s → %s', (code, key) => {
+    expect(codeRefusalKey(code)).toBe(key);
+    if (key) for (const catalog of [en, es, zh]) expect((catalog.auth as Record<string, string>)[key]).toBeTruthy();
+  });
+});
+
 describe('emailed-code refusals map to catalog sentences (never the server English)', () => {
   it.each([
     [409, 'MFA_EMAIL_CODE_AFTER_RESET', 'emailCodeAfterReset'],
     [409, 'MFA_EMAIL_CODE_UNAVAILABLE', 'emailCodeUnavailable'],
     [429, 'MFA_EMAIL_CODE_TOO_MANY', 'emailCodeTooMany'],
     [429, undefined, 'emailCodeTooMany'],
+    [429, 'MFA_DAY_LIMIT', 'mfaDayLimit'],
     [503, 'MFA_EMAIL_CODE_SEND_FAILED', 'emailCodeSendFailed'],
     [500, undefined, 'emailCodeSendFailed'],
   ])('send %s %s → auth.%s', (status, code, key) => {
@@ -76,6 +92,7 @@ describe('emailed-code refusals map to catalog sentences (never the server Engli
     [401, { code: 'MFA_EMAIL_CODE_LOCKED', attemptsLeft: 0 }, { key: 'emailCodeLocked' }],
     [400, { code: 'MFA_EMAIL_CODE_FORMAT' }, { key: 'emailCodeEnter' }],
     [429, { code: 'MFA_LOCKED_OUT' }, { key: 'passkeyTooMany' }],
+    [429, { code: 'MFA_DAY_LIMIT', retryAfterSeconds: 60 }, { key: 'mfaDayLimit' }],
   ])('verify %s %j → %j', (status, body, out) => {
     expect(emailCodeVerifyError(status, body)).toEqual(out);
     expect(authKeys[out.key]).toBeTruthy();

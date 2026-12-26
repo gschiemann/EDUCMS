@@ -529,6 +529,8 @@
     "mfaVerifyUnreachable": "Can't reach the server to verify your code. Try again in a moment.",
     "mfaEnterCodeToFinish": "Enter the 6-digit code from your authenticator app.",
     "mfaCodeMismatch": "That code did not match. Please try again.",
+    "mfaCodeAlreadyUsed": "That code was already used. Wait for the next one.",
+    "mfaDayLimit": "Too many wrong codes, so codes are paused for up to 24 hours. Use your passkey, or ask an admin to reset your two-step sign-in.",
     "mfaBackupCodesTitle": "Save your backup codes",
     "mfaBackupCodesSubtitle": "These are shown once and never again.",
     "mfaBackupCodesHelp": "Each code signs you in once if you lose your phone. Store them somewhere safe — a password manager, or printed and locked away.",
@@ -5741,6 +5743,9 @@
     "subtitle": "Require a code from your authenticator app each time you sign in.",
     "enable2fa": "Enable 2FA",
     "couldNotStart": "Could not start two-factor setup. Try again.",
+    "confirmPasswordEnable": "Confirm your password to add an authenticator app",
+    "confirmPasswordEnableWhy": "Your password is checked once, so that only you can change how you sign in.",
+    "signInAgain": "To add an authenticator app, sign out and sign in again first. Then come back here within 10 minutes.",
     "enterCodeError": "Enter the 6-digit code from your authenticator app.",
     "codeMismatch": "That code did not match. Try the current code from your app.",
     "enterPasswordDisable": "Enter your password to disable two-factor.",
@@ -10315,7 +10320,10 @@
       },
       "AUTH_LOGIN_SUCCESS": "Sign-in with password: {subject}",
       "AUTH_LOGIN_FAILED": "Wrong password entered for {subject}",
-      "AUTH_LOGIN_LOCKED": "Sign-in for {subject} paused for 15 minutes after too many wrong passwords",
+      "AUTH_LOGIN_LOCKED": {
+        "everywhere": "Sign-in for {subject} paused for 15 minutes after too many wrong passwords",
+        "network": "Sign-in for {subject} from one network paused for 15 minutes after too many wrong passwords"
+      },
       "mfa": {
         "enabled": "{actor} turned on two-step sign-in",
         "disabled": "{actor} turned off two-step sign-in"

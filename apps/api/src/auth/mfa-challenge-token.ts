@@ -11,6 +11,8 @@
  *     rememberMe: boolean,   // passed back from /auth/login so the
  *                            //   finalized session honors the
  *                            //   user's "stay signed in" choice
+ *     jti: 32 hex characters, // this challenge's id: it is finished once
+ *                            //   (MfaRateLimiter.finishChallenge)
  *     iat, exp                // standard JWT claims
  *   }
  *
@@ -19,6 +21,7 @@
  * for an MFA-bypass mid-flight.
  */
 
+import { randomBytes } from 'crypto';
 import type { JwtService } from '@nestjs/jwt';
 import { requireSecret } from '../security/required-secret';
 import { USER_JWT_ALGORITHMS } from './jwt-algorithms';
@@ -32,9 +35,30 @@ export function issueMfaChallengeToken(
   rememberMe: boolean | undefined,
 ): string {
   return jwt.sign(
-    { sub: userId, purpose: MFA_CHALLENGE_PURPOSE, rememberMe: !!rememberMe },
+    {
+      sub: userId,
+      purpose: MFA_CHALLENGE_PURPOSE,
+      rememberMe: !!rememberMe,
+      jti: randomBytes(16).toString('hex'),
+    },
     { expiresIn: MFA_CHALLENGE_TTL },
   );
+}
+
+/**
+ * The id a challenge is finished under. A token minted before the id existed
+ * (they live five minutes) goes by the first half of its signature: different
+ * for every token, and in the same shape.
+ */
+export function mfaChallengeId(
+  payload: { jti?: unknown } | null | undefined,
+  token: string,
+): string {
+  const jti = payload?.jti;
+  if (typeof jti === 'string' && /^[0-9a-f]{32}$/.test(jti)) return jti;
+  return Buffer.from(token.split('.')[2] ?? '', 'base64url')
+    .subarray(0, 16)
+    .toString('hex');
 }
 
 /**
@@ -47,8 +71,8 @@ export function issueMfaChallengeToken(
 export async function verifyMfaChallengeToken(
   jwt: JwtService,
   token: string,
-): Promise<{ userId: string; rememberMe: boolean } | null> {
-  let payload: { sub?: unknown; purpose?: unknown; rememberMe?: unknown };
+): Promise<{ userId: string; rememberMe: boolean; challengeId: string } | null> {
+  let payload: { sub?: unknown; purpose?: unknown; rememberMe?: unknown; jti?: unknown };
   try {
     payload = await jwt.verifyAsync(token, {
       secret: requireSecret('JWT_SECRET', {
@@ -64,5 +88,9 @@ export async function verifyMfaChallengeToken(
   // so a stolen access token cannot be traded for a second-factor pass.
   if (payload?.purpose !== MFA_CHALLENGE_PURPOSE) return null;
   if (typeof payload.sub !== 'string' || !payload.sub) return null;
-  return { userId: payload.sub, rememberMe: payload.rememberMe === true };
+  return {
+    userId: payload.sub,
+    rememberMe: payload.rememberMe === true,
+    challengeId: mfaChallengeId(payload, token),
+  };
 }

@@ -1,4 +1,4 @@
-import { clientIpFromRequest, __resetTrustedProxyHopCache } from './client-ip';
+import { clientIpFromRequest, clientNetwork, __resetTrustedProxyHopCache } from './client-ip';
 
 /**
  * Unit tests for the shared client-IP resolver.
@@ -279,5 +279,25 @@ describe('clientIpFromRequest — same-origin gateway hop', () => {
       'x-venueos-gw-client-ip': '10.0.0.1',
     };
     expect(clientIpFromRequest({ headers })).toBe('216.241.83.102');
+  });
+});
+
+describe('clientNetwork', () => {
+  it('an IPv4 address is its own network', () => {
+    expect(clientNetwork('198.51.100.7')).toBe('198.51.100.7');
+  });
+
+  it('an IPv6 address is its /64, however it is written', () => {
+    for (const ip of ['2001:db8:1:2::1', '2001:db8:1:2:aaaa:bbbb:cccc:dddd', '2001:0db8:0001:0002:0:0:0:9']) {
+      expect(clientNetwork(ip)).toBe('2001:db8:1:2::/64');
+    }
+    expect(clientNetwork('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
+    expect(clientNetwork('2001:db8::1')).toBe('2001:db8:0:0::/64');
+  });
+
+  it('never throws: anything else stands for itself, and no address is "unknown"', () => {
+    expect(clientNetwork('fe80::1%eth0')).toBe('fe80::1%eth0');
+    expect(clientNetwork('not-an-address')).toBe('not-an-address');
+    expect(clientNetwork(null)).toBe('unknown');
   });
 });

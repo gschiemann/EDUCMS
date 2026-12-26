@@ -308,6 +308,8 @@ function factsFor(action: string, targetType: string, d: Details): ActivityFacts
       return { role: str(d.role) };
     case 'MFA_EMAIL_CODE_SUCCESS':
       return { device: str(d.device) };
+    case 'AUTH_LOGIN_LOCKED':
+      return { scope: str(d.scope) };
     case 'PASSKEY_REGISTERED':
       return { label: str(d.label) };
     default:
