@@ -8,6 +8,7 @@ export type BillingMode = "CARD" | "INVOICE" | "PURCHASE_ORDER" | "COMP";
 export type CustomerStatus =
   | "active"
   | "trial"
+  | "ended"
   | "past_due"
   | "suspended"
   | "cancelled";
@@ -22,6 +23,7 @@ export const BILLING_MODES: BillingMode[] = [
 export const CUSTOMER_STATUSES: CustomerStatus[] = [
   "active",
   "trial",
+  "ended",
   "past_due",
   "suspended",
   "cancelled",
@@ -68,6 +70,8 @@ export interface CustomerRow {
   packagePriceCents?: number | null;
   pooledSeats?: boolean;
   renewalDate: string | null;
+  /** The end of the plan, null when only a renewal date was typed. Absent on an older API. */
+  expiresAt?: string | null;
   lastActivityAt: string | null;
   openInvoiceCents: number;
   overdueInvoices: number;
@@ -286,6 +290,7 @@ export function statusTone(s: CustomerStatus): Tone {
       return "info";
     case "past_due":
       return "warn";
+    case "ended":
     case "suspended":
       return "bad";
     default:

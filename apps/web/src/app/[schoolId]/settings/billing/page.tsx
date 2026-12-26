@@ -74,6 +74,8 @@ interface BillingAccount {
   comp: boolean;
   poNumber: string | null;
   renewalDate: string | null;
+  /** The end of the plan; null when only a renewal date is known. Absent on an older API. */
+  expiresAt?: string | null;
   invoices: Array<{ number: string; amountCents: number; currency: string; sentAt: string | null; dueAt: string | null; paidAt: string | null; status: string; overdue: boolean }>;
 }
 interface TierCard {
@@ -136,6 +138,20 @@ function useBillingFormat() {
         : date.toLocaleDateString(tag, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
     },
   };
+}
+
+/**
+ * The one date of an organization that pays without a card, and what it is called. Only the end
+ * date ends a plan; without one the renewal date is just a date.
+ */
+function useOfflineTerm(account: BillingAccount | null): { label: string; date: string; ended: boolean } | null {
+  const t = useTranslations('customerConsole.customerBilling');
+  const [openedAt] = useState(() => Date.now());
+  if (!account) return null;
+  const end = account.expiresAt;
+  if (!end) return account.renewalDate ? { label: t('renewalDate'), date: account.renewalDate, ended: false } : null;
+  if (new Date(end).getTime() < openedAt) return { label: t('ended'), date: end, ended: true };
+  return { label: account.comp ? t('ends') : t('paidThrough'), date: end, ended: false };
 }
 
 export default function BillingPage() {
@@ -206,6 +222,7 @@ export default function BillingPage() {
     staleTime: 5 * 60_000,
   });
   const offline = account.data && account.data.cardCheckout === false ? account.data : null;
+  const term = useOfflineTerm(offline);
   // Until that answer is here (a failed request is an answer: null), nothing about cards is shown.
   const accountPending = account.isLoading;
 
@@ -328,9 +345,7 @@ export default function BillingPage() {
       </ContextModule>
       {/* No card: the one date that matters is the account's renewal date, and there is no payment service. */}
       {offline ? (
-        offline.renewalDate && (
-          <ContextModule label={t('customerConsole.customerBilling.renews')} title={fmt.day(offline.renewalDate)} />
-        )
+        term && <ContextModule label={term.label} title={fmt.day(term.date)} />
       ) : accountPending ? null : (
         <>
           <ContextModule
@@ -409,6 +424,19 @@ export default function BillingPage() {
 
       {/* Stripe dormant → say so once, at the top, instead of letting the
           operator discover it by clicking a dead action. */}
+      {term?.ended && (
+        <div data-testid="plan-ended" role="status" className="mb-5 rounded-[11px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-[19px] text-amber-900 flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden />
+          <div className="min-w-0">
+            <strong className="block font-medium">{t('customerConsole.customerBilling.endedTitle', { date: fmt.day(term.date) })}</strong>
+            <p className="mt-0.5">{t('customerConsole.customerBilling.endedBody')}</p>
+            <p className="mt-0.5">
+              {t('customerConsole.customerBilling.endedContact')}{' '}
+              <a href={`mailto:${SALES_EMAIL}`} className="underline underline-offset-2">{SALES_EMAIL}</a>
+            </p>
+          </div>
+        </div>
+      )}
       {offline && <OfflineBillingCard account={offline} />}
 
       {stripeEnabled === false && !offline && !accountPending && (
@@ -578,8 +606,11 @@ function CurrentPlanCard({
 }) {
   const t = useTranslations();
   const fmt = useBillingFormat();
-  const status = license?.status || 'ACTIVE';
-  const statusKind = status === 'ACTIVE' ? 'ready' : status === 'PAST_DUE' ? 'attention' : 'blocked';
+  const term = useOfflineTerm(offline);
+  const licenseStatus = license?.status || 'ACTIVE';
+  // The license row stays ACTIVE after its end date; the customer reads that the plan ended.
+  const status = term?.ended && licenseStatus === 'ACTIVE' ? 'ENDED' : licenseStatus;
+  const statusKind = status === 'ACTIVE' ? 'ready' : status === 'PAST_DUE' || status === 'ENDED' ? 'attention' : 'blocked';
   // A trial's catalogue price is 0 — show "no charge" rather than "$0.00 per month".
   const perScreen = license?.monthlyPriceCents || null;
   const monthlyCost = perScreen != null ? screens * perScreen : null;
@@ -595,7 +626,7 @@ function CurrentPlanCard({
             <span className="text-[17px] font-medium text-slate-900">
               {license?.tierName || license?.tier || t('billingCommerce.freePilot')}
             </span>
-            <StatusPill kind={statusKind} label={t('billingCommerce.licenseStatusLabel', { status })} />
+            <StatusPill kind={statusKind} label={status === 'ENDED' ? t('customerConsole.customerBilling.ended') : t('billingCommerce.licenseStatusLabel', { status })} />
           </div>
           <div className="text-[13px] text-slate-500">
             {offline ? (
@@ -634,7 +665,7 @@ function CurrentPlanCard({
       </div>
 
       {/* metrics strip */}
-      <div className={`grid grid-cols-1 ${!offline ? 'sm:grid-cols-3' : offline.renewalDate ? 'sm:grid-cols-2' : ''} border-t border-slate-100 divide-y sm:divide-y-0 sm:divide-x divide-slate-100`}>
+      <div className={`grid grid-cols-1 ${!offline ? 'sm:grid-cols-3' : term ? 'sm:grid-cols-2' : ''} border-t border-slate-100 divide-y sm:divide-y-0 sm:divide-x divide-slate-100`}>
         <Metric
           icon={<Monitor className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} aria-hidden />}
           label={t('billingCommerce.screensInUse')}
@@ -661,11 +692,11 @@ function CurrentPlanCard({
           }
         />
         {offline ? (
-          offline.renewalDate && (
+          term && (
             <Metric
               icon={<Star className="w-4 h-4 text-amber-500" aria-hidden />}
-              label={t('customerConsole.customerBilling.renews')}
-              value={<span className="text-[15px]">{fmt.day(offline.renewalDate)}</span>}
+              label={term.label}
+              value={<span className="text-[15px]">{fmt.day(term.date)}</span>}
               sub={null}
             />
           )
@@ -946,6 +977,7 @@ function TierTile({
 function OfflineBillingCard({ account }: { account: BillingAccount }) {
   const t = useTranslations();
   const fmt = useBillingFormat();
+  const term = useOfflineTerm(account);
   const invoiceBilled = account.invoiceBilled;
   return (
     <div className="mb-5 rounded-[13px] bg-white border border-slate-200 p-5" data-testid="offline-billing">
@@ -955,13 +987,13 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
       <p className="mt-1 text-[13px] leading-[19px] text-slate-600">
         {invoiceBilled ? t('customerConsole.customerBilling.invoiceBody') : t('customerConsole.customerBilling.compBody')}
       </p>
-      {(account.poNumber || account.renewalDate) && (
+      {(account.poNumber || term) && (
         <dl className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
           {account.poNumber && (
             <div><dt className="text-slate-500">{t('customerConsole.customerBilling.poNumber')}</dt><dd className="font-medium text-slate-900">{account.poNumber}</dd></div>
           )}
-          {account.renewalDate && (
-            <div><dt className="text-slate-500">{t('customerConsole.customerBilling.renews')}</dt><dd className="font-medium text-slate-900">{fmt.day(account.renewalDate)}</dd></div>
+          {term && (
+            <div><dt className="text-slate-500">{term.label}</dt><dd className="font-medium text-slate-900">{fmt.day(term.date)}</dd></div>
           )}
         </dl>
       )}
