@@ -95,7 +95,7 @@ watch cover emergency delivery meanwhile). During launch week:
 
 1. **argon2 fails to native-compile on Alpine** (`bcrypt`, which did too, is no
    longer a dependency).
-   The Dockerfile builder stage is `node:22.23.4-alpine` (pinned by digest in
+   The Dockerfile builder stage is `node:22.24.0-alpine3.24` (pinned by digest in
    `ARG NODE_IMAGE`), which ships without a
    C/C++ toolchain. Without `apk add python3 make g++ openssl libc6-compat`
    before `pnpm install`, the package fails its `node-gyp` build with
@@ -147,6 +147,9 @@ on a screen where there was one. This command mocks nothing. It builds the API a
 them with a throwaway PostgreSQL and Redis, and a browser walks `apps/web/tests/real/first-customer.spec.ts`:
 create a customer, invoice them, mark 12 months as paid, set up their sign-in from the link, pair a
 screen, put a board on it, add a location, let support in and out. It takes about two minutes.
+
+It needs Playwright's WebKit once (`pnpm --filter web exec playwright install webkit`). The script is
+not marked executable: call it through `venueos.cjs`, or as `bash scripts/rehearsal.sh`.
 
 Run it before a release that touches sign-in, customer set-up, the owner console, pairing or publishing.
 `up`, `walk` and `down` do one part each. It needs PostgreSQL 16 and Redis on the machine, uses its own

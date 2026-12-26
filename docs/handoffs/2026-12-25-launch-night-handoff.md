@@ -63,7 +63,8 @@ found was fixed in batches, one pull request each:
 | #533 | Owner console: the tools that did not work (customers, plans, invoices, bug reports, screen updates) |
 | #534 | The changes the owner approved in writing on 2026-12-25, a merge commit each, so one part can be reverted alone: the alert dialog, the alert page (with #522), the drill board and the organization an address opens; sign-in codes and wrong passwords (#525); setting up a customer that has no administrator yet. A second vendor's model reviewed it in six passes before the release |
 | #536 | Owner console: the app's menu, the page of one customer, small repairs |
-| next | Owner console after a walk on a real server: the first page counts customers (not locations) and only real outages; customer cards on a phone |
+| #537 | Owner console after a walk on a real server: the first page counts customers (not locations) and only real outages; customer cards on a phone |
+| #538 | A new customer is asked to accept the agreement at the first sign-in; the first-customer walk runs as one command (`node scripts/venueos.cjs rehearsal`) |
 
 After #534 went live on 2026-12-26, all 37 screens that report were heard again within four minutes,
 36 of them with a painted picture. A screen takes a new page in its own quiet hours.
