@@ -18,7 +18,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { CheckCircle2, Loader2, ShieldAlert, X } from 'lucide-react';
-import type { ActiveAlert } from '@/lib/emergency-target';
+import { endableAlerts, raisedAboveLine, type ActiveAlert } from '@/lib/emergency-target';
 import { HoldAlternativeConfirm, useHoldAlternative } from '@/components/emergency/HoldAlternative';
 
 const HOLD_TO_END_MS = 3000;
@@ -41,7 +41,9 @@ export interface PanicActiveAlertsSheetProps {
 
 export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose, announce, endBlocked }: PanicActiveAlertsSheetProps) {
   const t = useTranslations();
-  const [selectedKey, setSelectedKey] = useState<string | null>(alerts.length === 1 ? keyOf(alerts[0]) : null);
+  // An alert an organisation above raised is listed, never offered to end.
+  const endable = endableAlerts(alerts);
+  const [selectedKey, setSelectedKey] = useState<string | null>(endable.length === 1 ? keyOf(endable[0]) : null);
   const [holding, setHolding] = useState(false);
   const [progress, setProgress] = useState(0);
   const [sending, setSending] = useState(false);
@@ -53,7 +55,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
   // The list can change under the sheet (another device cleared one). A
   // selection that vanished is dropped; a single remaining alert is THE one.
   const selected =
-    alerts.find((a) => keyOf(a) === selectedKey) ?? (alerts.length === 1 ? alerts[0] : null);
+    endable.find((a) => keyOf(a) === selectedKey) ?? (endable.length === 1 ? endable[0] : null);
 
   const clearTimers = () => {
     if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null; }
@@ -145,7 +147,9 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
       >
         <div className="flex items-center justify-between gap-3 mb-3">
           <h2 id="panic-alerts-title" className="text-lg font-black tracking-tight">
-            {alerts.length > 1 ? t('emergency.target.activeTitle') : t('emergency.target.endTitle')}
+            {alerts.length > 1 || (alerts.length === 1 && endable.length === 0)
+              ? t('emergency.target.activeTitle')
+              : t('emergency.target.endTitle')}
           </h2>
           <button
             type="button"
@@ -165,6 +169,23 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
         ) : (
           <ul className="space-y-2 mb-4">
             {alerts.map((a) => {
+              if (a.raisedAbove) {
+                return (
+                  <li
+                    key={keyOf(a)}
+                    data-testid="panic-alert-raised-above"
+                    className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-white/10 bg-white/[0.03] flex items-center gap-3 text-left"
+                  >
+                    <ShieldAlert className="w-5 h-5 shrink-0 text-red-300" aria-hidden />
+                    <span className="flex-1 min-w-0 text-sm font-semibold">
+                      {labelOf(a)}
+                      <span className="block mt-0.5 font-normal text-white/75">
+                        {raisedAboveLine(t, a.raisedAbove.tenantName)}
+                      </span>
+                    </span>
+                  </li>
+                );
+              }
               const on = selected !== null && keyOf(selected) === keyOf(a);
               return (
                 <li key={keyOf(a)}>
@@ -181,7 +202,7 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
                   >
                     <ShieldAlert className="w-5 h-5 shrink-0 text-red-300" aria-hidden />
                     <span className="flex-1 min-w-0 text-sm font-semibold">{labelOf(a)}</span>
-                    {alerts.length > 1 && (
+                    {endable.length > 1 && (
                       <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-white/70">
                         {t('emergency.target.endAlert')}
                       </span>
@@ -191,6 +212,14 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
               );
             })}
           </ul>
+        )}
+
+        {/* Outside the end control: a refusal can take that control away
+            (the alert turned out to be raised above) and must still be read. */}
+        {error && (
+          <p role="alert" className="mb-3 text-sm font-semibold text-red-100 rounded-xl border border-red-400/60 bg-red-900/50 p-3">
+            {t('emergency.target.endFailed', { error })}
+          </p>
         )}
 
         {selected && endBlocked && (
@@ -209,11 +238,6 @@ export function PanicActiveAlertsSheet({ alerts, labelOf, keyOf, onEnd, onClose,
         {selected && !endBlocked && (
           <div className="space-y-3">
             <p className="text-sm text-white/70">{t('emergency.target.endBody')}</p>
-            {error && (
-              <p role="alert" className="text-sm font-semibold text-red-100 rounded-xl border border-red-400/60 bg-red-900/50 p-3">
-                {t('emergency.target.endFailed', { error })}
-              </p>
-            )}
             <button
               type="button"
               data-testid="panic-hold-to-end"

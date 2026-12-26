@@ -120,6 +120,7 @@
       "selectionChanged": "La alerta que eligió ya no aparece en la lista, así que no se finalizó nada. Revise la lista de arriba y vuelva a escribir CLEAR.",
       "keptOwnAlert": "Se envió el fin de alerta. {count, plural, one {# ubicación mantiene su propia alerta, que este fin de alerta no finalizó y que sigue en pantalla. Para finalizarla, abra Activar emergencia, donde aparece.} other {# ubicaciones mantienen sus propias alertas, que este fin de alerta no finalizó y que siguen en pantalla. Para finalizarlas, abra Activar emergencia, donde aparece cada una.}}",
       "keptOwnAlertNotListed": "Se envió el fin de alerta. {count, plural, one {# ubicación mantiene su propia alerta, que este fin de alerta no finalizó y que sigue en pantalla. No aparece en su lista de alertas: deben finalizarla los operadores de esa ubicación o un administrador del distrito.} other {# ubicaciones mantienen sus propias alertas, que este fin de alerta no finalizó y que siguen en pantalla. No aparecen en su lista de alertas: deben finalizarlas los operadores de esas ubicaciones o un administrador del distrito.}}",
+      "stillOnAbove": "Su alerta ha terminado. Sigue en las pantallas: {label}. {raised}",
       "noAuthority": "Solo alguien con autoridad de emergencia puede enviar el fin de alerta.",
       "sendAnother": "Enviar otra alerta"
     },
@@ -349,6 +350,8 @@
       "endAlert": "Terminar alerta",
       "endTitle": "¿Terminar esta alerta?",
       "endBody": "Solo las pantallas de esta alerta vuelven a la normalidad. Cualquier otra alerta sigue activa.",
+      "raisedAbove": "La activó {organization}. Solo desde allí se puede terminar.",
+      "raisedAboveUnnamed": "La activó una organización de nivel superior. Solo desde allí se puede terminar.",
       "holdToEnd": "Mantén pulsado para enviar el fin de alerta",
       "holdToEndHint": "Mantén pulsado 3 segundos.",
       "holdToEndAria": "Enviar el fin de alerta para {label}. Mantén pulsado 3 segundos, o actívalo para confirmar en un segundo paso.",

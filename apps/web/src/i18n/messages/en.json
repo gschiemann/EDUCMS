@@ -120,6 +120,7 @@
       "selectionChanged": "The alert you picked is no longer listed, so nothing was cleared. Check the list above, then type CLEAR again.",
       "keptOwnAlert": "The all-clear was sent. {count, plural, one {# location keeps its own alert, which this all-clear did not end and which is still on screen. To end it, open Emergency Trigger, where it is listed.} other {# locations keep their own alerts, which this all-clear did not end and which are still on screen. To end one, open Emergency Trigger, where each is listed.}}",
       "keptOwnAlertNotListed": "The all-clear was sent. {count, plural, one {# location keeps its own alert, which this all-clear did not end and which is still on screen. It is not in your alert list: that location’s own operators or a district administrator must end it.} other {# locations keep their own alerts, which this all-clear did not end and which are still on screen. They are not in your alert list: those locations’ own operators or a district administrator must end them.}}",
+      "stillOnAbove": "Your alert has ended. Still on your screens: {label}. {raised}",
       "noAuthority": "Only someone with emergency authority can send the all-clear.",
       "sendAnother": "Send another alert"
     },
@@ -349,6 +350,8 @@
       "endAlert": "End alert",
       "endTitle": "End this alert?",
       "endBody": "Only the screens in this alert go back to normal. Any other alert stays on.",
+      "raisedAbove": "Raised by {organization}. Only they can end it.",
+      "raisedAboveUnnamed": "Raised by an organization above yours. Only they can end it.",
       "holdToEnd": "Hold to send all-clear",
       "holdToEndHint": "Press and hold for 3 seconds.",
       "holdToEndAria": "Send the all-clear for {label}. Hold for 3 seconds, or activate it to confirm in a second step.",

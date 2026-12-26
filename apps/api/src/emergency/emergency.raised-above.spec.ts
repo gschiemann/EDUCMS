@@ -1,0 +1,358 @@
+/**
+ * An alert raised by an organisation ABOVE the caller (2026-12-25).
+ *
+ * THE SCENARIO. A district drill is on. A school's own person opens the alert
+ * list and ends it. The school's screens keep showing the district's alert
+ * (the manifest reads it from the organisation above), which is right; but the
+ * all-clear answered "success", the school was told "All Clear", and the alert
+ * left the school's list while it was still on the glass.
+ *
+ * The rule: such an all-clear is refused with the raiser's name, audited, and
+ * changes nothing; the list shows the alert as raised above. An alert the
+ * caller's own organisation raised ends exactly as before.
+ *
+ * Driven through the REAL emergency controller and read back through the REAL
+ * manifest handler (emergency.targeting.world.ts).
+ */
+import { type CanActivate, type ExecutionContext, type INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { AllExceptionsFilter } from '../common/all-exceptions.filter';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../realtime/redis.service';
+import { GpioService } from '../screens/gpio.service';
+import { WebsocketSignerService } from '../security/websocket-signer.service';
+import { WebhookDispatchService } from '../webhooks/webhook-dispatch.service';
+import { invalidateTenantState, resetManifestCacheForTests } from '../screens/manifest-hot-cache';
+import { localTenantEmergencyEpoch, resetEmergencyRevForTests } from '../screens/emergency-rev';
+import { EmergencyController } from './emergency.controller';
+import { CLEAR_REFUSED_ACTION } from './tenant-alert-identity';
+import {
+  DISTRICT,
+  EVERY_SCREEN,
+  OTHER,
+  SCHOOL,
+  SCHOOL_IDS,
+  SIBLING,
+  clear,
+  delegatedStaff,
+  districtAdmin,
+  emergencyMap,
+  makeWorld,
+  only,
+  schoolAdmin,
+  tenantRow,
+} from './emergency.targeting.world';
+
+jest.mock('../security/required-secret', () => ({
+  requireSecret: (_name: string, opts?: { devFallback?: string }) =>
+    opts?.devFallback ?? 'test_secret_32_chars_padded_here_ok',
+}));
+
+const CODE = 'ALERT_RAISED_ABOVE';
+const DISTRICT_SCREENS = EVERY_SCREEN.filter((id) => id !== 'other-1' && id !== 'stray');
+
+const body = (scopeId: string, type: string, isDrill = false) =>
+  ({
+    scopeType: 'tenant',
+    scopeId,
+    overridePayload: { type, severity: 'CRITICAL', ...(isDrill ? { isDrill: true } : {}) },
+  }) as any;
+
+type World = ReturnType<typeof makeWorld>;
+const listFor = async (w: World, who: any): Promise<any[]> => ((await w.emergency.activeAlerts(who)) as any).alerts;
+
+async function refusal(p: Promise<unknown>): Promise<any> {
+  try {
+    await p;
+  } catch (e: any) {
+    expect(e.getStatus?.()).toBe(403);
+    return e.getResponse();
+  }
+  throw new Error('the all-clear was accepted');
+}
+
+beforeEach(() => {
+  resetManifestCacheForTests();
+  resetEmergencyRevForTests('origin-raised-above');
+  for (const id of [DISTRICT, SCHOOL, SIBLING, OTHER]) invalidateTenantState(id);
+});
+afterEach(() => {
+  delete process.env.EMERGENCY_ALERT_IDENTITY_DISABLED;
+});
+
+describe('a school ends an alert its district raised', () => {
+  it.each([
+    ['a drill, by a delegated Editor', true, delegatedStaff],
+    ['a drill, by the school administrator', true, schoolAdmin],
+    ['a LIVE alert, by the school administrator', false, schoolAdmin],
+  ])('%s: refused with the raiser’s name, audited, nothing changed', async (_n, isDrill, who) => {
+    const w = makeWorld();
+    w.tenants.get(SCHOOL)!.locationBasedEmergencyEnabled = true;
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'evacuate', isDrill), districtAdmin);
+    const tenantBefore = { ...w.tenants.get(SCHOOL)! };
+    const rowsBefore = [...w.overrides.values()].map((r) => ({ ...r }));
+    expect(rowsBefore.length).toBeGreaterThan(0);
+    const published = w.published.length;
+    const audits = w.auditLogs.length;
+    w.client.$transaction.mockClear();
+
+    const res = await refusal(
+      w.emergency.clearEmergency(
+        raised.overrideId,
+        { ...clear('tenant', SCHOOL), ...(isDrill ? { isDrill: true } : {}) },
+        who,
+      ),
+    );
+
+    expect(res).toMatchObject({ code: CODE, raisedByName: 'district name' });
+    expect(res.message).toContain('district name');
+    expect(w.tenants.get(SCHOOL)).toEqual(tenantBefore);
+    expect([...w.overrides.values()]).toEqual(rowsBefore);
+    expect(w.published).toHaveLength(published);
+    expect(w.client.$transaction).not.toHaveBeenCalled();
+    expect(localTenantEmergencyEpoch(SCHOOL)?.active).toBe(true);
+    expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
+
+    const added = w.auditLogs.slice(audits);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({
+      action: CLEAR_REFUSED_ACTION,
+      targetType: 'tenant',
+      targetId: SCHOOL,
+      tenantId: SCHOOL,
+      userId: who.user.id,
+    });
+    expect(JSON.parse(added[0].details)).toMatchObject({
+      reason: CODE,
+      requestedAlertId: raised.overrideId,
+      alertId: raised.overrideId,
+      raisedByTenantId: DISTRICT,
+      raisedByName: 'district name',
+      isDrill,
+    });
+  });
+
+  it('is refused whatever the request claims: no id, an older id, one screen as the target', async () => {
+    const w = makeWorld();
+    w.tenants.get(SCHOOL)!.locationBasedEmergencyEnabled = true;
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    for (const [id, scope] of [
+      ['clear_3f1b2c4d', clear('tenant', SCHOOL)],
+      ['ovr_older', clear('tenant', SCHOOL)],
+      ['clear_3f1b2c4d', { ...clear('tenant', SCHOOL), isDrill: true }],
+      [raised.overrideId, clear('device', 'lobby')],
+      [raised.overrideId, clear('group', 'group-gym')],
+    ] as const) {
+      expect((await refusal(w.emergency.clearEmergency(id, scope, schoolAdmin))).code).toBe(CODE);
+    }
+    expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
+    expect(w.auditLogs.filter((a) => a.action === CLEAR_REFUSED_ACTION)).toHaveLength(5);
+    expect(w.auditLogs.some((a) => a.action.startsWith('CLEAR_EMERGENCY') && a.action !== CLEAR_REFUSED_ACTION)).toBe(false);
+  });
+
+  it('an organisation named in the body is never authority: the district as the target is the 403 it always was', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    await expect(
+      w.emergency.clearEmergency(
+        raised.overrideId,
+        { ...clear('tenant', DISTRICT), raisedBy: SCHOOL } as any,
+        schoolAdmin,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
+  });
+
+  it('the refusal stands when its audit row cannot be written', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    w.client.auditLog.create.mockRejectedValueOnce(new Error('db down'));
+    expect((await refusal(w.emergency.clearEmergency(raised.overrideId, clear('tenant', SCHOOL), schoolAdmin))).code).toBe(CODE);
+    expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
+  });
+
+  it('names the organisation that raised it, not one in between', async () => {
+    const w = makeWorld();
+    w.tenants.set('annex', tenantRow('annex', SCHOOL));
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    const annexAdmin = { user: { id: 'u-annex', role: 'SCHOOL_ADMIN', tenantId: 'annex' } };
+    const res = await refusal(w.emergency.clearEmergency(raised.overrideId, clear('tenant', 'annex'), annexAdmin));
+    expect(res.raisedByName).toBe('district name');
+    expect((await listFor(w, annexAdmin))[0].raisedAbove).toEqual({ tenantName: 'district name' });
+  });
+});
+
+describe('what ends as before', () => {
+  it('the district ends its own alert everywhere', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    await w.emergency.clearEmergency(raised.overrideId, clear('tenant', DISTRICT), districtAdmin);
+    expect(await emergencyMap(w)).toEqual(only([]));
+  });
+
+  it('an alert the district aimed at one school belongs to that school, and the school ends it', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(SCHOOL, 'hold'), districtAdmin);
+    expect((await listFor(w, schoolAdmin))[0].raisedAbove).toBeUndefined();
+    await w.emergency.clearEmergency(raised.overrideId, clear('tenant', SCHOOL), schoolAdmin);
+    expect(await emergencyMap(w)).toEqual(only([]));
+  });
+
+  it('a school ends its OWN alert while a district alert is on: its own ends, the district’s stays and stays listed', async () => {
+    const w = makeWorld();
+    const district: any = await w.emergency.triggerEmergency(body(DISTRICT, 'weather'), districtAdmin);
+    const own: any = await w.emergency.triggerEmergency(body(SCHOOL, 'lockdown'), schoolAdmin);
+
+    const before = await listFor(w, schoolAdmin);
+    expect(before.map((a) => [a.alertId, a.type, a.raisedAbove ?? null])).toEqual([
+      [own.overrideId, 'LOCKDOWN', null],
+      [district.overrideId, 'WEATHER', { tenantName: 'district name' }],
+    ]);
+    // The school's own alert is what its screens show, so nothing is claimed
+    // about the glass for the one underneath.
+    expect(before[1].confirmedCount).toBeNull();
+
+    const res: any = await w.emergency.clearEmergency(own.overrideId, clear('tenant', SCHOOL), schoolAdmin);
+    expect(res.success).toBe(true);
+    for (const id of SCHOOL_IDS) expect((await w.manifest(id)).emergencyType).toBe('WEATHER');
+
+    const after = await listFor(w, schoolAdmin);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({
+      alertId: district.overrideId,
+      type: 'WEATHER',
+      scopeType: 'tenant',
+      scopeId: SCHOOL,
+      screenCount: SCHOOL_IDS.length,
+      raisedAbove: { tenantName: 'district name' },
+    });
+    // Its row is calm now; ending the district's is still refused.
+    expect(
+      (await refusal(w.emergency.clearEmergency(district.overrideId, clear('tenant', SCHOOL), schoolAdmin))).code,
+    ).toBe(CODE);
+  });
+
+  it('a one-screen alert of the school ends while the district alert is on', async () => {
+    const w = makeWorld();
+    await w.emergency.triggerEmergency(body(DISTRICT, 'weather'), districtAdmin);
+    const nurse: any = await w.emergency.triggerEmergency(
+      { scopeType: 'device', scopeId: 'office', overridePayload: { type: 'medical', severity: 'CRITICAL' } } as any,
+      schoolAdmin,
+    );
+    expect((await w.manifest('office')).emergencyType).toBe('MEDICAL');
+    await w.emergency.clearEmergency(nurse.overrideId, clear('device', 'office'), schoolAdmin);
+    expect((await w.manifest('office')).emergencyType).toBe('WEATHER');
+  });
+
+  it('when the organisations above cannot be read, the all-clear goes ahead as before, and the glass and the list keep the district’s alert', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    const real = w.client.tenant.findUnique.getMockImplementation()!;
+    w.client.tenant.findUnique.mockImplementation(async (a: any) => {
+      if (a.where.id === DISTRICT) throw new Error('pooler stall');
+      return real(a);
+    });
+    await expect(
+      w.emergency.clearEmergency(raised.overrideId, clear('tenant', SCHOOL), schoolAdmin),
+    ).resolves.toMatchObject({ success: true });
+    w.client.tenant.findUnique.mockImplementation(real);
+    for (const id of DISTRICT_SCREENS) invalidateTenantState(id);
+    expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
+    expect((await listFor(w, schoolAdmin))[0]).toMatchObject({ raisedAbove: { tenantName: 'district name' } });
+  });
+
+  it('EMERGENCY_ALERT_IDENTITY_DISABLED turns the refusal and the marking off', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    process.env.EMERGENCY_ALERT_IDENTITY_DISABLED = '1';
+    expect((await listFor(w, schoolAdmin))[0].raisedAbove).toBeUndefined();
+    await expect(
+      w.emergency.clearEmergency(raised.overrideId, clear('tenant', SCHOOL), schoolAdmin),
+    ).resolves.toMatchObject({ success: true });
+  });
+});
+
+describe('GET /emergency/active for a school under a district alert', () => {
+  it('lists it as raised above; the district’s own list does not carry the mark', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'evacuate', true), districtAdmin);
+    const school = await listFor(w, delegatedStaff);
+    expect(school).toHaveLength(1);
+    expect(school[0]).toMatchObject({
+      alertId: raised.overrideId,
+      isDrill: true,
+      raisedAbove: { tenantName: 'district name' },
+    });
+    const district = await listFor(w, districtAdmin);
+    expect(district).toHaveLength(1);
+    expect(district[0].raisedAbove).toBeUndefined();
+  });
+
+  it('a school created after the alert went out sees it too', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'evacuate'), districtAdmin);
+    w.tenants.set('late', tenantRow('late', DISTRICT));
+    const lateAdmin = { user: { id: 'u-late', role: 'SCHOOL_ADMIN', tenantId: 'late' } };
+    expect(await listFor(w, lateAdmin)).toMatchObject([
+      { alertId: raised.overrideId, scopeId: 'late', raisedAbove: { tenantName: 'district name' } },
+    ]);
+  });
+
+  it('an organisation with nothing above it makes no extra read; one with a parent makes one per level', async () => {
+    const w = makeWorld();
+    w.client.tenant.findUnique.mockClear();
+    await listFor(w, districtAdmin);
+    expect(w.client.tenant.findUnique).not.toHaveBeenCalled();
+    await listFor(w, schoolAdmin);
+    expect(w.client.tenant.findUnique).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('over real HTTP', () => {
+  let app: INestApplication | undefined;
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+
+  it('403 with the code and the raiser’s name on the wire, and nothing else about the district', async () => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    class SchoolSession implements CanActivate {
+      canActivate(ctx: ExecutionContext): boolean {
+        ctx.switchToHttp().getRequest().user = { ...schoolAdmin.user };
+        return true;
+      }
+    }
+    const moduleRef = await Test.createTestingModule({
+      controllers: [EmergencyController],
+      providers: [
+        { provide: PrismaService, useValue: { client: w.client } },
+        { provide: RedisService, useValue: w.redis },
+        { provide: WebsocketSignerService, useValue: { signMessage: () => ({ signature: 'sig' }) } },
+        { provide: WebhookDispatchService, useValue: { dispatch: jest.fn() } },
+        { provide: GpioService, useValue: { driveStatusLampForEmergency: jest.fn() } },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue(new SchoolSession())
+      .compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    app.useGlobalFilters(new AllExceptionsFilter());
+    await app.init();
+
+    const res = await request(app.getHttpServer())
+      .post(`/api/v1/emergency/${raised.overrideId}/all-clear`)
+      .send({ scopeType: 'tenant', scopeId: SCHOOL });
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({
+      error: true,
+      code: CODE,
+      message: 'This alert was raised by district name. Only they can end it, so nothing was cleared.',
+      raisedByName: 'district name',
+    });
+  });
+});

@@ -16,7 +16,9 @@ import {
   activeAlertLabel,
   allAlertsAreDrills,
   allClearScopeOf,
+  endableAlerts,
   listsSeveralTenantAlerts,
+  raisedAboveLine,
   typeIdOf,
   type ActiveAlert,
 } from '@/lib/emergency-target';
@@ -91,9 +93,13 @@ export function EmergencyOverlay() {
   });
   const alerts: ActiveAlert[] = useMemo(() => activeQuery.data ?? [], [activeQuery.data]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // 2026-12-25 — an alert an organisation above raised is listed with who can
+  // end it, and is never offered to end: the server refuses it from here.
+  const endable = useMemo(() => endableAlerts(alerts), [alerts]);
+  const onlyRaisedAbove = alerts.length > 0 && endable.length === 0;
   // One alert (the common case) is simply THE alert — no extra choice.
   const selected: ActiveAlert | null =
-    alerts.find((a) => alertKey(a) === selectedKey) ?? (alerts.length === 1 ? alerts[0] : null);
+    endable.find((a) => alertKey(a) === selectedKey) ?? (endable.length === 1 ? endable[0] : null);
   const tenantWideActive =
     alerts.some((a) => a.scopeType === 'tenant') ||
     (!activeQuery.data && !!tenant?.emergencyStatus && tenant.emergencyStatus !== 'INACTIVE');
@@ -323,6 +329,24 @@ export function EmergencyOverlay() {
           }
           return;
         }
+        // 2026-12-25 — an organisation above raised it: nothing was cleared,
+        // and nobody here can end it. Say who can, and show the list that way
+        // (marked here too, in case the list cannot be re-read).
+        if (result && result.success !== true && result.code === 'ALERT_RAISED_ABOVE') {
+          const raisedAbove = { tenantName: result.raisedByName ?? null };
+          setConfirmKey('');
+          setSelectedKey(null);
+          setClearError(
+            t('emergency.overlay.clearFailed', { error: raisedAboveLine(t, raisedAbove.tenantName) }),
+          );
+          if (target) {
+            queryClient.setQueryData<ActiveAlert[]>(['emergency-active', user?.tenantId ?? null], (old) =>
+              old?.map((a) => (alertKey(a) === alertKey(target) ? { ...a, raisedAbove } : a)),
+            );
+          }
+          if (token) await activeQuery.refetch().catch(() => null);
+          return;
+        }
         // LIFE-SAFETY: the action reports failure in its RESULT. It used to
         // be ignored and the overlay closed anyway — telling the operator the
         // incident was over while every screen stayed locked down.
@@ -366,6 +390,20 @@ export function EmergencyOverlay() {
           staleTime: 0,
         }).catch(() => null);
         if (remaining && remaining.length === 0) setEmergencyActive(false);
+        // 2026-12-25 — this organisation's own alert ended, and one raised
+        // above it is still on the screens. The dashboard lock follows this
+        // organisation's own row and may come down now, so say it in a toast
+        // that outlives this overlay.
+        const stillOn = remaining?.find((a) => a.raisedAbove);
+        if (stillOn) {
+          toast.warning(
+            t('emergency.overlay.stillOnAbove', {
+              label: activeAlertLabel(t, typeName(stillOn.type), stillOn),
+              raised: raisedAboveLine(t, stillOn.raisedAbove?.tenantName),
+            }),
+            { duration: 20_000 },
+          );
+        }
       } catch (e) {
         console.error("Failed to clear emergency", e);
         setClearError(
@@ -420,7 +458,9 @@ export function EmergencyOverlay() {
         aria-atomic="true"
         className="sr-only"
       >
-        {drillOnly
+        {onlyRaisedAbove
+          ? `${drillOnly ? t('emergency.drill.overlayDesc') : t('emergency.overlay.desc')} ${raisedAboveLine(t, alerts[0].raisedAbove?.tenantName)}`
+          : drillOnly
           ? t('emergency.drill.overlaySr')
           : tenantWideActive
             ? t('emergency.overlay.srAlert')
@@ -460,10 +500,33 @@ export function EmergencyOverlay() {
         {mayClear && alerts.length > 0 && (
           <div className="w-full max-w-md text-left" data-testid="emergency-active-alerts">
             <h2 className={`text-sm font-bold uppercase tracking-wider mb-2 ${tone.item}`}>
-              {alerts.length > 1 ? t('emergency.overlay.chooseAlert') : t('emergency.overlay.alertsTitle')}
+              {endable.length > 1 ? t('emergency.overlay.chooseAlert') : t('emergency.overlay.alertsTitle')}
             </h2>
             <ul className="space-y-2">
               {alerts.map((a) => {
+                if (a.raisedAbove) {
+                  return (
+                    <li key={alertKey(a)} data-testid="emergency-alert-raised-above">
+                      <div
+                        className="w-full min-h-[52px] px-4 py-2 rounded-lg border flex items-center gap-3 text-left"
+                        style={{ background: 'rgba(0,0,0,0.35)', borderColor: tone.itemOff }}
+                      >
+                        <ShieldAlert className={`w-5 h-5 shrink-0 ${a.isDrill ? 'text-indigo-300' : 'text-red-300'}`} aria-hidden />
+                        <span className="flex-1 min-w-0 font-semibold text-white">
+                          {labelOf(a)}
+                          <span className={`block text-sm font-medium ${tone.hint}`}>
+                            {raisedAboveLine(t, a.raisedAbove.tenantName)}
+                          </span>
+                        </span>
+                      </div>
+                      <AlertDeliveryLine
+                        alert={a}
+                        testId="emergency-alert-delivery"
+                        className={`block mt-1 px-1 text-sm font-medium ${tone.hint}`}
+                      />
+                    </li>
+                  );
+                }
                 const on = selected !== null && alertKey(selected) === alertKey(a);
                 return (
                   <li key={alertKey(a)}>
@@ -484,7 +547,7 @@ export function EmergencyOverlay() {
                           {t('emergency.drill.badge')}
                         </span>
                       )}
-                      {alerts.length > 1 && (
+                      {endable.length > 1 && (
                         <span className={`shrink-0 text-xs font-bold uppercase tracking-wider ${tone.selectText}`}>
                           {on ? t('emergency.overlay.selected') : t('emergency.overlay.select')}
                         </span>
@@ -508,7 +571,20 @@ export function EmergencyOverlay() {
         )}
 
         <div className={`w-full max-w-md bg-black/40 backdrop-blur-md rounded-xl p-8 border mt-8 space-y-6 ${tone.border}`}>
-          {mayClear ? (
+          {mayClear && onlyRaisedAbove ? (
+            <>
+              {clearError && (
+                <p className="text-sm font-semibold text-red-100 bg-red-900/60 border border-red-400/60 rounded-lg p-3 text-left" role="alert">
+                  {clearError}
+                </p>
+              )}
+              {!clearError && (
+                <p className={`text-sm ${tone.hint}`} data-testid="emergency-overlay-not-yours">
+                  {raisedAboveLine(t, alerts[0].raisedAbove?.tenantName)}
+                </p>
+              )}
+            </>
+          ) : mayClear ? (
             <>
               <div>
                 <label htmlFor="all-clear-input" className={`block text-sm font-bold uppercase tracking-wider mb-2 ${tone.label}`}>

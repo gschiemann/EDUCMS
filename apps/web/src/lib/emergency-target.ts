@@ -137,6 +137,17 @@ export interface ActiveAlert {
    */
   clearScopeType?: EmergencyScopeType;
   clearScopeId?: string;
+  /**
+   * 2026-12-25 — an organisation above this one raised the alert, and only
+   * they can end it (the server refuses anyone below, 403 ALERT_RAISED_ABOVE).
+   * Absent = this organisation's own to end.
+   */
+  raisedAbove?: { tenantName: string | null };
+}
+
+/** The alerts this person can end; the others are listed without an end control. */
+export function endableAlerts(alerts: readonly ActiveAlert[]): ActiveAlert[] {
+  return alerts.filter((a) => !a.raisedAbove);
 }
 
 /** The scope an alert's all-clear is sent to (see `ActiveAlert.clearScopeType`). */
@@ -257,6 +268,13 @@ export type Translate = (key: string, values?: Record<string, string | number>) 
  */
 export function groupDisplayName(t: Translate, name: string): string {
   return /\bgroup\s*$/i.test(name.trim()) ? name.trim() : t('emergency.target.groupName', { name });
+}
+
+/** "Raised by {organization}. Only they can end it." */
+export function raisedAboveLine(t: Translate, organization: string | null | undefined): string {
+  return organization
+    ? t('emergency.target.raisedAbove', { organization })
+    : t('emergency.target.raisedAboveUnnamed');
 }
 
 /** The target's name as an operator reads it — no count. */

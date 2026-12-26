@@ -380,3 +380,47 @@ describe('EmergencyOverlay — review round 2', () => {
     expect(toastWarning).not.toHaveBeenCalled();
   });
 });
+
+describe('EmergencyOverlay — an alert raised by an organisation above (2026-12-25)', () => {
+  const NOT_YOURS = 'Raised by Lincoln District. Only they can end it.';
+  const DISTRICT_ALERT = { ...tenantAlert('ovr_district', 'WEATHER'), raisedAbove: { tenantName: 'Lincoln District' } };
+
+  it('says who raised it and offers no way to end it', async () => {
+    fetchActiveAlerts.mockResolvedValue([DISTRICT_ALERT]);
+    await renderOverlay();
+    expect(await screen.findByTestId('emergency-alert-raised-above')).toHaveTextContent(NOT_YOURS);
+    expect(screen.queryByPlaceholderText('Type CLEAR')).toBeNull();
+    expect(screen.queryByTestId('emergency-overlay-terminate')).toBeNull();
+    expect(screen.getByTestId('emergency-overlay')).toBeInTheDocument();
+  });
+
+  it('CLEAR ends the school’s own alert only, and says the district’s is still on', async () => {
+    fetchActiveAlerts.mockResolvedValueOnce([HOLD, DISTRICT_ALERT]).mockResolvedValue([DISTRICT_ALERT]);
+    allClearEmergency.mockResolvedValue({ success: true });
+    await renderOverlay();
+    await screen.findByTestId('emergency-alert-raised-above');
+    typeClear();
+    await terminate();
+    expect(allClearEmergency).toHaveBeenCalledTimes(1);
+    expect(allClearEmergency).toHaveBeenCalledWith(expect.objectContaining({ overrideId: 'ovr_hold' }));
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
+    expect(String(toastWarning.mock.calls[0][0])).toContain(NOT_YOURS);
+    expect(useUIStore.getState().isEmergencyActive).toBe(true);
+  });
+
+  it.each([true, false])('a refusal says who must end it, keeps the lock and takes the control away (list readable: %s)', async (readable) => {
+    fetchActiveAlerts.mockResolvedValueOnce([{ ...DISTRICT_ALERT, raisedAbove: undefined }]);
+    if (readable) fetchActiveAlerts.mockResolvedValue([DISTRICT_ALERT]);
+    else fetchActiveAlerts.mockRejectedValue(new Error('offline'));
+    allClearEmergency.mockResolvedValue({
+      success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District',
+    });
+    await renderOverlay();
+    await screen.findByTestId('emergency-active-alerts');
+    typeClear();
+    await terminate();
+    expect(await screen.findByText(`All-clear was NOT sent — the alert is still on screens. ${NOT_YOURS}`)).toHaveAttribute('role', 'alert');
+    expect(screen.queryByPlaceholderText('Type CLEAR')).toBeNull();
+    expect(useUIStore.getState().isEmergencyActive).toBe(true);
+  });
+});
