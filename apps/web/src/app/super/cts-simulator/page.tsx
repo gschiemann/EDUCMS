@@ -27,6 +27,9 @@ import {
   Trophy, Volume2, UserX, Timer, Zap, Radio,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
+import { useTranslations } from 'next-intl';
+import { appConfirm } from '@/components/ui/app-dialog';
+import { ConsoleEmpty, ConsoleFailed, ConsoleLoading } from '@/components/super/ConsoleState';
 import { useGames, useGame, useCtsSimulator, type CtsSimSnapshot } from '@/hooks/use-api';
 
 type Game = {
@@ -69,9 +72,10 @@ export default function CtsSimulatorPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    // The dark page also covers the room the frame leaves under every page.
+    <div className="-mb-24 min-h-[calc(100%+6rem)] bg-slate-950 pb-24 text-slate-100 md:-mb-20 md:min-h-[calc(100%+5rem)] md:pb-20">
       <header className="border-b border-slate-800 bg-slate-900/60 backdrop-blur">
-        <div className="mx-auto flex max-w-[1920px] items-center gap-4 px-6 py-3">
+        <div className="mx-auto flex max-w-[1920px] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 sm:px-6">
           <button
             onClick={() => router.push('/super')}
             className="flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200"
@@ -82,7 +86,7 @@ export default function CtsSimulatorPage() {
             <Activity className="h-5 w-5 text-emerald-400" />
             CTS Gen 6 Console Simulator
           </h1>
-          <div className="ml-auto text-xs text-slate-400">
+          <div className="text-xs text-slate-400 sm:ml-auto">
             POSTs synthetic snapshots to{' '}
             <code className="rounded bg-slate-800 px-1 py-0.5">
               /sports/games/:id/cts-snapshot
@@ -91,7 +95,7 @@ export default function CtsSimulatorPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1920px] px-6 py-6">
+      <div className="mx-auto max-w-[1920px] px-4 py-6 sm:px-6">
         {selectedGameId ? (
           <SimulatorPanel
             gameId={selectedGameId}
@@ -100,7 +104,7 @@ export default function CtsSimulatorPage() {
         ) : (
           <GamePicker onPick={setSelectedGameId} />
         )}
-      </main>
+      </div>
     </div>
   );
 }
@@ -108,7 +112,8 @@ export default function CtsSimulatorPage() {
 // ─── Game picker ────────────────────────────────────────────────
 
 function GamePicker({ onPick }: { onPick: (id: string) => void }) {
-  const { data, isLoading } = useGames();
+  const t = useTranslations('ownerShell.state');
+  const { data, isLoading, isError, isFetching, refetch } = useGames({ retry: false });
   const games: Game[] = Array.isArray(data) ? (data as Game[]) : [];
 
   // Surface water polo + every game with a CTS-capable sport. The
@@ -124,14 +129,11 @@ function GamePicker({ onPick }: { onPick: (id: string) => void }) {
           Pick a game to drive
         </h2>
         {isLoading ? (
-          <div className="flex h-32 items-center justify-center text-slate-500">
-            <Loader2 className="h-5 w-5 animate-spin" />
-          </div>
+          <ConsoleLoading />
+        ) : isError && !data ? (
+          <ConsoleFailed onRetry={() => void refetch()} busy={isFetching} />
         ) : ctsGames.length === 0 && otherGames.length === 0 ? (
-          <p className="rounded border border-slate-800 bg-slate-900 p-6 text-sm text-slate-400">
-            No games found. Create a water-polo game first via the operator
-            console at <code className="text-slate-200">/[schoolId]/sports</code>.
-          </p>
+          <ConsoleEmpty icon={Trophy} title={t('noGamesTitle')} body={t('noGamesBody')} />
         ) : (
           <div className="space-y-4">
             {ctsGames.length > 0 && (
@@ -193,7 +195,8 @@ function SimulatorPanel({
   gameId: string;
   onChangeGame: () => void;
 }) {
-  const { data, isLoading } = useGame(gameId);
+  const t = useTranslations('ownerShell.simulator');
+  const { data, isError, isFetching, refetch } = useGame(gameId, { retry: false });
   const game = data as Game | undefined;
   const sim = useCtsSimulator(gameId);
   const [scriptRunning, setScriptRunning] = useState(false);
@@ -305,7 +308,15 @@ function SimulatorPanel({
   // ── 30-second rehearsal script ───────────────────────────────
 
   const runRehearsal = async () => {
-    if (scriptRunning) return;
+    if (scriptRunning || !game) return;
+    const ok = await appConfirm({
+      title: t('confirmTitle'),
+      message: t('confirmBody', { game: `${game.homeTeam} – ${game.awayTeam}`, home: game.homeScore, away: game.awayScore }),
+      tone: 'warn',
+      confirmLabel: t('confirmYes'),
+      initialFocus: 'cancel',
+    });
+    if (!ok) return;
     setScriptRunning(true);
     setLastEvent('Rehearsal script started');
     try {
@@ -374,12 +385,8 @@ function SimulatorPanel({
 
   // ── Render ───────────────────────────────────────────────────
 
-  if (isLoading || !game) {
-    return (
-      <div className="flex h-64 items-center justify-center text-slate-500">
-        <Loader2 className="h-6 w-6 animate-spin" />
-      </div>
-    );
+  if (!game) {
+    return isError ? <ConsoleFailed onRetry={() => void refetch()} busy={isFetching} /> : <ConsoleLoading />;
   }
 
   const tenantSlug = (game.stats?.tenantSlug as string) ?? '';

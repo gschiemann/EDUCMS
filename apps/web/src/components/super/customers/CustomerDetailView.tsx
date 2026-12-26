@@ -5,7 +5,7 @@
  * link, ARC invoices, locations, admins, audited history). Rendered by /super/customers/[id].
  */
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   ArrowLeft,
@@ -24,7 +24,12 @@ import {
   CustomerBrandingCard,
   CustomerLocationsCard,
 } from "./CustomerWorkspacePanels";
+import { ConsoleSelect } from "@/components/super/ConsoleSelect";
+import { customerListAddress, returnToCustomerList } from "@/lib/customer-list-memory";
+import { CustomerActivity } from "./CustomerActivity";
+import { CustomerApprovalNote } from "./CustomerApprovalNote";
 import { InvoiceActions } from "./InvoiceActions";
+import { InvoiceStatusButtons } from "./InvoiceStatusButtons";
 import { SupportAccessCard } from "./SupportAccessCard";
 import {
   useChangeCustomerCardScreens,
@@ -34,7 +39,6 @@ import {
   useSendOwnerInvite,
   useSuspendCustomer,
   useUpdateCustomerLicense,
-  useUpdateInvoice,
 } from "@/hooks/use-customer-console";
 import {
   BILLING_MODES,
@@ -60,6 +64,12 @@ const BTN =
 const errMessage = (e: unknown, fallback: string) =>
   e instanceof Error && e.message ? e.message : fallback;
 
+const addressTab = () => window.location.hash.replace("#customer-", "");
+const onAddressTab = (changed: () => void) => {
+  window.addEventListener("hashchange", changed);
+  return () => window.removeEventListener("hashchange", changed);
+};
+
 export function CustomerView({ c }: { c: CustomerDetail }) {
   const t = useTranslations("customerConsole");
   const locale = useLocale();
@@ -72,22 +82,25 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
     "access",
     "activity",
   ] as const;
-  const [section, setSection] = useState<string>(() => {
-    const requested =
-      typeof window === "undefined"
-        ? ""
-        : window.location.hash.replace("#customer-", "");
-    return sections.some((key) => key === requested) ? requested : "billing";
-  });
+  // The tab the address names. Read as a store, because a link inside the app draws this page
+  // before the address has changed: React reads it once more when the page is there.
+  const named = useSyncExternalStore(onAddressTab, addressTab, () => "");
+  const [chosen, setSection] = useState("");
+  const section = chosen || (sections.some((key) => key === named) ? named : "billing");
   const selectSection = (key: string) => {
     setSection(key);
     window.history.replaceState(null, "", `#customer-${key}`);
+  };
+  const openAccess = () => {
+    selectSection("access");
+    document.getElementById("customer-tab-access")?.focus();
   };
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-6 sm:px-6">
       <div className="max-w-5xl mx-auto space-y-4">
         <Link
-          href="/super/customers"
+          href={customerListAddress()}
+          onClick={returnToCustomerList}
           className="inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden /> {t("detail.back")}
@@ -171,7 +184,9 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
           id="customer-panel-locations"
           aria-labelledby="customer-tab-locations"
           hidden={section !== "locations"}
+          className="space-y-4"
         >
+          <CustomerApprovalNote c={c} onOpenAccess={openAccess} />
           <CustomerLocationsCard c={c} />
         </div>
         <div
@@ -179,7 +194,9 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
           id="customer-panel-branding"
           aria-labelledby="customer-tab-branding"
           hidden={section !== "branding"}
+          className="space-y-4"
         >
+          <CustomerApprovalNote c={c} onOpenAccess={openAccess} />
           <CustomerBrandingCard c={c} />
         </div>
         <div
@@ -189,7 +206,7 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
           hidden={section !== "access"}
           className="space-y-4"
         >
-          <SupportAccessCard orgId={c.id} orgName={c.name} />
+          <SupportAccessCard orgId={c.id} orgName={c.name} orgSlug={c.slug} />
           <SuspensionCard c={c} />
         </div>
         <div
@@ -199,6 +216,7 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
           hidden={section !== "people"}
           className="space-y-4"
         >
+          <CustomerApprovalNote c={c} onOpenAccess={openAccess} />
           <CustomerInviteCard c={c} />
           <OwnerLinkCard c={c} />
           <div className="grid gap-4 md:grid-cols-2">
@@ -234,29 +252,7 @@ export function CustomerView({ c }: { c: CustomerDetail }) {
           {c.activity.length === 0 ? (
             <p className="text-sm text-slate-500">{t("detail.noActivity")}</p>
           ) : (
-            <ul className="divide-y divide-slate-100 text-sm">
-              {c.activity.map((a) => (
-                <li
-                  key={a.id}
-                  className="py-2 flex flex-wrap justify-between gap-x-4"
-                >
-                  <span className="font-mono text-xs text-slate-700">
-                    {a.action}
-                    {Array.isArray(a.details?.changed) &&
-                      a.details.changed.length > 0 && (
-                        <span className="text-slate-500">
-                          {" "}
-                          · {a.details.changed.join(", ")}
-                        </span>
-                      )}
-                  </span>
-                  <span className="text-xs text-slate-500">
-                    {formatDate(a.at, locale)}
-                    {a.by ? ` · ${a.by}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <CustomerActivity rows={c.activity} />
           )}
         </section>
       </div>
@@ -273,7 +269,16 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
   const openInvoices = c.invoices.filter(
     (i) => i.status === "SENT" || i.status === "PAST_DUE",
   );
-  const [invoiceId, setInvoiceId] = useState(openInvoices.at(-1)?.id ?? "");
+  // The newest open invoice, until another is chosen. One added while this page is open is the one
+  // being paid now, so it is picked even after a choice (2026-12-26: it needed a reload).
+  const [choice, setChoice] = useState(() => ({
+    id: openInvoices.at(-1)?.id ?? "",
+    seen: openInvoices.map((i) => i.id),
+  }));
+  const invoiceId =
+    openInvoices.filter((i) => !choice.seen.includes(i.id)).at(-1)?.id ?? choice.id;
+  const setInvoiceId = (id: string) =>
+    setChoice({ id, seen: openInvoices.map((i) => i.id) });
   const [error, setError] = useState("");
   const [openedAt] = useState(() => Date.now());
   if (!lic || lic.stripeManaged || lic.billingMode === "COMP") return null;
@@ -334,8 +339,7 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
           {openInvoices.length > 0 && (
             <label>
               <span className={LABEL}>{t("detail.paidYearInvoice")}</span>
-              <select
-                className={INPUT}
+              <ConsoleSelect
                 value={invoice?.id ?? ""}
                 onChange={(e) => setInvoiceId(e.target.value)}
               >
@@ -345,7 +349,7 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
                     {i.number}
                   </option>
                 ))}
-              </select>
+              </ConsoleSelect>
             </label>
           )}
           <button
@@ -377,6 +381,7 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
 
 function LicenseCard({ c }: { c: CustomerDetail }) {
   const t = useTranslations("customerConsole");
+  const tc = useTranslations("ownerCustomer.cancel");
   const update = useUpdateCustomerLicense(c.id);
   const cardScreens = useChangeCustomerCardScreens(c.id);
   const tb = useTranslations("businessConsole");
@@ -457,6 +462,15 @@ function LicenseCard({ c }: { c: CustomerDetail }) {
       if (aiIncluded !== !!lic?.aiIncluded) body.aiIncluded = aiIncluded;
     }
     if (lic?.status !== "SUSPENDED") body.status = status;
+    if (body.status === "CANCELLED" && lic?.status !== "CANCELLED") {
+      const ok = await appConfirm({
+        title: tc("title", { name: c.name }),
+        message: tc("body"),
+        confirmLabel: tc("yes"),
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
     try {
       await update.mutateAsync(body);
       setSaved(true);
@@ -585,8 +599,7 @@ function LicenseCard({ c }: { c: CustomerDetail }) {
         </label>
         <label>
           <span className={LABEL}>{t("detail.planLabel")}</span>
-          <select
-            className={INPUT}
+          <ConsoleSelect
             value={plan}
             disabled={stripe}
             onChange={(e) => setPlan(e.target.value as "MONTHLY" | "ANNUAL")}
@@ -596,12 +609,11 @@ function LicenseCard({ c }: { c: CustomerDetail }) {
                 {t(`plan.${p}`)}
               </option>
             ))}
-          </select>
+          </ConsoleSelect>
         </label>
         <label>
           <span className={LABEL}>{t("detail.billingMethod")}</span>
-          <select
-            className={INPUT}
+          <ConsoleSelect
             value={billingMode}
             disabled={stripe}
             onChange={(e) => setBillingMode(e.target.value)}
@@ -611,7 +623,7 @@ function LicenseCard({ c }: { c: CustomerDetail }) {
                 {t(`billing.${m}`)}
               </option>
             ))}
-          </select>
+          </ConsoleSelect>
         </label>
         <label>
           <span className={LABEL}>{t("detail.renewalDate")}</span>
@@ -632,8 +644,7 @@ function LicenseCard({ c }: { c: CustomerDetail }) {
         </label>
         <label>
           <span className={LABEL}>{t("detail.licenseStatusLabel")}</span>
-          <select
-            className={INPUT}
+          <ConsoleSelect
             value={lic?.status === "SUSPENDED" ? "SUSPENDED" : status}
             disabled={lic?.status === "SUSPENDED"}
             onChange={(e) => setStatus(e.target.value)}
@@ -646,7 +657,7 @@ function LicenseCard({ c }: { c: CustomerDetail }) {
                 {t(`licenseStatus.${s}`)}
               </option>
             ))}
-          </select>
+          </ConsoleSelect>
         </label>
       </div>
       <label
@@ -789,8 +800,20 @@ function OwnerLinkCard({ c }: { c: CustomerDetail }) {
   const issue = useIssueStarterLink(c.id);
   const emailInvite = useSendOwnerInvite(c.id);
   const tb = useTranslations("businessConsole");
-  const [ownerEmail, setOwnerEmail] = useState("");
-  const [delivered, setDelivered] = useState<boolean | null>(null);
+  const to = useTranslations("ownerCustomer.ownerLink");
+  // Whom the current link was made for, when it went by e-mail. The list of changes is the only
+  // place that says so; without it the page says only what is certain.
+  const mailed = c.activity.find(
+    (a) =>
+      a.action === "CUSTOMER_STARTER_EMAIL_REQUESTED" &&
+      typeof a.details?.email === "string" &&
+      !!a.at &&
+      (!c.starterLogin?.createdAt || a.at >= c.starterLogin.createdAt),
+  );
+  const mailedTo = (mailed?.details?.email as string | undefined) ?? "";
+  const [typed, setTyped] = useState<string | null>(null);
+  const ownerEmail = typed ?? mailedTo;
+  const [delivered, setDelivered] = useState<{ to: string; ok: boolean } | null>(null);
   const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(
     null,
   );
@@ -806,7 +829,9 @@ function OwnerLinkCard({ c }: { c: CustomerDetail }) {
         ? t("detail.starterClaimed")
         : s.state === "expired"
           ? t("detail.starterExpired")
-          : t("detail.starterPending");
+          : mailed
+            ? to("madeFor", { email: mailedTo, date: formatDate(mailed.at, locale) })
+            : to("unused");
   const create = async () => {
     setError("");
     try {
@@ -841,19 +866,19 @@ function OwnerLinkCard({ c }: { c: CustomerDetail }) {
                 email: ownerEmail.trim(),
               });
               setLink(result);
-              setDelivered(result.emailDelivered);
+              setDelivered({ to: ownerEmail.trim(), ok: result.emailDelivered });
             } catch (err) {
               setError(errMessage(err, t("detail.genericError")));
             }
           }}
         >
           <label className="w-full text-xs font-medium text-slate-600">
-            {tb("ownerEmail")}
+            {to("email")}
             <input
               type="email"
               required
               value={ownerEmail}
-              onChange={(e) => setOwnerEmail(e.target.value)}
+              onChange={(e) => setTyped(e.target.value)}
               className={`${INPUT} mt-1`}
             />
           </label>
@@ -866,9 +891,12 @@ function OwnerLinkCard({ c }: { c: CustomerDetail }) {
           </button>
         </form>
       ) : null}
-      {delivered !== null ? (
-        <p role="status" className="mt-2 text-sm text-slate-600">
-          {tb(delivered ? "ownerInviteSent" : "ownerInviteFailed")}
+      {delivered ? (
+        <p
+          role={delivered.ok ? "status" : "alert"}
+          className={`mt-2 text-sm ${delivered.ok ? "text-emerald-700" : "text-rose-700"}`}
+        >
+          {to(delivered.ok ? "sentTo" : "notSent", { email: delivered.to })}
         </p>
       ) : null}
       {link ? (
@@ -903,7 +931,6 @@ export function InvoicesCard({ c }: { c: CustomerDetail }) {
   const t = useTranslations("customerConsole");
   const locale = useLocale();
   const create = useCreateInvoice(c.id);
-  const update = useUpdateInvoice(c.id);
   const [number, setNumber] = useState("");
   const [amount, setAmount] = useState("");
   const [due, setDue] = useState("");
@@ -935,38 +962,6 @@ export function InvoicesCard({ c }: { c: CustomerDetail }) {
       style: "currency",
       currency: i.currency,
     }).format(i.amountCents / 100);
-  const setStatus = async (
-    i: CustomerDetail["invoices"][number],
-    status: "PAID" | "PAST_DUE" | "VOID",
-  ) => {
-    setError("");
-    const action = t(
-      status === "PAID"
-        ? "detail.markPaid"
-        : status === "VOID"
-          ? "detail.markVoid"
-          : "detail.markPastDue",
-    );
-    const ok = await appConfirm({
-      title: `${action}: ${i.number}`,
-      message: [
-        `${c.name}, ${money(i)}`,
-        t(`detail.invoiceEffect${status}`),
-        // A past-due invoice can still be marked paid; the other two are final here.
-        ...(status === "PAST_DUE" ? [] : [t("detail.invoiceNoUndo")]),
-      ].join("\n"),
-      confirmLabel: action,
-      tone: status === "VOID" ? "danger" : status === "PAST_DUE" ? "warn" : "default",
-      initialFocus: "cancel",
-    });
-    if (!ok) return;
-    try {
-      await update.mutateAsync({ invoiceId: i.id, status });
-    } catch (err) {
-      setError(errMessage(err, t("detail.genericError")));
-    }
-  };
-
   return (
     <section className={CARD}>
       <div className="flex items-center justify-between gap-3">
@@ -1035,33 +1030,7 @@ export function InvoicesCard({ c }: { c: CustomerDetail }) {
                     )}
                   </td>
                   <td className="py-2 text-right whitespace-nowrap">
-                    {i.status !== "PAID" && i.status !== "VOID" && (
-                      <>
-                        <button
-                          type="button"
-                          className="text-emerald-700 font-semibold mr-3 min-h-10"
-                          onClick={() => setStatus(i, "PAID")}
-                        >
-                          {t("detail.markPaid")}
-                        </button>
-                        {i.status !== "PAST_DUE" && (
-                          <button
-                            type="button"
-                            className="text-amber-700 font-semibold mr-3 min-h-10"
-                            onClick={() => setStatus(i, "PAST_DUE")}
-                          >
-                            {t("detail.markPastDue")}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="text-slate-500 font-semibold min-h-10"
-                          onClick={() => setStatus(i, "VOID")}
-                        >
-                          {t("detail.markVoid")}
-                        </button>
-                      </>
-                    )}
+                    <InvoiceStatusButtons customerId={c.id} customerName={c.name} invoice={i} />
                   </td>
                 </tr>
               ))}

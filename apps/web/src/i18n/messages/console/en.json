@@ -1,0 +1,170 @@
+{
+  "ownerShell": {
+    "title": "Owner console",
+    "mainMenu": "Main menu",
+    "forDevelopers": "For developers",
+    "nav": {
+      "overview": "Overview",
+      "customers": "Customers",
+      "invoices": "Invoices",
+      "profit": "Profit",
+      "playerUpdates": "Screen updates",
+      "fieldBuilds": "Field builds",
+      "bugs": "Bug reports",
+      "ai": "AI",
+      "platformTools": "Platform tools",
+      "efficiency": "Efficiency monitor",
+      "simulator": "Scoreboard simulator",
+      "testIntegrations": "Integration tests",
+      "emergencyDrill": "Emergency test"
+    },
+    "state": {
+      "loading": "Loading…",
+      "failedTitle": "This could not be loaded",
+      "failedBody": "Nothing was changed. Try again in a moment.",
+      "retry": "Try again",
+      "customerMissingTitle": "There is no customer at this address",
+      "customerMissingBody": "The link may be old or mistyped.",
+      "backToCustomers": "See all customers",
+      "bugMissingTitle": "There is no bug report at this address",
+      "bugMissingBody": "The link may be old or mistyped.",
+      "backToBugs": "See all bug reports",
+      "noGamesTitle": "No games yet",
+      "noGamesBody": "Create a game under Sports in the organization you are signed in to, then come back here."
+    },
+    "health": {
+      "title": "Does anything need me?",
+      "nothing": "Nothing needs you right now.",
+      "something": "{count, plural, one {1 thing to look at.} other {# things to look at.}}",
+      "checking": "Checking…",
+      "unknown": "Some answers could not be loaded.",
+      "screensOff": "{off, plural, one {1 screen is offline} other {# screens are offline}}, of {total}",
+      "screensOk": "{total, plural, =0 {No screens are set up yet} one {The only screen is online} other {All # screens are online}}",
+      "alertsOn": "{count, plural, one {An alert is on at 1 organization} other {An alert is on at # organizations}}",
+      "alertsOk": "No alert is on",
+      "bugsNew": "{count, plural, one {1 new bug report} other {# new bug reports}}",
+      "bugsOk": "No new bug reports",
+      "setupOpen": "{count, plural, one {1 customer has not put anything on a screen yet} other {# customers have not put anything on a screen yet}}",
+      "setupOk": "Every customer has put something on a screen",
+      "incidents": "{count, plural, one {1 screen problem was reported in the last 24 hours} other {# screen problems were reported in the last 24 hours}}",
+      "incidentsOk": "No screen problems in the last 24 hours",
+      "screensFailed": "Screens and alerts could not be checked",
+      "bugsFailed": "Bug reports could not be checked",
+      "setupFailed": "Customer set-ups could not be checked",
+      "look": "Look",
+      "followUps": "{count, plural, one {1 follow-up on a payment, a plan or a screen limit} other {# follow-ups on payments, plans or screen limits}}",
+      "followUpsOk": "No payment, plan or screen limit to follow up on",
+      "followUpsFailed": "Payments and plans could not be checked",
+      "more": "{count} more",
+      "retry": "Try again"
+    },
+    "ai": {
+      "confirmTitle": "Change this for every customer?",
+      "confirmYes": "Change for everyone",
+      "confirmDesign": "Boards on the VenueOS key will be designed by {model}, for every customer, within 5 minutes.",
+      "confirmEffort": "Design thinking changes to “{level}” for every customer, within 5 minutes. More thinking costs more per board.",
+      "confirmPin": "{tier} will always use {model}, for every customer, until you set it back to automatic.",
+      "confirmUnpin": "{tier} goes back to the newest tested model, for every customer.",
+      "confirmSyncTitle": "Check for new models now?",
+      "confirmSyncBody": "Each newer model is tested first. One that passes is used for every customer straight away.",
+      "confirmSyncYes": "Check now",
+      "designOther": "{model} (current, set elsewhere)"
+    },
+    "simulator": {
+      "confirmTitle": "Replace the score of this game?",
+      "confirmBody": "The rehearsal overwrites the score, clock and period of {game}. It is {home}–{away} now and ends at 5–4. Screens showing this game follow along.",
+      "confirmYes": "Run the rehearsal"
+    },
+    "integrations": {
+      "writesTo": "Sample data goes into: {name}",
+      "writesToHint": "This is the organization you are signed in to. Its people can see the sample data until you wipe it."
+    }
+  },
+  "ownerCustomer": {
+    "inside": {
+      "open": "Open their dashboard",
+      "openNamed": "Open {name}",
+      "opening": "Opening…",
+      "openHint": "You see what they see. A line at the top says whose dashboard it is and takes you back here.",
+      "failed": "It could not be opened. Try again.",
+      "over": "The access has ended. Ask the customer again.",
+      "twoStep": "This customer requires two-step sign-in, and your own account does not have it yet.",
+      "twoStepLink": "Set it up on your account page",
+      "until": "You are in {name} as VenueOS support, until {until}.",
+      "now": "You are in {name} as VenueOS support.",
+      "leave": "Leave",
+      "leaving": "Leaving…",
+      "leaveFailed": "You are still in {name}. Try again.",
+      "console": "Back to the owner console"
+    },
+    "ownerLink": {
+      "madeFor": "A set-up link was made for {email} on {date}. Nobody has used it yet.",
+      "unused": "There is a set-up link. Nobody has used it yet.",
+      "email": "Email of the person who will run the account",
+      "sentTo": "Sent to {email}.",
+      "notSent": "The email to {email} could not be delivered. Copy the link below and send it yourself."
+    },
+    "locations": {
+      "added": "{name} was added.",
+      "shareSaved": "Saved: {name} may use {count, plural, one {1 screen} other {# screens}}.",
+      "sharePool": "Saved: {name} shares the pool with the other locations."
+    },
+    "cancel": {
+      "title": "Cancel the license of {name}?",
+      "body": "Their screens keep playing, and alerts keep working. They can no longer change anything or pair a screen until you set it back to active.",
+      "yes": "Cancel the license"
+    },
+    "activity": {
+      "CUSTOMER_CREATED": "The customer was created.",
+      "CUSTOMER_LICENSE_UPDATED": "License changed: {changes}.",
+      "CUSTOMER_SUSPENDED": "Suspended. Reason: {reason}",
+      "CUSTOMER_SUSPENDED_PLAIN": "Suspended.",
+      "CUSTOMER_REACTIVATED": "Reactivated.",
+      "CUSTOMER_INVOICE_CREATED": "Invoice {number} added: {amount}.",
+      "CUSTOMER_INVOICE_STATUS": "Invoice {number}: {from} → {to}.",
+      "CUSTOMER_INVOICE_UPDATED": "Invoice {number} was edited.",
+      "CUSTOMER_PAID_YEAR": "Paid for 12 months, until {date}.",
+      "CUSTOMER_PAID_YEAR_INVOICE": "Paid for 12 months, until {date}, with invoice {number}.",
+      "CUSTOMER_STARTER_LINK_ISSUED": "A set-up link was made.",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "An e-mail with the set-up link was requested for {email}.",
+      "CUSTOMER_STARTER_LINK_CLAIMED": "The customer opened the set-up link.",
+      "CUSTOMER_STARTER_LINK_DENIED": "A new set-up link was refused: somebody there has signed in, so their approval is needed.",
+      "CUSTOMER_BRANDING_UPDATED": "Logo, name or colors changed.",
+      "CUSTOMER_LOCATION_CREATED": "Location {name} added.",
+      "CUSTOMER_ALLOCATION_UPDATED": "Screens for one location: {from} → {to}.",
+      "pool": "shared",
+      "CUSTOMER_INVOICE_PDF_ATTACHED": "A PDF was added to an invoice.",
+      "CUSTOMER_INVOICE_PDF_DOWNLOADED": "The PDF of an invoice was opened.",
+      "LICENSE_UPSERT": "The plan was changed on the console's home page.",
+      "LICENSE_STATUS_CHANGED": "License status: {to}.",
+      "LICENSE_RECONCILED": "The number of screens was matched with the card subscription.",
+      "other": "Another change ({code}).",
+      "system": "by the system",
+      "field": {
+        "seatLimit": "screen licenses {from} → {to}",
+        "status": "status {from} → {to}",
+        "billingMode": "billing {from} → {to}",
+        "tier": "plan {from} → {to}",
+        "monthlyPriceCents": "price per screen",
+        "packageName": "package",
+        "packagePriceCents": "package price",
+        "pooledSeats": "shared screens",
+        "renewalDate": "renewal date",
+        "expiresAt": "paid-until date",
+        "poNumber": "PO number",
+        "notes": "notes",
+        "aiIncluded": "AI"
+      }
+    },
+    "approval": {
+      "needed": "{name} runs this account now. To change the logo, add a location or invite somebody, you need their approval.",
+      "asked": "{name} has not answered your request yet. To change the logo, add a location or invite somebody, you need their approval.",
+      "ask": "Ask for support access",
+      "seeRequest": "See the request"
+    }
+  },
+  "ownerProfit": {
+    "growingTitle": "A reading is growing fast",
+    "growingDetail": "The {metric} reading is fine today, but it is growing. At the pace of the last days it reaches its limit in about {days, plural, one {# day} other {# days}}. See Capacity below."
+  }
+}

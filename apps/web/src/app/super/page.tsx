@@ -1,8 +1,8 @@
 "use client";
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Loader2, Crown, Building2, AlertCircle, Search, X, Filter, HardDrive, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
@@ -12,8 +12,29 @@ import { apiFetch } from '@/lib/api-client';
 import { formatDate } from '@/lib/customer-console';
 import { useBusinessHydrated } from '@/hooks/use-customer-console';
 import { BusinessOverview } from '@/components/super/BusinessOverview';
+import { ConsoleFailed } from '@/components/super/ConsoleState';
+import { OPEN_PLATFORM_TOOLS } from '@/components/super/console-menu';
 import ActivationFunnelPanel from './ActivationFunnelPanel';
 import { SelectionCheckbox, selectAllTitle, selectionState } from '@/components/common/SelectionCheckbox';
+
+/**
+ * Unfolds the platform tools when the address asks for them (`?tools`), read
+ * from the router: `window.location` still shows the page the person came from
+ * while an in-app link renders this one. The menu entry also announces itself,
+ * for a click while the address already says so.
+ */
+function OpenToolsWhenAsked({ onAsked }: { onAsked: () => void }) {
+  const asked = useSearchParams()?.has('tools') ?? false;
+  const latest = useRef(onAsked);
+  useEffect(() => { latest.current = onAsked; });
+  useEffect(() => { if (asked) latest.current(); }, [asked]);
+  useEffect(() => {
+    const open = () => latest.current();
+    window.addEventListener(OPEN_PLATFORM_TOOLS, open);
+    return () => window.removeEventListener(OPEN_PLATFORM_TOOLS, open);
+  }, []);
+  return null;
+}
 
 /**
  * Owner-only control panel. Lists every tenant across the platform,
@@ -26,10 +47,26 @@ export default function SuperPage() {
   const tc = useTranslations('customerConsole');
   const tb = useTranslations('businessConsole');
   const locale = useLocale();
-  const [toolsOpen, setToolsOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('tools'));
-  useEffect(() => { const openTools = () => setToolsOpen(true); window.addEventListener('venueos-open-platform-tools', openTools); return () => window.removeEventListener('venueos-open-platform-tools', openTools); }, []);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDetailsElement>(null);
+  const showTools = () => {
+    setToolsOpen(true);
+    // The overview above it is still filling in when the page has just opened,
+    // so keep the section in view until that settles or the person takes over.
+    const tools = toolsRef.current;
+    const above = tools?.parentElement;
+    if (!tools?.scrollIntoView || !above || typeof ResizeObserver === 'undefined') return;
+    const show = () => tools.scrollIntoView({ block: 'start' });
+    const grown = new ResizeObserver(show);
+    const taken = new AbortController();
+    const stop = () => { grown.disconnect(); taken.abort(); window.clearTimeout(settled); };
+    const settled = window.setTimeout(stop, 3000);
+    for (const input of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(input, stop, { passive: true, signal: taken.signal });
+    grown.observe(above);
+    requestAnimationFrame(show);
+  };
   const user = useAppStore(s => s.user);
-  const { data: tenants, isLoading } = useSuperTenants();
+  const { data: tenants, isLoading, isError, isFetching, refetch } = useSuperTenants();
   const comp = useCompSeats();
   const upsert = useUpsertLicense();
   const [actingId, setActingId] = useState<string | null>(null);
@@ -212,8 +249,9 @@ export default function SuperPage() {
   return (
     <div className="min-h-screen bg-slate-50 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
-        <BusinessOverview screens={tenants ? tenants.reduce((n, t) => n + t.seatsUsed, 0) : undefined} online={tenants ? tenants.reduce((n, t) => n + (t.screensOnline ?? 0), 0) : undefined} />
-        <details id="platform-tools" open={toolsOpen} onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
+        <BusinessOverview />
+        <Suspense fallback={null}><OpenToolsWhenAsked onAsked={showTools} /></Suspense>
+        <details ref={toolsRef} id="platform-tools" open={toolsOpen} onToggle={(e) => setToolsOpen(e.currentTarget.open)} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
           <summary className="cursor-pointer text-sm font-semibold text-slate-700">{tb('advancedTools')}</summary>
           <p className="mt-2 mb-6 text-sm text-slate-500">{tb('advancedToolsBody')}</p>
         <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -232,14 +270,14 @@ export default function SuperPage() {
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center sm:flex-wrap shrink-0">
-            <Stat label="Tenants" value={String(totalTenants)} />
-            <Stat label="Paired screens" value={String(totalSeats)} />
+            <Stat label="Tenants" value={tenants ? String(totalTenants) : '—'} />
+            <Stat label="Paired screens" value={tenants ? String(totalSeats) : '—'} />
             {/* Phase B closeout — fleet health rollups across every
                 tenant. Sums new server-side fields. Falls back to 0
                 if an older API version hasn't surfaced them yet. */}
             <Stat
               label="Online now"
-              value={String(visibleTenants.reduce((n, t) => n + (t.screensOnline ?? 0), 0))}
+              value={tenants ? String(visibleTenants.reduce((n, t) => n + (t.screensOnline ?? 0), 0)) : '—'}
               accent
             />
             {(() => {
@@ -347,6 +385,8 @@ export default function SuperPage() {
 
         {isLoading ? (
           <Loader2 className="w-6 h-6 animate-spin text-slate-400 mx-auto" />
+        ) : isError && !tenants ? (
+          <ConsoleFailed onRetry={() => void refetch()} busy={isFetching} />
         ) : visibleTenants.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-12 text-center">
             <Filter className="w-8 h-8 text-slate-300 mx-auto mb-2" />

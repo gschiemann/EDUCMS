@@ -40,6 +40,8 @@ export function useCustomerList(filters: ListFilters, enabled = true) {
     placeholderData: keepPreviousData,
     staleTime: 30_000,
     enabled,
+    // apiFetch has already tried a server error again; the page offers Try again.
+    retry: false,
   });
 }
 
@@ -48,6 +50,8 @@ export function useCustomerDetail(id: string | undefined, enabled = true) {
     queryKey: customerKeys.detail(id ?? ""),
     queryFn: () => apiFetch<CustomerDetail>(`/super/customers/${id}`),
     enabled: !!id && enabled,
+    // apiFetch has already tried a server error again; the page offers Try again.
+    retry: false,
   });
 }
 

@@ -618,24 +618,19 @@ export class BugsController {
       branchName = `manual:${id}`;
     }
 
-    const updated = await this.prisma.client.bug.update({
-      where: { id, tenantId: bug.tenantId },
-      data: {
+    await this.decide(
+      req,
+      bug,
+      {
         status: 'APPROVED',
         approvedById: req.user?.id ?? null,
         approvedAt: new Date(),
         fixBranchName: branchName,
         fixPrNumber: prNumber,
       },
-    });
-
-    await this.writeAuditLog(updated.tenantId, 'BUG_APPROVED', id, {
-      adminUserId: req.user?.id ?? null,
-      branchName,
-      prUrl,
-      prNumber,
-      notesProvided: !!body?.notes,
-    });
+      'BUG_APPROVED',
+      { branchName, prUrl, prNumber, notesProvided: !!body?.notes },
+    );
 
     // The reporter is not mailed here. "It's fixed, refresh and try again"
     // is true once the fix is live, and approving only starts that work:
@@ -676,20 +671,13 @@ export class BugsController {
     }
     const newStatus: BugStatus = isDuplicate ? 'DUPLICATE' : 'REJECTED';
 
-    const updated = await this.prisma.client.bug.update({
-      where: { id, tenantId: bug.tenantId },
-      data: {
-        status: newStatus,
-        rejectedReason,
-      },
-    });
-
-    await this.writeAuditLog(updated.tenantId, 'BUG_REJECTED', id, {
-      adminUserId: req.user?.id ?? null,
-      newStatus,
-      duplicateOfBugId: body?.duplicateOfBugId ?? null,
-      reasonChars: rejectedReason.length,
-    });
+    const updated = await this.decide(
+      req,
+      bug,
+      { status: newStatus, rejectedReason },
+      'BUG_REJECTED',
+      { newStatus, duplicateOfBugId: body?.duplicateOfBugId ?? null, reasonChars: rejectedReason.length },
+    );
 
     return this.withSignedScreenshot(this.toDetail(updated));
   }
@@ -742,7 +730,14 @@ export class BugsController {
       bug,
       {
         status: analysis && !analysis.error ? 'PROPOSED' : 'NEW',
+        // How it was closed belongs to that time: closed again, it must not show the old fix.
         shippedAt: null,
+        rejectedReason: null,
+        approvedById: null,
+        approvedAt: null,
+        fixBranchName: null,
+        fixPrNumber: null,
+        fixCommitSha: null,
         // Closed before the analysis came back: say so, or the page waits for one for ever.
         ...(analysis ? {} : { aiAnalysis: { kind: 'none', error: 'This report was closed before an analysis was made.' } }),
       },
@@ -1014,8 +1009,8 @@ export class BugsController {
   private async decide(
     req: any,
     bug: Pick<Bug, 'id' | 'tenantId' | 'status'>,
-    data: Prisma.BugUpdateInput,
-    action: 'BUG_CLOSED_FIXED' | 'BUG_REOPENED',
+    data: Prisma.BugUncheckedUpdateInput,
+    action: 'BUG_APPROVED' | 'BUG_REJECTED' | 'BUG_CLOSED_FIXED' | 'BUG_REOPENED',
     details: Record<string, unknown>,
   ) {
     const adminUserId: string | null = req.user?.id ?? null;
@@ -1056,13 +1051,7 @@ export class BugsController {
    */
   private async writeAuditLog(
     tenantId: string | null,
-    action:
-      | 'BUG_APPROVED'
-      | 'BUG_REJECTED'
-      | 'BUG_CLOSED_FIXED'
-      | 'BUG_REOPENED'
-      | 'BUG_AI_RE_ANALYZED'
-      | 'BUG_ANALYZED',
+    action: 'BUG_AI_RE_ANALYZED' | 'BUG_ANALYZED',
     bugId: string,
     details: Record<string, unknown>,
   ): Promise<void> {

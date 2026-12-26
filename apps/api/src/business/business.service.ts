@@ -171,7 +171,13 @@ export class BusinessService {
             title: metric.label,
             detail: metric.action,
             href: '/super/efficiency',
-            values: { metric: metric.key },
+            values: {
+              metric: metric.key,
+              // Far from its limit today: it is listed only because of how fast it grows.
+              ...(metric.level === 'ok'
+                ? { days: Math.max(1, Math.round(metric.daysToLimit!)) }
+                : {}),
+            },
           });
       }
     return {

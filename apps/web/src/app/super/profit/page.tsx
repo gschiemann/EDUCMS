@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Activity, AlertTriangle, ArrowUpRight, Check, CircleDollarSign, Loader2, Plus, RefreshCw, Save, X } from 'lucide-react';
+import { ConsoleSelect } from '@/components/super/ConsoleSelect';
 import { useAppStore } from '@/lib/store';
 import { centsToDollarInput, dollarsToCents, formatUsd, optionalDate, type PlatformCost } from '@/lib/business-profit';
 import type { BusinessProfitResponse } from '@/lib/business-profit';
@@ -35,7 +36,9 @@ function formFromCost(cost: PlatformCost): FormValues {
 type Recommendation = BusinessProfitResponse['recommendations'][number];
 type BusinessProfitTranslator = ReturnType<typeof useTranslations<'businessProfit'>>;
 
-function recommendationText(item: Recommendation, t: BusinessProfitTranslator, detail = false): string {
+type OwnerProfitTranslator = ReturnType<typeof useTranslations<'ownerProfit'>>;
+
+function recommendationText(item: Recommendation, t: BusinessProfitTranslator, to: OwnerProfitTranslator, detail = false): string {
   if (!item.kind) return detail ? item.detail : item.title;
   const key = `recommendationKinds.${item.kind}.${detail ? 'detail' : 'title'}`;
   const metricKey = String(item.values?.metric ?? '');
@@ -56,12 +59,16 @@ function recommendationText(item: Recommendation, t: BusinessProfitTranslator, d
     values.metric = metricPath === 'capacityMetrics.table'
       ? t(metricPath, { name: metricKey.slice('table:'.length) })
       : t(metricPath);
+    // Far from its limit today, but growing fast.
+    const days = Number(item.values?.days ?? 0);
+    if (days) return detail ? to('growingDetail', { metric: values.metric, days }) : to('growingTitle');
   }
   return t(key, values);
 }
 
 export default function BusinessProfitPage() {
   const t = useTranslations('businessProfit');
+  const to = useTranslations('ownerProfit');
   const locale = useLocale();
   const router = useRouter();
   const user = useAppStore((s) => s.user);
@@ -137,7 +144,7 @@ export default function BusinessProfitPage() {
   const loadError = query.error instanceof Error ? query.error.message : t('loadError');
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-5 sm:p-6">
+    <div className="min-h-screen bg-slate-50 px-4 py-5 sm:p-6">
       <div className="mx-auto max-w-7xl space-y-5 sm:space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -185,7 +192,7 @@ export default function BusinessProfitPage() {
             <h2 className="text-base font-extrabold text-slate-900">{t('recommendations')}</h2>
             <ul className="mt-3 grid gap-2 md:grid-cols-2">
               {data.recommendations.map((item) => <li key={item.id} className={`rounded-xl border p-3 ${item.tone === 'critical' ? 'border-rose-200 bg-rose-50' : item.tone === 'warning' ? 'border-amber-200 bg-amber-50' : 'border-indigo-100 bg-indigo-50/60'}`}>
-                <p className="text-sm font-bold text-slate-900">{recommendationText(item, t)}</p><p className="mt-1 text-sm text-slate-700">{recommendationText(item, t, true)}</p>
+                <p className="text-sm font-bold text-slate-900">{recommendationText(item, t, to)}</p><p className="mt-1 text-sm text-slate-700">{recommendationText(item, t, to, true)}</p>
                 {item.href && <a href={item.href} target={item.href.startsWith('/') ? undefined : '_blank'} rel={item.href.startsWith('/') ? undefined : 'noreferrer'} className="mt-2 inline-flex min-h-9 items-center gap-1 text-sm font-bold text-indigo-700 underline underline-offset-2">{t('reviewRecommendation')} <ArrowUpRight className="h-4 w-4" aria-hidden /></a>}
               </li>)}
             </ul>
@@ -209,7 +216,7 @@ export default function BusinessProfitPage() {
                 {editing && <button type="button" onClick={beginCreate} className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"><X className="h-4 w-4" aria-hidden />{t('cancel')}</button>}
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <label className="sm:col-span-1"><span className={LABEL}>{t('provider')}</span><select aria-label={t('provider')} className={FIELD} value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>{PROVIDERS.map((provider) => <option key={provider} value={provider}>{provider === 'Other' ? t('other') : provider}</option>)}</select></label>
+                <label className="sm:col-span-1"><span className={LABEL}>{t('provider')}</span><ConsoleSelect aria-label={t('provider')} className="mt-1 min-h-11 border-slate-300 shadow-sm" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>{PROVIDERS.map((provider) => <option key={provider} value={provider}>{provider === 'Other' ? t('other') : provider}</option>)}</ConsoleSelect></label>
                 {form.provider === 'Other' && <label className="sm:col-span-1"><span className={LABEL}>{t('otherProvider')}</span><input required maxLength={100} className={FIELD} value={form.otherProvider} onChange={(e) => setForm({ ...form, otherProvider: e.target.value })} placeholder={t('otherProviderPlaceholder')} /></label>}
                 <label className="sm:col-span-1"><span className={LABEL}>{t('service')}</span><input required maxLength={100} className={FIELD} value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value })} placeholder={t('servicePlaceholder')} /></label>
                 <label><span className={LABEL}>{t('planName')}</span><input maxLength={100} className={FIELD} value={form.planName} onChange={(e) => setForm({ ...form, planName: e.target.value })} placeholder={t('optional')} /></label>
@@ -227,7 +234,7 @@ export default function BusinessProfitPage() {
           <CapacityCard />
         </>}
       </div>
-    </main>
+    </div>
   );
 }
 

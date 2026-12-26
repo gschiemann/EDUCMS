@@ -11,6 +11,7 @@ import { useBusinessHydrated } from "@/hooks/use-customer-console";
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AlertCircle, ArrowLeft, Loader2 } from "lucide-react";
+import { ConsoleSelect } from "@/components/super/ConsoleSelect";
 import { useAppStore } from "@/lib/store";
 import { apiFetch } from "@/lib/api-client";
 import { useCreateCustomer } from "@/hooks/use-customer-console";
@@ -246,8 +247,7 @@ function NewCustomerForm({ onAnother }: { onAnother: () => void }) {
               </label>
               <label>
                 <span className={LABEL}>{t("create.industry")}</span>
-                <select
-                  className={INPUT}
+                <ConsoleSelect
                   value={vertical}
                   onChange={(e) => setVertical(e.target.value)}
                 >
@@ -256,7 +256,7 @@ function NewCustomerForm({ onAnother }: { onAnother: () => void }) {
                       {t(`vertical.${v}`)}
                     </option>
                   ))}
-                </select>
+                </ConsoleSelect>
               </label>
               <label>
                 <span className={LABEL}>{t("create.accountUrl")}</span>
@@ -298,8 +298,7 @@ function NewCustomerForm({ onAnother }: { onAnother: () => void }) {
               </label>
               <label>
                 <span className={LABEL}>{t("detail.billingMethod")}</span>
-                <select
-                  className={INPUT}
+                <ConsoleSelect
                   value={billingMode}
                   onChange={(e) => setBillingMode(e.target.value)}
                 >
@@ -308,7 +307,7 @@ function NewCustomerForm({ onAnother }: { onAnother: () => void }) {
                       {t(`billing.${m}`)}
                     </option>
                   ))}
-                </select>
+                </ConsoleSelect>
               </label>
               <label>
                 <span className={LABEL}>{t("detail.pricePerScreen")}</span>
@@ -322,8 +321,7 @@ function NewCustomerForm({ onAnother }: { onAnother: () => void }) {
               </label>
               <label>
                 <span className={LABEL}>{t("detail.planLabel")}</span>
-                <select
-                  className={INPUT}
+                <ConsoleSelect
                   value={plan}
                   onChange={(e) =>
                     setPlan(e.target.value as "MONTHLY" | "ANNUAL")
@@ -334,7 +332,7 @@ function NewCustomerForm({ onAnother }: { onAnother: () => void }) {
                       {t(`plan.${p}`)}
                     </option>
                   ))}
-                </select>
+                </ConsoleSelect>
               </label>
               {(billingMode === "INVOICE" ||
                 billingMode === "PURCHASE_ORDER") && (

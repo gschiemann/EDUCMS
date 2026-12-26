@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { usePathname } from 'next/navigation';
 import { useAppStore } from '@/lib/store';
@@ -25,10 +26,13 @@ import { installSpellcheckDefault } from '@/lib/spellcheck-default';
 import { useDashboardTitle } from '@/hooks/use-dashboard-title';
 import { tenantAlertOn } from '@/lib/emergency-target';
 
+const StaffInsideBar = dynamic(() => import('@/components/super/StaffInsideBar'), { ssr: false });
+
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const tw = useTranslations('builderGate');
   const t = useTranslations();
   const isEmergencyActive = useAppStore((state) => state.isEmergencyActive);
+  const isStaff = useAppStore((state) => state.user?.role === 'SUPER_ADMIN');
   const setEmergencyActive = useAppStore((state) => state.setEmergencyActive);
   const { data: tenant } = useTenantStatus();
   const pathname = usePathname() || '';
@@ -199,6 +203,11 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             organisation; never for a SUPER_ADMIN. A line across the page, so it
             belongs in this column: the wrapper outside it is a row. */}
         <SupportAccessBanner />
+        {/* 2026-12-26 — the same line for our own staff while they are inside a
+            customer's dashboard: whose it is, until when, and "Leave". Nothing
+            in VenueOS's own organisations or in their own, so it is not the
+            banner that was removed on 2026-06-26. Its code loads for staff only. */}
+        {isStaff && <StaffInsideBar />}
         {/* 2026-10-11 — self-serve trial / billing line ("12 days left in your
             free trial · Add payment"). Renders nothing for paying, invoice,
             comp and legacy-pilot customers. One cached read, never polled. */}

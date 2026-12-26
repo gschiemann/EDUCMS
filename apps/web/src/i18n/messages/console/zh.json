@@ -1,0 +1,170 @@
+{
+  "ownerShell": {
+    "title": "所有者控制台",
+    "mainMenu": "主菜单",
+    "forDevelopers": "开发人员工具",
+    "nav": {
+      "overview": "概览",
+      "customers": "客户",
+      "invoices": "发票",
+      "profit": "利润",
+      "playerUpdates": "屏幕更新",
+      "fieldBuilds": "测试版本",
+      "bugs": "问题报告",
+      "ai": "AI",
+      "platformTools": "平台工具",
+      "efficiency": "效率监控",
+      "simulator": "记分牌模拟器",
+      "testIntegrations": "集成测试",
+      "emergencyDrill": "紧急警报测试"
+    },
+    "state": {
+      "loading": "正在加载…",
+      "failedTitle": "无法加载",
+      "failedBody": "没有任何更改。请稍后再试。",
+      "retry": "重试",
+      "customerMissingTitle": "此地址没有对应的客户",
+      "customerMissingBody": "链接可能已过期或输入有误。",
+      "backToCustomers": "查看所有客户",
+      "bugMissingTitle": "此地址没有对应的问题报告",
+      "bugMissingBody": "链接可能已过期或输入有误。",
+      "backToBugs": "查看所有问题报告",
+      "noGamesTitle": "还没有比赛",
+      "noGamesBody": "请先在您当前登录的组织的“体育”中创建一场比赛，然后回到这里。"
+    },
+    "health": {
+      "title": "有需要我处理的事吗？",
+      "nothing": "目前没有需要您处理的事。",
+      "something": "{count, plural, other {有 # 件事需要查看。}}",
+      "checking": "正在检查…",
+      "unknown": "部分信息无法加载。",
+      "screensOff": "{off, plural, other {# 块屏幕离线}}，共 {total} 块",
+      "screensOk": "{total, plural, =0 {还没有设置屏幕} other {全部 # 块屏幕在线}}",
+      "alertsOn": "{count, plural, other {# 个组织正在播放警报}}",
+      "alertsOk": "没有正在播放的警报",
+      "bugsNew": "{count, plural, other {# 份新的问题报告}}",
+      "bugsOk": "没有新的问题报告",
+      "setupOpen": "{count, plural, other {# 个客户还没有在屏幕上发布内容}}",
+      "setupOk": "每个客户都已在屏幕上发布内容",
+      "incidents": "{count, plural, other {过去 24 小时报告了 # 个屏幕问题}}",
+      "incidentsOk": "过去 24 小时没有屏幕问题",
+      "screensFailed": "无法检查屏幕和警报",
+      "bugsFailed": "无法检查问题报告",
+      "setupFailed": "无法检查客户的设置进度",
+      "look": "查看",
+      "followUps": "{count, plural, other {有 # 项付款、套餐或屏幕数量事项需要跟进}}",
+      "followUpsOk": "没有需要跟进的付款、套餐或屏幕数量事项",
+      "followUpsFailed": "无法检查付款和套餐",
+      "more": "另外 {count} 个",
+      "retry": "重试"
+    },
+    "ai": {
+      "confirmTitle": "要为所有客户更改此项吗？",
+      "confirmYes": "为所有客户更改",
+      "confirmDesign": "5 分钟内，所有客户使用 VenueOS 密钥的看板都将由 {model} 设计。",
+      "confirmEffort": "5 分钟内，所有客户的设计思考程度将改为“{level}”。思考越多，每个看板的费用越高。",
+      "confirmPin": "{tier} 将对所有客户始终使用 {model}，直到您改回自动。",
+      "confirmUnpin": "{tier} 将对所有客户恢复使用最新的已测试模型。",
+      "confirmSyncTitle": "现在检查新模型吗？",
+      "confirmSyncBody": "每个新模型都会先经过测试。通过测试的模型会立即用于所有客户。",
+      "confirmSyncYes": "立即检查",
+      "designOther": "{model}（当前，在别处设置）"
+    },
+    "simulator": {
+      "confirmTitle": "要替换这场比赛的比分吗？",
+      "confirmBody": "排练会覆盖 {game} 的比分、时钟和节次。当前比分为 {home}–{away}，结束时为 5–4。正在显示这场比赛的屏幕也会随之变化。",
+      "confirmYes": "开始排练"
+    },
+    "integrations": {
+      "writesTo": "示例数据将写入：{name}",
+      "writesToHint": "这是您当前登录的组织。在您清除之前，该组织的人员可以看到示例数据。"
+    }
+  },
+  "ownerCustomer": {
+    "inside": {
+      "open": "打开客户的管理后台",
+      "openNamed": "打开 {name}",
+      "opening": "正在打开…",
+      "openHint": "您看到的与客户看到的一样。页面顶部的一行会说明这是谁的后台，并可带您返回这里。",
+      "failed": "无法打开，请重试。",
+      "over": "访问权限已结束，请再次向客户申请。",
+      "twoStep": "该客户要求两步登录，而您自己的帐户尚未设置。",
+      "twoStepLink": "在您的帐户页面进行设置",
+      "until": "您正以 VenueOS 支持人员身份在 {name} 中，截止时间：{until}。",
+      "now": "您正以 VenueOS 支持人员身份在 {name} 中。",
+      "leave": "离开",
+      "leaving": "正在离开…",
+      "leaveFailed": "您仍在 {name} 中，请重试。",
+      "console": "返回所有者控制台"
+    },
+    "ownerLink": {
+      "madeFor": "已于 {date} 为 {email} 创建设置链接，尚无人使用。",
+      "unused": "已有设置链接，尚无人使用。",
+      "email": "将管理该帐户的人员的电子邮件",
+      "sentTo": "已发送至 {email}。",
+      "notSent": "发送到 {email} 的邮件未能送达。请复制下方链接并自行发送。"
+    },
+    "locations": {
+      "added": "已添加 {name}。",
+      "shareSaved": "已保存：{name} 可使用 {count, plural, other {# 块屏幕}}。",
+      "sharePool": "已保存：{name} 与其他地点共用屏幕额度。"
+    },
+    "cancel": {
+      "title": "取消 {name} 的许可证？",
+      "body": "他们的屏幕会继续播放，警报也继续有效。在您恢复为有效之前，他们无法更改任何内容，也无法配对屏幕。",
+      "yes": "取消许可证"
+    },
+    "activity": {
+      "CUSTOMER_CREATED": "已创建该客户。",
+      "CUSTOMER_LICENSE_UPDATED": "许可证已更改：{changes}。",
+      "CUSTOMER_SUSPENDED": "已暂停。原因：{reason}",
+      "CUSTOMER_SUSPENDED_PLAIN": "已暂停。",
+      "CUSTOMER_REACTIVATED": "已恢复。",
+      "CUSTOMER_INVOICE_CREATED": "已添加发票 {number}：{amount}。",
+      "CUSTOMER_INVOICE_STATUS": "发票 {number}：{from} → {to}。",
+      "CUSTOMER_INVOICE_UPDATED": "已编辑发票 {number}。",
+      "CUSTOMER_PAID_YEAR": "已付 12 个月，有效至 {date}。",
+      "CUSTOMER_PAID_YEAR_INVOICE": "已付 12 个月，有效至 {date}，对应发票 {number}。",
+      "CUSTOMER_STARTER_LINK_ISSUED": "已创建设置链接。",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "已请求将设置链接通过电子邮件发送至 {email}。",
+      "CUSTOMER_STARTER_LINK_CLAIMED": "客户已打开设置链接。",
+      "CUSTOMER_STARTER_LINK_DENIED": "新的设置链接被拒绝：对方已有人登录，因此需要他们的批准。",
+      "CUSTOMER_BRANDING_UPDATED": "徽标、名称或颜色已更改。",
+      "CUSTOMER_LOCATION_CREATED": "已添加地点 {name}。",
+      "CUSTOMER_ALLOCATION_UPDATED": "某个地点的屏幕数：{from} → {to}。",
+      "pool": "共用",
+      "CUSTOMER_INVOICE_PDF_ATTACHED": "已为一张发票添加 PDF。",
+      "CUSTOMER_INVOICE_PDF_DOWNLOADED": "已打开一张发票的 PDF。",
+      "LICENSE_UPSERT": "方案已在控制台首页更改。",
+      "LICENSE_STATUS_CHANGED": "许可证状态：{to}。",
+      "LICENSE_RECONCILED": "屏幕数量已与银行卡订阅核对一致。",
+      "other": "其他更改（{code}）。",
+      "system": "由系统",
+      "field": {
+        "seatLimit": "屏幕许可数 {from} → {to}",
+        "status": "状态 {from} → {to}",
+        "billingMode": "计费方式 {from} → {to}",
+        "tier": "方案 {from} → {to}",
+        "monthlyPriceCents": "每屏价格",
+        "packageName": "套餐",
+        "packagePriceCents": "套餐价格",
+        "pooledSeats": "共用屏幕",
+        "renewalDate": "续订日期",
+        "expiresAt": "付费截止日期",
+        "poNumber": "采购订单号",
+        "notes": "备注",
+        "aiIncluded": "AI"
+      }
+    },
+    "approval": {
+      "needed": "{name} 已经在自己管理这个账户。更换徽标、添加地点或邀请他人，需要先得到对方同意。",
+      "asked": "{name} 还没有答复您的请求。更换徽标、添加地点或邀请他人，需要先得到对方同意。",
+      "ask": "申请支持访问",
+      "seeRequest": "查看请求"
+    }
+  },
+  "ownerProfit": {
+    "growingTitle": "有一项读数增长很快",
+    "growingDetail": "{metric}目前正常，但在增长。按最近几天的速度，大约 {days, plural, other {# 天}}后会达到上限。请看下方的“容量”。"
+  }
+}

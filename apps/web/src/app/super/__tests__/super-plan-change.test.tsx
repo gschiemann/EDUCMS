@@ -18,7 +18,7 @@ const upsert = jest.fn();
 const appConfirm = jest.fn(async (_: any) => true);
 const appPrompt = jest.fn(async (_: any): Promise<string | null> => '25');
 const appAlert = jest.fn(async (_: any) => true);
-jest.mock('next/navigation', () => ({ useRouter: () => ({ back: jest.fn() }) }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ back: jest.fn() }), useSearchParams: () => new URLSearchParams() }));
 jest.mock('@/lib/store', () => ({ useAppStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'owner', role: 'SUPER_ADMIN' } }) }));
 jest.mock('@/hooks/use-api', () => ({
   useSuperTenants: () => ({ data: [row], isLoading: false }),

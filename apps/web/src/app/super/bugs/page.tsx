@@ -31,6 +31,7 @@ import {
 import { useAppStore } from '@/lib/store';
 import { FilterMenu } from '@/components/ui/filter-menu';
 import { useBugList, useEmailConfigured, type BugListFilters } from '@/hooks/use-bugs';
+import { ConsoleEmpty, ConsoleFailed, ConsoleLoading } from '@/components/super/ConsoleState';
 import type { BugStatus } from '@cms/api-types';
 
 const STATUS_FILTERS: Array<{ key: 'ALL' | BugStatus; label: string }> = [
@@ -52,7 +53,7 @@ export default function SuperBugsPage() {
   useEffect(() => { setMounted(true); }, []);
 
   const filters: BugListFilters = activeStatus === 'ALL' ? {} : { status: activeStatus };
-  const { data: bugs, isLoading, error } = useBugList(filters);
+  const { data: bugs, isLoading, error, isFetching, refetch } = useBugList(filters);
   // Surface "outbound email isn't configured" so the owner knows why the
   // "new bug filed" + "fix shipped" notification emails aren't arriving.
   // Only banner on an explicit false — undefined (loading / probe error)
@@ -87,7 +88,7 @@ export default function SuperBugsPage() {
       <div className="max-w-7xl mx-auto space-y-6">
         <header className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-slate-900 text-white flex items-center justify-center">
               <Bug className="w-5 h-5" aria-hidden />
             </div>
             <div>
@@ -152,24 +153,40 @@ export default function SuperBugsPage() {
           )}
         </div>
 
-        {error ? (
-          <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-sm text-rose-700">
-            Couldn&apos;t load bug list: {error.message}
-          </div>
+        {error && !bugs ? (
+          <ConsoleFailed onRetry={() => void refetch()} busy={isFetching} />
         ) : isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-          </div>
+          <ConsoleLoading />
         ) : !bugs || bugs.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-12 text-center">
-            <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-3" />
-            <h2 className="text-base font-extrabold text-slate-800">No bugs in this view</h2>
-            <p className="text-sm text-slate-500 mt-1">
-              {activeStatus === 'ALL' ? 'Inbox is clear — nothing has been reported yet.' : `No bugs in ${activeStatus} state.`}
-            </p>
-          </div>
+          <ConsoleEmpty
+            title="No bugs in this view"
+            body={activeStatus === 'ALL' ? 'Inbox is clear — nothing has been reported yet.' : `No bugs in ${activeStatus} state.`}
+          />
         ) : (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <>
+          {/* A phone gets one card per report, all of it the link; the table needs a wider window. */}
+          <ul className="space-y-3 md:hidden">
+            {bugs.map((b) => (
+              <li key={b.id}>
+                <Link href={`/super/bugs/${b.id}`} className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm active:bg-slate-50">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-slate-800 line-clamp-2">
+                      {b.description?.trim() || <span className="italic text-slate-400">No description</span>}
+                    </span>
+                    <span className="mt-0.5 block truncate font-mono text-[11px] text-slate-500">{b.pathname || '—'}</span>
+                    <span className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <StatusPill status={b.status} />
+                      <ConfidenceBadge confidence={b.aiConfidence} status={b.status} />
+                      <span>{formatRelative(b.createdAt)}</span>
+                      <span className="min-w-0 truncate">{b.reporter.email || b.reporter.tenantSlug || '—'}</span>
+                    </span>
+                  </span>
+                  <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-widest">
                 <tr>
@@ -235,6 +252,7 @@ export default function SuperBugsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

@@ -162,7 +162,8 @@ for (const locale of ['en', 'es', 'zh'] as const) {
     await standard.click();
     await expect(dialog.locator('input')).toHaveValue('25');
     // Not a number: the box stays, says what is wrong, and keeps what was typed.
-    await dialog.locator('input').fill('abc');
+    // Typed as a person does: the box has the cursor and its text is selected.
+    await page.keyboard.type('abc');
     await dialog.locator('input').press('Enter');
     await shot(page, `2-seats-not-a-number-${locale}`, browserName);
     await expect(dialog.locator('input')).toHaveValue('abc');

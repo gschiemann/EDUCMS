@@ -7865,7 +7865,7 @@
       "invoiceAmountInvalid": "Enter the amount, like 1200 or 1200.50.",
       "invoiceNumberRequired": "Enter the invoice number.",
       "invoiceStatus": {
-        "SENT": "Sent",
+        "SENT": "Unpaid",
         "PAID": "Paid",
         "PAST_DUE": "Past due",
         "VOID": "Void"
@@ -8667,7 +8667,7 @@
     "goBack": "Go back",
     "summary": "Business estimate summary",
     "monthlyRevenue": "Committed monthly revenue",
-    "revenueNote": "{customers} active customers · {screens} paid screens",
+    "revenueNote": "{customers} active customers · {screens} screens under contract",
     "recordedCosts": "Recorded monthly costs",
     "coverageComplete": "Known recurring costs marked complete",
     "coveragePartial": "Partial coverage · some bills are unknown",
@@ -8899,7 +8899,7 @@
     "billing": "Billing & package",
     "locations": "Locations",
     "people": "People",
-    "access": "Setup access",
+    "access": "Support access",
     "activity": "Activity",
     "packageName": "Custom package name",
     "packagePrice": "Fixed package / month (USD)",

@@ -12,6 +12,7 @@ import {
   useBusinessHydrated,
   useCustomerDetail,
 } from "@/hooks/use-customer-console";
+import { ConsoleFailed, ConsoleMissing, isMissing } from "@/components/super/ConsoleState";
 import { CustomerView } from "@/components/super/customers/CustomerDetailView";
 
 export default function CustomerDetailPage() {
@@ -45,13 +46,15 @@ export default function CustomerDetailPage() {
       </Centered>
     );
   }
-  if (detail.isError)
+  if (detail.isError && !detail.data)
     return (
-      <Centered>
-        <p role="alert" className="text-sm text-rose-700">
-          {t("detail.loadFailed")}
-        </p>
-      </Centered>
+      <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
+        {isMissing(detail.error) ? (
+          <ConsoleMissing what="customer" />
+        ) : (
+          <ConsoleFailed onRetry={() => void detail.refetch()} busy={detail.isFetching} />
+        )}
+      </div>
     );
   if (!detail.data)
     return (

@@ -36,6 +36,7 @@ const FILES = [
     .map((f) => path.join(SRC, 'components/dashboard/mobile', f)),
   // The shell around it.
   path.join(SRC, 'components/layout/MobileNavV1.tsx'),
+  path.join(SRC, 'components/layout/MobileNavFrame.tsx'),
   path.join(SRC, 'components/layout/MobileTabBar.tsx'),
   path.join(SRC, 'components/layout/InstallPromptBanner.tsx'),
   path.join(SRC, 'components/layout/NotificationsBell.tsx'),

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from 'react';
-import { Loader2, TrendingUp, AlertTriangle } from 'lucide-react';
-import { apiFetch } from '@/lib/api-client';
+import { TrendingUp } from 'lucide-react';
+import { useActivationFunnel, type FunnelStage, type RateStat } from '@/hooks/use-activation-funnel';
+import { ConsoleFailed, ConsoleLoading } from '@/components/super/ConsoleState';
 
 /**
  * Activation-funnel panel for the owner control panel (/super).
@@ -16,8 +16,6 @@ import { apiFetch } from '@/lib/api-client';
  * not a live-ops surface (matches the standing mobile-perf rule: don't add
  * a poller without a reason). Plain styled-div bars, no chart library.
  */
-
-type FunnelStage = 'SIGNED_UP' | 'BOARD_CREATED' | 'SCREEN_PAIRED' | 'PUBLISHED' | 'RENDER_PROVEN';
 
 const STAGE_LABELS: Record<FunnelStage, string> = {
   SIGNED_UP: 'Signed up',
@@ -45,41 +43,6 @@ const STAGE_BADGE: Record<FunnelStage, string> = {
   RENDER_PROVEN: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 
-interface FunnelTenantRow {
-  id: string;
-  name: string;
-  slug: string;
-  vertical: string;
-  signedUpAt: string;
-  stage: FunnelStage;
-  stageReachedAt: string;
-  daysInStage: number;
-}
-
-interface RateStat {
-  reached: number;
-  total: number;
-  pct: number | null;
-}
-
-interface FunnelResponse {
-  recentTenants: FunnelTenantRow[];
-  aggregate: {
-    totalTenants: number;
-    excludedTenants: number;
-    stageCounts: Record<FunnelStage, number>;
-    medianHoursToMilestone: {
-      boardCreated: number | null;
-      screenPaired: number | null;
-      published: number | null;
-      renderProven: number | null;
-    };
-    activationRate: { overall: RateStat; last30Days: RateStat };
-  };
-  excluded: { count: number; note: string };
-  meta: { generatedAt: string; definition: string };
-}
-
 function fmtPct(pct: number | null): string {
   return pct === null ? '—' : `${pct}%`;
 }
@@ -97,44 +60,9 @@ function daysBadgeTone(days: number): string {
 }
 
 export default function ActivationFunnelPanel() {
-  const [data, setData] = useState<FunnelResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const result = await apiFetch<FunnelResponse>('/super/activation-funnel');
-        if (!cancelled) setData(result);
-      } catch (err: any) {
-        if (!cancelled) setError(err?.message ?? 'Failed to load activation funnel');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (loading) {
-    return (
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 flex items-center justify-center">
-        <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
-      </section>
-    );
-  }
-
-  if (error || !data) {
-    return (
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-        <div className="flex items-center gap-2 text-rose-600 text-sm">
-          <AlertTriangle className="w-4 h-4" />
-          {error ?? 'No activation-funnel data'}
-        </div>
-      </section>
-    );
+  const { data, isError, isFetching, refetch } = useActivationFunnel();
+  if (!data?.aggregate) {
+    return isError || data ? <ConsoleFailed onRetry={() => void refetch()} busy={isFetching} /> : <ConsoleLoading />;
   }
 
   const { aggregate, recentTenants } = data;

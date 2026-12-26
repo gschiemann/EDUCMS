@@ -7865,7 +7865,7 @@
       "invoiceAmountInvalid": "请输入金额，例如 1200 或 1200.50。",
       "invoiceNumberRequired": "请输入发票号。",
       "invoiceStatus": {
-        "SENT": "已发送",
+        "SENT": "待付款",
         "PAID": "已付款",
         "PAST_DUE": "逾期",
         "VOID": "已作废"
@@ -8667,7 +8667,7 @@
     "goBack": "返回",
     "summary": "业务估算摘要",
     "monthlyRevenue": "承诺月收入",
-    "revenueNote": "{customers} 个活跃客户 · {screens} 个付费屏幕",
+    "revenueNote": "{customers} 个活跃客户 · {screens} 个签约屏幕",
     "recordedCosts": "已记录月成本",
     "coverageComplete": "已标记已知经常性成本完整",
     "coveragePartial": "覆盖不完整 · 部分账单未知",
@@ -8899,7 +8899,7 @@
     "billing": "账单与套餐",
     "locations": "地点",
     "people": "人员",
-    "access": "设置访问",
+    "access": "支持访问",
     "activity": "活动记录",
     "packageName": "自定义套餐名称",
     "packagePrice": "固定套餐 / 月（美元）",

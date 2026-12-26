@@ -11,6 +11,7 @@ import {
   useCustomerPaymentSummary,
 } from "@/hooks/use-customer-console";
 import { formatDate, type CustomerDetail } from "@/lib/customer-console";
+import { ConsoleSelect } from "@/components/super/ConsoleSelect";
 import { OneTimeLink } from "./OneTimeLink";
 
 const CARD = "rounded-2xl border border-slate-200 bg-white p-5";
@@ -135,10 +136,10 @@ export function CustomerInviteCard({ c }: { c: CustomerDetail }) {
         </label>
         <label className="text-xs font-medium text-slate-600">
           {t("inviteScope")}
-          <select
+          <ConsoleSelect
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            className={INPUT}
+            className="mt-1 min-h-11"
           >
             <option value="">{c.name}</option>
             {c.locations.map((l) => (
@@ -146,7 +147,7 @@ export function CustomerInviteCard({ c }: { c: CustomerDetail }) {
                 {l.name}
               </option>
             ))}
-          </select>
+          </ConsoleSelect>
         </label>
         <div className="sm:col-span-2">
           <button className={BTN} disabled={invite.isPending}>
@@ -289,15 +290,18 @@ export function CustomerBrandingCard({ c }: { c: CustomerDetail }) {
 export function CustomerLocationsCard({ c }: { c: CustomerDetail }) {
   const t = useTranslations("businessConsole");
   const create = useCreateCustomerLocation(c.id);
+  const tl = useTranslations("ownerCustomer.locations");
   const [name, setName] = useState("");
   const [parent, setParent] = useState("");
   const [error, setError] = useState("");
+  // Said here, not in the row: the row starts afresh with the new number.
+  const [done, setDone] = useState("");
   return (
     <section className={CARD} id="customer-locations">
       <h2 className="font-semibold">{t("locationHierarchy")}</h2>
       <p className="mt-1 text-sm text-slate-500">{t("locationBody")}</p>
       <div className="mt-4 rounded-xl border border-slate-200">
-        <div className="flex items-center justify-between gap-2 bg-slate-50 px-4 py-3">
+        <div className="flex items-center justify-between gap-2 rounded-t-xl bg-slate-50 px-4 py-3">
           <span className="text-sm font-semibold">{c.name}</span>
           <span className="text-xs text-slate-500">
             {t("corporateAccount")}
@@ -308,6 +312,10 @@ export function CustomerLocationsCard({ c }: { c: CustomerDetail }) {
             key={`${l.id}-${l.allocatedSeats}`}
             customer={c}
             location={l}
+            onStart={() => setDone("")}
+            onSaved={(count) =>
+              setDone(count === null ? tl("sharePool", { name: l.name }) : tl("shareSaved", { name: l.name, count }))
+            }
           />
         ))}
         {!c.locations.length ? (
@@ -324,11 +332,13 @@ export function CustomerLocationsCard({ c }: { c: CustomerDetail }) {
           onSubmit={async (e) => {
             e.preventDefault();
             setError("");
+            setDone("");
             try {
               await create.mutateAsync({
                 name: name.trim(),
                 ...(parent ? { parentId: parent } : {}),
               });
+              setDone(tl("added", { name: name.trim() }));
               setName("");
             } catch (err) {
               setError(errorMessage(err, t("saveFailed")));
@@ -346,10 +356,10 @@ export function CustomerLocationsCard({ c }: { c: CustomerDetail }) {
           </label>
           <label className="text-xs font-medium text-slate-600">
             {t("parentLocation")}
-            <select
+            <ConsoleSelect
               value={parent}
               onChange={(e) => setParent(e.target.value)}
-              className={INPUT}
+              className="mt-1 min-h-11"
             >
               <option value="">{c.name}</option>
               {c.locations.map((l) => (
@@ -357,7 +367,7 @@ export function CustomerLocationsCard({ c }: { c: CustomerDetail }) {
                   {l.name}
                 </option>
               ))}
-            </select>
+            </ConsoleSelect>
           </label>
           <button
             className={`${BTN} sm:col-span-2 sm:justify-self-start`}
@@ -367,6 +377,9 @@ export function CustomerLocationsCard({ c }: { c: CustomerDetail }) {
           </button>
         </form>
       </details>
+      <p role="status" className={done ? "mt-3 text-sm text-emerald-700" : "sr-only"}>
+        {done}
+      </p>
       {error ? (
         <p role="alert" className="mt-3 text-sm text-rose-700">
           {error}
@@ -379,9 +392,14 @@ export function CustomerLocationsCard({ c }: { c: CustomerDetail }) {
 function LocationAllocation({
   customer,
   location,
+  onStart,
+  onSaved,
 }: {
   customer: CustomerDetail;
   location: CustomerDetail["locations"][number];
+  onStart: () => void;
+  /** The number now stored, or null for a share of the pool. */
+  onSaved: (count: number | null) => void;
 }) {
   const t = useTranslations("businessConsole");
   const allocate = useAllocateCustomerScreens(customer.id);
@@ -407,6 +425,7 @@ function LocationAllocation({
             onSubmit={async (e) => {
               e.preventDefault();
               setError("");
+              onStart();
               if (seats && !/^\d+$/.test(seats)) {
                 setError(t("invalidAllocation"));
                 return;
@@ -416,6 +435,7 @@ function LocationAllocation({
                   locationId: location.id,
                   seatLimit: seats === "" ? null : Number(seats),
                 });
+                onSaved(seats === "" ? null : Number(seats));
               } catch (err) {
                 setError(errorMessage(err, t("saveFailed")));
               }
@@ -445,11 +465,6 @@ function LocationAllocation({
           </span>
         )}
       </div>
-      {allocate.isSuccess ? (
-        <p role="status" className="mt-1 text-xs text-emerald-700">
-          {t("saved")}
-        </p>
-      ) : null}
       {error ? (
         <p role="alert" className="mt-1 text-xs text-rose-700">
           {error}

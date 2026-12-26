@@ -86,9 +86,19 @@ export function useCreateBug() {
   });
 }
 
+/**
+ * May an AI analysis still arrive? It starts with the report and takes a minute or two; one that
+ * is not there after a quarter of an hour is not coming, and asking again would never end.
+ */
+const ANALYSIS_TAKES_MS = 15 * 60_000;
+function analysisExpected(bug: { status: string; createdAt: string; aiAnalysis?: unknown }): boolean {
+  if (bug.status === 'ANALYZING') return true;
+  return bug.status === 'NEW' && !bug.aiAnalysis && Date.now() - Date.parse(bug.createdAt) < ANALYSIS_TAKES_MS;
+}
+
 /** GET /api/v1/bugs — SUPER_ADMIN list with optional status filter.
- *  Auto-refreshes every 15s while NEW or ANALYZING rows are present so
- *  the operator sees AI analysis land without manual refresh. */
+ *  Auto-refreshes every 15s while an AI analysis may still arrive, so
+ *  the operator sees it land without manual refresh. */
 export function useBugList(filters: BugListFilters = {}) {
   return useQuery<BugListItem[]>({
     queryKey: LIST_KEY(filters),
@@ -99,31 +109,54 @@ export function useBugList(filters: BugListFilters = {}) {
       return apiFetch<BugListItem[]>(`/bugs${suffix ? `?${suffix}` : ''}`);
     },
     staleTime: 5_000,
+    // apiFetch has already tried a server error again; the page offers Try again.
+    retry: false,
     refetchInterval: (query) => {
       const list = query.state.data;
       if (!Array.isArray(list)) return false;
-      const pending = list.some((b) => b.status === 'NEW' || b.status === 'ANALYZING');
+      const pending = list.some(analysisExpected);
       return pending ? 15_000 : false;
     },
     refetchOnWindowFocus: true,
   });
 }
 
+/** The reports nobody has looked at, for the overview's one line: read once, unlike the list, which refreshes itself. */
+export function useNewBugReports() {
+  return useQuery<BugListItem[]>({
+    queryKey: ['super-bugs', 'overview'],
+    queryFn: () => apiFetch<BugListItem[]>('/bugs?status=NEW'),
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** How the page's own read of one report is going, without reading it: asks only when `refetch` is called. */
+export function useBugDetailState(id: string) {
+  return useQuery<BugDetail>({
+    queryKey: DETAIL_KEY(id),
+    queryFn: () => apiFetch<BugDetail>(`/bugs/${id}`),
+    enabled: false,
+    retry: false,
+  });
+}
+
 /** GET /api/v1/bugs/:id — SUPER_ADMIN detail view.
- *  Polls every 5s while status is ANALYZING. */
+ *  Polls every 5s while an AI analysis may still arrive. */
 export function useBugDetail(id: string | undefined) {
   return useQuery<BugDetail>({
     queryKey: id ? DETAIL_KEY(id) : ['super-bugs', 'detail', '_disabled'],
     queryFn: () => apiFetch<BugDetail>(`/bugs/${id}`),
     enabled: !!id,
     staleTime: 5_000,
+    // apiFetch has already tried a server error again; the page offers Try again.
+    retry: false,
     refetchInterval: (query) => {
       const bug = query.state.data;
       if (!bug) return false;
-      // Keep polling until the AI analyzer finishes (PROPOSED) or the
-      // bug terminates. NEW / ANALYZING / APPROVED still benefit from
-      // updates (APPROVED can promote to SHIPPED once the PR merges).
-      if (bug.status === 'NEW' || bug.status === 'ANALYZING') return 5_000;
+      // While an analysis may still arrive. APPROVED can become SHIPPED
+      // once the fix is merged.
+      if (analysisExpected(bug)) return 5_000;
       if (bug.status === 'APPROVED') return 10_000;
       return false;
     },

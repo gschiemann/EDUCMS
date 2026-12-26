@@ -23,7 +23,7 @@ const TENANTS: SuperTenantRow[] = [
   tenant('t5', 'Corner Cafe', 'RESTAURANT'),
 ];
 
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }) }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }), useSearchParams: () => new URLSearchParams() }));
 jest.mock('@/lib/store', () => ({
   useAppStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'owner', role: 'SUPER_ADMIN' } }),
 }));

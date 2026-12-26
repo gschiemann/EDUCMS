@@ -52,6 +52,8 @@ jest.mock('@/lib/store', () => ({ useAppStore: (sel: (s: unknown) => unknown) =>
 const appConfirm = jest.fn(async (_o?: any) => true);
 const appPrompt = jest.fn(async (_o?: any) => 'Lockdown stuck on 40 screens');
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: (o: any) => appConfirm(o), appPrompt: (o: any) => appPrompt(o) }));
+// The way into the dashboard has its own tests (app/super/customers/__tests__/customer-page.test.tsx).
+jest.mock('@/hooks/use-tenant-switch', () => ({ useTenantSwitch: () => ({ switchToTenant: jest.fn(), switchingId: null, error: null }) }));
 jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children, ...rest }: any) => <a href={href} {...rest}>{children}</a> }));
 
 import { SupportAccessBanner } from '../SupportAccessBanner';
@@ -248,7 +250,7 @@ describe('SupportAccessCard (customer console)', () => {
       grant({ id: 'a', kind: 'INVITE', status: 'EXPIRED', active: false }),
       grant({ id: 'b', status: 'DENIED', active: false, startsAt: null, expiresAt: null }),
     ] };
-    wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
+    wrap(<SupportAccessCard orgId="org" orgName="Acme" orgSlug="acme" />);
     const card = await screen.findByTestId('console-support-access');
     await waitFor(() => expect(card.textContent).toMatch(/Given by the customer/));
     expect(card.textContent).toMatch(/Requested by VenueOS/);
@@ -256,7 +258,7 @@ describe('SupportAccessCard (customer console)', () => {
   });
 
   it('with no access: sends a request with reason, duration and scope; a reason is required', async () => {
-    wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
+    wrap(<SupportAccessCard orgId="org" orgName="Acme" orgSlug="acme" />);
     const form = await screen.findByTestId('console-support-request');
     fireEvent.click(within(form).getByRole('button', { name: /Send request/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/reason is required/);
@@ -269,7 +271,7 @@ describe('SupportAccessCard (customer console)', () => {
   });
 
   it('break-glass is its own explicit action: a reason prompt first, then POST; cancelling the prompt sends nothing', async () => {
-    wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
+    wrap(<SupportAccessCard orgId="org" orgName="Acme" orgSlug="acme" />);
     const btn = await screen.findByTestId('console-break-glass');
     appPrompt.mockResolvedValueOnce('');
     fireEvent.click(btn);
@@ -281,7 +283,7 @@ describe('SupportAccessCard (customer console)', () => {
 
   it('shows the active grant with "End our access", a pending request with "Withdraw", and the internal shortcut', async () => {
     org = { ...org, active: grant() };
-    wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
+    wrap(<SupportAccessCard orgId="org" orgName="Acme" orgSlug="acme" />);
     const card = await screen.findByTestId('console-support-access');
     expect(card.textContent).toMatch(/Access granted until/);
     // This is VenueOS's own console: the customer approved, not "you".
@@ -291,13 +293,13 @@ describe('SupportAccessCard (customer console)', () => {
     await waitFor(() => expect(calls.some((c) => c.path === `/super/customers/org/support-access/${grant().id}/revoke`)).toBe(true));
     cleanup();
     org = { ...org, active: null, pending: [grant({ status: 'REQUESTED', active: false })] };
-    wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
+    wrap(<SupportAccessCard orgId="org" orgName="Acme" orgSlug="acme" />);
     expect((await screen.findByTestId('console-support-access')).textContent).toMatch(/waiting for the customer/);
     expect(screen.getByRole('button', { name: /Withdraw request/ })).toBeInTheDocument();
     expect(screen.queryByTestId('console-break-glass')).toBeNull();
     cleanup();
     org = { ...org, pending: [], internal: true, reach: 'internal' };
-    wrap(<SupportAccessCard orgId="org" orgName="Acme" />);
+    wrap(<SupportAccessCard orgId="org" orgName="Acme" orgSlug="acme" />);
     expect((await screen.findByTestId('console-support-access')).textContent).toMatch(/Internal organization/);
     expect(screen.queryByTestId('console-support-request')).toBeNull();
   });

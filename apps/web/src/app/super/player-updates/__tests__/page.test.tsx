@@ -10,6 +10,7 @@ const writes: Array<{ path: string; body: unknown }> = [];
 let otaWindow: Record<string, unknown>;
 let canary: Record<string, unknown>;
 let refuse = false;
+let answerAfterMs = 0;
 let down = false;
 let listAnswers = true;
 const push = jest.fn();
@@ -19,6 +20,7 @@ const apiFetch = jest.fn(async (path: string, opts?: any) => {
   if (opts?.method === 'PUT') {
     const body = JSON.parse(opts.body);
     writes.push({ path, body });
+    if (answerAfterMs) await new Promise((resolve) => setTimeout(resolve, answerAfterMs));
     if (refuse) throw new Error('The server said no');
     if (path.endsWith('ota-window')) otaWindow = body;
     if (path.endsWith('canary-rollout')) canary = { ...canary, ...body };
@@ -56,6 +58,7 @@ const type = (label: string, value: string) => {
 beforeEach(() => {
   writes.length = 0;
   refuse = false;
+  answerAfterMs = 0;
   down = false;
   listAnswers = true;
   push.mockClear();
@@ -98,6 +101,22 @@ it('keeps what was typed when the server refuses, and Discard puts it back', asy
   fireEvent.click(screen.getByTestId('settings-discard'));
   await waitFor(() => expect(document.getElementById('canary-percent')).toHaveValue(100));
   expect(screen.queryByTestId('settings-save-bar')).toBeNull();
+});
+
+it('keeps what was typed when the server takes a moment before it refuses', async () => {
+  refuse = true;
+  answerAfterMs = 80;
+  open();
+  await screen.findByTestId('player-updates-details');
+  type('Start', '22:00');
+  type('End', '04:00');
+  fireEvent.change(document.getElementById('ota-window-tz')!, { target: { value: 'America/Denver' } });
+  fireEvent.click(await screen.findByTestId('settings-save'));
+  expect(await screen.findByText('The server said no')).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(screen.getByLabelText('Start')).toHaveValue('10:00 PM');
+  expect(screen.getByLabelText('End')).toHaveValue('4:00 AM');
+  expect(document.getElementById('ota-window-tz')).toHaveValue('America/Denver');
 });
 
 it('asks before a menu link drops what was typed; Save that fails stays on the page', async () => {

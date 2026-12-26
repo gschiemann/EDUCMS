@@ -260,7 +260,7 @@ function applyBranding(b: TenantBranding | null) {
  * `next` is the branding about to be painted over the default in the same
  * pass, when it is already known: its font sheets stay loaded.
  */
-function applyBrandDefault(next: TenantBranding | null = null) {
+export function applyBrandDefault(next: TenantBranding | null = null) {
   const root = document.documentElement;
   // Tenant fonts are not part of the vendor default — clear any left
   // over from a prior tenant so the default falls back to the base

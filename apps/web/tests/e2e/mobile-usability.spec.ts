@@ -245,7 +245,7 @@ test('standalone owner pages retain an exit and correct tenant navigation', asyn
   const businessNav = page.getByRole('navigation', { name: 'Business navigation' });
   await expect(businessNav.getByRole('link', { name: 'Customers', exact: true })).toHaveAttribute('href', '/super/customers');
   await expect(businessNav.getByRole('link', { name: 'Invoices', exact: true })).toHaveAttribute('href', '/super/invoices');
-  await expect(businessNav.getByRole('link', { name: 'Profit & costs', exact: true })).toHaveAttribute('href', '/super/profit');
+  await expect(businessNav.getByRole('link', { name: 'Profit', exact: true })).toHaveAttribute('href', '/super/profit');
   await expect(page.getByRole('heading', { name: 'Your business, in one place.', exact: true })).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: info.outputPath('owner-console-with-exit.png') });
   await back.click();

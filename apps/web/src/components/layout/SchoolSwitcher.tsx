@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Building2, ChevronsUpDown, Check, Loader2, ChevronRight, ChevronDown, Lock } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAccessibleTenants } from '@/hooks/use-api';
@@ -26,6 +26,7 @@ export function SchoolSwitcher({ align = 'right' }: { align?: SchoolSwitcherAlig
   const tw = useTranslations('workspaceSwitcher');
   const [open, setOpen] = useState(false);
   const pathname = usePathname() || '';
+  const router = useRouter();
   const activeTenant = useAppStore((s) => s.activeTenant);
   const { data } = useAccessibleTenants();
   const ref = useRef<HTMLDivElement>(null);
@@ -42,6 +43,10 @@ export function SchoolSwitcher({ align = 'right' }: { align?: SchoolSwitcherAlig
   // may enter right now; a locked row means "ask the customer first".
   const tSwitch = useTranslations('switcher');
   const needsAccess = (t: { supportAccess?: string | null }) => t.supportAccess === null;
+  const rootIdOf = (t: { id: string; parentId: string | null }): string => {
+    const parent = tenants.find((x) => x.id === t.parentId);
+    return parent ? rootIdOf(parent) : t.id;
+  };
 
   // Group child Locations under their Primary parent so the switcher reads as
   // a hierarchy. Children stay COLLAPSED under a per-company expand toggle so a
@@ -107,6 +112,12 @@ export function SchoolSwitcher({ align = 'right' }: { align?: SchoolSwitcherAlig
   const switchTo = async (slug: string) => {
     const tenant = tenants.find((t) => t.slug === slug || t.id === slug);
     if (!tenant) return;
+    if (needsAccess(tenant)) {
+      // The customer has not said yes: open the page where VenueOS asks them.
+      setOpen(false);
+      router.push(`/super/customers/${rootIdOf(tenant)}#customer-access`);
+      return;
+    }
     // Preserve the current sub-path on switch (so a tenant-switch from
     // /lincoln/screens lands on /roosevelt/screens, not the dashboard).
     const parts = pathname.split('/').filter(Boolean);

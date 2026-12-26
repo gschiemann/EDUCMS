@@ -109,7 +109,7 @@ async function setup(page, role = 'SUPER_ADMIN') {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); if (overflow) throw new Error(`${engine} horizontal overflow ${path}`);
       await page.screenshot({ path: `${out}/${engine}-${path.split('/').at(-1) || 'overview'}-mobile.png`, fullPage: true });
     }
-    await page.getByRole('navigation', { name: 'Business navigation' }).getByRole('link', { name: 'Platform health' }).click();
+    await goto(`${base}/super/efficiency`);
     await expect(page).toHaveURL(/\/super\/efficiency/);
     await expect(page.getByText('Efficiency Score', { exact: true })).toBeVisible();
     for (const locale of ['es','zh']) { await page.context().addCookies([{ name: 'venueos_locale', value: locale, url: base }]); await goto(`${base}/super`); await expect(page.getByRole('heading', { name: locale === 'es' ? 'Tu negocio, en un solo lugar.' : '业务管理，尽在一处。' })).toBeVisible(); await page.screenshot({ path: `${out}/${engine}-${locale}-mobile.png`, fullPage: true }); }

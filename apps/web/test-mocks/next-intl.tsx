@@ -4,7 +4,11 @@
 // translations from the real English catalog so suites written against the
 // pre-i18n hardcoded copy keep asserting the same visible strings.
 import * as React from 'react';
-import en from '../src/i18n/messages/en.json';
+import mainEn from '../src/i18n/messages/en.json';
+import consoleEn from '../src/i18n/messages/console/en.json';
+
+// The owner console's sentences live in their own file (loaded only under /super).
+const en = { ...mainEn, ...consoleEn };
 
 type Values = Record<string, unknown> | undefined;
 

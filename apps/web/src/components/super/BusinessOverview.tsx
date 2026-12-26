@@ -15,19 +15,14 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useCustomerList } from "@/hooks/use-customer-console";
+import { PlatformHealthList } from "./PlatformHealthList";
 import {
   DEFAULT_FILTERS,
   formatDate,
   type CustomerRow,
 } from "@/lib/customer-console";
 
-export function BusinessOverview({
-  screens,
-  online,
-}: {
-  screens?: number;
-  online?: number;
-}) {
+export function BusinessOverview() {
   const t = useTranslations("businessConsole");
   const locale = useLocale();
   const business = useQuery<{
@@ -163,6 +158,14 @@ export function BusinessOverview({
         }),
     },
   ];
+  const chase = [ended, overdue, capacity];
+  const followUps = {
+    count: chase.every((q) => q.data)
+      ? chase.reduce((n, q) => n + (q.data?.total ?? 0), 0)
+      : undefined,
+    failed: chase.some((q) => q.isError),
+    retry: () => chase.forEach((q) => { if (q.isError) void q.refetch(); }),
+  };
   return (
     <section className="space-y-6" aria-labelledby="business-overview-title">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -188,6 +191,7 @@ export function BusinessOverview({
           {t("newCustomer")}
         </Link>
       </header>
+      <PlatformHealthList followUps={followUps} />
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         {stats.map(({ label, value, icon: Icon, href, tone }) => (
           <Link
@@ -279,25 +283,8 @@ export function BusinessOverview({
           </p>
         ) : null}
       </section>
-      <Link
-        href="/super/efficiency"
-        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5"
-      >
-        <span>
-          <span className="block text-sm font-semibold">{t("efficiency")}</span>
-          <span className="mt-1 block text-sm text-slate-500">
-            {t("healthBody")}
-          </span>
-        </span>
-        <span className="inline-flex items-center gap-3">
-          <span className="text-sm font-medium tabular-nums text-slate-700">
-            {screens == null || online == null ? t("loading") : t("onlineScreens", { online, total: screens })}
-          </span>
-          <ArrowRight className="h-4 w-4 text-slate-400" aria-hidden />
-        </span>
-      </Link>
       <div className="grid gap-5 xl:grid-cols-[1.3fr_1fr]">
-        <section className="rounded-2xl border border-slate-200 bg-white">
+        <section id="business-attention" className="rounded-2xl border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-100 p-5">
             <h2 className="font-semibold">{t("attention")}</h2>
             <CircleAlert className="h-4 w-4 text-amber-600" aria-hidden />

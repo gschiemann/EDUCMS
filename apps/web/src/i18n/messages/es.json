@@ -7865,7 +7865,7 @@
       "invoiceAmountInvalid": "Introduce el importe, como 1200 o 1200.50.",
       "invoiceNumberRequired": "Introduce el número de factura.",
       "invoiceStatus": {
-        "SENT": "Enviada",
+        "SENT": "Pendiente",
         "PAID": "Pagada",
         "PAST_DUE": "Vencida",
         "VOID": "Anulada"
@@ -8667,7 +8667,7 @@
     "goBack": "Volver",
     "summary": "Resumen estimado del negocio",
     "monthlyRevenue": "Ingresos mensuales comprometidos",
-    "revenueNote": "{customers} clientes activos · {screens} pantallas de pago",
+    "revenueNote": "{customers} clientes activos · {screens} pantallas contratadas",
     "recordedCosts": "Costos mensuales registrados",
     "coverageComplete": "Costos recurrentes conocidos marcados como completos",
     "coveragePartial": "Cobertura parcial · algunos cargos son desconocidos",
@@ -8899,7 +8899,7 @@
     "billing": "Facturación y paquete",
     "locations": "Ubicaciones",
     "people": "Personas",
-    "access": "Acceso de configuración",
+    "access": "Acceso de soporte",
     "activity": "Actividad",
     "packageName": "Nombre del paquete personalizado",
     "packagePrice": "Paquete fijo / mes (USD)",

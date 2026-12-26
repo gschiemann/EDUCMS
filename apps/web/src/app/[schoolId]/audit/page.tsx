@@ -246,7 +246,7 @@ function AuditViewer() {
             <select
               value={actorId}
               onChange={(e) => { setActorId(e.target.value); resetPage(); }}
-              className="min-h-[44px] border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+              className="h-[44px] border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
             >
               <option value="">{tp('everyone')}</option>
               {Array.isArray(users) && (users as Array<{ id: string; email: string; firstName?: string | null; lastName?: string | null }>).map((u) => (
@@ -275,7 +275,7 @@ function AuditViewer() {
           {view === 'all' && (
             <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600 sm:col-span-3">
               {t('opsPages.action')}
-              <select value={action} onChange={(e) => { setAction(e.target.value); resetPage(); }} className="min-h-[44px] border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white">
+              <select value={action} onChange={(e) => { setAction(e.target.value); resetPage(); }} className="h-[44px] border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white">
                 {ACTION_OPTIONS.map((a) => (
                   <option key={a} value={a}>{a || t('opsPages.allActions')}</option>
                 ))}

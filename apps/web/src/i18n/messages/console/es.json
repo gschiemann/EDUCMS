@@ -1,0 +1,170 @@
+{
+  "ownerShell": {
+    "title": "Consola del propietario",
+    "mainMenu": "Menú principal",
+    "forDevelopers": "Para desarrolladores",
+    "nav": {
+      "overview": "Resumen",
+      "customers": "Clientes",
+      "invoices": "Facturas",
+      "profit": "Ganancias",
+      "playerUpdates": "Actualizar pantallas",
+      "fieldBuilds": "Versiones de prueba",
+      "bugs": "Informes de errores",
+      "ai": "IA",
+      "platformTools": "Herramientas de la plataforma",
+      "efficiency": "Monitor de eficiencia",
+      "simulator": "Simulador de marcador",
+      "testIntegrations": "Pruebas de integraciones",
+      "emergencyDrill": "Prueba de emergencia"
+    },
+    "state": {
+      "loading": "Cargando…",
+      "failedTitle": "No se pudo cargar",
+      "failedBody": "No se cambió nada. Inténtalo de nuevo en un momento.",
+      "retry": "Intentar de nuevo",
+      "customerMissingTitle": "No hay ningún cliente en esta dirección",
+      "customerMissingBody": "Puede que el enlace sea antiguo o esté mal escrito.",
+      "backToCustomers": "Ver todos los clientes",
+      "bugMissingTitle": "No hay ningún informe de error en esta dirección",
+      "bugMissingBody": "Puede que el enlace sea antiguo o esté mal escrito.",
+      "backToBugs": "Ver todos los informes",
+      "noGamesTitle": "Todavía no hay partidos",
+      "noGamesBody": "Crea un partido en Deportes, en la organización en la que iniciaste sesión, y vuelve aquí."
+    },
+    "health": {
+      "title": "¿Hay algo que me necesite?",
+      "nothing": "Ahora mismo nada te necesita.",
+      "something": "{count, plural, one {1 cosa que revisar.} other {# cosas que revisar.}}",
+      "checking": "Comprobando…",
+      "unknown": "Algunas respuestas no se pudieron cargar.",
+      "screensOff": "{off, plural, one {1 pantalla sin conexión} other {# pantallas sin conexión}}, de {total}",
+      "screensOk": "{total, plural, =0 {Todavía no hay pantallas} one {La única pantalla está en línea} other {Las # pantallas están en línea}}",
+      "alertsOn": "{count, plural, one {Hay una alerta activa en 1 organización} other {Hay una alerta activa en # organizaciones}}",
+      "alertsOk": "No hay ninguna alerta activa",
+      "bugsNew": "{count, plural, one {1 informe de error nuevo} other {# informes de errores nuevos}}",
+      "bugsOk": "No hay informes de errores nuevos",
+      "setupOpen": "{count, plural, one {1 cliente aún no ha puesto nada en una pantalla} other {# clientes aún no han puesto nada en una pantalla}}",
+      "setupOk": "Todos los clientes han puesto algo en una pantalla",
+      "incidents": "{count, plural, one {Se informó de 1 problema de pantalla en las últimas 24 horas} other {Se informó de # problemas de pantalla en las últimas 24 horas}}",
+      "incidentsOk": "Sin problemas de pantalla en las últimas 24 horas",
+      "screensFailed": "No se pudieron comprobar las pantallas y alertas",
+      "bugsFailed": "No se pudieron comprobar los informes de errores",
+      "setupFailed": "No se pudo comprobar la puesta en marcha de los clientes",
+      "look": "Ver",
+      "followUps": "{count, plural, one {1 asunto pendiente de pago, plan o límite de pantallas} other {# asuntos pendientes de pagos, planes o límites de pantallas}}",
+      "followUpsOk": "Nada pendiente de pagos, planes o límites de pantallas",
+      "followUpsFailed": "No se pudieron comprobar los pagos y planes",
+      "more": "{count} más",
+      "retry": "Intentar de nuevo"
+    },
+    "ai": {
+      "confirmTitle": "¿Cambiar esto para todos los clientes?",
+      "confirmYes": "Cambiar para todos",
+      "confirmDesign": "{model} diseñará los tableros que usan la clave de VenueOS, para todos los clientes, en menos de 5 minutos.",
+      "confirmEffort": "El razonamiento de diseño cambia a «{level}» para todos los clientes, en menos de 5 minutos. Más razonamiento cuesta más por tablero.",
+      "confirmPin": "{tier} usará siempre {model}, para todos los clientes, hasta que lo vuelvas a poner en automático.",
+      "confirmUnpin": "{tier} vuelve al modelo probado más reciente, para todos los clientes.",
+      "confirmSyncTitle": "¿Buscar modelos nuevos ahora?",
+      "confirmSyncBody": "Cada modelo más nuevo se prueba primero. El que pasa la prueba se usa enseguida para todos los clientes.",
+      "confirmSyncYes": "Buscar ahora",
+      "designOther": "{model} (actual, elegido en otro lugar)"
+    },
+    "simulator": {
+      "confirmTitle": "¿Reemplazar el marcador de este partido?",
+      "confirmBody": "El ensayo sobrescribe el marcador, el reloj y el periodo de {game}. Ahora va {home}–{away} y terminará 5–4. Las pantallas que muestran este partido también cambian.",
+      "confirmYes": "Iniciar el ensayo"
+    },
+    "integrations": {
+      "writesTo": "Los datos de ejemplo van a: {name}",
+      "writesToHint": "Es la organización en la que iniciaste sesión. Sus usuarios verán los datos de ejemplo hasta que los borres."
+    }
+  },
+  "ownerCustomer": {
+    "inside": {
+      "open": "Abrir su panel",
+      "openNamed": "Abrir {name}",
+      "opening": "Abriendo…",
+      "openHint": "Verá lo mismo que ellos. Una línea arriba dice de quién es el panel y le trae de vuelta aquí.",
+      "failed": "No se pudo abrir. Inténtelo de nuevo.",
+      "over": "El acceso ha terminado. Pídaselo de nuevo al cliente.",
+      "twoStep": "Este cliente exige la verificación en dos pasos y su propia cuenta aún no la tiene.",
+      "twoStepLink": "Configúrela en la página de su cuenta",
+      "until": "Está en {name} como soporte de VenueOS, hasta {until}.",
+      "now": "Está en {name} como soporte de VenueOS.",
+      "leave": "Salir",
+      "leaving": "Saliendo…",
+      "leaveFailed": "Sigue en {name}. Inténtelo de nuevo.",
+      "console": "Volver a la consola del propietario"
+    },
+    "ownerLink": {
+      "madeFor": "Se creó un enlace de configuración para {email} el {date}. Nadie lo ha usado todavía.",
+      "unused": "Hay un enlace de configuración. Nadie lo ha usado todavía.",
+      "email": "Correo de la persona que administrará la cuenta",
+      "sentTo": "Enviado a {email}.",
+      "notSent": "No se pudo entregar el correo a {email}. Copie el enlace de abajo y envíelo usted."
+    },
+    "locations": {
+      "added": "Se añadió {name}.",
+      "shareSaved": "Guardado: {name} puede usar {count, plural, one {1 pantalla} other {# pantallas}}.",
+      "sharePool": "Guardado: {name} comparte las pantallas con las demás ubicaciones."
+    },
+    "cancel": {
+      "title": "¿Cancelar la licencia de {name}?",
+      "body": "Sus pantallas siguen reproduciendo y las alertas siguen funcionando. No podrán cambiar nada ni emparejar una pantalla hasta que usted la vuelva a activar.",
+      "yes": "Cancelar la licencia"
+    },
+    "activity": {
+      "CUSTOMER_CREATED": "Se creó el cliente.",
+      "CUSTOMER_LICENSE_UPDATED": "Licencia cambiada: {changes}.",
+      "CUSTOMER_SUSPENDED": "Suspendido. Motivo: {reason}",
+      "CUSTOMER_SUSPENDED_PLAIN": "Suspendido.",
+      "CUSTOMER_REACTIVATED": "Reactivado.",
+      "CUSTOMER_INVOICE_CREATED": "Factura {number} añadida: {amount}.",
+      "CUSTOMER_INVOICE_STATUS": "Factura {number}: {from} → {to}.",
+      "CUSTOMER_INVOICE_UPDATED": "Se editó la factura {number}.",
+      "CUSTOMER_PAID_YEAR": "Pagado por 12 meses, hasta el {date}.",
+      "CUSTOMER_PAID_YEAR_INVOICE": "Pagado por 12 meses, hasta el {date}, con la factura {number}.",
+      "CUSTOMER_STARTER_LINK_ISSUED": "Se creó un enlace de configuración.",
+      "CUSTOMER_STARTER_EMAIL_REQUESTED": "Se pidió enviar el enlace de configuración por correo a {email}.",
+      "CUSTOMER_STARTER_LINK_CLAIMED": "El cliente abrió el enlace de configuración.",
+      "CUSTOMER_STARTER_LINK_DENIED": "Se rechazó un nuevo enlace de configuración: alguien de allí ya inició sesión, así que hace falta su aprobación.",
+      "CUSTOMER_BRANDING_UPDATED": "Cambió el logotipo, el nombre o los colores.",
+      "CUSTOMER_LOCATION_CREATED": "Ubicación {name} añadida.",
+      "CUSTOMER_ALLOCATION_UPDATED": "Pantallas de una ubicación: {from} → {to}.",
+      "pool": "compartidas",
+      "CUSTOMER_INVOICE_PDF_ATTACHED": "Se añadió un PDF a una factura.",
+      "CUSTOMER_INVOICE_PDF_DOWNLOADED": "Se abrió el PDF de una factura.",
+      "LICENSE_UPSERT": "El plan se cambió en la página de inicio de la consola.",
+      "LICENSE_STATUS_CHANGED": "Estado de la licencia: {to}.",
+      "LICENSE_RECONCILED": "El número de pantallas se ajustó a la suscripción con tarjeta.",
+      "other": "Otro cambio ({code}).",
+      "system": "por el sistema",
+      "field": {
+        "seatLimit": "licencias de pantalla {from} → {to}",
+        "status": "estado {from} → {to}",
+        "billingMode": "facturación {from} → {to}",
+        "tier": "plan {from} → {to}",
+        "monthlyPriceCents": "precio por pantalla",
+        "packageName": "paquete",
+        "packagePriceCents": "precio del paquete",
+        "pooledSeats": "pantallas compartidas",
+        "renewalDate": "fecha de renovación",
+        "expiresAt": "fecha de fin del pago",
+        "poNumber": "número de orden de compra",
+        "notes": "notas",
+        "aiIncluded": "IA"
+      }
+    },
+    "approval": {
+      "needed": "{name} ya administra esta cuenta. Para cambiar el logotipo, añadir una ubicación o invitar a alguien necesitas su aprobación.",
+      "asked": "{name} aún no ha respondido a tu solicitud. Para cambiar el logotipo, añadir una ubicación o invitar a alguien necesitas su aprobación.",
+      "ask": "Pedir acceso de soporte",
+      "seeRequest": "Ver la solicitud"
+    }
+  },
+  "ownerProfit": {
+    "growingTitle": "Un valor crece rápido",
+    "growingDetail": "La lectura de {metric} está bien hoy, pero crece. Al ritmo de los últimos días llega a su límite en {days, plural, one {# día} other {unos # días}}. Consulta Capacidad más abajo."
+  }
+}

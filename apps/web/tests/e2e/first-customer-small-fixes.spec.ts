@@ -120,7 +120,7 @@ const shot = async (page: Page, name: string, engine: string) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${engine}.png` });
 };
 
-test('owner console: after a typed word, Back and Forward, the list is what the address asks for', async ({ page, browserName }) => {
+test('owner console: after a typed word, Back and Forward each show the list as it was left, search box included', async ({ page, browserName }) => {
   await open(page, 'SUPER_ADMIN');
   const rows = page.getByTestId('customer-row');
   const box = page.locator('main input[type=search], input[type=search]').first();
@@ -134,12 +134,14 @@ test('owner console: after a typed word, Back and Forward, the list is what the 
   await page.goBack();
   await expect(page).toHaveURL(/renewal=due30$/);
   await expect(rows).toContainText('Card Cafe');
+  await expect(box).toHaveValue('');
   await page.waitForTimeout(600); // the search box's own delay is over
   await page.goForward();
   await expect(page).toHaveURL(/\/super\/customers$/);
-  await expect(box).toHaveValue('');
+  await expect(box).toHaveValue('pine');
   await shot(page, 'customers-forward', browserName);
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Pine Ridge');
 });
 
 for (const locale of ['en', 'es', 'zh'] as const) {
@@ -245,7 +247,10 @@ for (const locale of ['en', 'es', 'zh'] as const) {
       for (const width of [1325, 1280, 1440, 1024]) {
         await page.setViewportSize({ width, height: 758 });
         // The bar fits itself once the browser reports its new width, which a
-        // busy machine does late. It must settle, and then hold.
+        // busy machine does late: until then the old bar would pass, and the
+        // new one be measured half-way. It must settle, and then hold.
+        await page.waitForFunction((w) => window.innerWidth === w, width);
+        await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
         await expect(() => holds(state, width)).toPass({ timeout: 10_000 });
         await page.waitForTimeout(150);
         await holds(state, width);

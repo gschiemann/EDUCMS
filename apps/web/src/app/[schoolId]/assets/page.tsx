@@ -1304,7 +1304,7 @@ export default function AssetsPage() {
       aria-label={t('assetsLibV2.orientation')}
       data-testid="orientation-filter"
       className={mobile
-        ? 'min-h-11 max-w-[7.5rem] bg-transparent border-0 px-1 text-sm font-semibold text-slate-700 outline-none'
+        ? 'h-11 max-w-[7.5rem] bg-transparent border-0 px-1 text-sm font-semibold text-slate-700 outline-none'
         : 'bg-transparent border-0 py-1 pr-1 text-xs font-semibold text-slate-800 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 rounded'}
     >
       {ORIENTATION_FILTERS.map((k) => (
@@ -1704,7 +1704,7 @@ export default function AssetsPage() {
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
               aria-label={t('assetsLibV2.sort')}
-              className="min-h-11 max-w-[7.5rem] bg-transparent border-0 px-1 text-sm font-semibold text-slate-700 outline-none"
+              className="h-11 max-w-[7.5rem] bg-transparent border-0 px-1 text-sm font-semibold text-slate-700 outline-none"
             >
               {SORT_KEYS.map((k) => (
                 <option key={k} value={k}>{t(`assetsLib.sort.${k}`)}</option>
@@ -1862,7 +1862,7 @@ export default function AssetsPage() {
               onChange={(e) => setFolderOrder(e.target.value as FolderOrder)}
               aria-label={t('assetsLibV2.folderOrder')}
               data-testid="folder-order"
-              className="ml-auto mr-3 min-h-11 sm:min-h-0 bg-transparent border-0 py-1 pr-1 text-xs font-semibold text-slate-700 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+              className="ml-auto mr-3 h-11 sm:h-auto bg-transparent border-0 py-1 pr-1 text-xs font-semibold text-slate-700 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
             >
               {FOLDER_ORDERS.map((k) => (
                 <option key={k} value={k}>{t(`assetsLibV2.folderOrder${k.charAt(0).toUpperCase() + k.slice(1)}` as never)}</option>
@@ -2642,7 +2642,7 @@ export default function AssetsPage() {
                         toast.error(t('assetsLib.webRefreshSaveFailed'));
                       }
                     }}
-                    className="w-full px-2 py-2 min-h-11 sm:min-h-0 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                    className="w-full px-2 py-2 h-11 sm:h-auto bg-white border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
                   >
                     {WEB_REFRESH_CHOICES.map(c => (
                       <option key={c.labelKey} value={c.minutes ?? ''}>{t(c.labelKey)}</option>

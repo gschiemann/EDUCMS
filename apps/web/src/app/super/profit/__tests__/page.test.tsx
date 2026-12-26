@@ -38,6 +38,20 @@ beforeEach(() => {
   role = 'SUPER_ADMIN'; createMutation.mockClear(); updateMutation.mockClear();
 });
 
+describe('advice about capacity', () => {
+  const advice = (values: Record<string, string | number>) => ({ id: `capacity-${values.metric}`, kind: 'capacity' as const, tone: 'warning' as const, title: 'x', detail: 'y', href: '/super/efficiency', values });
+  afterEach(() => { response.recommendations = []; });
+
+  it('says "nearing its limit" only of a reading that is; one that only grows fast says when', () => {
+    response.recommendations = [advice({ metric: 'db_connections' }), advice({ metric: 'paired_screens', days: 12 })];
+    renderPage();
+    expect(screen.getByText(/The database connections reading is nearing its current limit/)).toBeInTheDocument();
+    expect(screen.getByText('A reading is growing fast')).toBeInTheDocument();
+    expect(screen.getByText(/The paired screens reading is fine today, but it is growing\. At the pace of the last days it reaches its limit in about 12 days/)).toBeInTheDocument();
+    expect(screen.queryByText(/paired screens reading is nearing/)).toBeNull();
+  });
+});
+
 describe('/super/profit form', () => {
   it('submits exact integer cents and keeps the estimate caveat visible', async () => {
     renderPage();

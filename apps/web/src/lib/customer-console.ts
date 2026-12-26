@@ -177,7 +177,7 @@ export interface CustomerDetail {
     action: string;
     at: string | null;
     by: string | null;
-    details: { changed?: string[] } | null;
+    details: Record<string, unknown> | null;
   }>;
 }
 
