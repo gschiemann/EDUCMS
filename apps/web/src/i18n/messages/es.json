@@ -8946,6 +8946,7 @@
   "activityFeed": {
     "viewAll": "Ver toda la actividad",
     "empty": "Aquí aparecen los cambios del equipo: listas, pantallas, alertas y personas.",
+    "atLocation": "{location}: {text}",
     "actor": {
       "you": "Usted",
       "support": "El soporte de VenueOS",

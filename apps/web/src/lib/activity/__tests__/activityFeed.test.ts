@@ -235,3 +235,23 @@ describe('the sentences the owner should have seen', () => {
     ]);
   });
 });
+
+describe('an alert a school raised, in its district\'s log', () => {
+  const priya = { kind: 'person' as const, userId: 'priya', name: 'Priya' };
+  const lockdown = (over: Partial<ActivityItem> = {}) =>
+    item({ action: 'TRIGGER_EMERGENCY', actor: priya, facts: { alertType: 'LOCKDOWN' }, location: 'Maple Valley High', ...over });
+
+  it('names the school, in every language', () => {
+    expect(say([lockdown()])).toEqual(['Maple Valley High: Priya sent a Lockdown alert to every screen']);
+    for (const messages of [es, zh]) {
+      const [text] = say([lockdown()], 'dana', translator(messages));
+      expect(text).toMatch(/^Maple Valley High[:：]/);
+      expect(text).toContain('Priya');
+    }
+  });
+
+  it('a row of the reader\'s own organisation carries no name, and two schools never share a line', () => {
+    expect(say([lockdown({ location: undefined })])).toEqual(['Priya sent a Lockdown alert to every screen']);
+    expect(say([lockdown(), lockdown({ location: 'Cedar Elementary' })])).toHaveLength(2);
+  });
+});

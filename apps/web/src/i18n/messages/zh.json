@@ -8946,6 +8946,7 @@
   "activityFeed": {
     "viewAll": "查看全部活动",
     "empty": "你和团队所做的更改会显示在这里：播放列表、屏幕、警报和人员。",
+    "atLocation": "{location}：{text}",
     "actor": {
       "you": "你",
       "support": "VenueOS 支持团队",

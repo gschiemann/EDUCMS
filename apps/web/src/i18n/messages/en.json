@@ -8946,6 +8946,7 @@
   "activityFeed": {
     "viewAll": "View all activity",
     "empty": "Changes you and your team make show up here — playlists, screens, alerts and people.",
+    "atLocation": "{location}: {text}",
     "actor": {
       "you": "You",
       "support": "VenueOS support",

@@ -52,7 +52,8 @@ const at = (i: ActivityItem) => {
   return Number.isFinite(t) ? t : 0;
 };
 
-const actorKey = (i: ActivityItem) => `${i.actor?.kind ?? 'system'}:${i.actor?.userId ?? ''}`;
+/** Who, and at which location: one line never folds two schools' alerts together. */
+const actorKey = (i: ActivityItem) => `${i.actor?.kind ?? 'system'}:${i.actor?.userId ?? ''}:${i.location ?? ''}`;
 
 /** Rows that collapse to their newest state (a toggle flipped twice is one change). */
 const LATEST_WINS = new Set([
@@ -477,6 +478,8 @@ export function describeActivity(g: ActivityGroup, o: DescribeOptions): Activity
   let text: string;
   try {
     text = o.t(key, values);
+    // A school's alert in its district's log says which school.
+    if (head.location) text = o.t('atLocation', { location: head.location, text });
   } catch {
     return null;
   }

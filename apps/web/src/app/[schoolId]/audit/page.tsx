@@ -115,6 +115,8 @@ function AuditViewer() {
       action: view === 'all' ? action || undefined : undefined,
       category: view === 'activity' && category !== 'all' ? category : undefined,
       view,
+      // A district also reads the alerts its schools raised (the API decides who).
+      locationAlerts: view === 'activity',
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
     }),
@@ -135,6 +137,7 @@ function AuditViewer() {
     if (params.action) qs.set('action', params.action);
     if (params.category) qs.set('category', params.category);
     qs.set('view', view);
+    if (params.locationAlerts) qs.set('locationAlerts', '1');
     const token = useUIStore.getState().token;
     const res = await fetch(`${API_URL}/audit/export?${qs.toString()}`, {
       credentials: 'include',

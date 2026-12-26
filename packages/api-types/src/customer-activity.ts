@@ -356,4 +356,9 @@ export interface ActivityItem {
   /** The screen-or-group id the target names, so rows can be grouped per publish. */
   targetKey: string | null;
   facts: ActivityFacts;
+  /**
+   * The location the row belongs to, by name, when it is not the reader's own
+   * organisation (a school's alert in its district's log). Absent otherwise.
+   */
+  location?: string | null;
 }
