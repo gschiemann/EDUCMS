@@ -340,6 +340,32 @@ describe('a screen that is only on the playlist THROUGH A GROUP', () => {
   });
 });
 
+describe('a group rule that ADDS to what plays (mode append)', () => {
+  it.each([
+    ['by day', '07:00', '10:00'],
+    ['overnight', '22:00', '06:00'],
+  ])('taking one screen out %s leaves the other members with it, switched on', async (_n, timeStart, timeEnd) => {
+    const h = makeHarness({ schedules: [rule({ id: 'g-add', screenGroupId: 'G1', mode: 'append', timeStart, timeEnd })] });
+    const members = h.screens.filter((s) => s.screenGroupId === 'G1' && s.id !== 'A').map((s) => s.id);
+    expect(members.length).toBeGreaterThan(0);
+    await h.controller.removeScreen(req as any, 'P', 'A');
+    expect(h.table.filter((r) => r.screenId === 'A')).toEqual([]);
+    for (const m of members) {
+      expect(h.table.filter((r) => r.screenId === m)).toEqual([
+        expect.objectContaining({ playlistId: 'P', mode: 'append', isActive: true, timeStart, timeEnd }),
+      ]);
+    }
+    expect(h.table.find((r) => r.id === 'g-add')).toBeUndefined();
+  });
+
+  it('a paused one stays paused on the others, and only the pressed screen goes on', async () => {
+    const h = makeHarness({ schedules: [rule({ id: 'g-add', screenGroupId: 'G1', mode: 'append', isActive: false })] });
+    await h.controller.setScreenActive(req as any, 'P', 'A', { active: true } as any);
+    expect(h.table.filter((r) => r.isActive).map((r) => r.screenId)).toEqual(['A']);
+    expect(h.table.filter((r) => !r.isActive).length).toBeGreaterThan(0);
+  });
+});
+
 describe('THE INVARIANT — no other screen changes what it shows', () => {
   it("a member showing ANOTHER playlist's pin keeps showing it (its new rule lands OFF)", async () => {
     // C is overridden: Q was pinned to it AFTER the group publish, so C shows Q

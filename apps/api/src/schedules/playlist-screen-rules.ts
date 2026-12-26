@@ -268,6 +268,17 @@ export function planScreenRuleChange(opts: {
         continue;
       }
 
+      // A rule that ADDS to what plays (mode append) takes nothing off a
+      // screen and is not in the simulation below, which ranks replacing rules
+      // only: there every option looked the same and the first one, "off",
+      // won, so the other members lost the playlist (2026-12-26). They keep it
+      // exactly as the group rule had it, unless a rule of their own plays it.
+      if (!isReplace(g)) {
+        if (ownInWindow.some((r) => r.isActive)) alreadyOwnScreenIds.push(m);
+        else create.push(row(m, g.isActive));
+        continue;
+      }
+
       // Everyone else: WHAT THEY SHOW MUST NOT CHANGE. Not decided by a rule of
       // thumb — the first cut said "outranked by another playlist's pin ⇒ create
       // it switched off", and a property test promptly showed a screen going
