@@ -77,6 +77,7 @@ import { AssetSelectionToolbar, AssetSelectionDock } from '@/components/assets/A
 import { MediaTypeTabs } from '@/components/assets/MediaTypeTabs';
 import { SelectionCheckbox, SelectionTileCheckbox, SELECTED_TILE_CLASS, selectAllTitle, selectionState } from '@/components/common/SelectionCheckbox';
 import { AssetUsageSection, AssetInUseBlock } from '@/components/assets/AssetUsageSection';
+import { askFilesRemoval, useRemovalWords, withLines } from '@/components/playlists/v1/removalPreview';
 import { AiImageModal, useAiImageAvailable } from '@/components/ai/AiImageGenerateButton';
 import { useOverlayLock } from '@/hooks/use-overlay-lock';
 import { transformedImageUrl } from '@/lib/asset-image';
@@ -719,7 +720,7 @@ export default function AssetsPage() {
           return;
         }
         if (usageInUse(serverUsage)) {
-          setInUseBlock({ asset: a, usage: serverUsage });
+          setInUseBlock({ asset: a, usage: { ...serverUsage, removal: await askFilesRemoval([a.id]) } });
           return;
         }
       }
@@ -759,11 +760,17 @@ export default function AssetsPage() {
     await deleteAssetNow(a, false);
   };
 
+  const removalWords = useRemovalWords();
+  const askingRemoval = useRef(false);
   const handleBulkDelete = async () => {
-    if (selectedIds.length === 0) return;
+    if (selectedIds.length === 0 || askingRemoval.current) return;
+    // The playlists these leave empty lose their schedules (2026-12-26).
+    askingRemoval.current = true;
+    const removal = await askFilesRemoval(selectedIds);
+    askingRemoval.current = false;
     const ok = await appConfirm({
       title: t('assetsLib.deleteManyTitle', { count: selectedIds.length }),
-      message: t('assetsLib.deleteManyMsg'),
+      message: withLines(t('assetsLib.deleteManyMsg'), removalWords.files(removal)),
       tone: 'danger',
       confirmLabel: t('assetsLib.delete'),
     });

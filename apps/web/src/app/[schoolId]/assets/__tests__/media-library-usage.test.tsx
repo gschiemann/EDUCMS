@@ -121,6 +121,13 @@ jest.mock('@/components/ai/AiImageGenerateButton', () => {
   };
 });
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+// What the server says a selection's delete takes along. By default it has no
+// answer (an older server): the dialogs then read as they always did.
+const apiFetch = jest.fn();
+jest.mock('@/lib/api-client', () => ({
+  ...jest.requireActual('@/lib/api-client'),
+  apiFetch: (...a: unknown[]) => apiFetch(...a),
+}));
 // 2026-09-23 — the page now polls transcode state with react-query's useQuery,
 // which this file's react-query mock does not provide. The poll is not what
 // these tests are about: keep the pure helpers real, stub the network poll.
@@ -141,6 +148,7 @@ beforeEach(() => {
   deleteImpl = () => Promise.resolve({});
   appConfirm.mockReset().mockResolvedValue(false);
   appAlert.mockReset().mockResolvedValue(true);
+  apiFetch.mockReset().mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
 });
 
 function openDetail() {
@@ -155,7 +163,9 @@ describe('Asset detail — usage and impact (§15)', () => {
     openDetail();
     const usage = rtl.getByTestId('asset-usage');
     expect(usage).toHaveTextContent('Used in 3 playlists');
-    expect(usage).toHaveTextContent('Currently reaching 8 screens across 2 locations');
+    // One of them has its own hours: that is not "currently" (2026-12-26).
+    expect(usage).toHaveTextContent('Scheduled on 8 screens across 2 locations');
+    expect(usage).not.toHaveTextContent(/Currently reaching/);
 
     // Collapsed by default; the expander reveals the individual playlists.
     expect(within(usage).queryByText('Summer Strength')).not.toBeInTheDocument();
@@ -168,6 +178,35 @@ describe('Asset detail — usage and impact (§15)', () => {
     // Scheduling state is stated per playlist, not implied.
     expect(within(usage).getByText('Active now')).toBeInTheDocument();
     expect(within(usage).getByText('Not scheduled')).toBeInTheDocument();
+  });
+
+  it('"currently" is for playlists that are all on now', () => {
+    usageState = {
+      data: { ...USED, playlists: [USED.playlists[0], USED.playlists[2]], totals: { playlists: 2, screensReached: 4, locations: 1 } },
+      isLoading: false,
+      isError: false,
+    };
+    openDetail();
+    expect(rtl.getByTestId('asset-usage')).toHaveTextContent('Currently reaching 4 screens across 1 location');
+  });
+
+  // It read "Not on any screen right now" and "Not scheduled" for a special
+  // that was booked for the evening (2026-12-26).
+  it('a playlist that is only booked says so', () => {
+    usageState = {
+      data: {
+        playlists: [{ id: 'p1', name: 'Tonight only', itemCount: 1, scheduled: false, activeNow: false, screensReached: 0, bookedFrom: '2030-01-05T17:00:00Z' }],
+        totals: { playlists: 1, screensReached: 0, locations: 0 },
+        protectedEmergency: false,
+      },
+      isLoading: false,
+      isError: false,
+    };
+    openDetail();
+    const usage = rtl.getByTestId('asset-usage');
+    fireEvent.click(within(usage).getByRole('button', { name: /Show the playlists/ }));
+    expect(within(usage).getAllByText('Scheduled for later')).toHaveLength(2);
+    expect(usage).not.toHaveTextContent(/Not on any screen|Not scheduled/);
   });
 
   it('KNOWN + unused: says so plainly', () => {
@@ -467,5 +506,82 @@ describe('In-use confirmation — sent only after a warning that showed the usag
       expect(appAlert.mock.calls[0][0]).toMatchObject({ title: "Couldn't delete every file" });
       expect(appAlert.mock.calls[0][0].message).toBe('0 of 1 deleted. 1 is used for emergency alerts and was kept. This file is emergency content.');
     });
+  });
+});
+
+// Deleting the only photo of a playlist took the playlist's schedule along, and
+// the dialog said "takes it out of those playlists" (2026-12-26).
+describe('the dialog names the schedules that go with a file', () => {
+  const at = (timeStart: string, timeEnd: string) => ({ startTime: '2026-01-01T00:00:00Z', timeStart, timeEnd });
+  const REMOVAL = {
+    playlists: [
+      { name: 'Breakfast', schedules: [{ place: 'Counter left', when: at('06:00', '10:00') }], more: 0 },
+      { name: 'Lunch', schedules: ['Counter left', 'Counter right'].map((place) => ({ place, when: { startTime: '2026-01-01T00:00:00Z' } })), more: 3 },
+    ],
+    morePlaylists: 1,
+    places: [
+      { name: 'Counter right', next: 'nothing' as const },
+      { name: 'Counter left', next: 'back' as const, playlist: 'Red poster', when: { startTime: '2026-01-01T00:00:00Z' } },
+    ],
+    more: 3,
+  };
+  const LINES = [
+    '“Breakfast” has no other files. Its schedule on Counter left (6:00 AM–10:00 AM) goes too.',
+    '“Lunch” has no other files. Its schedules on Counter left, Counter right, and 3 more go too.',
+    '1 more playlist loses its schedules too.',
+    'Counter right: nothing else to play',
+    'Counter left: “Red poster” comes back',
+    '…and 3 more',
+  ];
+  const openMenuAndDelete = async () => {
+    render(<AssetsPage />);
+    fireEvent.click(rtl.getByRole('button', { name: 'More actions for Recovery-Lounge-August.jpg' }));
+    await act(async () => { fireEvent.click(rtl.getByRole('menuitem', { name: 'Delete…' })); });
+  };
+  const linesShown = () => within(rtl.getByTestId('asset-removal-preview')).getAllByRole('listitem').map((li) => li.textContent);
+
+  it('one file: with the usage it asks for anyway', async () => {
+    preflight = () => Promise.resolve({ ...USED, removal: REMOVAL });
+    await openMenuAndDelete();
+    expect(linesShown()).toEqual(LINES);
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([['an older server', undefined], ['one that could not work it out', null], ['nothing that goes', { playlists: [], morePlaylists: 0, places: [], more: 0 }]])(
+    '%s: the warning reads as it always did', async (_what, removal) => {
+      preflight = () => Promise.resolve({ ...USED, removal } as AssetUsage);
+      await openMenuAndDelete();
+      expect(rtl.getByTestId('asset-in-use-block')).toHaveTextContent('Deleting it takes it out of those playlists.');
+      expect(rtl.queryByTestId('asset-removal-preview')).not.toBeInTheDocument();
+    });
+
+  it('one file that only the server knew to be in use', async () => {
+    preflight = () => Promise.resolve(UNUSED);
+    appConfirm.mockResolvedValue(true);
+    deleteImpl = jest.fn().mockRejectedValueOnce(assetInUse409(USED));
+    apiFetch.mockResolvedValue({ removal: REMOVAL });
+    await openMenuAndDelete();
+    await rtl.findByTestId('asset-in-use-block');
+    expect(linesShown()).toEqual(LINES);
+    expect(apiFetch.mock.calls.map(([path, init]) => [path, init.body])).toEqual([['/assets/bulk-delete/preview', '{"ids":["a1"]}']]);
+  });
+
+  const deleteSelection = async () => {
+    render(<AssetsPage />);
+    fireEvent.click(rtl.getByRole('checkbox', { name: 'Select Recovery-Lounge-August.jpg' }));
+    await act(async () => { fireEvent.click(within(rtl.getByTestId('asset-bulk-bar')).getByRole('button', { name: /^Delete$/ })); });
+  };
+  const SENTENCE = "They'll be removed from any playlists that use them. This can't be undone.";
+
+  it('a selection: asked once, for all of them together', async () => {
+    apiFetch.mockResolvedValue({ removal: REMOVAL });
+    await deleteSelection();
+    expect(appConfirm.mock.calls[0][0].message).toBe(`${SENTENCE}\n\n${LINES.join('\n')}`);
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('a selection, and no answer: the sentence it always had', async () => {
+    await deleteSelection();
+    expect(appConfirm.mock.calls[0][0].message).toBe(SENTENCE);
   });
 });

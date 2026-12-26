@@ -21,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import { translateFailedPublications, withPlaybackCopyText } from '@/lib/playback-copy-text';
 import { withPlaybackGateText } from '@/lib/playback-warning-text';
 import { removePlaylistsSequentially, type PlaylistSummaryRow } from '@/components/playlists/v1/playlistOps';
+import type { FilesRemoval } from '@/components/playlists/v1/removalPreview';
 import { API_URL } from '@/lib/api-url';
 // The job poll's "this id is gone" rule (the page settles on the same rule).
 // designer-jobs.ts imports only TYPES from this module, so there is no runtime cycle.
@@ -1684,11 +1685,15 @@ export interface AssetUsagePlaylist {
   scheduled: boolean;
   activeNow: boolean;
   screensReached: number;
+  /** When its first schedule begins, for a playlist that has none on yet. */
+  bookedFrom?: string | null;
 }
 export interface AssetUsage {
   playlists: AssetUsagePlaylist[];
   totals: { playlists: number; screensReached: number; locations: number };
   protectedEmergency: boolean;
+  /** The schedules that go with the file and what plays there next. Not from an older server. */
+  removal?: FilesRemoval | null;
 }
 
 export function assetUsageQueryKey(id: string) {
