@@ -232,7 +232,8 @@ describe('customer page', () => {
     cleanup();
     wrap(<CustomerView c={{ ...DETAIL, license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: null } }} />);
     expect(screen.queryByText(/^Ended/)).toBeNull();
-    expect(screen.getByText('Renewal date Mar 1, 2020. Not marked paid yet.')).toBeInTheDocument();
+    expect(screen.getByText(/^Renewal date Mar 1, 2020 has passed\. This is a reminder only; it does not stop new screens\./)).toBeInTheDocument();
+    expect(screen.queryByText(/cannot be paired/)).toBeNull();
   });
 
   it('offers no 12-month button to a card subscriber or a complimentary customer', () => {

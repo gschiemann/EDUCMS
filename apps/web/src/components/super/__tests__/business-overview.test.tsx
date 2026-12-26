@@ -42,13 +42,22 @@ it('lists a customer whose plan has ended, with the date and a link, and counts 
   expect(link).toHaveAttribute('href', '/super/customers/c1');
   expect(link).toHaveTextContent('Ended Dec 24, 2026');
   expect(await screen.findByRole('link', { name: /Soon School/ })).toHaveTextContent('Ends Jan 10, 2027');
-  expect(screen.getByRole('link', { name: /1\s*Plan ended/ })).toHaveAttribute('href', '/super/customers?renewal=overdue');
+  expect(screen.getByRole('link', { name: /1\s*Plan ended or renewal due/ })).toHaveAttribute('href', '/super/customers?renewal=overdue');
   // What ended comes before everything else in the list, oldest end first (the server sorts).
-  expect(screen.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Renew plans that ended');
+  expect(screen.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Renew plans that ended or are due');
   expect(paths).toContain('/super/customers?renewal=overdue&sort=renewal&pageSize=5');
 });
 
 it('nothing ended: that section says so', async () => {
   wrap();
-  await waitFor(() => expect(within(section('Renew plans that ended')).getByText('Nothing to follow up on.')).toBeInTheDocument());
+  await waitFor(() => expect(within(section('Renew plans that ended or are due')).getByText('Nothing to follow up on.')).toBeInTheDocument());
+});
+
+it('a typed renewal date that passed, with no end date, is a reminder that is due: counted, never "Ended"', async () => {
+  passed = [row({ id: 'c3', name: 'Typed Gym', renewalDate: '2026-12-24T00:00:00Z', expiresAt: null })];
+  wrap();
+  const link = await screen.findByRole('link', { name: /Typed Gym/ });
+  expect(link).toHaveTextContent('Renewal date passed: Dec 24, 2026');
+  expect(link).not.toHaveTextContent('Ended');
+  expect(screen.getByRole('link', { name: /1\s*Plan ended or renewal due/ })).toBeInTheDocument();
 });

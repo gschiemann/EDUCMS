@@ -322,7 +322,7 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
           <p className="text-sm text-slate-600 mt-1">
             {!end
               ? renewal
-                ? t("detail.renewalNotPaid", {
+                ? t(new Date(renewal).getTime() < openedAt ? "detail.renewalPassed" : "detail.renewalNotPaid", {
                     date: formatDate(renewal, locale),
                   })
                 : t("detail.paidYearNone")

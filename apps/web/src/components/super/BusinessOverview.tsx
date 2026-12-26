@@ -132,7 +132,10 @@ export function BusinessOverview({
       loading: ended.isLoading,
       href: "/super/customers?renewal=overdue",
       note: (c) =>
-        t("endedOn", { date: formatDate(c.renewalDate, locale) }),
+        // Without an end date nothing ended: the typed renewal date is a reminder that is due.
+        t(c.expiresAt ? "endedOn" : "renewalPassedOn", {
+          date: formatDate(c.renewalDate, locale),
+        }),
     },
     {
       key: "paymentTasks",
