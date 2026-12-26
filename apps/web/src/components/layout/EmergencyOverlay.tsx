@@ -40,6 +40,21 @@ const alertKey = (a: ActiveAlert) =>
     ? `tenant:${a.scopeId}:${a.alertId ?? ''}`
     : a.alertId ?? `${a.scopeType}:${a.scopeId}`;
 
+// 2026-12-25 — SHORT WINDOWS (860 px and under: a 13-inch laptop's browser is
+// 758). At full size the CLEAR field and its button were half below the edge.
+// The same content takes less height: a smaller icon and title, tighter gaps
+// and paddings. Nothing is hidden, and a longer list still scrolls.
+const VIEW = {
+  root: 'p-6 [@media(max-height:860px)]:py-4',
+  stack: 'space-y-8 [@media(max-height:860px)]:space-y-4',
+  iconBox: 'w-32 h-32 [@media(max-height:860px)]:w-16 [@media(max-height:860px)]:h-16',
+  icon: 'w-16 h-16 [@media(max-height:860px)]:w-8 [@media(max-height:860px)]:h-8',
+  words: 'space-y-4 [@media(max-height:860px)]:space-y-1',
+  title: 'text-5xl [@media(max-height:860px)]:text-4xl',
+  desc: 'text-xl mt-2 [@media(max-height:860px)]:text-base [@media(max-height:860px)]:mt-0',
+  card: 'p-8 mt-8 space-y-6 [@media(max-height:860px)]:p-5 [@media(max-height:860px)]:mt-0 [@media(max-height:860px)]:space-y-4',
+} as const;
+
 export function EmergencyOverlay() {
   // P0-10 (mobile-UX audit 2026-05-29) — LIFE-SAFETY. The fixed
   // MobileTabBar (z-60) rendered tappable OVER this overlay (z-50 inside a
@@ -468,7 +483,7 @@ export function EmergencyOverlay() {
       // unable to clear the emergency. `overflow-y-auto` lets it scroll; the
       // `my-auto` on the inner block keeps it centered when it DOES fit.
       // (Dashboard surface, not a Taurus player — inset-0 / blur are fine here.)
-      className={`absolute inset-0 z-[60] flex items-center justify-center p-6 overflow-y-auto outline-none backdrop-blur-3xl border-8 transition-all duration-300 ${tone.root}`}
+      className={`absolute inset-0 z-[60] flex items-center justify-center ${VIEW.root} overflow-y-auto outline-none backdrop-blur-3xl border-8 transition-all duration-300 ${tone.root}`}
       data-testid="emergency-overlay"
       data-drill={drillOnly ? 'true' : 'false'}
     >
@@ -501,16 +516,16 @@ export function EmergencyOverlay() {
       <div className={`absolute inset-x-0 top-0 h-2 animate-pulse ${tone.bar}`} aria-hidden />
       <div className={`absolute inset-x-0 bottom-0 h-2 animate-pulse ${tone.bar}`} aria-hidden />
 
-      <div className="max-w-2xl w-full my-auto flex flex-col items-center justify-center text-center space-y-8 animate-in zoom-in-95 duration-500">
-        <div className={`w-32 h-32 rounded-full flex items-center justify-center animate-pulse ${tone.iconBg}`}>
-          <AlertTriangle className={`w-16 h-16 ${tone.icon}`} />
+      <div className={`max-w-2xl w-full my-auto flex flex-col items-center justify-center text-center animate-in zoom-in-95 duration-500 ${VIEW.stack}`}>
+        <div className={`${VIEW.iconBox} rounded-full flex items-center justify-center animate-pulse ${tone.iconBg}`}>
+          <AlertTriangle className={`${VIEW.icon} ${tone.icon}`} />
         </div>
 
-        <div className="space-y-4">
-          <h1 id="emergency-overlay-title" className="text-5xl font-black tracking-tighter text-white">
+        <div className={VIEW.words}>
+          <h1 id="emergency-overlay-title" className={`${VIEW.title} font-black tracking-tighter text-white`}>
             {drillOnly ? t('emergency.drill.overlayTitle') : t('emergency.overlay.title')}
           </h1>
-          <p id="emergency-overlay-desc" className={`text-xl mt-2 font-medium ${tone.desc}`}>
+          <p id="emergency-overlay-desc" className={`${VIEW.desc} font-medium ${tone.desc}`}>
             {drillOnly
               ? t('emergency.drill.overlayDesc')
               : tenantWideActive
@@ -596,7 +611,7 @@ export function EmergencyOverlay() {
           <p className={`text-sm ${tone.hint}`} role="status">{t('emergency.overlay.loadFailed')}</p>
         )}
 
-        <div className={`w-full max-w-md bg-black/40 backdrop-blur-md rounded-xl p-8 border mt-8 space-y-6 ${tone.border}`}>
+        <div className={`w-full max-w-md bg-black/40 backdrop-blur-md rounded-xl border ${VIEW.card} ${tone.border}`}>
           {mayClear && onlyRaisedAbove ? (
             <>
               {clearError && (

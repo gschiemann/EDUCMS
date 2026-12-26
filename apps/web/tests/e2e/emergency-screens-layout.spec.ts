@@ -170,6 +170,78 @@ test.describe('the left menu: the Emergency button is whole', () => {
   }
 });
 
+test.describe('the alert view: its controls are on screen', () => {
+  const VIEWS = [
+    { name: 'live', alerts: [LIVE], control: 'emergency-overlay-terminate' },
+    { name: 'drill', alerts: [DRILL], control: 'emergency-overlay-terminate' },
+    { name: 'above', alerts: [FROM_ABOVE], control: 'emergency-switch-to-raiser' },
+  ];
+  const open = async (page: Page, alerts: Record<string, unknown>[]) => {
+    const world = await setUp(page, { alerts });
+    await page.goto(`/${SCHOOL.slug}/playlists`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('emergency-active-alerts')).toBeVisible({ timeout: 30_000 });
+    // The entrance is a 500 ms zoom.
+    await page.waitForTimeout(800);
+    return world;
+  };
+
+  for (const size of [SIZES[0], SIZES[1], { width: 390, height: 844 }]) {
+    for (const view of VIEWS) {
+      test(`${size.width}x${size.height}, ${view.name}`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await open(page, view.alerts);
+        await look(page, `view-${size.width}x${size.height}-${view.name}`);
+        const overlay = page.getByTestId('emergency-overlay');
+        expect(await overlay.evaluate((el) => el.scrollTop), 'nothing scrolled it').toBe(0);
+        // One alert from above: one way to it, not two.
+        if (view.name === 'above') await expect(page.getByTestId(view.control)).toHaveCount(1);
+        const needed = [page.locator('#emergency-overlay-title'), page.getByTestId(view.control).last()];
+        if (view.name !== 'above') needed.push(page.locator('#all-clear-input'));
+        for (const control of needed) {
+          const b = await box(control);
+          expect.soft(b.top).toBeGreaterThanOrEqual(8);
+          expect.soft(b.bottom, 'inside the window').toBeLessThanOrEqual(size.height - 8);
+        }
+        // Nothing was taken away to make room.
+        await expect(page.locator('#emergency-overlay-desc')).toBeVisible();
+        await expect(page.getByTestId('emergency-alert-delivery')).toBeVisible();
+        await expect(page.getByTestId('emergency-overlay-send-another')).toBeVisible();
+      });
+    }
+  }
+
+  test('1325x758, more alerts than fit: it scrolls by wheel and by keyboard to the control', async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    await open(page, [
+      LIVE,
+      ...Array.from({ length: 7 }, (_, i) => tenantAlert({
+        alertId: `ovr_s${i}`, scopeType: 'device', scopeId: `s${i}`, targetName: `Screen ${i + 1}`, screenCount: 1, confirmedCount: 1,
+      })),
+    ]);
+    const overlay = page.getByTestId('emergency-overlay');
+    const top = () => overlay.evaluate((el) => el.scrollTop);
+    const toTop = async () => {
+      await overlay.evaluate((el) => { el.scrollTop = 0; });
+      await expect.poll(top).toBe(0);
+    };
+    await toTop();
+    expect((await box(page.locator('#emergency-overlay-title'))).top, 'the top is not cut off').toBeGreaterThanOrEqual(8);
+    await page.mouse.move(SIZES[0].width / 2, 300);
+    await page.mouse.wheel(0, 3000);
+    const end = page.getByTestId('emergency-overlay-send-another');
+    await expect(end).toBeInViewport({ ratio: 1 });
+    await look(page, 'view-1325x758-many');
+    await toTop();
+    await overlay.evaluate((el) => (el as HTMLElement).focus());
+    await page.keyboard.press('PageDown');
+    await expect.poll(top).toBeGreaterThan(100);
+    // From the CLEAR field, where the keyboard starts, Tab brings each control into view.
+    await toTop();
+    await page.locator('#all-clear-input').focus();
+    await expect(page.locator('#all-clear-input')).toBeInViewport({ ratio: 1 });
+  });
+});
+
 test.describe('/panic', () => {
   const open = async (page: Page, opts: Parameters<typeof setUp>[1] = {}) => {
     const world = await setUp(page, opts);
