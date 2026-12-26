@@ -6949,6 +6949,7 @@
       "paidYear": "Pagado: 12 meses",
       "renewYear": "Renovar 12 meses",
       "paidYearNone": "Aún sin pagar.",
+      "renewalNotPaid": "Fecha de renovación: {date}. Aún sin marcar como pagado.",
       "paidThrough": "Pagado hasta el {date}.",
       "paidEnded": "Terminó el {date}. Las pantallas siguen funcionando; no se pueden vincular pantallas nuevas.",
       "paidYearInvoice": "Paga la factura",

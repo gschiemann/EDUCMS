@@ -22,7 +22,7 @@ const LIST: CustomerListResponse = {
 };
 const DETAIL: CustomerDetail = {
   id: 'c1', name: 'Acme Schools', slug: 'acme', vertical: 'K12', createdAt: '2026-01-01T00:00:00Z', archived: false, status: 'active', seatsUsed: 6,
-  license: { plan: 'ANNUAL', status: 'ACTIVE', billingMode: 'INVOICE', seatLimit: 5, monthlyPriceCents: 2000, renewalDate: null, contractRenewalDate: null, poNumber: 'PO-1', notes: null, suspendedAt: null, suspendReason: null, stripeManaged: false },
+  license: { plan: 'ANNUAL', status: 'ACTIVE', billingMode: 'INVOICE', seatLimit: 5, monthlyPriceCents: 2000, renewalDate: null, contractRenewalDate: null, expiresAt: null, poNumber: 'PO-1', notes: null, suspendedAt: null, suspendReason: null, stripeManaged: false },
   cardCheckout: false, locations: [], admins: [],
   starterLogin: { state: 'pending', createdAt: null, expiresAt: '2026-10-17T00:00:00Z', claimedAt: null, ownerEmail: null },
   invoices: [{ id: 'i1', number: 'ARC-1', amountCents: 12000, currency: 'usd', poNumber: 'PO-1', periodStart: null, periodEnd: null, sentAt: '2026-10-01T00:00:00Z', dueAt: '2026-10-05T00:00:00Z', paidAt: null, status: 'SENT', overdue: true, notes: null }],
@@ -187,7 +187,7 @@ describe('customer page', () => {
   });
 
   it('renews from the paid-through date, and the license form follows the new date', async () => {
-    const paid = (d: string) => ({ ...DETAIL, invoices: [], license: { ...DETAIL.license!, contractRenewalDate: d } });
+    const paid = (d: string) => ({ ...DETAIL, invoices: [], license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: d } });
     const qc = new QueryClient();
     const ui = (d: string) => <QueryClientProvider client={qc}><CustomerView c={paid(d)} /></QueryClientProvider>;
     const view = render(ui('2098-03-01T00:00:00.000Z'));
@@ -196,6 +196,27 @@ describe('customer page', () => {
     await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: '2098-03-01T00:00:00.000Z', invoiceId: null }));
     view.rerender(ui('2099-03-01T00:00:00.000Z'));
     expect(screen.getByLabelText('Renewal date')).toHaveValue('2099-03-01');
+  });
+
+  it('a typed renewal date is not called paid; the button still sends that date', async () => {
+    const d = '2098-03-01T00:00:00.000Z';
+    wrap(<CustomerView c={{ ...DETAIL, invoices: [], license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: null } }} />);
+    expect(screen.getByText('Renewal date Mar 1, 2098. Not marked paid yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/Paid through|new screens cannot be paired/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Paid – 12 months' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/super/customers/c1/paid-year')?.body).toEqual({ currentRenewalDate: d, invoiceId: null }));
+    // The server adds the year to the renewal date, and the confirm says so.
+    expect(appConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('This adds 12 months after Mar 1, 2098.') }));
+  });
+
+  it('a paid term that is over says it ended; a past renewal date that was never paid does not', () => {
+    const d = '2020-03-01T00:00:00.000Z';
+    wrap(<CustomerView c={{ ...DETAIL, license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: d } }} />);
+    expect(screen.getByText(/^Ended Mar 1, 2020\./)).toBeInTheDocument();
+    cleanup();
+    wrap(<CustomerView c={{ ...DETAIL, license: { ...DETAIL.license!, contractRenewalDate: d, expiresAt: null } }} />);
+    expect(screen.queryByText(/^Ended/)).toBeNull();
+    expect(screen.getByText('Renewal date Mar 1, 2020. Not marked paid yet.')).toBeInTheDocument();
   });
 
   it('offers no 12-month button to a card subscriber or a complimentary customer', () => {

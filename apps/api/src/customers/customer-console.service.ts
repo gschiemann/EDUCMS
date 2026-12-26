@@ -303,6 +303,8 @@ export class CustomerConsoleService {
             monthlyPriceCents: lic.monthlyPriceCents,
             renewalDate: iso(renewalDateOf(lic)),
             contractRenewalDate: iso(lic.renewalDate),
+            // Set by "Paid – 12 months"; a typed renewal date alone leaves it empty.
+            expiresAt: iso(lic.expiresAt),
             poNumber: lic.poNumber,
             notes: lic.notes,
             suspendedAt: iso(lic.suspendedAt),

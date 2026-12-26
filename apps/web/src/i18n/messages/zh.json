@@ -6949,6 +6949,7 @@
       "paidYear": "已付款 – 12 个月",
       "renewYear": "续期 12 个月",
       "paidYearNone": "尚未付款。",
+      "renewalNotPaid": "续约日期 {date}。尚未标记为已付款。",
       "paidThrough": "已付至 {date}。",
       "paidEnded": "已于 {date} 到期。屏幕继续播放，但无法配对新屏幕。",
       "paidYearInvoice": "对应发票",

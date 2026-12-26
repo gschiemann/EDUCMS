@@ -279,8 +279,10 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
   const [openedAt] = useState(() => Date.now());
   if (!lic || lic.stripeManaged || lic.billingMode === "COMP") return null;
 
-  const end = lic.contractRenewalDate;
-  const running = !!end && new Date(end).getTime() > openedAt;
+  // Paying extends the renewal date; only a paid term has an end date, and pairing stops at that one.
+  const renewal = lic.contractRenewalDate;
+  const end = lic.expiresAt === undefined ? renewal : lic.expiresAt;
+  const isAhead = (d: string | null) => !!d && new Date(d).getTime() > openedAt;
   // The invoice just settled drops out of the list; never send one that is no longer open.
   const invoice = openInvoices.find((i) => i.id === invoiceId) ?? null;
   const action = end ? t("detail.renewYear") : t("detail.paidYear");
@@ -290,8 +292,10 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
     const ok = await appConfirm({
       title: `${action}: ${c.name}`,
       message:
-        (running
-          ? t("detail.paidYearConfirmExtend", { date: formatDate(end, locale) })
+        (isAhead(renewal)
+          ? t("detail.paidYearConfirmExtend", {
+              date: formatDate(renewal, locale),
+            })
           : t("detail.paidYearConfirmStart")) +
         (invoice
           ? ` ${t("detail.paidYearConfirmInvoice", { number: invoice.number })}`
@@ -301,7 +305,7 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
     if (!ok) return;
     try {
       await pay.mutateAsync({
-        currentRenewalDate: end,
+        currentRenewalDate: renewal,
         invoiceId: invoice?.id ?? null,
       });
     } catch (err) {
@@ -318,8 +322,12 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
           </h2>
           <p className="text-sm text-slate-600 mt-1">
             {!end
-              ? t("detail.paidYearNone")
-              : running
+              ? renewal
+                ? t("detail.renewalNotPaid", {
+                    date: formatDate(renewal, locale),
+                  })
+                : t("detail.paidYearNone")
+              : isAhead(end)
                 ? t("detail.paidThrough", { date: formatDate(end, locale) })
                 : t("detail.paidEnded", { date: formatDate(end, locale) })}
           </p>
@@ -355,7 +363,11 @@ function PaidYearCard({ c }: { c: CustomerDetail }) {
           </button>
         </div>
       </div>
-      <p className="text-xs text-slate-500 mt-3">{t("detail.paidYearNote")}</p>
+      {(end || !renewal) && (
+        <p className="text-xs text-slate-500 mt-3">
+          {t("detail.paidYearNote")}
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-rose-700 mt-2">
           {error}

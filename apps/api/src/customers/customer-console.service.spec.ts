@@ -243,6 +243,14 @@ describe('CustomerConsoleService.markPaidYear', () => {
     expect(gate.invalidate).toHaveBeenCalled();
   });
 
+  it('the customer view tells a typed renewal date from a paid term', async () => {
+    const { svc, db } = setup();
+    Object.assign(lic(db), { renewalDate: new Date('2027-12-25T00:00:00Z'), expiresAt: null });
+    expect((await svc.detail(ORG_A)).license).toMatchObject({ contractRenewalDate: '2027-12-25T00:00:00.000Z', expiresAt: null });
+    await svc.markPaidYear(ORG_A, { currentRenewalDate: '2027-12-25T00:00:00.000Z' }, SUPER, now);
+    expect((await svc.detail(ORG_A)).license).toMatchObject({ contractRenewalDate: '2028-12-25T00:00:00.000Z', expiresAt: '2028-12-25T00:00:00.000Z' });
+  });
+
   it('renewing early adds the year to the end; renewing after it lapsed starts today', async () => {
     const { svc, db } = setup();
     const end = new Date('2027-02-01T00:00:00Z');

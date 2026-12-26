@@ -6949,6 +6949,7 @@
       "paidYear": "Paid – 12 months",
       "renewYear": "Renew 12 months",
       "paidYearNone": "Not paid yet.",
+      "renewalNotPaid": "Renewal date {date}. Not marked paid yet.",
       "paidThrough": "Paid through {date}.",
       "paidEnded": "Ended {date}. Screens keep playing; new screens cannot be paired.",
       "paidYearInvoice": "Pays invoice",
