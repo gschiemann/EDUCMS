@@ -8,6 +8,7 @@ import path from 'node:path';
 import { getAllArticles } from '../index';
 import { searchArticles, stem } from '../search';
 import { SIGNUP_OPEN } from '@/lib/signup-gate';
+import enMessages from '@/i18n/messages/en.json';
 
 const articles = getAllArticles();
 const slugs = (q: string) => searchArticles(articles, q).map((a) => a.slug);
@@ -303,7 +304,14 @@ describe('signing-in and emergency-broadcast articles match the product', () => 
     expect(en).toContain(`shows ${backup} backup codes`);
     expect(en).toContain(`up to ${passkeys} passkeys`);
     expect(en).toContain(`after ${constant(limiter, 'LOGIN_LOCK_AFTER')} in ${constant(limiter, 'LOGIN_FAIL_WINDOW_MS') / MIN} minutes`);
-    expect(en).toContain(`pauses that email for ${constant(limiter, 'LOGIN_LOCK_MS') / MIN} minutes`);
+    expect(en).toContain(`pauses that email for ${constant(limiter, 'LOGIN_LOCK_MS') / MIN} minutes on that network`);
+    expect(en).toContain(`After ${constant(limiter, 'LOGIN_ADDRESS_LOCK_AFTER')} from all networks together, it is paused everywhere`);
+    const codes = repo('api', 'src', 'auth', 'mfa-rate-limiter.ts');
+    expect(en).toContain(`After ${constant(codes, 'MAX_ATTEMPTS_PER_MINUTE')} wrong codes in a minute, wait ${constant(codes, 'LOCKOUT_MS') / MIN} minutes`);
+    expect(en).toContain(`After ${constant(codes, 'MFA_WRONG_CODES_PER_DAY')} in ${constant(codes, 'DAY_MS') / HOUR} hours`);
+    const recent = constant(repo('api', 'src', 'auth', 'passkey-enrollment-grant.ts'), 'PASSKEY_ENROLLMENT_GRANT_TTL_MS') / MIN;
+    expect(en).toContain(`do this within ${recent} minutes of signing in`);
+    expect(enMessages.mfaCard.signInAgain).toContain(`within ${recent} minutes`);
     expect(constant(onboarding, 'PASSWORD_RESET_TTL_MS')).toBe(HOUR);
     expect(en).toMatch(/reset link works for one hour/);
     expect(en).toContain(`it works for ${constant(onboarding, 'INVITE_TTL_MS') / DAY} days`);

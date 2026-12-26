@@ -211,6 +211,28 @@
   --color-blue-900: var(--brand-primary-active, #1e3a8a);
 }
 
+/* Where indigo MEANS drill (2026-12-25). The remap above makes every indigo
+   class follow the organisation's colour. On the alert surfaces indigo is not
+   an accent, it is the sign of a practice drill: at an organisation with a red
+   colour the drill looked like a live alert. This class goes on the root of
+   such a surface and puts Tailwind's own indigo back for everything inside it.
+   The remap is declared on :root and reaches elements by inheritance, so a
+   declaration on the surface's own root wins whatever the --brand-* values
+   are. Ordinary pages must not use it. */
+.drill-palette {
+  --color-indigo-50: #eef2ff;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-200: #c7d2fe;
+  --color-indigo-300: #a5b4fc;
+  --color-indigo-400: #818cf8;
+  --color-indigo-500: #6366f1;
+  --color-indigo-600: #4f46e5;
+  --color-indigo-700: #4338ca;
+  --color-indigo-800: #3730a3;
+  --color-indigo-900: #312e81;
+  --color-indigo-950: #1e1b4b;
+}
+
 :root {
   --background: oklch(0.985 0.01 260);
   --foreground: oklch(0.15 0.02 260);

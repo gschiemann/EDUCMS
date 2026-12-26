@@ -126,6 +126,8 @@ export function useHoldAlternative<T>(opts: { holdMs: number; onExpire?: (payloa
 export interface HoldAlternativeConfirmProps {
   title: string;
   body: string;
+  /** The organisation and the screens this reaches, when known. Read out with the body. */
+  reach?: React.ReactNode;
   /** Said until Confirm unlocks. */
   waiting: string;
   /** Said once it has. */
@@ -153,7 +155,7 @@ const TONE = {
  * the page behind.
  */
 export function HoldAlternativeConfirm(props: HoldAlternativeConfirmProps) {
-  const { title, body, waiting, readyText, confirmLabel, cancelLabel, ready, tone, onConfirm, onCancel, testId } = props;
+  const { title, body, reach, waiting, readyText, confirmLabel, cancelLabel, ready, tone, onConfirm, onCancel, testId } = props;
   const dialogRef = useRef<HTMLDivElement>(null);
   useBottomSheet({ open: true, onClose: onCancel, sheetRef: dialogRef });
   const colours = TONE[tone];
@@ -164,13 +166,16 @@ export function HoldAlternativeConfirm(props: HoldAlternativeConfirmProps) {
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={`${testId}-title`}
-        aria-describedby={`${testId}-body ${testId}-status`}
+        aria-describedby={`${reach ? `${testId}-reach ` : ''}${testId}-body ${testId}-status`}
         data-testid={testId}
         data-ready={ready ? 'true' : 'false'}
         className="w-full max-w-md rounded-3xl border px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white"
         style={{ background: 'linear-gradient(180deg, #16203b 0%, #0b1124 100%)', borderColor: colours.border }}
       >
         <h2 id={`${testId}-title`} className="text-lg font-black tracking-tight">{title}</h2>
+        {reach && (
+          <p id={`${testId}-reach`} data-testid={`${testId}-reach`} className="mt-2 text-sm text-white/90 break-words">{reach}</p>
+        )}
         <p id={`${testId}-body`} className="mt-2 text-sm text-white/80">{body}</p>
         <p id={`${testId}-status`} role="status" className="mt-3 text-sm font-semibold text-white" data-testid={`${testId}-status`}>
           {ready ? readyText : waiting}

@@ -55,8 +55,8 @@
     "triggerAria": "Activar emergencia",
     "setUp": "Configurar alertas",
     "setUpAria": "Configurar alertas de emergencia",
-    "setUpTitle": "Configura las alertas de emergencia para que el botón de activación sea seguro de usar",
-    "notConfiguredTitle": "Aún no hay contenido de emergencia configurado — configúralo para que el botón de activación sea seguro de usar",
+    "setUpTitle": "Configura las alertas de emergencia y lo que muestra cada una",
+    "notConfiguredTitle": "Configura las alertas de emergencia y lo que muestra cada una",
     "types": {
       "hold": {
         "name": "Alto",
@@ -101,7 +101,11 @@
       "errUnknown": "Error desconocido del servidor",
       "annSelected": "{type} seleccionado. Escriba {word} para confirmar y luego active.",
       "willSend": "Esto enviará de inmediato <b>{summary}</b>.",
-      "sendingTo": "Enviando {summary}…"
+      "sendingTo": "Enviando {summary}…",
+      "otherOrganisation": "Estás viendo {page}, pero tu sesión está iniciada en {session}. Esta alerta va a {session}.",
+      "otherOrganisationUnnamed": "Estás viendo {page}, pero tu sesión está iniciada en otra organización. Esta alerta va a la organización de tu sesión.",
+      "switchTo": "Cambiar a {page}",
+      "switchFailed": "No se pudo cambiar a {page}. Aún puedes enviar esta alerta a la organización de tu sesión."
     },
     "overlay": {
       "srAlert": "Emergencia activa. La alerta de emergencia se envió a todas las pantallas. La programación normal está suspendida. Para restablecer la programación normal, escriba CLEAR y autorice la señal de fin de emergencia.",
@@ -125,6 +129,7 @@
       "selectionChanged": "La alerta que eligió ya no aparece en la lista, así que no se finalizó nada. Revise la lista de arriba y vuelva a escribir CLEAR.",
       "keptOwnAlert": "Se envió el fin de alerta. {count, plural, one {# ubicación mantiene su propia alerta, que este fin de alerta no finalizó y que sigue en pantalla. Para finalizarla, abra Activar emergencia, donde aparece.} other {# ubicaciones mantienen sus propias alertas, que este fin de alerta no finalizó y que siguen en pantalla. Para finalizarlas, abra Activar emergencia, donde aparece cada una.}}",
       "keptOwnAlertNotListed": "Se envió el fin de alerta. {count, plural, one {# ubicación mantiene su propia alerta, que este fin de alerta no finalizó y que sigue en pantalla. No aparece en su lista de alertas: deben finalizarla los operadores de esa ubicación o un administrador del distrito.} other {# ubicaciones mantienen sus propias alertas, que este fin de alerta no finalizó y que siguen en pantalla. No aparecen en su lista de alertas: deben finalizarlas los operadores de esas ubicaciones o un administrador del distrito.}}",
+      "stillOnAbove": "Su alerta ha terminado. Sigue en las pantallas: {label}. {raised}",
       "noAuthority": "Solo alguien con autoridad de emergencia puede enviar el fin de alerta.",
       "sendAnother": "Enviar otra alerta"
     },
@@ -152,10 +157,26 @@
       "holding": "Mantenga…",
       "errNoToken": "No hay token de sesión. Inicie sesión de nuevo.",
       "errNoSchool": "No hay identificador de escuela. Inicie sesión de nuevo.",
-      "errNoAuthority": "Su cuenta ya no tiene autorización para activar emergencias. AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió.",
+      "errRefused": "{reason} AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió.",
+      "refused": {
+        "setup": "Su cuenta aún no está configurada.",
+        "email": "Su correo electrónico aún no está confirmado. Abra VenueOS y escriba el código que le enviamos.",
+        "location": "Ya no tiene acceso a esta ubicación. Abra VenueOS y cambie a una de sus ubicaciones.",
+        "phone": "Enviar desde este teléfono sin iniciar sesión no está disponible ahora. Inicie sesión para enviar.",
+        "authority": "Su cuenta ya no tiene autorización para activar emergencias.",
+        "server": "El servidor rechazó la solicitud: «{reason}»",
+        "unexplained": "El servidor rechazó la solicitud sin indicar el motivo."
+      },
+      "setupNotice": "Si hay una emergencia ahora mismo, AVISE A SEGURIDAD MANUALMENTE. No podrá enviar una alerta hasta que termine este paso.",
+      "finishSetup": "Terminar la configuración",
       "errNetwork": "No se pudo conectar con el servidor. AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió. Reintente cuando tenga conexión.",
       "errGeneric": "No se pudo conectar con el servidor. AVISE A SEGURIDAD MANUALMENTE ahora: su alerta NO se transmitió.",
       "annReady": "Panel de activación de emergencias listo. Mantenga pulsado cualquier botón durante 3 segundos para transmitir.",
+      "liveOnNow": "Alerta real activa ahora",
+      "drillOnNow": "Simulacro activo ahora",
+      "sentReplaced": "Esta alerta reemplazó a la que usted envió.",
+      "sentEndedOthersOn": "La alerta que envió ha terminado. Sigue activa: {others}",
+      "practiceRefused": "La práctica no se abrió. Esta página está en modo REAL: al pulsar se envía una alerta real. Para practicar, elija SIMULACRO.",
       "annAllClear": "Fin de la emergencia. Un administrador canceló la alerta. Volviendo al panel de activación.",
       "voiceOn": "Voz activada",
       "voiceOff": "Silencio",
@@ -308,6 +329,9 @@
     },
     "viewIncident": "Ver incidente",
     "target": {
+      "reachAll": "Va a <b>{org}</b>: {count, plural, =0 {todas las pantallas} =1 {su única pantalla} other {las # pantallas}}",
+      "reachOne": "Va a <b>{org}</b>: {target}",
+      "reachOneAt": "Va a <b>{org}</b>: {target}, en <b>{place}</b>",
       "sendTo": "Enviar a",
       "screensSelected": "{count, plural, one {# pantalla seleccionada} other {# pantallas seleccionadas}}",
       "done": "Listo",
@@ -343,6 +367,12 @@
       "endAlert": "Terminar alerta",
       "endTitle": "¿Terminar esta alerta?",
       "endBody": "Solo las pantallas de esta alerta vuelven a la normalidad. Cualquier otra alerta sigue activa.",
+      "endReachAll": "Termina en <b>{org}</b>: {count, plural, =0 {todas las pantallas} =1 {su única pantalla} other {las # pantallas}}",
+      "endReachOne": "Termina en <b>{org}</b>: {count, plural, one {# pantalla} other {# pantallas}}",
+      "raiserUnknown": "No se pudo confirmar quién activó esta alerta. Inténtelo de nuevo.",
+      "endNoAnswer": "No hubo respuesta. Inténtelo de nuevo.",
+      "raisedAbove": "La activó {organization}. Solo desde allí se puede terminar.",
+      "raisedAboveUnnamed": "La activó una organización de nivel superior. Solo desde allí se puede terminar.",
       "holdToEnd": "Mantén pulsado para enviar el fin de alerta",
       "holdToEndHint": "Mantén pulsado 3 segundos.",
       "holdToEndAria": "Enviar el fin de alerta para {label}. Mantén pulsado 3 segundos, o actívalo para confirmar en un segundo paso.",
@@ -366,11 +396,11 @@
       "live": "REAL",
       "drill": "SIMULACRO",
       "liveHint": "Emergencia real. Las pantallas muestran el contenido de emergencia real.",
-      "drillHint": "Solo práctica. Las pantallas muestran el contenido del simulacro con un aviso de SIMULACRO. Vuelve a REAL cada vez que se abre.",
+      "drillHint": "Solo práctica. Las pantallas muestran el contenido del simulacro. Vuelve a REAL cada vez que se abre.",
       "modeBadge": "MODO SIMULACRO",
       "modalTitle": "Iniciar un simulacro",
-      "configuredIn": "El contenido del simulacro se configura en <b>Ajustes → Emergencia → Simulacro</b>. Un tipo sin contenido de simulacro reproduce su contenido real, marcado como SIMULACRO.",
-      "willSend": "Esto iniciará de inmediato un <b>SIMULACRO</b>: {summary}. Todas las pantallas mostrarán un aviso de SIMULACRO.",
+      "configuredIn": "El contenido del simulacro se configura en <b>Ajustes → Emergencia → Simulacro</b>. Un tipo sin contenido de simulacro reproduce su contenido real. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
+      "willSend": "Esto iniciará de inmediato un <b>SIMULACRO</b>: {summary}. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
       "sending": "Iniciando simulacro…",
       "sendingTo": "Iniciando simulacro: {summary}…",
       "fire": "Iniciar simulacro",
@@ -378,7 +408,7 @@
       "alertPrefix": "Simulacro: {label}",
       "badge": "Simulacro",
       "panicTitle": "Activar simulacro",
-      "panicHint": "MODO SIMULACRO — mantenga pulsado cualquier botón 3 segundos para iniciar un simulacro. Las pantallas dirán SIMULACRO.",
+      "panicHint": "MODO SIMULACRO — mantenga pulsado cualquier botón 3 segundos para iniciar un simulacro. El mensaje estándar dice SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
       "buttonAria": "Iniciar simulacro de {type}. Mantenga pulsado 3 segundos para enviar, o actívelo para confirmar en un segundo paso.",
       "broadcasted": "Simulacro iniciado",
       "announceSending": "Iniciando simulacro: {summary}.",
@@ -387,14 +417,14 @@
       "announceModeDrill": "Modo simulacro. La próxima alerta será un simulacro de práctica.",
       "announceModeLive": "Modo real. La próxima alerta será una emergencia real.",
       "overlayTitle": "SIMULACRO ACTIVO",
-      "overlayDesc": "Se envió el contenido del simulacro a las pantallas, con un aviso de SIMULACRO. Es una práctica, no una emergencia real.",
+      "overlayDesc": "Se envió el contenido del simulacro a las pantallas. Es una práctica, no una emergencia real.",
       "overlaySr": "Simulacro de emergencia activo. Se envió el contenido del simulacro a las pantallas. Para terminarlo, escriba CLEAR y autorice el fin de la alerta.",
       "terminate": "Terminar simulacro (fin de alerta)",
       "playerBanner": "SIMULACRO — ESTO ES UN SIMULACRO",
       "playerBannerSub": "Simulacro de práctica · No es una emergencia real",
       "inProgress": "Simulacro en curso",
       "viewDrill": "Ver simulacro",
-      "dashboardDesc": "Se envió el contenido del simulacro a las pantallas, con un aviso de SIMULACRO. Es solo una práctica, no una emergencia real.",
+      "dashboardDesc": "Se envió el contenido del simulacro a las pantallas. Es solo una práctica, no una emergencia real.",
       "confirmAria": "Escriba {word} para confirmar y luego pulse Intro o el botón Iniciar simulacro."
     },
     "holdAlt": {
@@ -402,7 +432,7 @@
       "titleDrill": "¿Iniciar este simulacro?",
       "titleEnd": "¿Finalizar esta alerta?",
       "bodyLive": "{summary}. No se envía nada hasta que pulse Enviar alerta. Esto sustituye a mantener pulsado el botón 3 segundos.",
-      "bodyDrill": "{summary}. Las pantallas dirán SIMULACRO. No se envía nada hasta que pulse Iniciar simulacro. Esto sustituye a mantener pulsado el botón 3 segundos.",
+      "bodyDrill": "{summary}. El mensaje estándar dice SIMULACRO; las imágenes y los videos propios se muestran tal como son. No se envía nada hasta que pulse Iniciar simulacro. Esto sustituye a mantener pulsado el botón 3 segundos.",
       "bodyEnd": "{label}. La alerta sigue activa hasta que pulse Enviar fin de alerta. Esto sustituye a mantener pulsado el botón 3 segundos.",
       "waiting": "El botón de confirmación se desbloquea en 3 segundos.",
       "ready": "Listo. Confirme para continuar o pulse Cancelar.",
@@ -506,6 +536,9 @@
     "mfaVerifyUnreachable": "No se puede contactar con el servidor para verificar tu código. Inténtalo en un momento.",
     "mfaEnterCodeToFinish": "Introduce el código de 6 dígitos de tu app de autenticación.",
     "mfaCodeMismatch": "Ese código no coincide. Inténtalo de nuevo.",
+    "mfaSetupChanged": "Esta configuración cambió en otra ventana. Empieza de nuevo con el código más reciente para escanear.",
+    "mfaCodeAlreadyUsed": "Ese código ya se usó. Espera el siguiente.",
+    "mfaDayLimit": "Demasiados códigos incorrectos: los códigos quedan en pausa hasta 24 horas. Usa tu clave de acceso o pide a un administrador que restablezca tu verificación en dos pasos.",
     "mfaBackupCodesTitle": "Guarda tus códigos de respaldo",
     "mfaBackupCodesSubtitle": "Se muestran una sola vez.",
     "mfaBackupCodesHelp": "Cada código sirve para entrar una vez si pierdes el teléfono. Guárdalos en un lugar seguro: un gestor de contraseñas, o impresos y bajo llave.",
@@ -1339,7 +1372,7 @@
           "typeUnknown": "Desconocido",
           "drillContent": "Contenido de simulacro",
           "drillContentCount": "{count} de {total} tipos",
-          "drillContentBody": "El contenido de simulacro es independiente del contenido real y no se califica. Un tipo sin contenido de simulacro propio usa su contenido real, marcado SIMULACRO."
+          "drillContentBody": "El contenido de simulacro es independiente del contenido real y no se califica. Un tipo sin contenido de simulacro propio usa su contenido real. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son."
         },
         "search": {
           "enable": "Activar las alertas de emergencia",
@@ -1356,14 +1389,15 @@
             "ariaLabel": "Contenido real o de simulacro"
           },
           "liveNote": "Lo que muestran las pantallas durante una emergencia real.",
-          "drillNote": "Lo que muestran las pantallas durante un simulacro. Un tipo sin contenido de simulacro reproduce su contenido real; la pantalla sigue mostrando el aviso de SIMULACRO. El contenido del simulacro se guarda en cada pantalla igual que el contenido real.",
+          "drillNote": "Lo que muestran las pantallas durante un simulacro. Un tipo sin contenido de simulacro reproduce su contenido real. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son. El contenido del simulacro se guarda en cada pantalla igual que el contenido real.",
           "screenAriaLabel": "Contenido real o de simulacro para esta pantalla",
           "screenLiveNote": "Lo que muestra esta pantalla durante una emergencia real. Los espacios vacíos usan el contenido real de la organización.",
-          "screenDrillNote": "Lo que muestra esta pantalla durante un simulacro. Los espacios vacíos usan el contenido de simulacro de la organización y, después, el contenido real de esta pantalla; siempre con el aviso de SIMULACRO.",
+          "screenDrillNote": "Lo que muestra esta pantalla durante un simulacro. Los espacios vacíos usan el contenido de simulacro de la organización y, después, el contenido real de esta pantalla. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
           "log": {
             "title": "Registro de simulacros",
             "desc": "Simulacros recientes, del registro de auditoría: qué se ejecutó, dónde, quién lo inició y cuánto duró.",
             "endedByLive": "Terminado por una alerta real",
+            "replaced": "Reemplazado por un simulacro más reciente",
             "loading": "Leyendo el registro de simulacros…",
             "loadFailed": "No se pudo leer el registro de simulacros. Recargue la página para intentarlo de nuevo.",
             "empty": "Aún no hay simulacros. Inicie uno desde el botón de Emergencia con el selector en SIMULACRO.",
@@ -1400,8 +1434,8 @@
         },
         "practice": {
           "title": "Practica con un simulacro",
-          "desc": "Abre la página de Emergencia, cámbiala a SIMULACRO y envía. Cada pantalla muestra SIMULACRO, para que nadie lo confunda con una emergencia real.",
-          "action": "Abrir la página de Emergencia"
+          "desc": "Esto abre la página de Emergencia en SIMULACRO. Comprueba que el interruptor diga SIMULACRO antes de enviar. El mensaje estándar va marcado como SIMULACRO; las imágenes y los videos propios se muestran tal como son.",
+          "action": "Abrir la página de Emergencia en SIMULACRO"
         }
       },
       "brand": {
@@ -5718,6 +5752,9 @@
     "subtitle": "Solicita un código de tu app de autenticación cada vez que inicies sesión.",
     "enable2fa": "Activar 2FA",
     "couldNotStart": "No se pudo iniciar la configuración de dos factores. Inténtalo de nuevo.",
+    "confirmPasswordEnable": "Confirma tu contraseña para añadir una app de autenticación",
+    "confirmPasswordEnableWhy": "Comprobamos tu contraseña una vez, para que solo tú puedas cambiar cómo inicias sesión.",
+    "signInAgain": "Para añadir una app de autenticación, primero cierra la sesión y vuelve a iniciarla. Luego regresa aquí en menos de 10 minutos.",
     "enterCodeError": "Ingresa el código de 6 dígitos de tu app de autenticación.",
     "codeMismatch": "Ese código no coincide. Prueba con el código actual de tu app.",
     "enterPasswordDisable": "Ingresa tu contraseña para desactivar la verificación en dos factores.",
@@ -7846,7 +7883,7 @@
       "linkReady": "Enlace de configuración de un solo uso: envíalo al propietario del cliente:",
       "copy": "Copiar enlace",
       "copied": "Copiado",
-      "linkSingleUse": "Funciona una vez y caduca el {date}. El cliente configura su propio correo, contraseña y verificación en dos pasos, y pasa a ser el propietario.",
+      "linkSingleUse": "Funciona hasta que la cuenta esté configurada y caduca el {date}. El cliente configura su propio correo, contraseña y verificación en dos pasos, y pasa a ser el propietario.",
       "locationsSection": "Sedes",
       "noLocations": "Aún no hay sedes.",
       "adminsSection": "Administradores",
@@ -8196,7 +8233,10 @@
     "kindOther": "Otro acceso de soporte"
   },
   "switcher": {
-    "needsAccess": "Requiere aprobación del cliente"
+    "needsAccess": "Requiere aprobación del cliente",
+    "couldNotOpen": "No se pudo abrir esa organización. Sigues en {name}.",
+    "opening": "Abriendo…",
+    "openingNamed": "Abriendo {name}…"
   },
   "bugReporter": {
     "open": "Informar de un problema",
@@ -9621,7 +9661,7 @@
     "portrait": "Vertical",
     "addOwn": "Agrega tu propia imagen o video (opcional)",
     "emptyLive": "No hay imagen ni video propio para esta forma de pantalla.",
-    "emptyDrill": "No hay contenido de simulacro: un simulacro muestra el contenido real, marcado como SIMULACRO.",
+    "emptyDrill": "No hay contenido de simulacro: un simulacro muestra el contenido real.",
     "tooLarge": "Demasiado grande ({size} MB). El límite es de 500 MB.",
     "bindFailed": "Se subió, pero no se pudo agregar a esta alerta. Inténtalo de nuevo.",
     "badResponse": "El servidor envió una respuesta que no pudimos leer. Inténtalo de nuevo.",
@@ -10305,7 +10345,10 @@
       },
       "AUTH_LOGIN_SUCCESS": "Inicio de sesión con contraseña: {subject}",
       "AUTH_LOGIN_FAILED": "Contraseña incorrecta para {subject}",
-      "AUTH_LOGIN_LOCKED": "Inicio de sesión de {subject} en pausa durante 15 minutos tras demasiadas contraseñas incorrectas",
+      "AUTH_LOGIN_LOCKED": {
+        "everywhere": "Inicio de sesión de {subject} en pausa durante 15 minutos tras demasiadas contraseñas incorrectas",
+        "network": "Inicio de sesión de {subject} desde una red en pausa durante 15 minutos tras demasiadas contraseñas incorrectas"
+      },
       "mfa": {
         "enabled": "{actor} activó el inicio de sesión en dos pasos",
         "disabled": "{actor} desactivó el inicio de sesión en dos pasos"

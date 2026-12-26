@@ -313,7 +313,9 @@ export class EmailService {
     const orgName = oneLine(params.orgName);
     // A person reads this, so the expiry is in words, never a machine timestamp.
     const left = expiresInWords(params.expiresAt);
-    const expiry = left ? `The link works once and expires ${left}.` : 'The link works once.';
+    const expiry = left
+      ? `The link works until your account is set up, and expires ${left}.`
+      : 'The link works until your account is set up.';
     const lines = (url: string) => [
       firstName ? `Hello ${firstName},` : `Hello,`,
       ``,

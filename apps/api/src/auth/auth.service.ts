@@ -7,6 +7,7 @@ import { issueMfaChallengeToken } from './mfa-challenge-token';
 import { evaluateMfaPolicy, mfaPolicyNotice, type MfaPolicyDecision } from './mfa-policy';
 import { tenantMfaEnforced } from './tenant-mfa-enforcement';
 import { isLoginEligible } from './login-eligibility';
+import { accountHasNoOwnPassword } from './password-reauth';
 import { hasBackupCodes } from './mfa-backup-codes';
 import {
   emailCodeDeliveryConfigured,
@@ -208,7 +209,9 @@ export class AuthService {
     // The account-level gates now live in ONE place so the passkey sign-in
     // path cannot drift from this one — see `login-eligibility.ts`. Both
     // former branches did exactly this: run the timing decoy, return null.
-    if (!isLoginEligible(found as any)) {
+    // An account that signs in another way (SSO) has no password to verify: argon2
+    // would refuse its placeholder at once, and the quick answer would say so.
+    if (!isLoginEligible(found as any) || accountHasNoOwnPassword(found!.passwordHash)) {
       // auth-BUG-006: even though there may be nothing to verify, run a
       // dummy argon2.verify so the response time matches the "user found,
       // wrong password" branch. Otherwise an attacker can enumerate valid

@@ -21,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import { LanguageSwitcherInline } from '@/components/layout/LanguageMenu';
 import { adoptRememberedSession } from '@/lib/session-client';
 import { isPairReturnPath } from '@/lib/pair-link';
+import { isSignInFormAsked } from '@/lib/panic-auth';
 import {
   cancelPasskeyCeremony,
   conditionalPasskeyAvailable,
@@ -59,6 +60,7 @@ import {
   type PasskeyOptionsReply,
 } from '@/lib/passkey-options-prefetch';
 import {
+  codeRefusalKey,
   emailCodeSendErrorKey,
   emailCodeVerifyError,
   otherWaysFor,
@@ -765,12 +767,18 @@ function LoginContent() {
   // present that this page did not just create, go where a sign-in would go.
   const storedToken = useUIStore((state) => state.token);
   const storedUser = useUIStore((state) => state.user);
+  /** Did this tab hold a session already when this page opened? */
+  const openedWithSessionRef = useRef(!!storedToken);
   useEffect(() => {
     if (!storedToken || !storedUser || sessionStartedRef.current) return;
     // 2026-11-14 — keeping a phone ready for emergencies needs a FRESH
     // sign-in (the API refuses one older than 15 minutes), so this page must
     // ask even though a session exists.
     if (authReason === 'panic-enroll') return;
+    // 2026-12-25 — asked for with a tap on /panic: the session this tab already
+    // held is the one that ended, or the one to change, so it never skips the
+    // form. A session restored since the page opened still does.
+    if (authReason === 'panic' && openedWithSessionRef.current && isSignInFormAsked()) return;
     const slug = storedUser.tenantSlug || storedUser.tenantId;
     if (!slug) return;
     const home = `/${slug}/dashboard`;
@@ -1219,9 +1227,10 @@ function LoginContent() {
         setError(t('mfaSetupTimedOut'));
       } else {
         clog.warn('auth', 'MFA challenge rejected', { status: res.status, code: data?.code });
-        setError(data?.code === 'MFA_INVALID_CODE'
-          ? t(useBackupCode ? 'mfaBackupMismatch' : 'mfaCodeMismatch')
-          : data?.message || t('mfaCodeMismatch'));
+        const key = data?.code === 'MFA_INVALID_CODE'
+          ? (useBackupCode ? 'mfaBackupMismatch' : 'mfaCodeMismatch')
+          : codeRefusalKey(data?.code);
+        setError(key ? t(key) : data?.message || t('mfaCodeMismatch'));
       }
     } catch {
       setError(t('mfaVerifyUnreachable'));
@@ -2251,7 +2260,8 @@ function LoginContent() {
         return;
       }
       clog.warn('auth', 'Required-MFA verify rejected', { status: res.status, code: data?.code });
-      setError(data?.code === 'MFA_INVALID_CODE' ? t('mfaCodeMismatch') : data?.message || t('mfaCodeMismatch'));
+      const key = data?.code === 'MFA_INVALID_CODE' ? 'mfaCodeMismatch' : codeRefusalKey(data?.code);
+      setError(key ? t(key) : data?.message || t('mfaCodeMismatch'));
     } catch {
       setError(t('mfaVerifyUnreachable'));
     } finally {

@@ -77,8 +77,10 @@ describe('MfaController — required-MFA enrollment (ACC-03)', () => {
   beforeEach(async () => {
     prisma = {
       client: {
-        user: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) },
-        auditLog: { create: jest.fn().mockResolvedValue({}) },
+        user: { findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        passkey: { count: jest.fn().mockResolvedValue(0) },
+        auditLog: { create: jest.fn().mockResolvedValue({}), findFirst: jest.fn().mockResolvedValue(null) },
+        $transaction: jest.fn((fn: any) => fn(prisma.client)),
       },
     };
     jwt = {
@@ -119,11 +121,10 @@ describe('MfaController — required-MFA enrollment (ACC-03)', () => {
 
       expect(out.secret).toMatch(/^[A-Z2-7]+$/);
       expect(out.otpauthUrl).toMatch(/^otpauth:\/\/totp\/VenueOS:user%40example\.com\?/);
-      const update = prisma.client.user.update.mock.calls[0][0];
-      expect(update.where).toEqual({ id: 'user-1' });
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
       // Provisional until verified — an interrupted enrollment can't lock
-      // anyone out or half-arm the factor.
-      expect(update.data.mfaTotpVerifiedAt).toBeNull();
+      // anyone out or half-arm the factor — and never over a confirmed app.
+      expect(update.where).toEqual({ id: 'user-1', mfaTotpVerifiedAt: null });
       expect(update.data.mfaTotpSecret).not.toBe(out.secret); // sealed at rest
     });
 
@@ -132,7 +133,7 @@ describe('MfaController — required-MFA enrollment (ACC-03)', () => {
       await expect(
         controller.requiredEnroll({ mfaToken: TOKEN }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
     });
 
     it('REJECTS a token minted for a different purpose (no token reuse)', async () => {
@@ -149,7 +150,7 @@ describe('MfaController — required-MFA enrollment (ACC-03)', () => {
       await expect(
         controller.requiredEnroll({ mfaToken: TOKEN }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
     });
 
     it('REJECTS a user who does not carry the policy (narrow scope)', async () => {
@@ -163,7 +164,7 @@ describe('MfaController — required-MFA enrollment (ACC-03)', () => {
       await expect(
         controller.requiredEnroll({ mfaToken: TOKEN }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
     });
   });
 
@@ -188,7 +189,7 @@ describe('MfaController — required-MFA enrollment (ACC-03)', () => {
       const out: any = await controller.requiredVerify({ mfaToken: TOKEN, code });
 
       // Enrollment persisted…
-      const update = prisma.client.user.update.mock.calls[0][0];
+      const update = prisma.client.user.updateMany.mock.calls[0][0];
       expect(update.data.mfaTotpVerifiedAt).toBeInstanceOf(Date);
       expect(Array.isArray(update.data.mfaBackupCodes)).toBe(true);
       expect(update.data.mfaBackupCodes).toHaveLength(10);
@@ -220,7 +221,7 @@ describe('MfaController — required-MFA enrollment (ACC-03)', () => {
       await expect(
         controller.requiredVerify({ mfaToken: TOKEN, code: '000000' }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
       expect(auth.login).not.toHaveBeenCalled();
     });
 
@@ -268,14 +269,14 @@ describe('MfaController — required-MFA enrollment (ACC-03)', () => {
       await expect(
         controller.requiredVerify({ mfaToken: TOKEN, code: computeTotpCodeForSecret(secretBase32, FIXED_NOW) }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
       expect(auth.login).not.toHaveBeenCalled();
     });
 
     it('refuses to start an enrollment for a DISABLED account', async () => {
       prisma.client.user.findUnique.mockResolvedValue(baseUser({ status: 'DISABLED' }));
       await expect(controller.requiredEnroll({ mfaToken: TOKEN })).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(prisma.client.user.update).not.toHaveBeenCalled();
+      expect(prisma.client.user.updateMany).not.toHaveBeenCalled();
     });
 
     it('loads the account with its tenant joined, so the archived-tenant gate can run', async () => {
@@ -309,8 +310,10 @@ describe('MfaController — SEC-008 enrollment door tracks the login gate exactl
   beforeEach(async () => {
     prisma = {
       client: {
-        user: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) },
-        auditLog: { create: jest.fn().mockResolvedValue({}) },
+        user: { findUnique: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        passkey: { count: jest.fn().mockResolvedValue(0) },
+        auditLog: { create: jest.fn().mockResolvedValue({}), findFirst: jest.fn().mockResolvedValue(null) },
+        $transaction: jest.fn((fn: any) => fn(prisma.client)),
       },
     };
     const module: TestingModule = await Test.createTestingModule({

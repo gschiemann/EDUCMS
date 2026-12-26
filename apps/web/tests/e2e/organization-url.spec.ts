@@ -18,6 +18,8 @@ async function setup(page: Page, scenario: Scenario = {}) {
   const user = { id: 'rename-user', tenantId: 'rename-tenant', tenantSlug: 'harbor-demo', role: 'DISTRICT_ADMIN', email: 'rename@example.test' };
   let tenant: Row = { id: user.tenantId, name: 'Harbor Demo', slug: 'harbor-demo', vertical: 'CORPORATE', parentId: null, address: null };
   const location: Row = { id: 'rename-location', name: 'Riverside East', slug: 'riverside-east', vertical: 'CORPORATE', parentId: user.tenantId, address: null };
+  /** Who the token is for after a switch; null = still the district it was issued for. */
+  let session: Row | null = null;
   let writes = 0;
   const headers = { 'Access-Control-Allow-Origin': E2E_ORIGIN, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization,content-type,x-csrf-token,x-requested-with', 'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS' };
   await page.addInitScript(u => {
@@ -35,9 +37,14 @@ async function setup(page: Page, scenario: Scenario = {}) {
       tenant = { ...tenant, name: body.name, slug: scenario.ssoKeepsUrl ? tenant.slug : labelFor(body.name) };
       return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ...tenant, urlKept: scenario.ssoKeepsUrl ? 'sso' : null }) });
     }
+    if (path === '/tenants/switch') {
+      session = [tenant, location].find((row) => row.id === route.request().postDataJSON().tenantId) ?? tenant;
+      const switchedUser = { ...user, tenantId: session.id, tenantSlug: session.slug, tenantName: session.name };
+      return route.fulfill({ status: 201, headers, contentType: 'application/json', body: JSON.stringify({ success: true, access_token: 'switched-test-token', user: switchedUser }) });
+    }
     const bodies: Record<string, unknown> = {
-      '/auth/me': user, '/users/me': user, '/tenants': tenant,
-      '/tenants/accessible': { current: user.tenantId, tenants: [tenant, location] },
+      '/auth/me': user, '/users/me': user, '/tenants': session ?? tenant,
+      '/tenants/accessible': { current: (session ?? tenant).id, tenants: [tenant, location] },
       '/tenants/children': { districtId: user.tenantId, children: [location] },
       '/branding/me': {}, '/branding/context': {},
       '/audit': { items: [], total: 0 },
@@ -92,15 +99,16 @@ test('a rename the server keeps for single sign-on saves the name, leaves the UR
   expect(scenario.writes()).toBe(1);
 });
 
-test('a district admin opening a location’s URL while the token still names the district is not sent back', async ({ page }) => {
+test('a district admin opening a location’s URL works in that location: the session follows the address', async ({ page }) => {
   await setup(page);
-  const accessible = page.waitForResponse(response => response.url().includes('/tenants/accessible'));
-  await page.goto('/riverside-east/settings/organization');
-  await accessible;
-  // Both the token's tenant and the list of tenants this admin may open have loaded.
-  await expect(page.getByLabel('Organization name', { exact: true })).toHaveValue('Harbor Demo');
-  // A wrongly-firing canonicalizer navigates as soon as that data renders; give it room to.
+  const switched: string[] = [];
+  page.on('request', request => { if (request.url().includes('/tenants/switch') && request.method() === 'POST') switched.push(request.postDataJSON().tenantId); });
+  await page.goto('/riverside-east/settings/organization?from=bookmark#cc-org-identity');
+  // The form is the location's own, never the district's under the location's address.
+  await expect(page.getByLabel('Organization name', { exact: true })).toHaveValue('Riverside East');
+  // A second switch, or a redirect, would follow as soon as that data renders; give it room to.
   await page.waitForTimeout(750);
-  await expect(page).toHaveURL(/\/riverside-east\/settings\/organization$/);
-  expect(await page.evaluate(() => localStorage.getItem('edu_cms_last_school'))).toBeNull();
+  await expect(page).toHaveURL(/\/riverside-east\/settings\/organization\?from=bookmark#cc-org-identity$/);
+  expect(switched).toEqual(['rename-location']);
+  expect(await page.evaluate(() => localStorage.getItem('edu_cms_last_school'))).toBe('riverside-east');
 });

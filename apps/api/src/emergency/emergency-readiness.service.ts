@@ -418,8 +418,8 @@ export class EmergencyReadinessService {
       typesTotal: contentByType.length,
       detail:
         typesWithDrillContent === 0
-          ? 'No alert type has drill content of its own — a drill shows the live content, marked DRILL.'
-          : `${typesWithDrillContent} of ${contentByType.length} alert types have their own drill content; the rest drill with their live content, marked DRILL.`,
+          ? 'No alert type has drill content of its own — a drill shows the live content. The standard message is marked DRILL; your own pictures and videos play as they are.'
+          : `${typesWithDrillContent} of ${contentByType.length} alert types have their own drill content; the rest drill with their live content. The standard message is marked DRILL; your own pictures and videos play as they are.`,
     };
     // 2026-10-26 — STANDARD WORDING (owner decision: "default emergency
     // wording for every alert type, so each alert is ready on day 1"). A type

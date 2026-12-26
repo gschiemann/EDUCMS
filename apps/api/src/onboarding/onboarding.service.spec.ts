@@ -9,22 +9,11 @@ import { StarterBoardService } from './starter-board.service';
 import { RedisService } from '../realtime/redis.service';
 import { JwtService } from '@nestjs/jwt';
 import { LOGIN_LOCK_AFTER, LoginAttemptLimiter, type LimiterRedis } from '../auth/login-attempt-limiter';
-
-/** A minimal in-memory stand-in for the Redis the sign-in limiter writes to
- *  (no expiry: these tests never wait for a lock to lapse). */
-function memoryLimiterRedis(): LimiterRedis {
-  const store = new Map<string, string>();
-  return {
-    async incr(k) { const n = Number(store.get(k) ?? 0) + 1; store.set(k, String(n)); return n; },
-    async pexpire(k) { return store.has(k) ? 1 : 0; },
-    async set(k, v) { store.set(k, v); return 'OK'; },
-    async pttl(k) { return store.has(k) ? 60_000 : -2; },
-    async del(...keys) { let n = 0; for (const k of keys) if (store.delete(k)) n++; return n; },
-  };
-}
+import { fakeRedis } from '../../test/fake-redis';
 import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { SSO_PROVISIONED_NO_PASSWORD_HASH } from '../auth/sso-provisioned-account';
 import { expireResetLinks } from '../auth/password-reset-links';
+import { STARTER_EMAIL_DOMAIN } from '../customers/customer-console.policy';
 
 type Row = Record<string, any>;
 
@@ -190,6 +179,11 @@ function createInMemoryPrisma() {
         Object.assign(row, data);
         return row;
       },
+      updateMany: async ({ where, data }: any) => {
+        const hits = invites.filter((i) => matches(i, where));
+        hits.forEach((i) => Object.assign(i, data));
+        return { count: hits.length };
+      },
     },
     emailLog: {
       count: async ({ where }: any) => emailLogs.filter((e) => matches(e, where)).length,
@@ -250,7 +244,7 @@ describe('OnboardingService', () => {
   beforeEach(async () => {
     const mem = createInMemoryPrisma();
     state = mem.state;
-    redisMock = { markUserTokensInvalid: jest.fn().mockResolvedValue(undefined), publisher: memoryLimiterRedis() };
+    redisMock = { markUserTokensInvalid: jest.fn().mockResolvedValue(undefined), publisher: fakeRedis(() => 0) }; // a clock that stands still: no lock lapses here
     starterBoardMock = jest.fn().mockResolvedValue(undefined);
 
     const module: TestingModule = await Test.createTestingModule({
@@ -534,12 +528,15 @@ describe('OnboardingService', () => {
     // The sign-in lockout tells the user to "reset your password"; a reset
     // that left the lock in place sent them straight back to the same refusal.
     describe('a completed reset clears the sign-in lock for that address', () => {
+      const NETWORKS = ['198.51.100.7', '2001:db8:1:2::1'];
       async function lockThenReset(slug: string, opts: { complete: boolean }) {
         const email = `locked@${slug}.edu`;
         await service.signup({ districtName: 'Acme', slug, adminEmail: email, password: 'original-password-1' });
         const limiter = new LoginAttemptLimiter(() => redisMock.publisher);
-        for (let i = 0; i < LOGIN_LOCK_AFTER; i++) await limiter.recordFailure(email);
-        await expect(limiter.check(email)).rejects.toBeInstanceOf(HttpException);
+        for (const ip of NETWORKS) {
+          for (let i = 0; i < LOGIN_LOCK_AFTER; i++) await limiter.recordFailure(email, ip);
+          await expect(limiter.check(email, ip)).rejects.toBeInstanceOf(HttpException);
+        }
         await requestReset(email);
         if (opts.complete) {
           await service.completePasswordReset({ token: sentToken('reset', email), newPassword: 'brand-new-password-7' });
@@ -547,14 +544,14 @@ describe('OnboardingService', () => {
         return { email, limiter };
       }
 
-      it('the account can sign in at once after the reset', async () => {
+      it('the account can sign in at once after the reset, on every network', async () => {
         const { email, limiter } = await lockThenReset('acme-lock', { complete: true });
-        await expect(limiter.check(email)).resolves.toBeUndefined();
+        for (const ip of NETWORKS) await expect(limiter.check(email, ip)).resolves.toBeUndefined();
       });
 
       it('requesting a reset alone does not clear the lock', async () => {
         const { email, limiter } = await lockThenReset('acme-lock-req', { complete: false });
-        await expect(limiter.check(email)).rejects.toBeInstanceOf(HttpException);
+        for (const ip of NETWORKS) await expect(limiter.check(email, ip)).rejects.toBeInstanceOf(HttpException);
       });
 
       it('a refused reset (bad token) leaves the lock in place', async () => {
@@ -562,13 +559,13 @@ describe('OnboardingService', () => {
         await expect(
           service.completePasswordReset({ token: 'not-a-real-token', newPassword: 'abcdefgh1' }),
         ).rejects.toBeInstanceOf(BadRequestException);
-        await expect(limiter.check(email)).rejects.toBeInstanceOf(HttpException);
+        for (const ip of NETWORKS) await expect(limiter.check(email, ip)).rejects.toBeInstanceOf(HttpException);
       });
 
       it('still completes the reset when the lock store is down', async () => {
         const down = new Error('redis down');
         redisMock.publisher = {
-          incr: async () => { throw down; }, pexpire: async () => { throw down; },
+          get: async () => { throw down; }, incr: async () => { throw down; }, pexpire: async () => { throw down; },
           set: async () => { throw down; }, pttl: async () => { throw down; }, del: async () => { throw down; },
         };
         await service.signup({ districtName: 'Acme', slug: 'acme-lock-down', adminEmail: 'd@acme-lock-down.edu', password: 'original-password-1' });
@@ -1259,6 +1256,64 @@ describe('OnboardingService', () => {
       const teacher = state.users.find((u) => u.email === 'teacher@happy.edu')!;
       expect(teacher.status).toBe('ACTIVE');
       expect(teacher.tenantId).toBe(admin.user.tenantId);
+    });
+
+    describe('an invitation that changes while it is being accepted', () => {
+      const PASSWORD = 'teacher-password-1';
+      const GONE = 'This invitation is no longer valid.';
+      async function invited() {
+        const admin = await service.signup({ districtName: 'Race District', slug: 'race', adminEmail: 'admin@race.edu', password: 'admin-password-race' });
+        const send = () =>
+          service.createInvite({ inviterId: admin.user.id, tenantId: admin.user.tenantId, email: 'teacher@race.edu', role: 'CONTRIBUTOR' });
+        await send();
+        const token = sentToken('invite', 'teacher@race.edu');
+        const user = state.users.find((u) => u.email === 'teacher@race.edu')!;
+        const invite = state.invites.find((i) => i.userId === user.id)!;
+        return { send, token, user, invite };
+      }
+      /** Runs `meanwhile` between the look at the invitation and the write. */
+      const acceptWhile = (token: string, meanwhile: () => unknown) => {
+        const auth = (service as any).authService as AuthService;
+        const hash = auth.hashPassword.bind(auth);
+        jest.spyOn(auth, 'hashPassword').mockImplementationOnce(async (password) => {
+          await meanwhile();
+          return hash(password);
+        });
+        return service.acceptInvite({ token, password: PASSWORD });
+      };
+
+      it.each<[string, (c: Awaited<ReturnType<typeof invited>>) => unknown]>([
+        ['sent again: only the newest link counts', (c) => c.send()],
+        ['ran out', (c) => { c.invite.expiresAt = new Date(Date.now() - 1); }],
+        ['accepted by another request', (c) => { c.invite.acceptedAt = new Date(); }],
+        ['no longer bound to this person', (c) => { c.invite.userId = null; }],
+        ['the person was switched off', (c) => { c.user.status = 'DISABLED'; }],
+        ['the person already has an account', (c) => { c.user.status = 'ACTIVE'; }],
+      ])('%s: refused, and nothing is written', async (_, change) => {
+        const c = await invited();
+        let before = '';
+        await expect(acceptWhile(c.token, async () => {
+          await change(c);
+          before = JSON.stringify([state.users, state.invites, state.auditLogs]);
+        })).rejects.toThrow(GONE);
+        expect(JSON.stringify([state.users, state.invites, state.auditLogs])).toBe(before);
+      });
+    });
+
+    it('an owner link is not an invitation: refused on this page, before anything is written', async () => {
+      const admin = await service.signup({ districtName: 'Owner District', slug: 'owner', adminEmail: 'admin@owner.edu', password: 'admin-password-owner' });
+      const email = `owner-0123456789ab@${STARTER_EMAIL_DOMAIN}`;
+      // INVITED here, so that only the address tells the two apart.
+      state.users.push({ id: 'owner-1', tenantId: admin.user.tenantId, email, passwordHash: 'x', role: 'DISTRICT_ADMIN', status: 'INVITED', deletedAt: null });
+      const token = 'an-owner-link-token';
+      state.invites.push({
+        id: 'owner-invite', tenantId: admin.user.tenantId, email, role: 'DISTRICT_ADMIN', tokenHash: hashToken(token),
+        invitedById: null, userId: 'owner-1', expiresAt: new Date(Date.now() + 60_000), acceptedAt: null,
+      });
+      const before = JSON.stringify([state.users, state.invites, state.auditLogs]);
+      await expect(service.getInvitePreview(token)).rejects.toThrow('This invitation is no longer valid.');
+      await expect(service.acceptInvite({ token, password: 'teacher-password-1' })).rejects.toThrow('This invitation is no longer valid.');
+      expect(JSON.stringify([state.users, state.invites, state.auditLogs])).toBe(before);
     });
 
     it('a leftover invite token cannot UN-DISABLE an account the operator just cut off', async () => {

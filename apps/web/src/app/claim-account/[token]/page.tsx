@@ -1,9 +1,9 @@
 'use client';
 
 /**
- * /claim-account/[token] — the single-use OWNER link a VenueOS owner sends a new customer
- * (customer console, 2026-10-10). One button: the API spends the link and signs the person in
- * ONCE; the dashboard then shows first-login setup (CredentialSetupGate) because the account is
+ * /claim-account/[token] — the OWNER link a VenueOS owner sends a new customer
+ * (customer console, 2026-10-10). One button: the API signs the person in for set-up (the link
+ * keeps working until the account is finished); the dashboard then shows first-login setup (CredentialSetupGate) because the account is
  * held to it — they set their own email and password there, and two-step sign-in is required on
  * every sign-in after that. No password is ever typed on this page.
  */

@@ -3,6 +3,7 @@
 import { EditorSection, StatusPill } from '@/components/settings/shell/primitives';
 import { cn } from '@/lib/utils';
 import { settingsButtonClass, settingsControlClass, IconButton } from '@/components/settings/shell/kit';
+import { ConfirmPasswordForm } from '@/components/settings/ConfirmPasswordForm';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -425,43 +426,19 @@ export function PasskeyCard({ autoOpenAdd = false }: { autoOpenAdd?: boolean } =
 
         {/* ── Add, tap 1: password re-auth ─────────────────────────── */}
         {showAdd && !pendingOptions && (
-          <form onSubmit={handleAdd} className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
-            <p className="text-xs font-semibold text-slate-700">{t('passkeys.confirmPasswordAdd')}</p>
-            <p className="text-[12px] text-slate-500">{t('passkeys.confirmPasswordAddWhy')}</p>
-            <label htmlFor="passkey-add-password" className="sr-only">{t('mfaCard.yourPassword')}</label>
-            <input
-              id="passkey-add-password"
-              type="password"
-              autoComplete="current-password"
-              // The panel only ever appears on purpose (the Add button, or
-              // `?add=passkey`), and the password is its one field.
-              autoFocus
-              placeholder={t('mfaCard.yourPassword')}
-              value={addPassword}
-              onChange={(e) => setAddPassword(e.target.value)}
-              className={settingsControlClass}
-            />
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                disabled={adding}
-                className={settingsButtonClass('primary')}
-              >
-                {/* Only the password check runs on this tap now; the device
-                    sheet is the NEXT tap — so no "waiting for your device". */}
-                {adding
-                  ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('passkeys.continueAdd')}</>
-                  : <><Fingerprint className="w-4 h-4" /> {t('passkeys.continueAdd')}</>}
-              </button>
-              <button
-                type="button"
-                onClick={closeAdd}
-                className={settingsButtonClass('secondary')}
-              >
-                {t('mfaCard.cancel')}
-              </button>
-            </div>
-          </form>
+          <ConfirmPasswordForm
+            id="passkey-add-password"
+            title={t('passkeys.confirmPasswordAdd')}
+            why={t('passkeys.confirmPasswordAddWhy')}
+            icon={Fingerprint}
+            value={addPassword}
+            onChange={setAddPassword}
+            // Only the password check runs on this tap now; the device sheet
+            // is the NEXT tap — so no "waiting for your device".
+            busy={adding}
+            onSubmit={handleAdd}
+            onCancel={closeAdd}
+          />
         )}
 
         {atLimit && supported && (

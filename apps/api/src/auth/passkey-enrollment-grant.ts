@@ -56,12 +56,14 @@
  * already has your passkey" — nothing is created twice.
  *
  * ── WHAT IT AUTHORIZES ────────────────────────────────────────────────────
- * ONE thing: `POST /auth/passkeys/register/options` for the SAME account,
- * presented together with a valid session for that account (the route is
- * JwtAuthGuard-protected; the grant key embeds the user id). That route is the
- * only reader of this namespace. A refused grant is 403, never 401 — apiFetch
- * signs the operator out on any 401. The ceremony it opens is the ordinary
- * `reg:` ceremony, verified exactly as the Settings flow verifies it.
+ * ONE thing, once: starting to add a way to sign in to the SAME account —
+ * `POST /auth/passkeys/register/options`, or since 2026-12-25 `POST
+ * /auth/mfa/enroll`, which asks for the same proof — presented together with a
+ * valid session for that account (both routes are JwtAuthGuard-protected; the
+ * grant key embeds the user id). Those two are the only readers of this
+ * namespace, and whichever comes first spends it. A refused grant is 403,
+ * never 401 — apiFetch signs the operator out on any 401. The ceremony it
+ * opens is the ordinary one, verified exactly as the Settings flow verifies it.
  *
  * ── WHY THIS IS NOT A WEAKER DOOR THAN THE PASSWORD ───────────────────────
  * The grant is delivered in the same response, to the same page, that a
@@ -216,8 +218,9 @@ export async function mintPasskeyEnrollmentGrant(
  * expired or malformed grant, a Redis error — is `false`, and the caller
  * refuses with one generic 403.
  *
- * The ONLY reader of the `enroll-grant` namespace; pinned to its one caller,
- * `PasskeyController.registerOptions`, by `passkey-enrollment-grant.spec.ts`.
+ * The ONLY reader of the `enroll-grant` namespace; pinned to its two callers,
+ * `PasskeyController.registerOptions` and `MfaController.enroll`, by
+ * `passkey-enrollment-grant.spec.ts`.
  */
 export async function redeemPasskeyEnrollmentGrant(
   redis: WebAuthnChallengeRedis | null | undefined,

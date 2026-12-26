@@ -10,7 +10,7 @@ import { fullName as userFullName, initials as userInitials } from '@/lib/user-d
 import { ShieldAlert, LayoutDashboard, MonitorPlay, Folders, Settings, Upload, LayoutTemplate, LogOut, X, Crown, ClipboardCheck, Map, Trophy, UtensilsCrossed, Tag, Megaphone, UserRound } from 'lucide-react';
 import { canSeeSettings } from '@/components/settings/shell/registry';
 import { hasPanicAuthority } from '@/lib/emergency-capability';
-import { showsAlertTrigger } from '@/lib/emergency-content';
+import { showsAlertSetup, showsAlertTrigger } from '@/lib/emergency-content';
 import { EmergencyTriggerModal } from '../emergency/EmergencyTriggerModal';
 import { usePendingAssets, useSubmissions, useTenantBranding } from '@/hooks/use-api';
 import { useTenantCopy } from '@/hooks/use-tenant-copy';
@@ -28,6 +28,25 @@ import { useTranslations } from 'next-intl';
 // is always empty after migration. That left the sidebar stuck on
 // default "VenueOS" branding no matter what the tenant adopted.
 const BRAND_LS_PREFIX = 'edu-cms-branding-cache-v1:';
+
+/**
+ * A soft shadow at the edge of the page links where more is hidden, and only
+ * there. No script: two shadows stay with the box (`scroll`), and two white
+ * covers move with the links (`local`), so a cover lies over the shadow
+ * exactly when that end of the list is in view.
+ */
+const MORE_LINKS_SHADOW: React.CSSProperties = {
+  backgroundImage: [
+    'linear-gradient(#fff 40%, rgba(255,255,255,0))',
+    'linear-gradient(rgba(255,255,255,0), #fff 60%)',
+    'linear-gradient(rgba(15,23,42,0.11), rgba(15,23,42,0))',
+    'linear-gradient(rgba(15,23,42,0), rgba(15,23,42,0.11))',
+  ].join(', '),
+  backgroundPosition: 'top, bottom, top, bottom',
+  backgroundSize: '100% 32px, 100% 32px, 100% 12px, 100% 12px',
+  backgroundAttachment: 'local, local, scroll, scroll',
+  backgroundRepeat: 'no-repeat',
+};
 
 export function Sidebar() {
   const t = useTranslations();
@@ -49,10 +68,11 @@ export function Sidebar() {
   const drillOnly = useEmergencyDrillOnly();
   // 2026-05-25 — operator: "we dont show the emergency button by
   // default unless you enable the emergency content, becuase then
-  // you could trigger something that doesnt exist." If the school has
-  // content of its own for ANY alert type, the trigger shows; if none
-  // (a brand-new school), a small "Set up alerts" link takes its place —
-  // the dead button becomes a setup nudge.
+  // you could trigger something that doesnt exist." Since 2026-10-26 every
+  // alert type has standard wording, so nothing is missing on a new school:
+  // the trigger shows wherever alerts are on (2026-12-25), and a small
+  // "Set up alerts" link stands under it until the school has content of
+  // its own.
   // 2026-12-02 — "any" means all six types and their portrait twins
   // (`hasAlertContent`); it used to be Lockdown, Weather and Evacuate only,
   // so a school with only Hold, Secure or Medical saw "Set up alerts". And
@@ -360,7 +380,7 @@ export function Sidebar() {
         aria-hidden={drawerHidden || undefined}
         inert={drawerHidden}
       >
-        <div className="min-h-[73px] flex items-start px-5 pt-4 pb-3 justify-between gap-2">
+        <div className="shrink-0 min-h-[73px] flex items-start px-5 pt-4 pb-3 justify-between gap-2">
           {/* A div, not an h1: every page has its own h1, and the brand name
               made two on each (2026-12-04). Same classes, same look. */}
           <div data-testid="sidebar-brand" className="text-xl font-extrabold tracking-tight text-slate-800 flex items-start gap-3 min-w-0 flex-1">
@@ -437,12 +457,18 @@ export function Sidebar() {
           </button>
         </div>
 
-        <nav className="flex-1 py-6 px-4 space-y-1 overflow-y-auto">
+        {/* 2026-12-25 — the page links are the only part that gives way: when
+            the menu is taller than the window they scroll, and the Emergency
+            button and the name card below stay whole and in place. Windows
+            800 px high and under (a 13-inch laptop's browser is 758) get
+            tighter rows, 40 px, so that all of it fits; the phone drawer
+            keeps its taller ones for a finger. */}
+        <nav className="min-h-0 pt-6 md:[@media(max-height:800px)]:pt-3 px-4 space-y-1 overflow-y-auto" style={MORE_LINKS_SHADOW}>
           {/* a11y wave (2026-08-24) — text-slate-400 on white is 2.63:1,
               below WCAG AA's 4.5:1 floor for normal/bold text this size
               (confirmed via axe-core, apps/web/scripts/a11y-audit.ts).
               text-slate-500 measures ~4.76:1 against white. */}
-          <div className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-4 px-4">
+          <div className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-4 md:[@media(max-height:800px)]:mb-2 px-4">
             {t('nav.mainMenu')}
           </div>
           {/*
@@ -484,7 +510,7 @@ export function Sidebar() {
               <div
                 key={`sidebar-placeholder-${i}`}
                 aria-hidden="true"
-                className="flex items-center gap-3.5 px-4 py-3.5 rounded-2xl"
+                className="flex items-center gap-3.5 px-4 py-3.5 md:[@media(max-height:800px)]:py-[9px] rounded-2xl"
               >
                 <div className="w-5 h-5 rounded bg-slate-100" />
                 <div className="h-4 w-28 rounded bg-slate-100" />
@@ -517,7 +543,7 @@ export function Sidebar() {
                   // below), so the active state stays on-brand AND readable on
                   // any palette. Applies to desktop static sidebar + mobile
                   // drawer (shared render block).
-                  "flex items-center gap-3.5 px-4 py-3.5 rounded-2xl text-[14px] font-bold transition-all duration-300 group relative overflow-hidden",
+                  "flex items-center gap-3.5 px-4 py-3.5 md:[@media(max-height:800px)]:py-[9px] rounded-2xl text-[14px] font-bold transition-all duration-300 group relative overflow-hidden",
                   isActive
                     ? "bg-indigo-50 text-slate-900 shadow-[0_2px_10px_rgba(99,102,241,0.05)]"
                     : "sidebar-nav-item text-slate-500 hover:bg-slate-50"
@@ -552,6 +578,7 @@ export function Sidebar() {
             );
           })
           )}
+        </nav>
 
           {/* Emergency trigger — sits right under the last nav item
               (Audit Log for admins, Settings otherwise), matching the
@@ -559,7 +586,9 @@ export function Sidebar() {
 
               2026-05-25 — hidden by default when no emergency content
               has been configured, replaced by a small "Set up alerts"
-              link that points to the configure page.
+              link that points to the configure page. 2026-12-25 — only
+              where alerts are switched off; elsewhere the trigger shows and
+              the link stands under it.
               2026-09-21 correction: the original justification here
               ("a trigger would push empty content — screens go to the
               override view but show nothing") is NOT what happens. The
@@ -568,8 +597,8 @@ export function Sidebar() {
               board with a generic "<TYPE> PROTOCOL ACTIVE" message, and
               /panic is not gated at all. This gate is a setup nudge for
               a brand-new tenant, not a safety mechanism.
-              Once ANY type (of six, landscape or portrait) is set, the real trigger replaces
-              the setup link. ALWAYS rendered when an emergency is
+              Once ANY type (of six, landscape or portrait) is set, the
+              setup link goes. ALWAYS rendered when an emergency is
               already active (it becomes "Emergency Active" status
               instead of a trigger) regardless of config state. */}
           {/* CAPABILITY, NOT ROLE (2026-12-02). This was
@@ -580,7 +609,7 @@ export function Sidebar() {
               mirrors the API's @RequireRoles + @AllowPanicBypass);
               `mounted` keeps SSR and the first paint identical. */}
           {mounted && hasPanicAuthority(user) && (
-            <div className="pt-3 mt-3 border-t border-slate-100 px-4" data-testid="sidebar-emergency">
+            <div className="shrink-0 mx-4 pt-3 mt-3 mb-4 border-t border-slate-100 px-4" data-testid="sidebar-emergency">
               {isEmergencyActive ? (
                 // DRILL (launch QA U16): indigo "Drill in progress", never the
                 // red live pill. Wording only.
@@ -589,13 +618,15 @@ export function Sidebar() {
                   data-drill={drillOnly ? 'true' : 'false'}
                   className={cn(
                     'inline-flex px-5 py-2 rounded-full text-white text-xs font-bold items-center gap-1.5 shadow-md animate-pulse',
-                    drillOnly ? 'bg-indigo-600 shadow-indigo-600/20' : 'bg-red-600 shadow-red-600/20',
+                    drillOnly ? 'drill-palette bg-indigo-600 shadow-indigo-600/20' : 'bg-red-600 shadow-red-600/20',
                   )}
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
                   {drillOnly ? t('emergency.drill.inProgress') : t('emergency.active')}
                 </div>
-              ) : showsAlertTrigger(tenantInfo, canSeeSettings(user?.role)) ? (
+              ) : (
+              <div className="flex flex-col items-start gap-2">
+              {showsAlertTrigger(tenantInfo, canSeeSettings(user?.role)) && (
                 <button
                   type="button"
                   data-testid="sidebar-emergency-trigger"
@@ -609,7 +640,8 @@ export function Sidebar() {
                   <ShieldAlert className="w-3.5 h-3.5" />
                   {t('emergency.trigger')}
                 </button>
-              ) : (
+              )}
+              {showsAlertSetup(tenantInfo, canSeeSettings(user?.role)) && (
                 <Link
                   href={`/${sidebarSchoolId}/settings/emergency`}
                   data-testid="sidebar-emergency-setup"
@@ -620,11 +652,12 @@ export function Sidebar() {
                   {t('emergency.setUp')}
                 </Link>
               )}
+              </div>
+              )}
             </div>
           )}
-        </nav>
 
-        <div className="px-4 pb-5 space-y-2">
+        <div className="shrink-0 mt-auto px-4 pb-5 space-y-2">
           {/* User info + Logout */}
           <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-100">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white text-[10px] font-bold shrink-0 shadow-sm" style={{ background: 'linear-gradient(135deg, var(--brand-primary, #4f46e5), color-mix(in srgb, var(--brand-primary, #4f46e5) 60%, #8b5cf6))' }} suppressHydrationWarning>

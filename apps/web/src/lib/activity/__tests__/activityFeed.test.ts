@@ -65,7 +65,7 @@ describe('every customer action has a sentence', () => {
   it('every variant an action can produce resolves in en, es and zh', () => {
     const variants: Array<Partial<ActivityItem> & { action: string }> = [];
     for (const action of Object.keys(CUSTOMER_ACTIVITY)) {
-      for (const facts of [{}, { on: true }, { on: false }, { drill: true }, { orientation: 'PORTRAIT' }, { orientation: 'LANDSCAPE' }, { requested: 'POWER_OFF' }, { requested: 'POWER_ON' }, { requested: 'BLANK' }, { requested: 'WAKE' }, { requested: 'REBOOT' }, { requested: 'SET_BRIGHTNESS' }, { requested: 'SET_VOLUME' }, { role: 'CONTRIBUTOR' }, { device: 'a Windows PC' }, { label: 'iPhone' }, { from: 'Old' }, { alertType: 'LOCKDOWN' }]) {
+      for (const facts of [{}, { on: true }, { on: false }, { drill: true }, { orientation: 'PORTRAIT' }, { orientation: 'LANDSCAPE' }, { requested: 'POWER_OFF' }, { requested: 'POWER_ON' }, { requested: 'BLANK' }, { requested: 'WAKE' }, { requested: 'REBOOT' }, { requested: 'SET_BRIGHTNESS' }, { requested: 'SET_VOLUME' }, { role: 'CONTRIBUTOR' }, { device: 'a Windows PC' }, { label: 'iPhone' }, { from: 'Old' }, { alertType: 'LOCKDOWN' }, { scope: 'network' }]) {
         for (const named of [false, true]) {
           variants.push({ action, facts, subject: named ? 'Lobby loop' : null, target: named ? 'Lobby TV' : null, targetKey: named ? 'scr-1' : null });
         }
@@ -198,6 +198,14 @@ describe('the sentences the owner should have seen', () => {
       'Inicio de sesión de sam@school.test en pausa durante 15 minutos tras demasiadas contraseñas incorrectas',
     ]);
     expect(say([bad], null, translator(zh))).toEqual(['一位团队成员的密码输入错误']);
+    // A pause on one network says so; the person can still sign in from another.
+    const here = { ...lock, facts: { scope: 'network' } };
+    expect([tEn, translator(es), translator(zh)].flatMap((t) => say([here], null, t))).toEqual([
+      'Sign-in for sam@school.test from one network paused for 15 minutes after too many wrong passwords',
+      'Inicio de sesión de sam@school.test desde una red en pausa durante 15 minutos tras demasiadas contraseñas incorrectas',
+      'sam@school.test在一个网络上密码错误次数过多，从该网络登录已暂停15分钟',
+    ]);
+    expect(say([{ ...lock, facts: { scope: 'address' } }])).toEqual(say([lock]));
     for (const line of activityLines([ok, bad, lock], { t: tEn })) expect(line.category).toBe('security');
   });
 

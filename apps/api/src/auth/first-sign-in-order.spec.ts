@@ -16,6 +16,7 @@
  *      session, whenever the policy is blocking for the now-claimed account;
  *   3. an account that already HOLDS a factor is still challenged first.
  */
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service';
@@ -132,7 +133,7 @@ describe('POST /auth/complete-setup — the two-step setup comes next, with no s
           findUnique: jest.fn(async ({ where }: any) =>
             where?.id ? { ...BRANCH, firstName: null, lastName: null, passwordHash: 'h', mustSetupCredentials: true } : null,
           ),
-          update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         passwordResetToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         $transaction: jest.fn(async (fn: any) => fn(prisma.client)),
@@ -154,19 +155,21 @@ describe('POST /auth/complete-setup — the two-step setup comes next, with no s
   const body: any = { email: 'dana@riotcolor.com', password: 'a-real-password-1' };
   const ENVELOPE = { mfaRequired: true, mfaEnrollmentRequired: true, mfaMethods: [], mfaToken: 'challenge.jwt' };
 
-  it('policy blocking → envelope, NO access token, every session revoked, audit says two-step is next', async () => {
+  it('policy blocking → envelope, NO access token, every session revoked, the log says two-step is next', async () => {
     const { controller, authService, redis, prisma } = controllerWith(ENVELOPE);
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     const res: any = await controller.completeSetup(body, req);
     expect(res).toEqual({ success: true, sessionsRevoked: true, email: 'dana@riotcolor.com', ...ENVELOPE });
     expect(res.access_token).toBeUndefined();
     expect(authService.signSessionToken).not.toHaveBeenCalled();
     expect(redis.markUserTokensInvalid).toHaveBeenCalledWith('u-tulsa', expect.any(Number));
     // The new address is saved BEFORE the factor is registered under it.
-    expect(prisma.client.user.update).toHaveBeenCalledWith(
+    expect(prisma.client.user.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ email: 'dana@riotcolor.com', mustSetupCredentials: false }) }),
     );
-    const details = JSON.parse(prisma.client.auditLog.create.mock.calls[0][0].data.details);
-    expect(details.twoStepSetupNext).toBe(true);
+    expect(prisma.client.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls.flat().join('\n')).toContain('sessionsRevoked=true twoStepSetupNext=true');
+    log.mockRestore();
   });
 
   it('nothing owed → the session, exactly as before', async () => {

@@ -431,7 +431,7 @@ describe('EmailService — one-time link tokens are redacted in email_logs', () 
       fetchMock.mockClear();
       await send('not-a-date');
       expect(payload().text).not.toMatch(/expires in/);
-      expect(payload().text).toContain('The link works once.');
+      expect(payload().text).toContain('The link works until your account is set up.');
     });
   });
 

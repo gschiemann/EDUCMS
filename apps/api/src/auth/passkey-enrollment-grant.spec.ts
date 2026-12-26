@@ -10,9 +10,11 @@
  *   EXPIRES       — ten minutes, then refused.
  *   USER-BOUND    — a grant minted for one account is refused for any other,
  *                   and a foreign presentation does not even BURN it.
- *   ONE PURPOSE   — only `PasskeyController.registerOptions` reads it, only
- *                   two sign-in doors mint it, and no JWT-verifying door will
- *                   take it for a credential.
+ *   ONE PURPOSE   — only the two doors that add a way to sign in read it
+ *                   (`PasskeyController.registerOptions`, and since
+ *                   2026-12-25 `MfaController.enroll`), only the sign-in
+ *                   doors mint it, and no JWT-verifying door will take it for
+ *                   a credential.
  *
  * The call-site pins at the bottom are the "cannot be minted by a refresh or a
  * tenant switch" proof: they are resolved from the TypeScript AST of every
@@ -548,9 +550,12 @@ describe('WHO MAY MINT OR SPEND — resolved from the AST of every source file',
     });
   });
 
-  it('exactly ONE door spends a grant — passkey registration options', () => {
+  it('exactly TWO doors spend a grant — passkey registration options, and adding an authenticator app', () => {
+    // The second (2026-12-25): `enroll` asks who is asking, with the same two
+    // proofs the passkey page takes.
     expect(callSites('redeemPasskeyEnrollmentGrant')).toEqual({
       [path.join('auth', 'passkey.controller.ts')]: 1,
+      [path.join('auth', 'mfa.controller.ts')]: 1,
     });
   });
 

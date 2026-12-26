@@ -97,7 +97,7 @@ A full alert (Lockdown, Evacuate and the rest) ends differently: type **CLEAR** 
 
 ## Always live — practice with a drill
 
-The Broadcast page has no **LIVE | DRILL** switch: every broadcast is real, and screens never mark it as a drill, so don't use it for practice. To rehearse, start a drill from the **Emergency** button at the bottom of the left menu or from `/panic`: flip the switch to **DRILL** (it starts on **LIVE** every time it opens), and screens show your drill content under a "THIS IS A DRILL" banner.
+The Broadcast page has no **LIVE | DRILL** switch: every broadcast is real, and screens never mark it as a drill, so don't use it for practice. To rehearse, start a drill from the **Emergency** button at the bottom of the left menu or from `/panic`: flip the switch to **DRILL** (it starts on **LIVE** every time it opens), and screens show your drill content. The standard message is marked "THIS IS A DRILL"; your own pictures and videos play as they are.
 
 ## Who can send
 
