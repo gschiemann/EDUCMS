@@ -4599,6 +4599,8 @@
     "conflictResolution": "Conflict Resolution",
     "conflictReplace": "Removes existing content scheduled to this hardware.",
     "conflictAppend": "Will play sequentially alongside existing scheduled playlists.",
+    "conflictReplaceAll": "Replace All",
+    "conflictCombine": "Append (Combine)",
     "mutePlayback": "Mute Playback",
     "saving": "Saving…",
     "save": "Save",
@@ -6017,6 +6019,8 @@
   "toastBindings": {
     "title": "Toast products on this screen",
     "intro": "Names, prices and photos come from Toast. Toast doesn't report sold-out items — 86 a dish in Menu. Pick a Toast product to keep a slot linked if it's renamed.",
+    "titleNotConnected": "Menu items on this screen",
+    "introNotConnected": "You fill in these items yourself. If you use Toast, connect it to bring in names, prices and photos.",
     "connect": "Connect Toast to load your products →",
     "connectionLabel": "Toast connection",
     "chooseConnection": "Choose a connection",

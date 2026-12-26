@@ -47,12 +47,14 @@ export function ToastItemBindingsPanel({ cfg, setField, url }: {
   }, [connections.length, selectedConnection, savedConnection, cfg.posProvider, cfg.posSync, setField]);
 
   if (!seeds.length) return null;
+  // Known to have no Toast connection: the items are typed by hand.
+  const notConnected = connectionsQ.isSuccess && !connections.length;
   // 2026-09-23 (POS-A) — the intro used to say "availability … comes from
   // Toast". Toast reports no sold-out items (POS_LIVE_FACTS); an 86 in the Menu
   // console is what takes a dish off this wall. Strings are en/es/zh now.
   return <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2 text-xs text-slate-800">
-    <div className="font-bold text-sm">{t('title')}</div>
-    <p>{t('intro')}</p>
+    <div className="font-bold text-sm">{t(notConnected ? 'titleNotConnected' : 'title')}</div>
+    <p>{t(notConnected ? 'introNotConnected' : 'intro')}</p>
     {!connections.length && <a className="font-bold text-amber-800 underline" href={`/${params?.schoolId || ''}/settings/pos`}>{t('connect')}</a>}
     {connections.length > 1 && <label className="block font-semibold">{t('connectionLabel')}
       <select className="mt-1 block w-full rounded border border-slate-300 bg-white p-2" value={selectedConnection} onChange={(event) => setField({ posConnectionId: event.target.value || undefined, posProvider: 'toast', posSync: true, dataSource: 'POS' })}>

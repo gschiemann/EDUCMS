@@ -22,6 +22,7 @@ import {
   derivePlaybackCopyStates,
   deriveReach,
   deriveScheduleState,
+  describeWindows,
   deriveTargetsFromScreens,
   retryPublishPayload,
   DELIVERY_UNAVAILABLE,
@@ -1159,5 +1160,24 @@ describe('startup is progress, and warnings require current evidence', () => {
     const row = buildPlaylistRow({ playlist: { id: 'p1' }, schedules: [sched({ screenId: 'sc1', startTime: new Date(NOW_MS + 86400000).toISOString() })], screens: [screen({ lastRenderedHash: 'idle:content-unavailable' })], groups: [], now: WED_10AM });
     expect(row.scheduleState).toBe('SCHEDULED');
     expect(needsAttention(row)).toBe(false);
+  });
+});
+
+describe('describeWindows — "+N more" counts windows, not rows', () => {
+  const rule = (id: string, daysOfWeek: string | null, timeStart: string | null, timeEnd: string | null) =>
+    ({ id, playlistId: 'p1', screenId: id, daysOfWeek, timeStart, timeEnd, isActive: true }) as OpsScheduleRef;
+
+  it('one window on two screens is one window', () => {
+    expect(describeWindows([
+      rule('a', 'Mon,Tue,Wed,Thu,Fri,Sat,Sun', '06:00', '16:40'),
+      rule('b', null, '06:00', '16:40'),
+    ])).toBe('Every day · 6:00 AM–4:40 PM');
+  });
+
+  it('two windows on two screens each is one more', () => {
+    expect(describeWindows([
+      rule('a', null, '06:00', '10:00'), rule('b', null, '06:00', '10:00'),
+      rule('c', null, '17:00', '22:00'), rule('d', null, '17:00', '22:00'),
+    ])).toBe('Every day · 6:00 AM–10:00 AM +1 more');
   });
 });

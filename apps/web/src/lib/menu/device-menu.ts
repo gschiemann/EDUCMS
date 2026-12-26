@@ -122,6 +122,15 @@ export function hasDeviceContext(): boolean {
   return !!resolvePlayerScreenId() && !!resolveDeviceToken();
 }
 
+/** Is this page the screen itself? A dashboard browser that once opened the
+ *  player keeps its device token, so the token alone does not tell; and the
+ *  player opened as a preview (`?preview=1`) runs on the user's session. */
+function isScreenPage(): boolean {
+  return typeof window !== 'undefined'
+    && /^\/player(\/|$)/.test(window.location.pathname)
+    && getQueryParam('preview') !== '1';
+}
+
 function getApiRoot(): string {
   // Mirror the player's getApiRoot(): prefer the configured public API
   // URL, else same-origin (dev). Trim a trailing slash so we can append
@@ -201,6 +210,9 @@ export interface FetchMenuOptions {
   /** Include 86'd / sold-out items (flagged available:false) instead of
    *  dropping them — used by fixed-slot HTML boards that grey them out. */
   includeUnavailable?: boolean;
+  /** Called when a SCREEN is told there is no menu source behind it, so the
+   *  polling loop can wait much longer before it asks again. */
+  onNoSource?: () => void;
 }
 
 /**
@@ -254,21 +266,30 @@ export async function fetchDeviceMenu(
             ? body.items
             : [];
         const mapped = mapRawItems(rows, { keepUnavailable: !!opts.includeUnavailable });
-        sourceConfiguredByRows.set(mapped, body?.sourceConfigured !== false);
+        const configured = body?.sourceConfigured !== false;
+        sourceConfiguredByRows.set(mapped, configured);
+        if (!configured && isScreenPage() && opts.onNoSource) opts.onNoSource();
         // Empty is a SUCCESSFUL answer — the category really has nothing in it.
         // Returning null here is what put sold-out items back on the board.
         return mapped;
       }
-      // 404 = endpoint not deployed yet (API agent's work not merged) OR
-      // this screen has no menu bound. Either way, fall through to the
-      // session path so the dashboard preview still works; on a real
-      // player with no session there's nothing more to try → null.
+      // 404 = no menu behind this screen. On the screen itself that is the
+      // answer: `/pos/items` is a signed-in user's route and can only refuse
+      // a device. In a dashboard browser, fall through to the session path so
+      // the preview still works.
       if (res.status !== 404) return null;
+      if (isScreenPage()) {
+        if (opts.onNoSource) opts.onNoSource();
+        return null;
+      }
     } catch {
       // Network error / aborted — let the caller keep the last good list.
       return null;
     }
   }
+
+  // A screen without its credential yet has no session either.
+  if (isScreenPage()) return null;
 
   // ── Dashboard-preview path: legacy session-authed /pos/items ──
   try {
@@ -298,3 +319,8 @@ export async function fetchDeviceMenu(
  *  seconds in practice — see 02-competitor-architecture.md) and keeps
  *  fleet request volume sane. */
 export const MENU_POLL_INTERVAL_MS = 30_000;
+
+/** How long a screen waits before it asks again when there is no menu source
+ *  behind it (no point-of-sale connection). A connection made later is picked
+ *  up on the next ask. */
+export const MENU_NO_SOURCE_RETRY_MS = 15 * 60_000;

@@ -4599,6 +4599,8 @@
     "conflictResolution": "冲突处理",
     "conflictReplace": "移除已排期到该设备的现有内容。",
     "conflictAppend": "将与已排期的播放列表按顺序依次播放。",
+    "conflictReplaceAll": "全部替换",
+    "conflictCombine": "追加（合并）",
     "mutePlayback": "静音播放",
     "saving": "正在保存…",
     "save": "保存",
@@ -6017,6 +6019,8 @@
   "toastBindings": {
     "title": "此屏幕上的 Toast 商品",
     "intro": "名称、价格和照片均来自 Toast。Toast 不会报告售罄商品——请在“菜单”中将菜品标记为售罄。选择一个 Toast 商品，即使改名，该位置也会保持关联。",
+    "titleNotConnected": "此屏幕上的菜单项",
+    "introNotConnected": "这些菜单项由你自己填写。如果你使用 Toast，可连接它以导入名称、价格和照片。",
     "connect": "连接 Toast 以加载你的商品 →",
     "connectionLabel": "Toast 连接",
     "chooseConnection": "选择一个连接",

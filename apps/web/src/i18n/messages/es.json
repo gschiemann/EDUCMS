@@ -3132,7 +3132,7 @@
         "content": "Contenido",
         "picture": "Imagen",
         "value": {
-          "online": "Conectándose",
+          "online": "Conectada",
           "checking": "Comprobando",
           "offlineSince": "Sin respuesta desde hace {ago}",
           "offline": "No se conecta",
@@ -4599,6 +4599,8 @@
     "conflictResolution": "Resolución de conflictos",
     "conflictReplace": "Elimina el contenido ya programado en este equipo.",
     "conflictAppend": "Se reproducirá en secuencia junto con las listas ya programadas.",
+    "conflictReplaceAll": "Reemplazar todo",
+    "conflictCombine": "Añadir (combinar)",
     "mutePlayback": "Silenciar reproducción",
     "saving": "Guardando…",
     "save": "Guardar",
@@ -6017,6 +6019,8 @@
   "toastBindings": {
     "title": "Productos de Toast en esta pantalla",
     "intro": "Los nombres, precios y fotos vienen de Toast. Toast no informa los artículos agotados: márcalos como agotados en Menú. Elige un producto de Toast para mantener un espacio vinculado aunque cambie de nombre.",
+    "titleNotConnected": "Productos del menú en esta pantalla",
+    "introNotConnected": "Tú escribes estos productos. Si usas Toast, conéctalo para traer nombres, precios y fotos.",
     "connect": "Conecta Toast para cargar tus productos →",
     "connectionLabel": "Conexión de Toast",
     "chooseConnection": "Elige una conexión",

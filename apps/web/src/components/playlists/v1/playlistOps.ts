@@ -402,7 +402,8 @@ export function describeWindows(schedules: OpsScheduleRef[]): string {
         ? `until ${formatClock(s.timeEnd)}`
         : '';
   const head = span ? `${days} · ${span}` : days;
-  const extra = schedules.length - 1;
+  // One window on ten screens is ten rows: count windows, not rows.
+  const extra = new Set(schedules.map((w) => [describeDays(w.daysOfWeek), w.timeStart || '', w.timeEnd || ''].join('|'))).size - 1;
   return extra > 0 ? `${head} +${extra} more` : head;
 }
 
