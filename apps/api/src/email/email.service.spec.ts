@@ -404,6 +404,21 @@ describe('EmailService — one-time link tokens are redacted in email_logs', () 
       expect(subject).toBe('Set up your Tom & Jerry <Grill> account');
     });
 
+    it('greets by first name when one was given, in both parts, and is otherwise unchanged', async () => {
+      await service().sendStarterOwnerLink({
+        to: 'owner@harbor.test', orgName: 'Harbor Grill', claimUrl: url, expiresAt: '2026-12-12T06:12:08.170Z', firstName: ' María\n<b> ',
+      });
+      expect(payload().text.split('\n')[0]).toBe('Hello María <b>,');
+      expect(payload().html).toContain('Hello María &lt;b&gt;,');
+      const named = payload();
+      fetchMock.mockClear();
+      await send('2026-12-12T06:12:08.170Z');
+      expect(payload().text.split('\n')[0]).toBe('Hello,');
+      expect(payload().html).not.toContain('Hello');
+      expect(payload().text.split('\n').slice(1)).toEqual(named.text.split('\n').slice(1));
+      expect(payload().subject).toBe(named.subject);
+    });
+
     it('stores neither the token nor the HTML part', async () => {
       await send('2026-12-12T06:12:08.170Z');
       expect(JSON.stringify(rows[0])).not.toContain(token);

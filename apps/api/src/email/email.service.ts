@@ -170,7 +170,7 @@ export function expiresInWords(expiresAt: string, nowMs: number = Date.now()): s
 }
 
 /** The owner's "set up your organization" message as HTML. Same frame as the invitation. */
-export function starterOwnerHtml(p: { orgName: string; url: string; expiry: string }): string {
+export function starterOwnerHtml(p: { orgName: string; url: string; expiry: string; firstName?: string }): string {
   const e = escapeHtml;
   return [
     '<!doctype html>',
@@ -178,6 +178,7 @@ export function starterOwnerHtml(p: { orgName: string; url: string; expiry: stri
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">',
     '<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:8px;padding:28px;text-align:left;">',
     `<tr><td style="font-size:18px;font-weight:bold;padding-bottom:12px;">Your ${e(p.orgName)} account is ready</td></tr>`,
+    ...(p.firstName ? [`<tr><td style="font-size:15px;line-height:22px;padding-bottom:12px;">Hello ${e(p.firstName)},</td></tr>`] : []),
     `<tr><td style="font-size:15px;line-height:22px;padding-bottom:20px;">Your VenueOS account for ${e(p.orgName)} is ready for you. Set it up to start managing your screens: you'll choose your own email and password, then set up two-step sign-in.</td></tr>`,
     `<tr><td style="padding-bottom:20px;"><a href="${e(p.url)}" style="display:inline-block;background:#1f6feb;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;padding:12px 20px;border-radius:6px;">Set up your account</a></td></tr>`,
     `<tr><td style="font-size:13px;line-height:19px;color:#555b63;padding-bottom:8px;">Or paste this link into your browser:<br><a href="${e(p.url)}" style="color:#1f6feb;word-break:break-all;">${e(p.url)}</a></td></tr>`,
@@ -305,13 +306,16 @@ export class EmailService {
     claimUrl: string;
     /** ISO time the link stops working. */
     expiresAt: string;
+    /** The owner's first name, when one was typed for them. */
+    firstName?: string | null;
   }): Promise<EmailDispatchStatus> {
+    const firstName = oneLine(params.firstName ?? '');
     const orgName = oneLine(params.orgName);
     // A person reads this, so the expiry is in words, never a machine timestamp.
     const left = expiresInWords(params.expiresAt);
     const expiry = left ? `The link works once and expires ${left}.` : 'The link works once.';
     const lines = (url: string) => [
-      `Hello,`,
+      firstName ? `Hello ${firstName},` : `Hello,`,
       ``,
       `Your VenueOS account for ${orgName} is ready for you.`,
       ``,
@@ -328,7 +332,7 @@ export class EmailService {
       body: lines(params.claimUrl).join('\n'),
       // A text part AND an HTML part, like the team invitation. Only the text,
       // with the token redacted, is kept in `email_logs`.
-      html: starterOwnerHtml({ orgName, url: params.claimUrl, expiry }),
+      html: starterOwnerHtml({ orgName, url: params.claimUrl, expiry, firstName }),
       kind: 'CUSTOMER_OWNER_INVITE',
       logBody: lines(redactLinkToken(params.claimUrl)).join('\n'),
     });

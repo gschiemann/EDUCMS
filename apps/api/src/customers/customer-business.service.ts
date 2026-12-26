@@ -32,6 +32,7 @@ import {
 import {
   INVOICE_STATUSES,
   parseCustomerLogoUrl,
+  STARTER_EMAIL_DOMAIN,
 } from './customer-console.policy';
 
 function object(body: unknown): Record<string, unknown> {
@@ -216,6 +217,20 @@ export class CustomerBusinessService {
       id,
       { email: to },
     );
+    // The set-up account the link opens: the newest one, as `issueStarterLink`
+    // picks it. The name is a courtesy, so a failed read never holds the mail.
+    const owner = await this.prisma.client.user
+      .findFirst({
+        where: {
+          tenantId: id,
+          deletedAt: null,
+          mustSetupCredentials: true,
+          email: { endsWith: `@${STARTER_EMAIL_DOMAIN}` },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { firstName: true },
+      })
+      .catch(() => null);
     let emailDelivered = false;
     try {
       // A dedicated sender, so the stored email log holds the link with its token redacted.
@@ -224,6 +239,7 @@ export class CustomerBusinessService {
         orgName: org.name,
         claimUrl: link.url,
         expiresAt: link.expiresAt,
+        firstName: owner?.firstName ?? null,
       });
       emailDelivered = result === 'SENT' && this.email.isConfigured();
     } catch {

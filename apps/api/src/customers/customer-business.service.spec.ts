@@ -208,7 +208,25 @@ describe('customer business boundaries', () => {
       orgName: expect.any(String),
       claimUrl: 'https://app.test/claim/single-use',
       expiresAt: '2030-01-01',
+      firstName: null,
     });
+  });
+  it('hands the mail the first name typed for the owner the link belongs to', async () => {
+    const { svc, console, email, db } = setup();
+    const owner = { tenantId: 'root', role: 'DISTRICT_ADMIN', status: 'INVITED', deletedAt: null, mustSetupCredentials: true };
+    db.s.users.push(
+      { ...owner, id: 'u1', email: 'owner-1@setup.venueos.invalid', firstName: 'Earlier', createdAt: new Date('2026-01-01') },
+      { ...owner, id: 'u2', email: 'owner-2@setup.venueos.invalid', firstName: 'María', createdAt: new Date('2026-02-01') },
+      { ...owner, id: 'u3', tenantId: 'foreign', email: 'owner-3@setup.venueos.invalid', firstName: 'Other', createdAt: new Date('2026-03-01') },
+    );
+    jest.spyOn(console, 'issueStarterLink').mockResolvedValue({ url: 'https://app.test/claim/x', expiresAt: '2030-01-01' });
+    await svc.emailStarterLink('root', { email: 'a@example.test' }, actor);
+    expect(email.sendStarterOwnerLink).toHaveBeenLastCalledWith(expect.objectContaining({ firstName: 'María' }));
+
+    // A name that cannot be read never holds the mail back.
+    jest.spyOn((svc as any).prisma.client.user, 'findFirst').mockRejectedValueOnce(new Error('database busy'));
+    expect(await svc.emailStarterLink('root', { email: 'a@example.test' }, actor)).toMatchObject({ emailDelivered: true });
+    expect(email.sendStarterOwnerLink).toHaveBeenLastCalledWith(expect.objectContaining({ firstName: null }));
   });
   it('refuses branding and location content changes without support consent', async () => {
     const { svc, support, db } = setup();
