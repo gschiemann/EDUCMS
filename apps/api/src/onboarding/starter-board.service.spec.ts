@@ -13,7 +13,14 @@
  *      non-superseded) preset — a retired preset id must not silently strand
  *      a whole industry with a blank dashboard.
  */
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { VERTICALS } from '@cms/api-types';
+import {
+  STARTER_BOARD_NAMES,
+  applyStarterBoardNames,
+  shortenName,
+} from './starter-board-names';
 import {
   StarterBoardService,
   STARTER_PLAYLIST_NAME,
@@ -275,6 +282,180 @@ describe('StarterBoardService', () => {
       expect(applyBrandToZoneConfig('{"title":"Hi"}', brand).title).toBe('Hi');
       expect(applyBrandToZoneConfig(null, brand).color).toBe('#111111');
       expect(applyBrandToZoneConfig('not json', brand).color).toBe('#111111');
+    });
+  });
+});
+
+describe('the customer name on the first board', () => {
+  const PUBLIC_DIR = join(__dirname, '../../../web/public');
+  const candidates = Object.values(STARTER_PRESET_CANDIDATES).flat();
+
+  const boardUrl = (id: string): string | undefined =>
+    offerablePresetById(id)!
+      .zones.map((z) => (z.defaultConfig as any)?.url as string | undefined)
+      .find(Boolean);
+  const boardHtml = (id: string) =>
+    readFileSync(join(PUBLIC_DIR, boardUrl(id)!.split('?')[0]), 'utf8');
+
+  /** The visible text of every data-field element, scripts left out. */
+  function boardFields(html: string): Map<string, string> {
+    const markup = html
+      .replace(/<(script|style|title)\b[\s\S]*?<\/\1>/g, '')
+      .replace(/<!--[\s\S]*?-->/g, '');
+    const fields = new Map<string, string>();
+    for (const m of markup.matchAll(
+      /<([a-z0-9]+)\b[^<>]*?\bdata-field="([^"]+)"[^<>]*>([^<]*)/g,
+    )) {
+      fields.set(m[2], m[3].replace(/&amp;/g, '&').trim());
+    }
+    return fields;
+  }
+
+  const htmlIds = candidates.filter((id) => boardUrl(id));
+  const zoneFor = (id: string, name: string) =>
+    applyStarterBoardNames(id, 'EXTERNAL_HTML', { url: boardUrl(id) }, name);
+
+  it('has an entry for every candidate board', () => {
+    expect(candidates.filter((id) => !STARTER_BOARD_NAMES[id])).toEqual([]);
+  });
+
+  it('has no entry for a board that is not a candidate', () => {
+    expect(
+      Object.keys(STARTER_BOARD_NAMES).filter((id) => !candidates.includes(id)),
+    ).toEqual([]);
+  });
+
+  it('gives every packaged HTML board the name (none is marked "shows no name")', () => {
+    for (const id of htmlIds) {
+      expect({
+        id,
+        name: zoneFor(id, 'Zed Co').textOverrides?.['brand.name'],
+      }).toEqual({ id, name: 'Zed Co' });
+    }
+  });
+
+  it('maps only fields that exist in the board HTML', () => {
+    const missing: string[] = [];
+    for (const id of htmlIds) {
+      const entry = STARTER_BOARD_NAMES[id] as any;
+      const fields = boardFields(boardHtml(id));
+      for (const key of Object.keys(entry.text))
+        if (!fields.has(key)) missing.push(`${id}:${key}`);
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it('leaves no text on the board that still names the sample business', () => {
+    const left: string[] = [];
+    for (const id of htmlIds) {
+      const fields = boardFields(boardHtml(id));
+      const sample = fields.get('brand.name')!.toLowerCase();
+      expect(sample.length).toBeGreaterThan(2);
+      // "The Marlowe" is also written "Marlowe", as in MARLOWE-GUEST.
+      const bare = sample.replace(/^the /, '');
+      const overrides = zoneFor(id, 'Zed Co').textOverrides;
+      for (const [key, value] of fields) {
+        const shown = String(overrides[key] ?? value).toLowerCase();
+        if (shown.includes(sample) || shown.includes(bare))
+          left.push(`${id}:${key}=${shown}`);
+      }
+    }
+    expect(left).toEqual([]);
+  });
+
+  it('keeps special characters and non-Latin letters as text', () => {
+    const name = `A&B <i>"x"'y' 北京`;
+    for (const id of htmlIds) {
+      // Nothing is escaped or stripped.
+      expect(zoneFor(id, name).textOverrides['brand.name']).toBe(name);
+    }
+  });
+
+  it('changes nothing for an empty name', () => {
+    for (const id of candidates) {
+      const cfg = { url: 'x', title: 'y' };
+      for (const type of ['EXTERNAL_HTML', 'ANIMATED_WELCOME_MS']) {
+        for (const name of ['', '   ', undefined as any]) {
+          expect(applyStarterBoardNames(id, type, cfg, name)).toBe(cfg);
+        }
+      }
+    }
+  });
+
+  it('never throws', () => {
+    expect(
+      applyStarterBoardNames(
+        'preset-sig-gym-01',
+        'EXTERNAL_HTML',
+        null as any,
+        'Zed',
+      ),
+    ).toBeNull();
+    expect(() =>
+      applyStarterBoardNames('no-such-preset', 'EXTERNAL_HTML', {}, 'Zed'),
+    ).not.toThrow();
+  });
+
+  it('shortens a long name at a word boundary, only on boards that need it', () => {
+    const long =
+      'Springfield Unified School District No. 42 Transportation Office';
+    expect(shortenName(long, 32)).toBe('Springfield Unified School…');
+    expect(shortenName("Joe's", 32)).toBe("Joe's");
+    expect(shortenName('北'.repeat(40), 20)).toBe(`${'北'.repeat(9)}…`);
+    expect(
+      zoneFor('preset-sig-worship-01', long).textOverrides['brand.name'],
+    ).toBe('Springfield Unified School…');
+    expect(
+      zoneFor('preset-sig-clinic-01', long).textOverrides['brand.name'],
+    ).toBe(long);
+  });
+
+  it('uses initials on marks, and smaller text where a board has no auto-fit', () => {
+    expect(
+      zoneFor('preset-sig-bar-01', 'The Harborview Grill Group').textOverrides[
+        'brand.mark'
+      ],
+    ).toBe('HG');
+    expect(
+      zoneFor('preset-sig-hospitality-01', "Joe's").textOverrides[
+        'brand.monogram'
+      ],
+    ).toBe('J');
+    expect(
+      zoneFor('preset-sig-retail-02', 'Harborview Grill Group').textStyles,
+    ).toEqual({
+      'brand.name': { fontSize: '36px' },
+    });
+    expect(zoneFor('preset-sig-retail-02', "Joe's").textStyles).toBeUndefined();
+  });
+
+  it('writes the name into the zones of the board it seeds', async () => {
+    const mem = createInMemoryPrisma();
+    await makeService(mem.client).seedForNewTenant(
+      'tenant-1',
+      'user-1',
+      'RESTAURANT',
+      "Joe's",
+    );
+
+    const cfg = JSON.parse(mem.state.zones[0].defaultConfig);
+    expect(cfg.textOverrides).toEqual({
+      'brand.name': "Joe's",
+      'brand.tagline': '',
+    });
+  });
+
+  it('takes the invented mascot off the middle-school fallback board', () => {
+    const cfg = applyStarterBoardNames(
+      'preset-lobby-animated-middle',
+      'ANIMATED_WELCOME_MS',
+      { title: 'GO EAGLES', logoEmoji: 'x' },
+      "Joe's",
+    );
+    expect(cfg).toMatchObject({
+      title: 'WELCOME',
+      tickerStamp: 'SCHOOL NEWS',
+      logoEmoji: 'x',
     });
   });
 });
