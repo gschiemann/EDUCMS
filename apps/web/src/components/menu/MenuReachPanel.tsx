@@ -205,7 +205,7 @@ export function MenuReachPanel({ schoolId, items }: {
               {reach.length === 0
                 ? t.rich('needBoard', { b: (c) => <strong>{c}</strong> })
                 : byName === 0
-                  ? tPage('reachOtherSection')
+                  ? tPage('reachOtherSection', { count: reach.length })
                   : t.rich('noRows', {
                     b: (c) => <strong>{c}</strong>,
                     boards: byName,
