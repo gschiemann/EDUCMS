@@ -14,6 +14,11 @@ describe('fetchActiveAlerts', () => {
     await expect(fetchActiveAlerts('tok')).resolves.toEqual([]);
   });
 
+  it.each([{}, [], null, { alerts: null }, { alerts: { 0: OWN } }])('an answer without a list (%j) is a failed read, never an empty list', async (body) => {
+    answer(body);
+    await expect(fetchActiveAlerts('tok')).rejects.toThrow(/no list/);
+  });
+
   it.each([[[]], [[OWN]]])('"what is on above is unknown" (%j listed) is a failed read, never a shorter list', async (alerts) => {
     answer({ alerts, aboveUnknown: true });
     await expect(fetchActiveAlerts('tok')).rejects.toThrow(/unknown/);

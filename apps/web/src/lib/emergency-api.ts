@@ -46,5 +46,7 @@ export async function fetchActiveAlerts(
 ): Promise<ActiveAlert[]> {
   const data = await readJson<{ alerts?: ActiveAlert[]; aboveUnknown?: boolean }>('/emergency/active', token, timeoutMs);
   if (data?.aboveUnknown === true) throw new Error('/emergency/active: what is on above is unknown');
-  return Array.isArray(data?.alerts) ? data.alerts : [];
+  // No list in the answer is a failed read too, never an empty one.
+  if (!Array.isArray(data?.alerts)) throw new Error('/emergency/active: the answer has no list');
+  return data.alerts;
 }

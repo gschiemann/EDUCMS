@@ -133,6 +133,20 @@ describe('the credential’s uses', () => {
     expect(res.headers.getSetCookie()).toEqual([]);
   });
 
+  it('active: an answer without a list, or one that cannot be parsed, is a 502, and the cookie is kept', async () => {
+    for (const answer of [json({}), json({ alerts: null }), new Response('<html>', { status: 200 })]) {
+      upstream.mockResolvedValue(answer);
+      const res = await call('active');
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ ok: false, reason: 'retry' });
+      expect(res.headers.getSetCookie()).toEqual([]);
+    }
+    upstream.mockResolvedValue(json({ alerts: [] }));
+    const res = await call('active');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ alerts: [] });
+  });
+
   it('no cookie: 401 no-cookie, nothing asked upstream', async () => {
     const res = await call('status', { cookie: false });
     expect(res.status).toBe(401);
