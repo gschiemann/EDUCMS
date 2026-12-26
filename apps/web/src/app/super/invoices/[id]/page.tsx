@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useBusinessHydrated } from "@/hooks/use-customer-console";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft, Loader2, Printer } from "lucide-react";
 import { useAppStore } from "@/lib/store";
@@ -16,12 +16,14 @@ export default function InvoiceDocumentPage() {
   const locale = useLocale();
   const user = useAppStore((s) => s.user);
   const mounted = useBusinessHydrated();
-  const customerId = mounted
-    ? (new URLSearchParams(window.location.search).get("customer") ?? "")
-    : "";
+  // From the router, not window.location: while a link opens this page the
+  // window still shows the page before. Without a customer in the address the
+  // server finds the invoice by its own id.
+  const customerId = useSearchParams().get("customer") ?? "";
   const document = useInvoiceDocument(
-    user?.role === "SUPER_ADMIN" && mounted ? customerId : "",
+    customerId,
     id,
+    user?.role === "SUPER_ADMIN" && mounted,
   );
   const d = document.data;
   const money = (cents: number) =>
@@ -52,7 +54,7 @@ export default function InvoiceDocumentPage() {
           {t("printInvoice")}
         </button>
       </div>
-      {document.isError || !customerId ? (
+      {document.isError ? (
         <p
           role="alert"
           className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700"

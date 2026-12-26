@@ -184,6 +184,28 @@ describe('customer business boundaries', () => {
       descriptionCode: 'subscription',
     });
   });
+  it('opens an invoice by its own address, without the customer', async () => {
+    const { svc, db } = setup();
+    const inv = db.addInvoice({ tenantId: 'root', number: 'INV', amountCents: 100 });
+    expect(await svc.invoiceDocumentById(inv.id)).toEqual(
+      await svc.invoiceDocument('root', inv.id),
+    );
+    await expect(svc.invoiceDocumentById('none')).rejects.toMatchObject({ status: 404 });
+  });
+  it('"Past due" lists every invoice that is past due, marked by hand or not', async () => {
+    const { svc, db } = setup();
+    const yesterday = new Date(Date.now() - 86_400_000);
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    for (const [number, status, dueAt] of [
+      ['MARKED', 'PAST_DUE', tomorrow], ['LATE', 'SENT', yesterday], ['NOT-YET', 'SENT', tomorrow],
+      ['NO-DATE', 'SENT', null], ['PAID', 'PAID', yesterday], ['VOID', 'VOID', yesterday],
+    ] as const) db.addInvoice({ tenantId: 'root', number, status, dueAt });
+    const list = await svc.listInvoices({ status: 'PAST_DUE' });
+    expect(list.rows.map((r) => r.number).sort()).toEqual(['LATE', 'MARKED']);
+    expect(list.rows.every((r) => r.overdue)).toBe(true);
+    expect(list.total).toBe(2);
+    expect((await svc.listInvoices({ status: 'SENT' })).total).toBe(3);
+  });
   it('emails only the existing gated starter link and reports unverified delivery honestly', async () => {
     const { svc, console, email } = setup();
     jest.spyOn(console, 'issueStarterLink').mockResolvedValueOnce({
