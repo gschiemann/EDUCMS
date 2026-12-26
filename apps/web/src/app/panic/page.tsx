@@ -690,15 +690,29 @@ export default function MobilePanicPage() {
     onExpire: () => announce(t('emergency.holdAlt.expired')),
   });
   const announcedReadyRef = useRef(false);
+  const readyLineRef = useRef<string | null>(null);
   useEffect(() => {
     if (authState.status !== 'ready' || announcedReadyRef.current) return;
     if (!hasPanicAuthority(authState.credential.user) || needsAccountSetup(authState)) return;
     announcedReadyRef.current = true;
-    announce(t('emergency.panic.annReady'));
+    readyLineRef.current = t('emergency.panic.annReady');
+    announce(readyLineRef.current);
     // `t` is deliberately NOT a dependency (i18n X7, 2026-08-25): it is only
     // read to build the "panel ready" announcement, once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authState]);
+  // The first paint is always English (I18nProvider). When the person's
+  // language loads after the line was said, it is said again in that language,
+  // unless something else has been announced since.
+  useEffect(() => {
+    const line = t('emergency.panic.annReady');
+    if (readyLineRef.current === null || readyLineRef.current === line) return;
+    const stillReady = announcement === readyLineRef.current;
+    readyLineRef.current = line;
+    if (stillReady) announce(line);
+    // Only a change of language matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t]);
 
   // The set-up step takes the place of the buttons only while nobody is using
   // them: a button being pressed, or a confirmation a screen reader opened, is

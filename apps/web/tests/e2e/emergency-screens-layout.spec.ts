@@ -748,6 +748,16 @@ test.describe('/panic', () => {
     await look(page, 'panic-live-and-drill-banner');
   });
 
+  for (const [lang, words] of [['es', 'Panel de activación de emergencias listo'], ['zh', '紧急触发面板已就绪']]) {
+    test(`${lang}: the line only a screen reader reads is in that language`, async ({ page, context, baseURL }) => {
+      await context.addCookies([{ name: 'venueos_locale', value: lang, url: baseURL! }]);
+      await setUp(page);
+      await page.goto('/panic', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('panic-identity')).toHaveText(PERSON.email, { timeout: 30_000 });
+      await expect(page.locator('[role="status"][aria-live="assertive"]').first()).toContainText(words);
+    });
+  }
+
   test('from the district, a school’s alert carries the school’s name', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, {
