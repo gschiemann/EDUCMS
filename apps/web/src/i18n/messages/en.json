@@ -1,6 +1,11 @@
 {
   "language": {
-    "label": "Language"
+    "label": "Language",
+    "loadFailed": {
+      "en": "Could not load English. Check your connection and try again.",
+      "es": "Could not load Spanish. Check your connection and try again.",
+      "zh": "Could not load Chinese. Check your connection and try again."
+    }
   },
   "nav": {
     "home": "Home",

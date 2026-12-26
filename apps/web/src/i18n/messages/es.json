@@ -1,6 +1,11 @@
 {
   "language": {
-    "label": "Idioma"
+    "label": "Idioma",
+    "loadFailed": {
+      "en": "No se pudo cargar el inglés. Revisa tu conexión e inténtalo de nuevo.",
+      "es": "No se pudo cargar el español. Revisa tu conexión e inténtalo de nuevo.",
+      "zh": "No se pudo cargar el chino. Revisa tu conexión e inténtalo de nuevo."
+    }
   },
   "nav": {
     "home": "Inicio",
