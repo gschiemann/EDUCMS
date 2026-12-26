@@ -22,6 +22,7 @@
  *   node scripts/venueos.cjs status           # local vs origin vs DEPLOYED vs CI
  *   node scripts/venueos.cjs env up           # isolated postgres + the real API image
  *   node scripts/venueos.cjs env down
+ *   node scripts/venueos.cjs rehearsal        # private API + web, a customer's first day in a real browser
  */
 const { execSync, spawnSync } = require('child_process');
 const fs = require('fs');
@@ -264,6 +265,10 @@ const [, , cmd, ...rest] = process.argv;
     if (rest[0] === 'up' || !rest[0]) return envUp(rest);
     console.log(c.r('  usage: venueos env up [--no-build] | env down')); process.exit(1);
   }
+  if (cmd === 'rehearsal') {
+    const run = spawnSync('bash', [path.join(ROOT, 'scripts/rehearsal.sh'), ...(rest.length ? rest : ['all'])], { stdio: 'inherit' });
+    process.exit(run.status ?? 1);
+  }
   console.log(`
   ${c.b('venueos')} — VenueOS engineering CLI
 
@@ -272,6 +277,7 @@ const [, , cmd, ...rest] = process.argv;
     ${c.b('status')}   local vs origin vs DEPLOYED vs CI, in one view
     ${c.b('env up')}   isolated postgres + the REAL image  ${c.d('[--no-build]')}
     ${c.b('env down')} tear the sandbox down
+    ${c.b('rehearsal')} private API + web, a customer's first day in a real browser  ${c.d('[build|up|walk|down]')}
 `);
   process.exit(cmd ? 1 : 0);
 })();

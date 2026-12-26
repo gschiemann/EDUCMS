@@ -79,8 +79,8 @@ The dependency scanner shows three moderate advisories (`glob`, `minimatch`). Th
 belong to test and build tools only (Jest 30, the Nest command line, Sentry's build plugin, ESLint);
 nothing that runs in production loads them. The fixes are new major versions of those tools.
 
-The rehearsal copy is not in this repository. It needs a local PostgreSQL and Redis, the API and
-web builds made with the local API address, and no mail, storage, payment or AI key.
+The rehearsal copy is one command since December 26: `node scripts/venueos.cjs rehearsal`
+(`scripts/rehearsal.sh`, described in `docs/DEPLOY.md`). It needs PostgreSQL 16 and Redis on the machine.
 
 Findings that describe a weakness are not listed here: this repository is public. They are in the
 private standard repository and in the lead's `docs/research/`.
