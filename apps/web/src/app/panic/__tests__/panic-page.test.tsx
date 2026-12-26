@@ -589,6 +589,203 @@ describe('6 — ending an alert that was replaced meanwhile', () => {
 // floor emergency-targeting.spec.ts holds them to). Under 800 px tall the row
 // now follows the grid; 800 px and taller is unchanged. jsdom has no layout,
 // so this pins the DOM order; the geometry is the e2e spec's.
+// 2026-12-25 — an alert an organisation ABOVE raised: listed, never offered to
+// end, and "All Clear" is never said for it.
+describe('6b — an alert raised by an organisation above', () => {
+  const DISTRICT_ALERT: ActiveAlert = {
+    ...LIVE_TENANT_ALERT, alertId: 'ovr_district', type: 'WEATHER', raisedAbove: { tenantName: 'Lincoln District' },
+  };
+  const OWN: ActiveAlert = { ...LIVE_TENANT_ALERT, alertId: 'ovr_own', type: 'HOLD' };
+  const NOT_YOURS = 'Raised by Lincoln District. Only they can end it.';
+  let defaultActive: ReturnType<typeof fetchActiveAlerts.getMockImplementation>;
+  let listed: ActiveAlert[];
+  beforeEach(() => {
+    defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => listed);
+  });
+  afterEach(() => {
+    if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+  });
+  async function open() {
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+  }
+  async function holdToEnd() {
+    fireEvent.keyDown(screen.getByTestId('panic-hold-to-end'), { key: ' ' });
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await flush(10);
+  }
+
+  it('shows who raised it and no control to end it', async () => {
+    listed = [DISTRICT_ALERT];
+    await open();
+    expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+    expect(screen.getByTestId('panic-active-alerts')).not.toHaveTextContent('End alert');
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    expect(screen.getByTestId('panic-alerts-sheet')).toHaveTextContent(NOT_YOURS);
+    expect(screen.queryByTestId('panic-hold-to-end')).toBeNull();
+  });
+
+  it('with the school’s own alert also on: only that one is offered, and the district’s stays listed after it ends', async () => {
+    listed = [OWN, DISTRICT_ALERT];
+    await open();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    allClearEmergency.mockImplementation(async () => {
+      listed = [DISTRICT_ALERT];
+      return { success: true };
+    });
+    await holdToEnd();
+    expect(allClearEmergency).toHaveBeenCalledTimes(1);
+    expect(allClearEmergency.mock.calls[0][0]).toMatchObject({ overrideId: 'ovr_own' });
+    expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+  });
+
+  it.each([
+    ['the list says so when it is read again', true],
+    ['the list cannot be read again', false],
+  ])('a refused attempt says who must end it and takes the control away: %s', async (_n, readable) => {
+    // An older list: it did not say yet who raised the alert.
+    listed = [{ ...DISTRICT_ALERT, raisedAbove: undefined }];
+    await open();
+    fireEvent.click(screen.getByTestId('panic-active-alerts'));
+    allClearEmergency.mockImplementation(async () => {
+      listed = [DISTRICT_ALERT];
+      if (!readable) (fetchActiveAlerts as jest.Mock).mockRejectedValue(new Error('offline'));
+      return { success: false, error: 'All clear failed: 403', code: 'ALERT_RAISED_ABOVE', raisedByName: 'Lincoln District' };
+    });
+    await holdToEnd();
+    const sheet = screen.getByTestId('panic-alerts-sheet');
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(
+      `All-clear was NOT sent — the alert is still on screens. ${NOT_YOURS}`,
+    );
+    expect(screen.queryByTestId('panic-hold-to-end')).toBeNull();
+    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+    expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+  });
+
+  it('the alert sent from this phone ended while the district’s is on: back to the panel, never "All Clear"', async () => {
+    listed = [];
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_own' });
+    await open();
+    listed = [OWN, DISTRICT_ALERT];
+    await hold(lockdown());
+    await flush();
+    expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+    listed = [DISTRICT_ALERT];
+    for (let i = 0; i < 4; i++) {
+      // eslint-disable-next-line no-await-in-loop
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      // eslint-disable-next-line no-await-in-loop
+      await flush();
+      // It shows for 2.5 s only: look after every poll, not at the end.
+      expect(document.body).not.toHaveTextContent(/all clear/i);
+    }
+    expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+    expect(screen.queryByText(/Broadcasted/i)).toBeNull();
+    expect(lockdown()).toBeInTheDocument();
+    expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+  });
+
+  it('the same for a one-screen alert sent from this phone: that screen goes back to the district’s, not to "All Clear"', async () => {
+    const LOBBY = { id: 's1', name: 'Lobby', location: null, tenantId: 't1', tenantName: 'Lincoln High', online: true };
+    fetchEmergencyTargets.mockResolvedValue({ ...TARGETS, screens: [LOBBY] } as never);
+    const OWN_LOBBY: ActiveAlert = { ...OWN, alertId: 'ovr_lobby', type: 'LOCKDOWN', scopeType: 'device', scopeId: 's1', targetName: 'Lobby', screenCount: 1 };
+    listed = [DISTRICT_ALERT];
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_lobby' });
+    try {
+      await open();
+      fireEvent.click(screen.getByTestId('emergency-choose-screens'));
+      fireEvent.click(screen.getByTestId('target-option-screen-s1'));
+      await flush();
+      listed = [OWN_LOBBY, DISTRICT_ALERT];
+      await hold(lockdown());
+      await flush();
+      expect(broadcastEmergency.mock.calls[0][0]).toMatchObject({ target: { scopeType: 'device', scopeId: 's1' } });
+      expect(screen.getByText(/Broadcasted/i)).toBeInTheDocument();
+      listed = [DISTRICT_ALERT];
+      for (let i = 0; i < 4; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await act(async () => {
+          jest.advanceTimersByTime(5000);
+        });
+        // eslint-disable-next-line no-await-in-loop
+        await flush();
+        // It shows for 2.5 s only: look after every poll, not at the end.
+        expect(document.body).not.toHaveTextContent(/all clear/i);
+      }
+      expect(screen.queryByText(/^All Clear$/i)).toBeNull();
+      expect(screen.queryByText(/Broadcasted/i)).toBeNull();
+      expect(screen.getByTestId('panic-active-alerts')).toHaveTextContent('Shelter');
+    } finally {
+      fetchEmergencyTargets.mockImplementation(async () => TARGETS);
+    }
+  });
+});
+
+// 2026-12-25 — the confirm step names the organisation the action reaches.
+describe('6c — the confirm step names the organisation', () => {
+  const signIn = async () => {
+    act(() => {
+      useUIStore.setState({ token: 'tab.jwt', user: TEACHER as never });
+    });
+    render(<MobilePanicPage />);
+    await flush();
+  };
+
+  it('while a button is held, the hint’s place says where the alert goes; released, the hint is back', async () => {
+    await signIn();
+    const hint = screen.getByTestId('panic-hold-hint');
+    const idle = hint.innerHTML;
+    fireEvent.keyDown(lockdown(), { key: ' ' });
+    expect(screen.getByTestId('panic-hold-reach')).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+    fireEvent.keyUp(lockdown(), { key: ' ' });
+    expect(hint.innerHTML).toBe(idle);
+    expect(broadcastEmergency).not.toHaveBeenCalled();
+  });
+
+  it('the confirmation a screen reader opens names it, and reads it out', async () => {
+    await signIn();
+    fireEvent.click(lockdown());
+    expect(screen.getByTestId('panic-confirm-reach')).toHaveTextContent('Goes to Lincoln High: all 24 screens');
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(/Goes to Lincoln High: all 24 screens/);
+  });
+
+  it('with no targets answer nothing is claimed, and the hold still sends', async () => {
+    fetchEmergencyTargets.mockRejectedValueOnce(new Error('offline'));
+    broadcastEmergency.mockResolvedValue({ success: true, overrideId: 'ovr_1' });
+    await signIn();
+    fireEvent.keyDown(lockdown(), { key: ' ' });
+    expect(screen.queryByTestId('panic-hold-reach')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    await flush();
+    expect(broadcastEmergency).toHaveBeenCalledTimes(1);
+  });
+
+  it('ending names it too, in the sheet and in its confirmation', async () => {
+    const defaultActive = fetchActiveAlerts.getMockImplementation();
+    (fetchActiveAlerts as jest.Mock).mockImplementation(async () => [{ ...LIVE_TENANT_ALERT, alertId: 'ovr_1' }]);
+    try {
+      await signIn();
+      fireEvent.click(screen.getByTestId('panic-active-alerts'));
+      expect(screen.getByTestId('panic-end-reach')).toHaveTextContent('Ends at Lincoln High: all 24 screens');
+      fireEvent.click(screen.getByTestId('panic-hold-to-end'));
+      expect(screen.getByTestId('panic-end-confirm-reach')).toHaveTextContent('Ends at Lincoln High: all 24 screens');
+    } finally {
+      if (defaultActive) fetchActiveAlerts.mockImplementation(defaultActive);
+    }
+  });
+});
+
 describe('7 — short screens: the panic-phone row follows the buttons', () => {
   const SHORT = '(max-height: 799px)';
   const DEVICE_STATUS = { device: { id: 'pd-1', label: 'iPhone · Safari' }, user: TEACHER };

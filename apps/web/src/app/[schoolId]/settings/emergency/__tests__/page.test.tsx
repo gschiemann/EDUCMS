@@ -13,6 +13,8 @@ import * as React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const push = jest.fn();
+/** Audit rows by action, for the drill log. */
+let mockAudit: Record<string, unknown[]> = {};
 jest.mock('next/navigation', () => ({
   useParams: () => ({ schoolId: 'springfield' }),
   usePathname: () => '/springfield/settings/emergency',
@@ -52,7 +54,7 @@ let enablement: {
 
 jest.mock('@/hooks/use-api', () => ({
   useTenant: () => ({ data: { id: 't1', name: 'Springfield' } }),
-  useAuditLog: () => ({ data: undefined }),
+  useAuditLog: (q: { action: string }) => ({ data: mockAudit[q.action] ? { items: mockAudit[q.action] } : undefined }),
   useFloorPlans: () => ({ data: [], isLoading: false }),
   useUploadFloorPlan: () => ({ mutateAsync: jest.fn(), isPending: false }),
   usePanicContent: () => ({ data: { items: [] }, isLoading: false }),
@@ -281,6 +283,26 @@ describe('Emergency settings page', () => {
   // 2026-10-10 — drills exist now. The content section has LIVE | DRILL tabs
   // (authoring, never a trigger): the Drill tab edits the drill buckets and
   // shows the drill log; nothing here can start a drill.
+  it('the drill log says a replaced drill was replaced, and when; only the newest is in progress', () => {
+    const drill = (id: string, createdAt: string) => ({
+      id, action: 'TRIGGER_EMERGENCY_DRILL', targetType: 'tenant', targetId: 't1', createdAt,
+      details: JSON.stringify({ overrideId: id, type: 'HOLD' }),
+    });
+    mockAudit = { TRIGGER_EMERGENCY_DRILL: [drill('ovr_b', '2026-12-25T10:10:00.000Z'), drill('ovr_a', '2026-12-25T10:00:00.000Z')] };
+    try {
+      renderPage();
+      fireEvent.click(screen.getByTestId('emergency-content-tab-drill'));
+      const [newest, older] = screen.getAllByTestId('emergency-drill-log-row');
+      expect(newest).toHaveTextContent('In progress');
+      expect(older).not.toHaveTextContent('In progress');
+      expect(older).toHaveTextContent('Replaced by a newer drill');
+      expect(older).toHaveTextContent(new Date('2026-12-25T10:10:00.000Z').toLocaleString());
+      expect(older).toHaveTextContent('10m 00s');
+    } finally {
+      mockAudit = {};
+    }
+  });
+
   it('has Live | Drill content tabs — the Drill tab edits drill buckets and shows the drill log, and nothing triggers', () => {
     renderPage();
     expect(screen.getByTestId('emergency-content-tab-live')).toHaveAttribute('aria-selected', 'true');
