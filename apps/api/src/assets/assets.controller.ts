@@ -51,6 +51,7 @@ import { isEligibleNow } from '../common/schedule-eligibility';
 import { isMintedUploadPath } from './upload-path';
 import { UploadSlotInterceptor, uploadLaneOf } from './upload-slots';
 import { reactivateFallbackIfDark } from '../schedules/go-dark-fallback';
+import { isLockTimeout, lockScheduleTargets, refuseOutdatedRules, scheduleTargetBusy } from '../schedules/schedule-displacement';
 import { isOnByDate } from '../schedules/schedule-window-overlap';
 import { RedisService } from '../realtime/redis.service';
 import { WebsocketSignerService } from '../security/websocket-signer.service';
@@ -2682,36 +2683,44 @@ export class AssetsController {
       if (playlistIds.length > 0 && !inUseConfirmed) {
         throw new InUseDeleteUnconfirmed({ playlistCount: playlistIds.length });
       }
+      // The rules of a playlist this was the last thing in go with it. Their
+      // screens are locked before anything is written, as for every removal
+      // (2026-12-26: two at the same moment left the screen dark).
+      const emptied: string[] = [];
+      for (const playlist of playlists) {
+        if (playlist.templateId) continue;
+        const remaining = await tx.playlistItem.count({
+          where: { playlistId: playlist.id, OR: [{ assetId: null }, { assetId: { not: id } }] },
+        });
+        if (!remaining) emptied.push(playlist.id);
+      }
+      const removedSchedules = emptied.length
+        ? await tx.schedule.findMany({
+            where: { tenantId: req.user.tenantId, playlistId: { in: emptied } },
+            select: { id: true, playlistId: true, screenId: true, screenGroupId: true, startTime: true, endTime: true, isActive: true },
+          })
+        : [];
+      if (removedSchedules.length) {
+        await lockScheduleTargets(tx, { tenantId: req.user.tenantId, targets: removedSchedules, lockTimeoutMs: 5_000 });
+        await refuseOutdatedRules(tx, req.user.tenantId, removedSchedules);
+      }
       const removedItems = await tx.playlistItem.deleteMany({
         where: { assetId: id, playlist: { tenantId: req.user.tenantId } },
       });
-      const removedSchedules: Array<{
-        id: string; playlistId: string; screenId: string | null; screenGroupId: string | null;
-        startTime: Date | null; endTime: Date | null; isActive: boolean;
-      }> = [];
-      for (const playlist of playlists) {
-        if (playlist.templateId) continue;
-        const remaining = await tx.playlistItem.count({ where: { playlistId: playlist.id } });
-        if (remaining) continue;
-        const schedules = await tx.schedule.findMany({
-          where: { tenantId: req.user.tenantId, playlistId: playlist.id },
-          select: { id: true, playlistId: true, screenId: true, screenGroupId: true, startTime: true, endTime: true, isActive: true },
+      if (removedSchedules.length) {
+        await tx.schedule.deleteMany({ where: { tenantId: req.user.tenantId, playlistId: { in: emptied } } });
+      }
+      for (const schedule of removedSchedules) {
+        // Something booked for later took nothing off the screen.
+        if (!schedule.isActive || !isOnByDate(schedule)) continue;
+        await reactivateFallbackIfDark(tx, {
+          tenantId: req.user.tenantId,
+          userId: req.user.id,
+          screenId: schedule.screenId,
+          screenGroupId: schedule.screenGroupId,
+          removedScheduleId: schedule.id,
+          excludePlaylistId: schedule.playlistId,
         });
-        if (!schedules.length) continue;
-        await tx.schedule.deleteMany({ where: { tenantId: req.user.tenantId, playlistId: playlist.id } });
-        removedSchedules.push(...schedules);
-        for (const schedule of schedules) {
-          // Something booked for later took nothing off the screen.
-          if (!schedule.isActive || !isOnByDate(schedule)) continue;
-          await reactivateFallbackIfDark(tx, {
-            tenantId: req.user.tenantId,
-            userId: req.user.id,
-            screenId: schedule.screenId,
-            screenGroupId: schedule.screenGroupId,
-            removedScheduleId: schedule.id,
-            excludePlaylistId: playlist.id,
-          });
-        }
       }
       await tx.asset.delete({ where: { id, tenantId: req.user.tenantId } });
       await tx.auditLog.create({
@@ -2744,7 +2753,7 @@ export class AssetsController {
         const { playlistCount } = (e as InUseDeleteUnconfirmed<{ playlistCount: number }>).facts;
         throw await this.assetInUseConflict(req.user.tenantId, id, asset.fileUrl, playlistCount);
       }
-      throw e;
+      throw isLockTimeout(e) ? scheduleTargetBusy() : e;
     });
 
     await afterCommit(changed.removedPlaylistItems);

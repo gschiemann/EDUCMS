@@ -43,6 +43,7 @@
  *
  * Returns the number of rows deactivated.
  */
+import { HttpException, HttpStatus } from '@nestjs/common';
 import { currentAuditActor } from '../audit/audit-actor';
 import {
   FALLBACK_PRIORITY,
@@ -401,11 +402,47 @@ export async function startWhenLive(
   return liveFrom(rule, nowMs, (others ?? []).filter((r: { id: string }) => r.id !== rule.id && !newerRuleIds.includes(r.id)));
 }
 
+/**
+ * For a transaction that sees ONE moment (Serializable: the file delete). What
+ * another door changed while it waited for `lockScheduleTargets` is invisible to
+ * it, so it would count on a rule that is off by now. Writing the rules that are
+ * on there unchanged makes PostgreSQL refuse such a transaction (P2034), and its
+ * caller (`withDbRetry`) starts it again with what is true now.
+ */
+export async function refuseOutdatedRules(
+  tx: any,
+  tenantId: string,
+  targets: Array<{ screenId: string | null; screenGroupId: string | null }>,
+): Promise<void> {
+  const screens = { in: targets.flatMap((t) => (t.screenId ? [t.screenId] : [])) };
+  const groups = { in: targets.flatMap((t) => (t.screenGroupId ? [t.screenGroupId] : [])) };
+  await tx.schedule.updateMany({
+    where: {
+      tenantId,
+      isActive: true,
+      OR: [
+        { screenId: screens },
+        { screenGroupId: groups },
+        { screen: { screenGroupId: groups } },
+        { screenGroup: { screens: { some: { id: screens } } } },
+      ],
+    },
+    data: { isActive: true },
+  });
+}
+
 /** Postgres `lock_not_available` (55P03) — the `lock_timeout` set below fired. */
 export function isLockTimeout(e: any): boolean {
   const text = `${e?.code ?? ''} ${e?.meta?.code ?? ''} ${e?.message ?? ''}`;
   return /55P03|lock timeout/i.test(text);
 }
+
+/** The answer when the screens stay locked too long, or the rule changed meanwhile. */
+export const scheduleTargetBusy = () =>
+  new HttpException(
+    { code: 'SCHEDULE_TARGET_BUSY', message: 'Another change to these screens is being saved. Try again in a moment.' },
+    HttpStatus.SERVICE_UNAVAILABLE,
+  );
 
 /** Namespace (first key) of the advisory locks taken below. Arbitrary, fixed. */
 export const SCHEDULE_TARGET_LOCK_NAMESPACE = 7_310_524;
@@ -418,6 +455,10 @@ export const SCHEDULE_TARGET_LOCK_NAMESPACE = 7_310_524;
  * running at once each read the other's rule before it existed, and both
  * stayed on: measured on a real Postgres, two concurrent POST /schedules for
  * one screen left TWO active replacing rules in 24 of 25 rounds.
+ *
+ * Every door that takes a rule OFF calls it too (2026-12-26): of two removals at
+ * the same moment each found the other's rule still on, so neither brought the
+ * older playlist back and the screen was dark.
  *
  * Call this FIRST inside the transaction. It takes a transaction-scoped
  * advisory lock per screen the go-live can reach (the screen itself; for a

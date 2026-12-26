@@ -13,7 +13,7 @@ import { scopedTargetWhere } from '../user-scope/user-scope.context';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RbacGuard } from '../auth/rbac.guard';
 import { RequireRoles } from '../auth/roles.decorator';
-import { AppRole, type Schedule } from '@cms/database';
+import { AppRole, type Prisma, type Schedule } from '@cms/database';
 import { ZodValidationPipe } from '../security/zod-validation.pipe';
 // CC-2 go-dark fallback — shared with playlists.controller (P0-1 fix,
 // launch-sprint Day 1): any path that removes/deactivates schedules must
@@ -29,6 +29,7 @@ import {
   keepAlwaysOnAsFallback,
   lockScheduleTargets,
   previewCompetingDisplacement,
+  scheduleTargetBusy,
   startWhenLive,
   type DisplacedRule,
 } from './schedule-displacement';
@@ -56,6 +57,9 @@ class DisplacementUnconfirmed extends Error {
     super('SCHEDULE_DISPLACEMENT_UNCONFIRMED');
   }
 }
+
+const scheduleNotFound = () =>
+  new HttpException({ code: 'SCHEDULE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
 
 /** A stored rule, asked about as the one that takes its screens (schedule-displacement.ts). */
 const asIncoming = (rule: Schedule) => ({
@@ -513,12 +517,7 @@ export class SchedulesController {
           HttpStatus.CONFLICT,
         );
       }
-      if (isLockTimeout(e)) {
-        throw new HttpException(
-          { code: 'SCHEDULE_TARGET_BUSY', message: 'Another change to these screens is being saved. Try again in a moment.' },
-          HttpStatus.SERVICE_UNAVAILABLE,
-        );
-      }
+      if (isLockTimeout(e)) throw scheduleTargetBusy();
       throw e;
     }
     const { res, review } = outcome;
@@ -660,6 +659,35 @@ export class SchedulesController {
     return reactivateFallbackIfDarkShared(tx, opts);
   }
 
+  /**
+   * ONE CHANGE TO A STORED RULE, BEHIND THE LOCK ON ITS SCREENS (2026-12-26; why:
+   * `lockScheduleTargets`). `change` gets the rule as it is once the screens are
+   * ours, and what decides (was it on, where does it play) comes from there.
+   * `seen` is the row the checks before were made on: a rule that is gone by now
+   * is "not found", one that plays something else or somewhere else is refused.
+   * `alsoOn` is where an edit moves the rule to.
+   */
+  private async changeRule<T>(
+    seen: Schedule,
+    change: (tx: Prisma.TransactionClient, rule: Schedule) => Promise<T>,
+    alsoOn: Array<Pick<Schedule, 'screenId' | 'screenGroupId'>> = [],
+  ): Promise<T> {
+    const { id, tenantId } = seen;
+    try {
+      return await this.prisma.client.$transaction(async (tx) => {
+        await lockScheduleTargets(tx, { tenantId, targets: [seen, ...alsoOn], lockTimeoutMs: 5_000 });
+        const rule = await tx.schedule.findFirst({ where: { id, tenantId } });
+        if (!rule) throw scheduleNotFound();
+        if (rule.playlistId !== seen.playlistId || rule.screenId !== seen.screenId || rule.screenGroupId !== seen.screenGroupId) {
+          throw scheduleTargetBusy();
+        }
+        return change(tx, rule);
+      }, { timeout: 15_000, maxWait: 5_000 });
+    } catch (e) {
+      throw isLockTimeout(e) ? scheduleTargetBusy() : e;
+    }
+  }
+
   @Put(':id')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
   async update(
@@ -667,10 +695,10 @@ export class SchedulesController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(ScheduleUpdateSchema)) body: ScheduleUpdateInput,
   ) {
-    const schedule = await this.prisma.client.schedule.findFirst({
+    const seen = await this.prisma.client.schedule.findFirst({
       where: { id, tenantId: req.user.tenantId },
     });
-    if (!schedule) throw new HttpException({ code: 'SCHEDULE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    if (!seen) throw scheduleNotFound();
 
     // P5 — same "can never run" guard as create(), evaluated against the
     // EFFECTIVE post-update state: a PUT can touch just one of
@@ -679,7 +707,7 @@ export class SchedulesController {
     // fields — or a two-step edit slips a zero-day windowed schedule past
     // both PUTs individually.
     assertScheduleWindowIsReachable(
-      resolveEffectiveScheduleWindow(body, schedule),
+      resolveEffectiveScheduleWindow(body, seen),
     );
 
     // auth-BUG-003: same cross-tenant validation as create — when a
@@ -734,24 +762,22 @@ export class SchedulesController {
     // active state actually CHANGES, audit it AND (on a deactivation) run the
     // go-dark fallback, all inside one transaction so partial state and a
     // momentarily-blank screen are both impossible.
-    const isActiveChanging =
-      body.isActive !== undefined && body.isActive !== schedule.isActive;
     if (body.isActive !== undefined) data.isActive = body.isActive;
 
     // The effective target AFTER this update — a PUT may also re-target the
     // schedule, so the fallback must reason about where it ends up living.
     const effectiveScreenId =
-      data.screenId !== undefined ? data.screenId : schedule.screenId;
+      data.screenId !== undefined ? data.screenId : seen.screenId;
     const effectiveScreenGroupId =
-      data.screenGroupId !== undefined ? data.screenGroupId : schedule.screenGroupId;
+      data.screenGroupId !== undefined ? data.screenGroupId : seen.screenGroupId;
 
     const playbackWarnings: PlaybackGateWarning[] = [];
-    const changesLiveMedia = schedule.isActive && body.isActive !== false &&
+    const changesLiveMedia = seen.isActive && body.isActive !== false &&
       (body.playlistId !== undefined || body.screenId !== undefined || body.screenGroupId !== undefined);
-    const activatesDraft = !schedule.isActive && body.isActive === true;
+    const activatesDraft = !seen.isActive && body.isActive === true;
     if ((changesLiveMedia || activatesDraft) && this.mediaPublication) {
       const needsCopy = await this.mediaPublication.prepare(req.user.tenantId,
-        data.playlistId ?? schedule.playlistId, effectiveScreenId, effectiveScreenGroupId, { warnings: playbackWarnings });
+        data.playlistId ?? seen.playlistId, effectiveScreenId, effectiveScreenGroupId, { warnings: playbackWarnings });
       if (needsCopy && changesLiveMedia) {
         throw new HttpException({ code: 'SCHEDULE_MEDIA_PREPARING',
           message: 'This edit needs a screen-sized playback copy. Publish it as a new schedule so the current content stays on screen until the copy is ready.' },
@@ -763,12 +789,17 @@ export class SchedulesController {
         data.pendingMediaError = null;
       }
     }
-    if (schedule.pendingMedia && body.isActive === false) {
+    if (seen.pendingMedia && body.isActive === false) {
       data.pendingMedia = false;
       data.pendingMediaError = null;
     }
 
-    const res = await this.prisma.client.$transaction(async (tx) => {
+    const { res, schedule } = await this.changeRule(seen, async (tx, schedule) => {
+      // Switched on or off by somebody else since the checks above. Only taking
+      // it off needs none of them.
+      if (schedule.isActive !== seen.isActive && body.isActive !== false) throw scheduleTargetBusy();
+      const isActiveChanging = body.isActive !== undefined && body.isActive !== schedule.isActive;
+      const wasOn = schedule.isActive && isOnByDate(schedule);
       // Switched on again: the newest decision, so it begins now (or on its own
       // date when that is still ahead).
       if (activatesDraft && data.isActive === true) {
@@ -810,7 +841,7 @@ export class SchedulesController {
 
         // Deactivating via PUT can take a screen off the air exactly like
         // /toggle or delete — apply the same fallback.
-        if (updated.isActive === false && isOnByDate(schedule)) {
+        if (wasOn && !updated.isActive) {
           await this.reactivateFallbackIfDark(tx, {
             tenantId: req.user.tenantId,
             userId: req.user.userId ?? null,
@@ -821,8 +852,8 @@ export class SchedulesController {
         }
       }
 
-      return updated;
-    });
+      return { res: updated, schedule };
+    }, [{ screenId: effectiveScreenId, screenGroupId: effectiveScreenGroupId }]);
 
     // Everything a PUT can change OTHER than isActive — re-targeting the
     // schedule at a different screen/group, swapping its playlist, moving
@@ -854,30 +885,39 @@ export class SchedulesController {
   @Put(':id/toggle')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
   async toggle(@Request() req: any, @Param('id') id: string) {
-    const schedule = await this.prisma.client.schedule.findFirst({
+    const seen = await this.prisma.client.schedule.findFirst({
       where: { id, tenantId: req.user.tenantId },
     });
-    if (!schedule) throw new HttpException({ code: 'SCHEDULE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    if (!seen) throw scheduleNotFound();
 
     // A pending publish's toggle cancels it; a draft going live must pass the
     // same media gate as a new publish.
-    const cancelPending = schedule.pendingMedia && !schedule.isActive;
+    const switchesOn = !seen.isActive && !seen.pendingMedia;
     const playbackWarnings: PlaybackGateWarning[] = [];
-    const needsCopy = !schedule.isActive && !cancelPending && this.mediaPublication
-      ? await this.mediaPublication.prepare(req.user.tenantId, schedule.playlistId,
-          schedule.screenId, schedule.screenGroupId, { warnings: playbackWarnings })
+    const needsCopy = switchesOn && this.mediaPublication
+      ? await this.mediaPublication.prepare(req.user.tenantId, seen.playlistId,
+          seen.screenId, seen.screenGroupId, { warnings: playbackWarnings })
       : false;
 
     // 2026-05-23 launch audit P1: toggling a schedule active/inactive
     // directly controls what every screen plays at a given time —
     // audit-worthy. Transactional with the update so a partial state
     // is impossible.
-    const goesLive = !schedule.isActive && !needsCopy && !cancelPending;
-    const res = await this.prisma.client.$transaction(async (tx) => {
+    const goesLive = switchesOn && !needsCopy;
+    const res = await this.changeRule(seen, async (tx, schedule) => {
+      const include = {
+        playlist: { select: { id: true, name: true } },
+        screenGroup: { select: { id: true, name: true } },
+      };
+      // Pressed twice, or by two people: it already is what this one asks for.
+      if (switchesOn === (schedule.isActive || schedule.pendingMedia)) {
+        return tx.schedule.findFirstOrThrow({ where: { id, tenantId: req.user.tenantId }, include });
+      }
+      const wasOn = schedule.isActive && isOnByDate(schedule);
       // Switched on again: the newest decision, so it begins now, and no publish
       // that still waits comes on over it.
       const begins = goesLive ? await startWhenLive(tx, schedule) : {};
-      if ((goesLive || needsCopy) && schedule.mode !== 'append') {
+      if (switchesOn && schedule.mode !== 'append') {
         await cancelWaitingPublishes(tx, asIncoming(schedule));
       }
       const updated = await tx.schedule.update({
@@ -888,10 +928,7 @@ export class SchedulesController {
           pendingMedia: needsCopy,
           pendingMediaError: null,
         },
-        include: {
-          playlist: { select: { id: true, name: true } },
-          screenGroup: { select: { id: true, name: true } },
-        },
+        include,
       });
       await tx.auditLog.create({
         data: {
@@ -912,8 +949,9 @@ export class SchedulesController {
       // CC-2: toggling a schedule OFF can take the screen off the air the
       // same way a delete can. If this deactivation left the target with no
       // active schedule, promote the next-best inactive one (same target)
-      // so the screen never goes dark.
-      if (!updated.isActive && isOnByDate(schedule)) {
+      // so the screen never goes dark. A rule that only waited for its copy
+      // played nothing.
+      if (wasOn) {
         await this.reactivateFallbackIfDark(tx, {
           tenantId: req.user.tenantId,
           userId: req.user.userId ?? null,
@@ -931,15 +969,15 @@ export class SchedulesController {
   @Delete(':id')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
   async remove(@Request() req: any, @Param('id') id: string) {
-    const schedule = await this.prisma.client.schedule.findFirst({
+    const seen = await this.prisma.client.schedule.findFirst({
       where: { id, tenantId: req.user.tenantId },
     });
-    if (!schedule) throw new HttpException({ code: 'SCHEDULE_NOT_FOUND', message: 'Not found' }, HttpStatus.NOT_FOUND);
+    if (!seen) throw scheduleNotFound();
 
     // 2026-05-23 launch audit P1: schedule delete previously had no
     // forensic trail. Audit + delete in one transaction so partial
     // state is impossible.
-    await this.prisma.client.$transaction(async (tx) => {
+    await this.changeRule(seen, async (tx, schedule) => {
       await tx.schedule.delete({ where: { id, tenantId: req.user.tenantId } });
       await tx.auditLog.create({
         data: {

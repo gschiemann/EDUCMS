@@ -447,6 +447,81 @@ describe('CC-2 — deactivating (not deleting) also keeps the screen lit', () =>
   });
 });
 
+// 2026-12-26. The race itself: schedule-removal-race.postgres.spec.ts.
+describe('the rule as it is behind the lock decides, not the one read before it', () => {
+  /** Another door finishes between this request's first read and its lock. */
+  const meanwhile = (tx: any, change: () => void) => {
+    const read = tx.schedule.findFirst.getMockImplementation();
+    tx.schedule.findFirst
+      .mockImplementationOnce(async (q: any) => ({ ...(await read(q)) }))
+      .mockImplementationOnce(async (q: any) => {
+        change();
+        return read(q);
+      });
+  };
+  const live = () => [row({ id: 'live', isActive: true }), row({ id: 'prev', startTime: new Date('2026-05-01T00:00:00Z') })];
+  const isOn = (rows: Row[], id: string) => rows.find((r) => r.id === id)?.isActive;
+
+  it('deleted by somebody else: "not found", and no second recovery', async () => {
+    const rows = live();
+    const { controller, tx, auditCreate } = makeController(rows);
+    meanwhile(tx, () => rows.splice(0, 1));
+    await expect(controller.remove(adminReq as any, 'live')).rejects.toMatchObject({ status: 404, response: { code: 'SCHEDULE_NOT_FOUND' } });
+    expect(auditCreate).not.toHaveBeenCalled();
+  });
+
+  it('moved to another screen: refused, because this request was about the old one', async () => {
+    const rows = live();
+    const { controller, tx } = makeController(rows);
+    meanwhile(tx, () => { rows[0].screenId = 'scr2'; });
+    await expect(controller.remove(adminReq as any, 'live')).rejects.toMatchObject({ status: 503, response: { code: 'SCHEDULE_TARGET_BUSY' } });
+    expect(isOn(rows, 'live')).toBe(true);
+  });
+
+  it('switched off by two people at once: off once, never on again', async () => {
+    const rows = live();
+    const { controller, tx, auditCreate } = makeController(rows);
+    tx.schedule.findFirstOrThrow = tx.schedule.findFirst;
+    meanwhile(tx, () => { rows[0].isActive = false; rows[1].isActive = true; });
+    expect(await controller.toggle(adminReq as any, 'live')).toMatchObject({ id: 'live', isActive: false });
+    expect([isOn(rows, 'live'), isOn(rows, 'prev')]).toEqual([false, true]);
+    expect(auditCreate).not.toHaveBeenCalled();
+  });
+
+  it('new hours for a rule somebody switched off meanwhile: refused; switching it off is still possible', async () => {
+    const rows = live();
+    const { controller, tx } = makeController(rows);
+    meanwhile(tx, () => { rows[0].isActive = false; });
+    await expect(controller.update(adminReq as any, 'live', { isActive: true, timeStart: '08:00' } as any))
+      .rejects.toMatchObject({ status: 503, response: { code: 'SCHEDULE_TARGET_BUSY' } });
+    await controller.update(adminReq as any, 'live', { isActive: false } as any);
+    expect(isOn(rows, 'live')).toBe(false);
+  });
+
+  it('a lock that takes too long is "try again", with nothing changed', async () => {
+    const rows = live();
+    const { controller, tx } = makeController(rows);
+    (tx as any).$executeRawUnsafe = jest.fn().mockRejectedValue(new Error('canceling statement due to lock timeout'));
+    for (const press of [() => controller.remove(adminReq as any, 'live'), () => controller.toggle(adminReq as any, 'live'),
+      () => controller.update(adminReq as any, 'live', { isActive: false } as any)]) {
+      await expect(press()).rejects.toMatchObject({ status: 503, response: { code: 'SCHEDULE_TARGET_BUSY' } });
+    }
+    expect(isOn(rows, 'live')).toBe(true);
+  });
+
+  // A rule that waited for its copy played nothing, so nothing is missing.
+  it.each([
+    ['cancelled by a toggle', (c: any) => c.toggle(adminReq, 'waits')],
+    ['deleted', (c: any) => c.remove(adminReq, 'waits')],
+    ['switched off by PUT', (c: any) => c.update(adminReq, 'waits', { isActive: false })],
+  ])('a waiting publish %s wakes no older playlist', async (_how, press) => {
+    const rows = [row({ id: 'waits', pendingMedia: true }), row({ id: 'prev' })];
+    const { controller } = makeController(rows);
+    await press(controller);
+    expect(isOn(rows, 'prev')).toBe(false);
+  });
+});
+
 describe('CC-2 — group-target fallback', () => {
   it('deleting an active group schedule promotes another group schedule', async () => {
     const rows = [
