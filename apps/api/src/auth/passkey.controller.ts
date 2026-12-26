@@ -125,6 +125,7 @@ import { tenantMfaEnforced } from './tenant-mfa-enforcement';
 import { assertEnrollmentRequired } from './mfa-required-enrollment-gate';
 import { isLoginEligible, loginEligibility } from './login-eligibility';
 import { isSsoProvisionedNoPassword } from './sso-provisioned-account';
+import { Prisma } from '@cms/database';
 import { hasBackupCodes, issueBackupCodes } from './mfa-backup-codes';
 import {
   resolveRelyingParty,
@@ -566,12 +567,19 @@ export class PasskeyController {
     let backupCodes: string[] | undefined;
     if (!hasBackupCodes(user.mfaBackupCodes)) {
       const issued = await issueBackupCodes();
+      // Only while there still are none: codes another request has just handed
+      // out keep working, and only codes that were stored are shown.
       // ten-ok: identity SELF-update — user was loaded by the authenticated JWT principal's own id
-      await this.prisma.client.user.update({
-        where: { id: user.id },
+      const { count } = await this.prisma.client.user.updateMany({
+        where: {
+          id: user.id,
+          mfaBackupCodes: {
+            equals: (user.mfaBackupCodes ?? Prisma.AnyNull) as any,
+          },
+        },
         data: { mfaBackupCodes: issued.stored as any },
       });
-      backupCodes = issued.plain;
+      if (count === 1) backupCodes = issued.plain;
     }
 
     await this.audit(req, user.tenantId, user.id, 'PASSKEY_REGISTERED', {
@@ -971,10 +979,8 @@ export class PasskeyController {
     body: RequiredPasskeyVerifyBody,
     @Req() req: Request,
   ) {
-    const { user, rememberMe, challengeId } = await this.requiredEnrollmentUser(
-      body.mfaToken,
-      req,
-    );
+    const { user, rememberMe, challengeId, issuedAt } =
+      await this.requiredEnrollmentUser(body.mfaToken, req);
 
     // The SAME per-user budget a TOTP attempt spends, checked before any
     // expensive crypto. A second-factor lane with its own separate allowance
@@ -1039,7 +1045,22 @@ export class PasskeyController {
       // satisfy the policy (so login stops offering enrollment) while a lost
       // phone would have nothing to fall back on. Both writes land or neither
       // does.
+      //
+      // And only for the account the gate saw: the user row is written first,
+      // so two requests for one account go one after the other, and the second
+      // finds the factor (or the reset) the first one left and changes nothing.
       created = await this.prisma.client.$transaction(async (tx) => {
+        // ten-ok: identity SELF-update — the same verified principal
+        const held = await tx.user.updateMany({
+          where: { id: user.id, mfaTotpVerifiedAt: null },
+          data: { mfaBackupCodes: issued.stored as any },
+        });
+        if (
+          held.count !== 1 ||
+          (await tx.passkey.count({ where: { userId: user.id } })) > 0 ||
+          (await endedByFactorReset(tx, user, issuedAt))
+        )
+          throw challengeOver();
         // ten-ok: userId is the principal of the VERIFIED partial mfaToken
         const row = await tx.passkey.create({
           data: {
@@ -1051,11 +1072,10 @@ export class PasskeyController {
             deviceLabel: body.label ?? null,
           },
         });
-        // ten-ok: identity SELF-update — the same verified principal
-        await tx.user.update({
-          where: { id: user.id },
-          data: { mfaBackupCodes: issued.stored as any },
-        });
+        // After the credential, not before: a refused one ("already
+        // registered") must leave this set-up open for another try.
+        if (!(await this.rateLimiter.finishChallenge(challengeId)))
+          throw challengeOver();
         return row;
       });
     } catch (err: any) {
@@ -1081,10 +1101,6 @@ export class PasskeyController {
       backupCodesIssued: issued.plain.length,
     });
 
-    // After the credential is stored, not before: a refused one ("already
-    // registered") must leave this set-up open for another try.
-    if (!(await this.rateLimiter.finishChallenge(challengeId)))
-      throw challengeOver();
     // `finalizeLogin` is the ONE mint site this controller has, and it
     // forwards `mustSetupCredentials` — see the comment there, and the
     // select in `requiredEnrollmentUser`.

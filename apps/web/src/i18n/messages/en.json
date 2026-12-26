@@ -529,6 +529,7 @@
     "mfaVerifyUnreachable": "Can't reach the server to verify your code. Try again in a moment.",
     "mfaEnterCodeToFinish": "Enter the 6-digit code from your authenticator app.",
     "mfaCodeMismatch": "That code did not match. Please try again.",
+    "mfaSetupChanged": "This set-up was changed in another window. Start again with the newest code to scan.",
     "mfaCodeAlreadyUsed": "That code was already used. Wait for the next one.",
     "mfaDayLimit": "Too many wrong codes, so codes are paused for up to 24 hours. Use your passkey, or ask an admin to reset your two-step sign-in.",
     "mfaBackupCodesTitle": "Save your backup codes",

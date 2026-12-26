@@ -356,7 +356,11 @@ describe('20 wrong codes in 24 hours', () => {
     // The REAL admin route, on the same people, passkeys and limiter.
     h.users.set('admin-1', await makeUser({ id: 'admin-1', email: 'admin@example.test', role: 'DISTRICT_ADMIN' }));
     const db = (h.mfa as any).prisma.client;
-    const client: any = { ...db, user: { ...db.user, findFirst: db.user.findUnique } };
+    const client: any = {
+      ...db,
+      user: { ...db.user, findFirst: db.user.findUnique },
+      mfaEmailCode: { updateMany: async () => ({ count: 0 }) },
+    };
     client.$transaction = (work: (tx: unknown) => unknown) => work(client);
     const users = new UsersController(
       { client } as any,
@@ -369,6 +373,8 @@ describe('20 wrong codes in 24 hours', () => {
     const admin = { user: { id: 'admin-1', role: 'DISTRICT_ADMIN', tenantId: 'tenant-1' }, headers: {}, ip: '203.0.113.7' };
     await expect(users.resetUserMfa(admin, 'user-1', { password: TEST_PASSWORD })).resolves.toMatchObject({ ok: true, hadTotp: true });
 
+    // A sign-in from the second of the reset itself counts as one from before it.
+    now += 1000;
     const setUp = password();
     await h.mfa.requiredEnroll({ mfaToken: setUp });
     const secret = openMfaSecret(h.users.get('user-1')!.mfaTotpSecret!);

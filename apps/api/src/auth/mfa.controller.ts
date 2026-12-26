@@ -261,15 +261,18 @@ export class MfaController {
     const { secretBase32 } = generateTotpSecret();
     const otpauthUrl = buildOtpauthUrl(secretBase32, ISSUER_NAME, dbUser.email);
 
+    // Only while no app is on: one that was confirmed a moment ago stays as it is.
     // ten-ok: identity SELF-update — dbUser was loaded by the authenticated JWT principal's own id
-    await this.prisma.client.user.update({
-      where: { id: dbUser.id },
-      data: {
-        mfaTotpSecret: sealMfaSecret(secretBase32),
-        // Explicitly null — we're (re)issuing a provisional secret.
-        mfaTotpVerifiedAt: null,
-      },
+    const started = await this.prisma.client.user.updateMany({
+      where: { id: dbUser.id, mfaTotpVerifiedAt: null },
+      data: { mfaTotpSecret: sealMfaSecret(secretBase32) },
     });
+    if (started.count !== 1) {
+      throw new BadRequestException({
+        message: 'MFA is already enabled. Disable it first to re-enroll.',
+        code: 'MFA_ALREADY_ENABLED',
+      });
+    }
 
     await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enroll_started', { provisional: true, confirmedBy });
 
@@ -362,14 +365,24 @@ export class MfaController {
     // One issuer for the whole platform — see mfa-backup-codes.ts.
     const { plain: plainCodes, stored } = await issueBackupCodes();
 
+    // The very secret the code was checked against, and only while it still waits: a newer one
+    // nobody has confirmed is never switched on, and backup codes are never replaced twice.
     // ten-ok: identity SELF-update — dbUser was loaded by the authenticated JWT principal's own id
-    await this.prisma.client.user.update({
-      where: { id: dbUser.id },
+    const confirmed = await this.prisma.client.user.updateMany({
+      where: { id: dbUser.id, mfaTotpSecret: dbUser.mfaTotpSecret, mfaTotpVerifiedAt: null },
       data: {
         mfaTotpVerifiedAt: new Date(),
         mfaBackupCodes: stored as any, // Json column
       },
     });
+    if (confirmed.count !== 1) {
+      await this.audit(dbUser.tenantId, dbUser.id, 'mfa.verify_failed', { reason: 'setup_changed' });
+      // 409, never 401: the dashboard ends the session on a 401.
+      throw new ConflictException({
+        message: 'This set-up was changed in another window. Start again with the newest code to scan.',
+        code: 'MFA_SETUP_CHANGED',
+      });
+    }
 
     await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enabled', {
       backupCodesIssued: stored.length,
@@ -811,10 +824,12 @@ export class MfaController {
     const otpauthUrl = buildOtpauthUrl(secretBase32, ISSUER_NAME, dbUser.email);
 
     // ten-ok: identity SELF-update — dbUser was loaded by the verified mfaToken principal's own id
-    await this.prisma.client.user.update({
-      where: { id: dbUser.id },
-      data: { mfaTotpSecret: sealMfaSecret(secretBase32), mfaTotpVerifiedAt: null },
+    const started = await this.prisma.client.user.updateMany({
+      where: { id: dbUser.id, mfaTotpVerifiedAt: null },
+      data: { mfaTotpSecret: sealMfaSecret(secretBase32) },
     });
+    // Set up a moment ago by another request: this sign-in starts again, with the app that is on.
+    if (started.count !== 1) throw challengeOver();
 
     await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enroll_started', {
       provisional: true,
@@ -874,15 +889,23 @@ export class MfaController {
         code: 'MFA_INVALID_CODE',
       });
     }
-    if (!(await this.rateLimiter.finishChallenge(challengeId))) throw challengeOver();
+    if (await this.rateLimiter.challengeFinished(challengeId)) throw challengeOver();
 
     // One issuer for the whole platform — see mfa-backup-codes.ts.
     const { plain: plainCodes, stored } = await issueBackupCodes();
 
-    // ten-ok: identity SELF-update — dbUser was loaded by the verified mfaToken principal's own id
-    await this.prisma.client.user.update({
-      where: { id: dbUser.id },
-      data: { mfaTotpVerifiedAt: new Date(), mfaBackupCodes: stored as any },
+    // All of it or nothing: the very secret the code was checked against, still waiting, on an
+    // account that got no factor meanwhile, for a sign-in nobody else finished. The write comes
+    // first so that two requests for one account go one after the other.
+    await this.prisma.client.$transaction(async (tx) => {
+      // ten-ok: identity SELF-update — dbUser was loaded by the verified mfaToken principal's own id
+      const confirmed = await tx.user.updateMany({
+        where: { id: dbUser.id, mfaTotpSecret: dbUser.mfaTotpSecret, mfaTotpVerifiedAt: null },
+        data: { mfaTotpVerifiedAt: new Date(), mfaBackupCodes: stored as any },
+      });
+      if (confirmed.count !== 1) throw challengeOver();
+      if ((await tx.passkey.count({ where: { userId: dbUser.id } })) > 0) throw challengeOver();
+      if (!(await this.rateLimiter.finishChallenge(challengeId))) throw challengeOver();
     });
 
     await this.audit(dbUser.tenantId, dbUser.id, 'mfa.enabled', {

@@ -52,6 +52,7 @@ export function otherWaysFor(
 export function codeRefusalKey(code: unknown): string | null {
   if (code === 'MFA_CODE_ALREADY_USED') return 'mfaCodeAlreadyUsed';
   if (code === 'MFA_DAY_LIMIT') return 'mfaDayLimit';
+  if (code === 'MFA_SETUP_CHANGED') return 'mfaSetupChanged';
   return null;
 }
 
