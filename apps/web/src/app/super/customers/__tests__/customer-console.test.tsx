@@ -41,7 +41,14 @@ jest.mock('@/lib/store', () => ({ useAppStore: (sel: (s: unknown) => unknown) =>
 const appConfirm = jest.fn(async (_o?: any) => true);
 const appPrompt = jest.fn(async (_o?: any) => 'Unpaid');
 jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: (o: any) => appConfirm(o), appPrompt: (o: any) => appPrompt(o) }));
-jest.mock('next/navigation', () => ({ useParams: () => ({ id: 'c1' }), useRouter: () => ({ push: jest.fn() }) }));
+// The address as the ROUTER reports it. `window.location` is left alone on
+// purpose: during an in-app link it still shows the page the person came from.
+let mockAddressQuery = '';
+jest.mock('next/navigation', () => ({
+  useParams: () => ({ id: 'c1' }),
+  useRouter: () => ({ push: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(mockAddressQuery),
+}));
 jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children, ...rest }: any) => <a href={href} {...rest}>{children}</a> }));
 
 import CustomersPage from '../page';
@@ -54,6 +61,7 @@ function wrap(ui: React.ReactElement) {
 
 beforeEach(() => {
   calls.length = 0;
+  mockAddressQuery = '';
   window.history.replaceState(null, '', '/');
   role = 'SUPER_ADMIN';
   jest.useRealTimers();
@@ -78,19 +86,40 @@ describe('pure helpers', () => {
 });
 
 describe('/super/customers roster', () => {
-  it('follows the address of an in-app link, which changes after the first render', async () => {
-    // The router renders the new page first and changes the browser's address
-    // in an insertion effect of the same commit. Mirror that order.
-    function AddressChangesOnCommit({ children }: { children: React.ReactNode }) {
-      React.useInsertionEffect(() => {
-        window.history.replaceState(null, '', '/super/customers?renewal=overdue');
-      }, []);
-      return <>{children}</>;
-    }
-    wrap(<AddressChangesOnCommit><CustomersPage /></AddressChangesOnCommit>);
+  it('follows the address of an in-app link while the browser still shows the page before', async () => {
+    // A tile on the overview: the router already names the filter, the
+    // browser's own address (here '/') does not yet.
+    mockAddressQuery = 'renewal=overdue';
+    wrap(<CustomersPage />);
     await waitFor(() => expect(calls.some((c) => c.path.includes('renewal=overdue'))).toBe(true));
     // One request, with the filter: never the whole list first.
     expect(calls.filter((c) => c.path.startsWith('/super/customers')).map((c) => c.path)).toEqual(['/super/customers?renewal=overdue']);
+  });
+
+  it('starts again from the new address when a link opens this page while it is open', async () => {
+    mockAddressQuery = 'renewal=overdue';
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = () => <QueryClientProvider client={qc}><CustomersPage /></QueryClientProvider>;
+    const view = render(page());
+    await waitFor(() => expect(calls.some((c) => c.path.includes('renewal=overdue'))).toBe(true));
+    // A word typed into the search box belongs to the old list too.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'acme' } });
+    await waitFor(() => expect(calls.some((c) => c.path.includes('q=acme'))).toBe(true));
+
+    // The menu's "Customers" link: same page, an address without a filter.
+    mockAddressQuery = '';
+    calls.length = 0;
+    view.rerender(page());
+    await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    const last = calls[calls.length - 1].path;
+    expect(last).not.toContain('renewal=');
+    expect(last).not.toContain('q=');
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    // And a tile's address reached the same way applies its filter.
+    mockAddressQuery = 'seats=over';
+    calls.length = 0;
+    view.rerender(page());
+    await waitFor(() => expect(calls.some((c) => c.path.includes('seats=over'))).toBe(true));
   });
 
   it('is owner-only and makes no request for anyone else', async () => {
