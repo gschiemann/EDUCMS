@@ -107,6 +107,9 @@ agent (`AGENTS.md`, hard stops). Order of preference:
 > `apps/api/src/emergency/CLAUDE.md` before acting on the paragraph below. It is kept
 > because scaling is still a decision, not a setting.
 >
+> **Superseded in part:** the fan-out below now goes through Redis. Today's rule is exactly one
+> replica, or more than one only with Redis (`docs/INFRASTRUCTURE-HANDOVER.md` §6).
+>
 > **Do not scale the API above 1 replica** until a Redis-backed
 > WebSocket adapter is added. The NestJS WebSocket gateway is
 > currently single-pod: signed emergency messages published by

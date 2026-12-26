@@ -11,6 +11,9 @@ work is the handover kit, `tools/handover-kit/` (`venueos-handover.exe`), descri
 It supersedes the numbers in `docs/SELF-HOSTING-MIGRATION.md` (September 2026); that
 study's reasoning still stands and its conclusion is sharpened here.
 
+**Counts re-read 2026-12-26** (`f5968dd17`): 179 migration files, 31 workflows, three open pull
+requests. Statements dated 2026-12-09 in §12 describe that day's run.
+
 How to read the confidence of a statement: **proven** means it was run and observed on
 2026-12-09 (§12 lists every such run); **read from code** means the code says so and nobody
 has watched it happen; **unverified** means exactly that. Nothing was changed on any
@@ -50,10 +53,10 @@ receiving developers is `docs/HANDOVER-ONE-PAGE.md`.
    reached every screen. If either name is released and someone else obtains it, those
    screens would accept that party as the API. Do not delete the Railway service or the
    Supabase project at the end of a move; park them (§10, risk R1).
-5. **Storage is the expensive part; leave it for last or leave it.** About 54 database
-   columns and an uncounted number of JSON fields store absolute URLs on the Supabase
-   project host, the players hard-pin that host for native video, there is no script that
-   rewrites them and no backup of the buckets. Compute and the database can both move
+5. **Storage is the expensive part; leave it for last or leave it.** About 25 database
+   columns (of 54 candidates), some of them JSON, store absolute URLs on the Supabase
+   project host, the players hard-pin that host for native video, the rewrite (`db rehost`,
+   §7) has not run on real data and no backup of the buckets has been taken. Compute and the database can both move
    without touching storage (§4).
 6. **A cut-over is a life-safety event.** While the API is stopped, or while two API
    processes run against two different Redis instances, an alert may reach screens late.
@@ -71,11 +74,11 @@ receiving developers is `docs/HANDOVER-ONE-PAGE.md`.
 | Renderer (headless Chromium) | Railway, private network only | `RENDERER_URL` from the API | `apps/renderer/Dockerfile` | none |
 | Redis | Railway, private network only | `REDIS_URL` | stock image | sessions, leases, caches, alert revision counters — nothing that exists only there (§8.2) |
 | Web app and web player (Next.js 16) | Vercel | `https://venue-os.app` (player at `/player`) | `apps/web`, built by Vercel on push to `master` | none |
-| Database | Supabase Postgres 17 | `DATABASE_URL` (Supavisor session mode, port 5432) and `DIRECT_URL` | 175 migration files in `packages/database/prisma/migrations` | everything |
+| Database | Supabase Postgres 17 | `DATABASE_URL` (Supavisor session mode, port 5432) and `DIRECT_URL` | 179 migration files in `packages/database/prisma/migrations` | everything |
 | Object storage | Supabase Storage (REST, not S3) | `https://bhdaxzfalaycfopvcopm.supabase.co/storage/v1/…` | 8 buckets; settings re-asserted by the API at boot | every uploaded asset, APK copies |
 | Android player APK and Manager APK | customer screens | loads `https://venue-os.app/player` | `apps/player`, tag `player-vX.Y.Z` → `android-player-apk.yml` | the device credential, cached content |
 | Update catalogue (OTA) | GitHub Releases of this repository | read by the API, never by a screen | the same workflow | APK files |
-| CI, backups, smoke tests | GitHub Actions (28 workflows) | — | `.github/workflows` | nightly encrypted database dump (30 days) |
+| CI, backups, smoke tests | GitHub Actions (31 workflows) | — | `.github/workflows` | nightly encrypted database dump (30 days) |
 | Mail, billing, errors | Resend, Stripe, Sentry | — | — | provider-side |
 
 Not running, and not a starting point: `infrastructure/*.tf` (an AWS design production never
@@ -105,7 +108,7 @@ What follows from it:
 - `api.venue-os.app` is accepted by every APK in the field **today**, with no release. A
   hostname on any other domain is accepted by none of them.
 - The web player learns a new API host only by being **rebuilt**: `NEXT_PUBLIC_API_URL` is
-  compiled into 57 source files and there is no runtime configuration. A rebuild is a
+  compiled into the bundle from more than 50 source files and there is no runtime configuration. A rebuild is a
   Vercel deploy and reaches a screen on its next reload.
 - If the screens' own page (`venue-os.app`) keeps its name, the web app can move providers
   without the fleet noticing. Passkeys are bound to that hostname too, so they survive.
@@ -896,7 +899,7 @@ The email stops by itself; no setting needs changing.
 | Buckets | A staging bucket with a few files from one September import; two private buckets that are empty; an old public screenshot bucket that a private one replaced. | Do not carry them. The API recreates the ones it needs at boot (proven). |
 | Database | A few hundred megabytes, about 40% of it the audit log. Over a hundred indexes have never been used and about a third of the tables are empty — features that exist but have no data yet. | Leave it. The whole database is smaller than one video; removing indexes is a schema change with no measurable gain at this size. |
 | Platforms | A change staged on the hosting platform months ago and never applied (R13); unrelated projects in the same provider accounts. | Discard or apply the staged change knowingly; the unrelated projects do not travel. |
-| Repository | More than 300 branches, almost all merged; five open pull requests; `infrastructure/*.tf` (an AWS plan from an earlier idea that nothing uses); `design-incoming/`, `design-lab/`. | Delete merged branches (the owner's click, or on request); decide each open pull request; the directories are the owner's call — none is deployed. |
+| Repository | Several hundred branches, most of them merged; open pull requests (three on 2026-12-26: #380, #384, #528); `infrastructure/*.tf` (an AWS plan from an earlier idea that nothing uses); `design-incoming/`, `design-lab/`. | Delete merged branches (the owner's click, or on request); decide each open pull request; the directories are the owner's call — none is deployed. |
 
 ### 15.3 Why "just delete the test accounts" is not on offer
 

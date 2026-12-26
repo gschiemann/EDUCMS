@@ -21,6 +21,9 @@ copied with `scripts/storage-copy.mjs` (`docs/STORAGE-BACKUP.md`); that copy has
 **The supervised drill** on a real screen (`docs/LAUNCH.md` §2) was set aside by the owner on
 2026-12-24. It is still the last proof before a customer relies on alerts.
 
+**Since this table (2026-12-26).** The releases up to #538 are on `master`. The drill the owner
+approved for the alert release is still owed, so gate 5's last line and gate 2 are unchanged.
+
 **Handing the system over.** Start at `docs/HANDOVER-ONE-PAGE.md`. The web app's container is built,
 started and scanned by `web-container.yml`, the handover kit is tested and built by
 `handover-kit.yml`, and the order for moving the code is in `docs/GITHUB-TRANSFER.md`.
