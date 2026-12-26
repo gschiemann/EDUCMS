@@ -45,7 +45,12 @@ const bugs = [
   bug('b2', 'SHIPPED', 'Two buttons overlap on my phone'),
 ];
 const bugDetail = {
-  ...bugs[0], capturedContext: { url: 'https://example.invalid/northstar/playlists', userAgent: 'Sample', viewport: { w: 1325, h: 758 }, consoleErrors: [], networkErrors: [], userActions: [] },
+  ...bugs[0], capturedContext: {
+    url: 'https://example.invalid/northstar/playlists', pathname: '/northstar/playlists', pageTitle: 'Playlists', featureFlags: {},
+    reporter: { userId: 'u2', email: 'admin@example.invalid', role: 'DISTRICT_ADMIN', tenantId: 'c1', tenantSlug: 'northstar', tenantVertical: 'K12' },
+    browser: { userAgent: 'Sample browser', language: 'en-US', viewport: { w: 1325, h: 758 }, dpr: 2, chromiumMajor: null },
+    consoleEntries: [], networkFailures: [], breadcrumbs: [], reactQuery: [],
+  },
   serverContext: null, aiAnalysis: null, aiCostUsd: null, approvedById: null, approvedAt: null, fixBranchName: null, fixPrNumber: null, fixCommitSha: null, shippedAt: null, rejectedReason: null,
 };
 

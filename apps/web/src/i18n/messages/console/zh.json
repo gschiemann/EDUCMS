@@ -13,10 +13,10 @@
       "bugs": "问题报告",
       "ai": "AI",
       "platformTools": "平台工具",
-      "efficiency": "速度与用量",
+      "efficiency": "效率监控",
       "simulator": "记分牌模拟器",
       "testIntegrations": "集成测试",
-      "emergencyDrill": "测试屏幕警报演练"
+      "emergencyDrill": "紧急警报测试"
     },
     "state": {
       "loading": "正在加载…",

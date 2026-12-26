@@ -13,10 +13,10 @@
       "bugs": "Informes de errores",
       "ai": "IA",
       "platformTools": "Herramientas de la plataforma",
-      "efficiency": "Velocidad y uso",
+      "efficiency": "Monitor de eficiencia",
       "simulator": "Simulador de marcador",
       "testIntegrations": "Pruebas de integraciones",
-      "emergencyDrill": "Prueba de alerta en pantallas de taller"
+      "emergencyDrill": "Prueba de emergencia"
     },
     "state": {
       "loading": "Cargando…",

@@ -13,7 +13,7 @@
  *
  * It never mounts a page before the session is read and the role is checked.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -21,6 +21,7 @@ import { ArrowLeft, ChevronDown, Code2, Loader2, LogOut, ShieldCheck, UserRound 
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
 import { useBusinessHydrated } from '@/hooks/use-customer-console';
+import { applyBrandDefault } from '@/components/branding/BrandStyleInjector';
 import { AppDialogHost } from '@/components/ui/app-dialog';
 import { AccountMenu } from '@/components/layout/AccountMenu';
 import { BrandMark, type BrandIdentity } from '@/components/layout/BrandMark';
@@ -48,6 +49,20 @@ export default function BusinessWorkspaceShell({ children }: { children: React.R
   const [developersOpen, setDevelopersOpen] = useState<boolean | null>(null);
   const developerPage = DEVELOPER_MENU.some((entry) => isCurrentPage(entry, pathname));
   const showDevelopers = developersOpen ?? developerPage;
+
+  // The app's own unbranded colours: the console is VenueOS's, whichever
+  // organization's page was open before.
+  useEffect(() => { applyBrandDefault(); }, []);
+  // The developer pages start below the fold of a laptop window: bring the
+  // marked one into view, inside the menu only.
+  const menuRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const menu = menuRef.current;
+    const current = menu?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!menu || !current) return;
+    const below = current.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom;
+    if (below > 0) menu.scrollTop += below + 8;
+  }, [pathname, mounted]);
 
   const tenant = activeTenant || user?.tenantSlug || user?.tenantId || '';
   const dashboardHref = tenant ? `/${tenant}/dashboard` : '/login';
@@ -104,7 +119,7 @@ export default function BusinessWorkspaceShell({ children }: { children: React.R
             </span>
           </Link>
         </div>
-        <nav aria-label={tb('navigation')} className="flex-1 py-6 px-4 space-y-1 overflow-y-auto">
+        <nav ref={menuRef} aria-label={tb('navigation')} className="flex-1 py-6 px-4 space-y-1 overflow-y-auto">
           <div className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-4 px-4">{t('mainMenu')}</div>
           {OWNER_MENU.map((entry) => (
             <SidebarNavLink key={entry.key} href={entry.href} label={t(`nav.${entry.key}`)} icon={entry.icon} active={isCurrentPage(entry, pathname)} />
@@ -174,6 +189,7 @@ export default function BusinessWorkspaceShell({ children }: { children: React.R
         tabs={OWNER_MENU.slice(0, 4).map(phoneEntry)}
         moreItems={OWNER_MENU.slice(4).map(phoneEntry)}
         hidden={overlayOpenCount > 0}
+        moreActive={developerPage}
         footer={(close) => (
           <>
             <div className="px-2 pb-2 pt-1 border-t border-slate-100">

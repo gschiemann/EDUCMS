@@ -49,8 +49,19 @@ export default function SuperPage() {
   const toolsRef = useRef<HTMLDetailsElement>(null);
   const showTools = () => {
     setToolsOpen(true);
-    // After the section has unfolded, so there is something to scroll to.
-    requestAnimationFrame(() => toolsRef.current?.scrollIntoView?.({ block: 'start' }));
+    // The overview above it is still filling in when the page has just opened,
+    // so keep the section in view until that settles or the person takes over.
+    const tools = toolsRef.current;
+    const above = tools?.parentElement;
+    if (!tools?.scrollIntoView || !above || typeof ResizeObserver === 'undefined') return;
+    const show = () => tools.scrollIntoView({ block: 'start' });
+    const grown = new ResizeObserver(show);
+    const taken = new AbortController();
+    const stop = () => { grown.disconnect(); taken.abort(); window.clearTimeout(settled); };
+    const settled = window.setTimeout(stop, 3000);
+    for (const input of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(input, stop, { passive: true, signal: taken.signal });
+    grown.observe(above);
+    requestAnimationFrame(show);
   };
   const user = useAppStore(s => s.user);
   const { data: tenants, isLoading, isError, isFetching, refetch } = useSuperTenants();

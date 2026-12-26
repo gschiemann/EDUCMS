@@ -14,6 +14,7 @@ jest.mock('@/hooks/use-customer-console', () => ({ useBusinessHydrated: () => tr
 jest.mock('@/hooks/use-api', () => ({ usePasskeys: () => ({ data: undefined }) }));
 jest.mock('@/hooks/use-bottom-sheet', () => ({ useBottomSheet: () => undefined }));
 jest.mock('@/components/layout/ProfileEditModal', () => ({ ProfileEditModal: () => null }));
+jest.mock('@/components/branding/BrandStyleInjector', () => ({ applyBrandDefault: () => undefined }));
 jest.mock('@/components/layout/BrandMark', () => ({ BrandMark: () => null }));
 jest.mock('@/lib/store', () => {
   const state = () => ({
@@ -40,7 +41,7 @@ it('lists the owner\'s pages in order, each with its own icon', () => {
 });
 
 it.each([
-  ['/super', 'Overview'], ['/super/customers/c1', 'Customers'], ['/super/bugs/b1', 'Bug reports'], ['/super/efficiency', 'Speed and usage'],
+  ['/super', 'Overview'], ['/super/customers/c1', 'Customers'], ['/super/bugs/b1', 'Bug reports'], ['/super/efficiency', 'Efficiency monitor'],
 ])('marks %s as %s and nothing else', (path, name) => {
   mockPath = path;
   show();

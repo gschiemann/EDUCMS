@@ -72,9 +72,10 @@ export default function CtsSimulatorPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    // The dark page also covers the room the frame leaves under every page.
+    <div className="-mb-24 min-h-[calc(100%+6rem)] bg-slate-950 pb-24 text-slate-100 md:-mb-20 md:min-h-[calc(100%+5rem)] md:pb-20">
       <header className="border-b border-slate-800 bg-slate-900/60 backdrop-blur">
-        <div className="mx-auto flex max-w-[1920px] items-center gap-4 px-6 py-3">
+        <div className="mx-auto flex max-w-[1920px] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 sm:px-6">
           <button
             onClick={() => router.push('/super')}
             className="flex items-center gap-1 text-sm text-slate-400 hover:text-slate-200"
@@ -85,7 +86,7 @@ export default function CtsSimulatorPage() {
             <Activity className="h-5 w-5 text-emerald-400" />
             CTS Gen 6 Console Simulator
           </h1>
-          <div className="ml-auto text-xs text-slate-400">
+          <div className="text-xs text-slate-400 sm:ml-auto">
             POSTs synthetic snapshots to{' '}
             <code className="rounded bg-slate-800 px-1 py-0.5">
               /sports/games/:id/cts-snapshot
@@ -94,7 +95,7 @@ export default function CtsSimulatorPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1920px] px-6 py-6">
+      <div className="mx-auto max-w-[1920px] px-4 py-6 sm:px-6">
         {selectedGameId ? (
           <SimulatorPanel
             gameId={selectedGameId}

@@ -25,7 +25,7 @@ export interface MobileNavEntry {
   onSelect?: () => void;
 }
 
-export function MobileNavFrame({ navLabel, heading, tabs, moreItems, footer, hidden = false }: {
+export function MobileNavFrame({ navLabel, heading, tabs, moreItems, footer, hidden = false, moreActive: footerActive = false }: {
   navLabel: string;
   /** Names the sheet: a mark that is decorative beside the name it carries. */
   heading: ReactNode;
@@ -35,6 +35,8 @@ export function MobileNavFrame({ navLabel, heading, tabs, moreItems, footer, hid
   /** Everything under the entries (account, sign-out). `close` closes the sheet. */
   footer: (close: () => void) => ReactNode;
   hidden?: boolean;
+  /** The page being looked at is one the footer lists. */
+  moreActive?: boolean;
 }) {
   const t = useTranslations();
   const pathname = usePathname() || '';
@@ -64,7 +66,7 @@ export function MobileNavFrame({ navLabel, heading, tabs, moreItems, footer, hid
   });
 
   const close = () => setMoreOpen(false);
-  const moreActive = moreItems.some((m) => m.active);
+  const moreActive = footerActive || moreItems.some((m) => m.active);
 
   return (
     <div role={moreOpen ? 'dialog' : undefined} aria-modal={moreOpen ? true : undefined} aria-label={moreOpen ? t('toolbar.moreNavigation') : undefined}>

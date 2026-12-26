@@ -13,10 +13,10 @@
       "bugs": "Bug reports",
       "ai": "AI",
       "platformTools": "Platform tools",
-      "efficiency": "Speed and usage",
+      "efficiency": "Efficiency monitor",
       "simulator": "Scoreboard simulator",
       "testIntegrations": "Integration tests",
-      "emergencyDrill": "Alert test on bench screens"
+      "emergencyDrill": "Emergency test"
     },
     "state": {
       "loading": "Loading…",

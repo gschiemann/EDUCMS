@@ -48,13 +48,13 @@ export default function CustomerDetailPage() {
   }
   if (detail.isError && !detail.data)
     return (
-      <Centered>
+      <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
         {isMissing(detail.error) ? (
           <ConsoleMissing what="customer" />
         ) : (
           <ConsoleFailed onRetry={() => void detail.refetch()} busy={detail.isFetching} />
         )}
-      </Centered>
+      </div>
     );
   if (!detail.data)
     return (
