@@ -356,7 +356,8 @@ export default function MobilePanicPage() {
   // EMG-01 review round 3 — with two tenant-wide alerts listed (the
   // district's and a school's own), each is named by its location.
   const nameLocation = listsSeveralTenantAlerts(activeAlerts ?? []);
-  const alertLabel = (a: ActiveAlert) => activeAlertLabel(t, alertTypeName(a.type), a, { nameLocation });
+  const alertLabel = (a: ActiveAlert) =>
+    activeAlertLabel(t, alertTypeName(a.type), a, { nameLocation, homeTenantId: verifiedUser?.tenantId ?? null });
 
   // The dashboard overlay's rule: indigo only when every alert on is a drill.
   const onlyDrillsOn = allAlertsAreDrills(activeAlerts ?? []);

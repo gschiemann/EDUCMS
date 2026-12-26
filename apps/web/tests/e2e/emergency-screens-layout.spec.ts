@@ -295,6 +295,18 @@ test.describe('/panic', () => {
     await look(page, 'panic-live-and-drill-banner');
   });
 
+  test('from the district, a school’s alert carries the school’s name', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, {
+      person: { role: 'DISTRICT_ADMIN', tenantId: DISTRICT.id, tenantSlug: DISTRICT.slug, tenantName: DISTRICT.name },
+      alerts: [tenantAlert({ isDrill: true, screenCount: 1 })],
+    });
+    await expect(page.getByTestId('panic-active-alerts')).toContainText(SCHOOL.name);
+    await page.getByTestId('panic-active-alerts').click();
+    await expect(page.locator('[data-testid^="panic-alert-tenant"]')).toContainText(SCHOOL.name);
+    await look(page, 'panic-district-sheet');
+  });
+
   for (const size of [{ width: 390, height: 844 }, SIZES[0]]) {
     test(`${size.width}x${size.height}: the list closes once the last alert ended, and the panel works at once`, async ({ page }) => {
       await page.setViewportSize(size);

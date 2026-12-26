@@ -346,26 +346,35 @@ export function targetChipLabel(t: Translate, target: EmergencyTarget): string {
  * entries cannot be told apart, so the caller asks for the location's name
  * then: "Lockdown — Lincoln High, 24 screens" (the same words a group entry
  * uses). With a single tenant-wide entry the label is exactly as before.
+ *
+ * 2026-12-25 — `homeTenantId`: the reader's own organisation. An alert that
+ * belongs to another one (a school's, read from its district) always carries
+ * that organisation's name, also when it is the only one listed: "Lockdown —
+ * Lincoln High, 24 screens", "Lockdown — Gym group (Lincoln High), 6 screens".
+ * One raised above keeps its words: "Raised by ..." stands beside it.
  */
 export function activeAlertLabel(
   t: Translate,
   typeName: string,
   alert: ActiveAlert,
-  opts: { nameLocation?: boolean } = {},
+  opts: { nameLocation?: boolean; homeTenantId?: string | null } = {},
 ): string {
+  const elsewhere = !!opts.homeTenantId && !alert.raisedAbove && alert.tenantId !== opts.homeTenantId;
+  const location = alert.targetName ?? alert.tenantName;
+  const at = elsewhere && alert.tenantName ? ` (${alert.tenantName})` : '';
   const label =
     alert.scopeType === 'tenant'
-      ? opts.nameLocation && alert.targetName
-        ? t('emergency.target.activeOne', { type: typeName, name: alert.targetName, count: alert.screenCount })
+      ? (opts.nameLocation || elsewhere) && location
+        ? t('emergency.target.activeOne', { type: typeName, name: location, count: alert.screenCount })
         : t('emergency.target.activeAll', { type: typeName, count: alert.screenCount })
       : t('emergency.target.activeOne', {
           type: typeName,
           name:
-            alert.scopeType === 'group'
+            (alert.scopeType === 'group'
               ? alert.targetName
                 ? groupDisplayName(t, alert.targetName)
                 : t('emergency.target.deletedGroup')
-              : alert.targetName ?? t('emergency.target.unnamedScreen'),
+              : alert.targetName ?? t('emergency.target.unnamedScreen')) + at,
           count: alert.screenCount,
         });
   // A drill is named as one everywhere it is listed: "Drill: Lockdown — …".

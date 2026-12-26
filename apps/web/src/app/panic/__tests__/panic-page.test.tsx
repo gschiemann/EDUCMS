@@ -1164,6 +1164,27 @@ describe('6d — the active alerts: ended, drawn as what they are, and named', (
     expect(banner()).toHaveAttribute('data-drill', 'false');
     expect(item().style.background).toBe('rgba(239, 68, 68, 0.18)');
   });
+
+  describe('named, seen from the district', () => {
+    const DANA = { ...TEACHER, role: 'DISTRICT_ADMIN', tenantId: 'd1' };
+    it('a school’s only alert carries the school’s name, in the banner and in the list', async () => {
+      await open([{ ...OWN, isDrill: true, screenCount: 1 }], DANA);
+      expect(banner()).toHaveTextContent('Drill: Lockdown — Lincoln High, 1 screen');
+      expect(screen.getByTestId('panic-alert-tenant:t1:ovr_own')).toHaveTextContent('Drill: Lockdown — Lincoln High, 1 screen');
+    });
+
+    it('so does a school’s group alert beside the district’s own', async () => {
+      await open([{ ...OWN, alertId: 'ovr_d', scopeId: 'd1', tenantId: 'd1', tenantName: 'Lincoln District', targetName: 'Lincoln District' }, GYM], DANA);
+      expect(screen.getByTestId('panic-alert-ovr_gym')).toHaveTextContent('Hold — Gym group (Lincoln High), 6 screens');
+      expect(screen.getByTestId('panic-alert-tenant:d1:ovr_d')).toHaveTextContent('Lockdown — all 24 screens');
+    });
+
+    it('at the school itself the words are as before', async () => {
+      await open([OWN, GYM]);
+      expect(screen.getByTestId('panic-alert-tenant:t1:ovr_own')).toHaveTextContent('Lockdown — all 24 screens');
+      expect(screen.getByTestId('panic-alert-ovr_gym')).toHaveTextContent('Hold — Gym group, 6 screens');
+    });
+  });
 });
 
 describe('7 — short screens: the panic-phone row follows the buttons', () => {
