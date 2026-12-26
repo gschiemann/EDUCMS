@@ -44,10 +44,16 @@ jest.mock('@/components/ui/app-dialog', () => ({ appConfirm: (o: any) => appConf
 // The address as the ROUTER reports it. `window.location` is left alone on
 // purpose: during an in-app link it still shows the page the person came from.
 let mockAddressQuery = '';
+// The router changes the address inside a transition; a test that needs that
+// provides the address through this context instead.
+const mockRouterAddress = React.createContext<string | null>(null);
 jest.mock('next/navigation', () => ({
   useParams: () => ({ id: 'c1' }),
   useRouter: () => ({ push: jest.fn() }),
-  useSearchParams: () => new URLSearchParams(mockAddressQuery),
+  useSearchParams: () => {
+    const routed = jest.requireActual<typeof React>('react').useContext(mockRouterAddress);
+    return new URLSearchParams(routed ?? mockAddressQuery);
+  },
 }));
 jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children, ...rest }: any) => <a href={href} {...rest}>{children}</a> }));
 
@@ -120,6 +126,31 @@ describe('/super/customers roster', () => {
     calls.length = 0;
     view.rerender(page());
     await waitFor(() => expect(calls.some((c) => c.path.includes('seats=over'))).toBe(true));
+  });
+
+  it('after a typed word, Back and Forward, asks for what the address says', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let go!: (query: string) => void;
+    function Router() {
+      const [address, setAddress] = React.useState('renewal=due30');
+      go = (query) => act(() => React.startTransition(() => setAddress(query)));
+      return <mockRouterAddress.Provider value={address}><CustomersPage /></mockRouterAddress.Provider>;
+    }
+    render(<QueryClientProvider client={qc}><Router /></QueryClientProvider>);
+    const renewal = () => screen.getByLabelText('Renewal');
+    const boxDelay = () => act(() => new Promise<void>((r) => { setTimeout(r, 400); }));
+    await waitFor(() => expect(renewal()).toHaveValue('due30'));
+    go(''); // the menu's "Customers"
+    expect(renewal()).toHaveValue('');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pine' } });
+    await waitFor(() => expect(calls.at(-1)!.path).toBe('/super/customers?q=pine'));
+    go('renewal=due30'); // Back
+    expect(renewal()).toHaveValue('due30');
+    await boxDelay();
+    go(''); // Forward
+    await boxDelay();
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(renewal()).toHaveValue('');
   });
 
   it('is owner-only and makes no request for anyone else', async () => {
