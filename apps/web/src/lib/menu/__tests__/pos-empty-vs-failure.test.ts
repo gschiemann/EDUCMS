@@ -185,3 +185,41 @@ describe('fetchDeviceMenu — PLAYER path requests the right address', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain('providerId=toast');
   });
 });
+
+/**
+ * On the screen's own page the device route is the only door: `/pos/items`
+ * belongs to a signed-in user. A dashboard browser may still hold a device
+ * token from opening the player once, so there the preview keeps its fallback.
+ */
+describe('fetchDeviceMenu — no menu behind the screen (404)', () => {
+  const realFetch = global.fetch;
+  beforeEach(() => {
+    localStorage.setItem('edu_device_token', 'tok_test');
+    localStorage.setItem('edu_manifest_cache_v1', JSON.stringify({ m: { screenId: 'scr_test' } }));
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404 }) as unknown as typeof fetch;
+  });
+  afterEach(() => { global.fetch = realFetch; localStorage.clear(); window.history.pushState({}, '', '/'); });
+
+  it('a screen never asks the user route, and says there is no source', async () => {
+    window.history.pushState({}, '', '/player');
+    const session = jest.fn(); const onNoSource = jest.fn();
+    await expect(fetchDeviceMenu({ onNoSource }, session)).resolves.toBeNull();
+    expect(session).not.toHaveBeenCalled();
+    expect(onNoSource).toHaveBeenCalledTimes(1);
+  });
+
+  it('a screen with no credential yet does not ask the user route either', async () => {
+    window.history.pushState({}, '', '/player');
+    localStorage.clear();
+    const session = jest.fn();
+    await expect(fetchDeviceMenu({}, session)).resolves.toBeNull();
+    expect(session).not.toHaveBeenCalled();
+  });
+
+  it.each(['/school/templates/builder/t1', '/player?preview=1'])('a signed-in preview keeps the user route: %s', async (path) => {
+    window.history.pushState({}, '', path);
+    const onNoSource = jest.fn();
+    await expect(fetchDeviceMenu({ onNoSource }, async () => [{ name: 'Fries', price: '2.00' }])).resolves.toHaveLength(1);
+    expect(onNoSource).not.toHaveBeenCalled();
+  });
+});
