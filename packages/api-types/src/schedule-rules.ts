@@ -89,6 +89,14 @@ export function isAlwaysOn(w: RuleWindow): boolean {
   return !w.daysOfWeek && !w.timeStart && !w.timeEnd;
 }
 
+const hasHours = (w: RuleWindow): boolean => !!w.timeStart || !!w.timeEnd;
+
+/** Minutes a day; past midnight (22:00 to 06:00) counts through. */
+const minutesOf = (w: RuleWindow): number => {
+  const m = toMin(w.timeEnd, 24 * 60) - toMin(w.timeStart, 0);
+  return m > 0 ? m : m + 24 * 60;
+};
+
 /**
  * THE FALLBACK TIER, the "base playlist": an always-on rule at a negative
  * priority. Every publish door writes priority 0, so the convention needs no
@@ -132,10 +140,11 @@ export function isOnByDate(rule: RuleDates, nowMs: number = Date.now()): boolean
  *
  *   apart     nothing. They are never on together, or it is booked for later
  *             and takes over on its own date.
- *   base      it plays all the time and becomes the fallback: it fills the
- *             hours the new one leaves (launch QA U15, 2026-10-24).
+ *   base      it plays all the time, without an end, and becomes the fallback:
+ *             it fills the hours the new one leaves (launch QA U15, 2026-10-24).
  *   kept      it stays as it is. The new one goes first while it is on; before,
- *             after and on the other weekdays the old one plays.
+ *             after, on the other weekdays and in the rest of the day the old
+ *             one plays.
  *   replaced  it is switched off: the new one covers all that is left of it.
  *
  * `replaceEverything` is the operator's explicit answer "Replace everything":
@@ -159,8 +168,11 @@ export function ruleOutcome(
   const next = { from: Math.max(nowMs, startOf(incoming)), to: endOf(incoming) };
   if (now.to <= next.from || next.to <= now.from) return 'apart';
 
+  // An all-day special with an end date is no fallback: it goes before the
+  // daily menus on its day, which the fallback tier never would.
   const appends = isAppend(existing);
-  if (!opts.replaceEverything && !appends && isAlwaysOn(existing) && isTimeLimited(incoming, nowMs)) return 'base';
+  const isLoop = isAlwaysOn(existing) && now.to === Infinity;
+  if (!opts.replaceEverything && !appends && isLoop && isTimeLimited(incoming, nowMs)) return 'base';
   if (now.from > next.from + START_SLACK_MS) return 'apart';
   if (opts.replaceEverything) return 'replaced';
   // It would go first even while the new one is on. No door writes a priority;
@@ -174,6 +186,7 @@ export function ruleOutcome(
   if (now.from < next.from - START_SLACK_MS) return 'kept';
   const newDays = daysOf(incoming.daysOfWeek);
   if (daysOf(existing.daysOfWeek).some((d) => !newDays.includes(d))) return 'kept';
+  if (!hasHours(existing) && hasHours(incoming)) return 'kept';
   return 'replaced';
 }
 
@@ -197,13 +210,13 @@ export function shouldDisplace(
 
 /**
  * The start to store when a rule is switched on: now, unless its date is still
- * ahead. "Begins later" decides who goes first, so the start has to be the
- * moment it went live, not a midnight already passed or the day it was first
- * made. A rule switched on again is the newest decision.
+ * ahead (or it is over already, and nothing begins). "Begins later" decides who
+ * goes first, so the start has to be the moment it went live, not a midnight
+ * already passed or the day it was first made. A rule switched on again is the
+ * newest decision.
  */
 export function liveFrom(rule: RuleDates, nowMs: number = Date.now()): { startTime?: Date } {
-  const start = msOf(rule.startTime);
-  return start != null && start > nowMs + START_SLACK_MS ? {} : { startTime: new Date(nowMs) };
+  return isOnByDate(rule, nowMs) ? { startTime: new Date(nowMs) } : {};
 }
 
 /** What the order of a screen's rules needs to know about each. */
@@ -225,7 +238,8 @@ export interface OrderableRule extends RuleFields {
  *      hold on the day it begins, not only at the moment of the click.
  *   2. higher priority first
  *   3. the later start first: the newest decision wins
- *   4. begun together: the one that ends sooner, then the one on fewer weekdays
+ *   4. begun together: the one that ends sooner, then the one on fewer
+ *      weekdays, then the one for fewer hours a day
  *   5. the id, so that every server gives the same answer
  *
  * Rules that have not begun or are over must be left out by the caller
@@ -250,6 +264,7 @@ function byPrecedence(a: OrderableRule, b: OrderableRule): number {
   if (endOf(a) !== endOf(b)) return endOf(a) < endOf(b) ? -1 : 1;
   const byDays = daysOf(a.daysOfWeek).length - daysOf(b.daysOfWeek).length;
   if (byDays !== 0) return byDays;
+  if (minutesOf(a) !== minutesOf(b)) return minutesOf(a) - minutesOf(b);
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 

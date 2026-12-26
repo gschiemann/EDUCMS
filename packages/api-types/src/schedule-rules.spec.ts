@@ -106,6 +106,38 @@ describe('a special for one day', () => {
     expect(s.onAir('2027-01-03T18:00')).toBe('dinner');
   });
 
+  it('all day long and booked first: a menu with hours published later leaves it its date', () => {
+    const s = new Screen()
+      .publish('2026-12-20T10:00', 'closed today', only('2027-01-02'))
+      .publish('2026-12-26T10:00', 'lunch', LUNCH)
+      .publish('2026-12-27T10:00', 'lobby');
+    expect(s.names).toEqual(['closed today', 'lobby']);
+    expect(s.onAir('2027-01-01T12:00')).toBe('lobby');
+    expect(s.onAir('2027-01-02T12:00')).toBe('closed today');
+    expect(s.onAir('2027-01-02T20:00')).toBe('closed today');
+    expect(s.onAir('2027-01-03T12:00')).toBe('lobby');
+  });
+
+  it('a lunch special on the day of an all-day special: each has its hours, before the daily menus', () => {
+    const s = menus()
+      .publish('2026-12-26T10:00', 'open house', only('2027-01-02'))
+      .publish('2026-12-26T11:00', 'open house lunch', { ...LUNCH, ...only('2027-01-02') });
+    expect(s.names).toEqual(['lunch', 'dinner', 'open house', 'open house lunch']);
+    expect(s.onAir('2027-01-02T12:00')).toBe('open house lunch');
+    expect(s.onAir('2027-01-02T10:00')).toBe('open house');
+    expect(s.onAir('2027-01-02T18:00')).toBe('open house');
+    expect(s.onAir('2027-01-03T18:00')).toBe('dinner');
+  });
+
+  it('lunch published during an all-day special: the special keeps the rest of its day', () => {
+    const s = new Screen()
+      .publish('2026-12-26T08:00', 'open house', only('2026-12-26'))
+      .publish('2026-12-26T09:00', 'lunch', LUNCH);
+    expect(s.onAir('2026-12-26T12:00')).toBe('lunch');
+    expect(s.onAir('2026-12-26T15:00')).toBe('open house');
+    expect(s.onAir('2026-12-27T15:00')).toBeNull();
+  });
+
   it('for today: it plays although its midnight lies before the menu was published', () => {
     const s = new Screen()
       .publish('2026-12-26T08:00', 'lunch', LUNCH)
@@ -214,6 +246,16 @@ describe('some weekdays', () => {
     expect(s.onAir('2026-12-30T12:00')).toBe('lunch');
   });
 
+  it('a weekday loop keeps the rest of the day beside a lunch menu', () => {
+    const s = new Screen()
+      .publish('2026-12-21T08:00', 'weekday loop', { daysOfWeek: 'Mon,Tue,Wed,Thu,Fri' })
+      .publish('2026-12-22T08:00', 'lunch', LUNCH);
+    expect(s.onAir('2026-12-28T12:00')).toBe('lunch');
+    expect(s.onAir('2026-12-28T09:00')).toBe('weekday loop');
+    expect(s.onAir('2026-12-26T12:00')).toBe('lunch');
+    expect(s.onAir('2026-12-26T09:00')).toBeNull();
+  });
+
   it('a new menu for every day replaces the one for some days', () => {
     const s = new Screen()
       .publish('2026-11-02T09:00', 'weekday lunch', { ...LUNCH, daysOfWeek: 'Mon,Tue,Wed,Thu,Fri' })
@@ -288,8 +330,9 @@ describe('the newest decision wins, wherever it was made', () => {
       .publish('2026-11-01T09:00', 'old screen loop')
       .publish('2026-12-01T10:00', 'group promo', { group: true, endTime: '2026-12-31T23:59:59Z' })
       .publish('2026-12-05T10:00', 'group lunch', { group: true, ...LUNCH });
+    // A promotion with an end date keeps its place; only a loop without one is a base.
     expect(s.rules.map((r) => [r.name, r.priority ?? 0])).toEqual([
-      ['old screen loop', FALLBACK_PRIORITY], ['group promo', FALLBACK_PRIORITY], ['group lunch', 0],
+      ['old screen loop', FALLBACK_PRIORITY], ['group promo', 0], ['group lunch', 0],
     ]);
     expect(s.onAir('2026-12-27T12:00')).toBe('group lunch');
     expect(s.onAir('2026-12-27T15:00')).toBe('group promo');
@@ -328,10 +371,14 @@ describe('orderRules', () => {
     }
   });
 
-  it('begun together: the one that ends sooner, then the one on fewer weekdays', () => {
+  it('begun together: the one that ends sooner, then the one on fewer weekdays, then the one for fewer hours', () => {
     const start = { screenId: 's1', startTime: d('2026-08-01T00:00:00Z') };
     expect(names([{ id: 'a', ...start }, { id: 'b', ...start, endTime: d('2026-08-02T00:00:00Z') }])).toEqual(['b', 'a']);
     expect(names([{ id: 'a', ...start }, { id: 'b', ...start, daysOfWeek: 'Tue' }])).toEqual(['b', 'a']);
+    expect(names([{ id: 'a', ...start }, { id: 'b', ...start, timeStart: '11:00', timeEnd: '14:00' }])).toEqual(['b', 'a']);
+    // 22:00 to 06:00 is eight hours, not a negative number of them.
+    const night = { ...start, timeStart: '22:00', timeEnd: '06:00' };
+    expect(names([{ id: 'n', ...night }, { id: 'b', ...start, timeStart: '20:00', timeEnd: '23:00' }])).toEqual(['b', 'n']);
   });
 });
 
