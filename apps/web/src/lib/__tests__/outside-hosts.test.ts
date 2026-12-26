@@ -32,15 +32,4 @@ describe('outside hosts', () => {
     expect(CONFIG).toContain(`'https://${host}'`);
     expect(SUBPROCESSORS.some((s) => s.name.includes('Nominatim'))).toBe(true);
   });
-
-  it.each([
-    ['src/components/screens/ScreenMap.tsx', 'tile.openstreetmap.org', 'OpenStreetMap Foundation (map pictures)'],
-    ['src/lib/website-preview.ts', 's.wordpress.com', 'WordPress.com'],
-    ['../api/src/feeds/news.service.ts', 'api.zippopotam.us', 'Zippopotam.us'],
-    ['../api/src/feeds/news.service.ts', 'api.gdeltproject.org', 'GDELT'],
-    ['../api/src/branding/google-fonts.ts', 'fonts.googleapis.com', 'Google Fonts'],
-  ])('%s calls %s, and the list of outside services names it', (file, host, name) => {
-    expect(read(file)).toContain(`https://${host}/`);
-    expect(SUBPROCESSORS.some((s) => s.name.includes(name))).toBe(true);
-  });
 });

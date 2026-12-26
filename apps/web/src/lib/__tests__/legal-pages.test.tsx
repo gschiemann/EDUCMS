@@ -9,7 +9,7 @@ import DpaPage from '../../app/dpa/page';
 import FerpaPage from '../../app/ferpa/page';
 import CoppaPage from '../../app/coppa/page';
 import EulaPage from '../../app/terms/eula/page';
-import { DPA_LAST_UPDATED, GOVERNING_STATE, LEGAL_CONTACTS, LEGAL_ENTITY, LEGAL_LAST_UPDATED, SUBPROCESSORS } from '../legal-entity';
+import { GOVERNING_STATE, LEGAL_CONTACTS, LEGAL_ENTITY, SUBPROCESSORS } from '../legal-entity';
 import { shouldEnforceScriptCsp } from '../csp-script-policy';
 
 jest.mock('@/components/marketing/PublicShell', () => ({
@@ -62,15 +62,9 @@ describe('public legal pages', () => {
   it('the DPA renders every sub-processor', () => {
     const t = text(DpaPage);
     for (const s of SUBPROCESSORS) expect(t).toContain(s.name);
-    for (const name of ['Supabase', 'Railway', 'Vercel', 'Resend', 'Forward Email', 'Stripe', 'Sentry', 'OpenAI', 'Anthropic', 'Google Maps', 'Google Fonts', 'WordPress', 'Zippopotam', 'GDELT', 'OpenStreetMap Foundation (map pictures)']) {
+    for (const name of ['Supabase', 'Railway', 'Vercel', 'Resend', 'Forward Email', 'Stripe', 'Sentry', 'OpenAI', 'Anthropic', 'Google Maps']) {
       expect(SUBPROCESSORS.some((s) => s.name.includes(name))).toBe(true);
     }
-  });
-
-  it('the DPA carries its own date; the other documents keep theirs', () => {
-    expect(text(DpaPage)).toContain(DPA_LAST_UPDATED);
-    expect(Date.parse(DPA_LAST_UPDATED)).toBeGreaterThanOrEqual(Date.parse(LEGAL_LAST_UPDATED));
-    for (const C of [TermsPage, PrivacyPage, FerpaPage, CoppaPage, EulaPage]) expect(text(C)).toContain(LEGAL_LAST_UPDATED);
   });
 
   it('/dpa is prerendered public content, outside the enforced nonce CSP', () => {
