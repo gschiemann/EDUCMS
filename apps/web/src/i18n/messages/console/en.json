@@ -18,6 +18,9 @@
       "testIntegrations": "Integration tests",
       "emergencyDrill": "Emergency test"
     },
+    "bugs": {
+      "body": "What people reported from inside the app. Read the suggested fix, then approve or reject it."
+    },
     "state": {
       "loading": "Loading…",
       "failedTitle": "This could not be loaded",

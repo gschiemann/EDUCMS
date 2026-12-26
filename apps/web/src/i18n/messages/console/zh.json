@@ -18,6 +18,9 @@
       "testIntegrations": "集成测试",
       "emergencyDrill": "紧急警报测试"
     },
+    "bugs": {
+      "body": "用户在应用内提交的问题。请先阅读建议的修复方案，再批准或拒绝。"
+    },
     "state": {
       "loading": "正在加载…",
       "failedTitle": "无法加载",

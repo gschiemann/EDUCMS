@@ -18,6 +18,9 @@
       "testIntegrations": "Pruebas de integraciones",
       "emergencyDrill": "Prueba de emergencia"
     },
+    "bugs": {
+      "body": "Lo que la gente informó desde la aplicación. Lee la solución propuesta y luego apruébala o recházala."
+    },
     "state": {
       "loading": "Cargando…",
       "failedTitle": "No se pudo cargar",

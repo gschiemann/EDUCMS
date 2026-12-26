@@ -36,6 +36,8 @@ it('creates full branding/package terms, then emails an authoritative one-time s
   expect(calls[0]).toMatchObject({ path: '/super/customers', body: { name: 'Sample customer', logoUrl: 'https://example.invalid/logo.png', packageName: 'Campus Plus', packagePriceCents: 45000, pooledSeats: true } });
   expect(calls[1]).toEqual({ path: '/super/customers/created/starter-link/email', body: { email: 'owner@example.invalid' } });
   expect(screen.getByDisplayValue('https://example.invalid/claim-account/emailed')).toBeInTheDocument();
+  // The link is introduced once, not in two sentences that say the same.
+  expect(screen.getByTestId('customer-created').textContent?.match(/one-time/gi)).toHaveLength(1);
 });
 
 it('preserves created customer and copyable link when email delivery fails', async () => {

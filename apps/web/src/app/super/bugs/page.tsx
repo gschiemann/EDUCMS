@@ -17,12 +17,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import {
   AlertCircle,
   ArrowRight,
   Bug,
   CheckCircle2,
-  Crown,
   ImageOff,
   Loader2,
   MailWarning,
@@ -46,6 +46,7 @@ const STATUS_FILTERS: Array<{ key: 'ALL' | BugStatus; label: string }> = [
 
 export default function SuperBugsPage() {
   const router = useRouter();
+  const t = useTranslations('ownerShell');
   const user = useAppStore((s) => s.user);
   const [mounted, setMounted] = useState(false);
   const [activeStatus, setActiveStatus] = useState<'ALL' | BugStatus>('ALL');
@@ -86,29 +87,12 @@ export default function SuperBugsPage() {
   return (
     <div className="min-h-screen bg-slate-50 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
-        <header className="flex items-center justify-between flex-wrap gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 shrink-0 rounded-xl bg-slate-900 text-white flex items-center justify-center">
-              <Bug className="w-5 h-5" aria-hidden />
-            </div>
-            <div>
-              <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
-                Bug reports
-                <span className="text-[11px] font-normal text-slate-400 inline-flex items-center gap-1">
-                  <Crown className="w-3 h-3 text-amber-500" /> SUPER_ADMIN
-                </span>
-              </h1>
-              <p className="text-sm text-slate-500 mt-0.5">
-                Every bug across every tenant — review the AI&apos;s proposed fix, then approve or reject.
-              </p>
-            </div>
-          </div>
-          <Link
-            href="/super"
-            className="text-xs font-bold text-slate-500 hover:text-slate-900"
-          >
-            ← Back to control panel
-          </Link>
+        <header>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-slate-900">
+            <Bug className="h-6 w-6 text-indigo-600" aria-hidden />
+            {t('nav.bugs')}
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">{t('bugs.body')}</p>
         </header>
 
         {/* Email-not-configured banner — explains why bug-filed / fix-
@@ -125,7 +109,7 @@ export default function SuperBugsPage() {
                 <code className="mx-1 px-1 py-0.5 rounded bg-amber-100 font-mono text-[11px]">RESEND_API_KEY</code>
                 (and verify a sending domain for
                 <code className="mx-1 px-1 py-0.5 rounded bg-amber-100 font-mono text-[11px]">EMAIL_FROM</code>)
-                on the API to enable delivery. See the env-var table in CLAUDE.md.
+                on the API to enable delivery.
               </p>
             </div>
           </div>

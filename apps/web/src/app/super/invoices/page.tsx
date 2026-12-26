@@ -252,9 +252,10 @@ function InvoiceRow({
         >
           {invoice.overdue && invoice.status === "SENT"
             ? tc("detail.overdue")
-            : tc(`detail.invoiceStatus.${invoice.status}`)}{" "}
-          · {tc("detail.due")}{" "}
-          {formatDate(invoice.dueAt, locale)}
+            : tc(`detail.invoiceStatus.${invoice.status}`)}
+          {invoice.status === "PAID"
+            ? invoice.paidAt && <> · {formatDate(invoice.paidAt, locale)}</>
+            : invoice.dueAt && <> · {tc("detail.due")} {formatDate(invoice.dueAt, locale)}</>}
         </p>
         <div className="mt-1 basis-full text-sm empty:hidden">
           <InvoiceStatusButtons customerId={invoice.customerId} customerName={invoice.customerName} invoice={invoice} />

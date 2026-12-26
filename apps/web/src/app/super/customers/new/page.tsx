@@ -199,9 +199,6 @@ function NewCustomerForm({ onAnother }: { onAnother: () => void }) {
             <h2 className="text-lg font-semibold text-slate-900">
               {t("create.createdTitle", { name: done.name })}
             </h2>
-            <p className="text-sm text-slate-600 mt-1">
-              {t("create.createdBody")}
-            </p>
             {delivery ? (
               <p
                 role="status"

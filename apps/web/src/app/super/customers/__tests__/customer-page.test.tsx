@@ -317,3 +317,36 @@ describe('what needs the customer’s approval is said before the form is filled
     expect(screen.queryByText(needs)).toBeNull();
   });
 });
+
+describe('the invoice list', () => {
+  it('says when a paid one was paid, when an open one is due, and no date that nobody set', async () => {
+    const row = (over: any) => ({ ...invoice(over), customerId: 'c1', customerName: 'Alpha Diner' });
+    invoiceRows = [
+      row({ id: 'a', number: 'A-1', status: 'PAID', dueAt: '2026-12-10T00:00:00Z', paidAt: '2026-12-05T12:00:00Z' }),
+      row({ id: 'b', number: 'A-2', dueAt: '2027-02-01T12:00:00Z' }),
+      row({ id: 'c', number: 'A-3' }),
+    ];
+    show(<InvoicesPage />);
+    await screen.findByText('A-1');
+    const line = (number: string) => screen.getByText(number).closest('article')!.textContent!;
+    expect(line('A-1')).toContain('Paid · Dec 5, 2026');
+    expect(line('A-2')).toContain('Unpaid · Due Feb 1, 2027');
+    expect(line('A-3')).toMatch(/Unpaid(?! ·)/);
+    for (const n of ['A-1', 'A-2', 'A-3']) expect(line(n)).not.toContain('—');
+  });
+});
+
+describe('the people of a customer', () => {
+  it('names each role as the app does, and never leaves a person without a name', () => {
+    detail = { ...base(), admins: [
+      { id: 'u1', email: null, name: null, role: 'DISTRICT_ADMIN', status: 'ACTIVE', awaitingSetup: true, atLocation: false },
+      { id: 'u2', email: 'north@alpha.example', name: 'N', role: 'SCHOOL_ADMIN', status: 'ACTIVE', awaitingSetup: false, atLocation: true },
+    ] } as unknown as CustomerDetail;
+    show(<CustomerView c={detail} />);
+    tab('People');
+    const panel = screen.getByRole('tabpanel', { name: 'People' });
+    const people = within(panel).getAllByRole('listitem').map((li) => Array.from(li.children, (e) => e.textContent));
+    expect(people).toEqual([['Super Admin', 'Awaiting setup'], ['north@alpha.example', 'Location admin']]);
+    expect(panel.textContent).not.toMatch(/_ADMIN|—/);
+  });
+});

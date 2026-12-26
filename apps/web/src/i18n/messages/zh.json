@@ -7915,7 +7915,6 @@
       "creating": "正在创建…",
       "nameRequired": "请输入组织名称。",
       "createdTitle": "{name} 已就绪",
-      "createdBody": "请把此一次性链接发送给客户的所有者：",
       "openCustomer": "打开客户",
       "createAnother": "再创建一个"
     },
