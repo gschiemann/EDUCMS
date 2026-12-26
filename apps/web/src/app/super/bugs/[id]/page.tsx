@@ -432,6 +432,7 @@ export default function SuperBugDetailPage() {
           <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
             {actionUi === 'none' ? (
               <div className="flex items-center justify-end gap-2 flex-wrap">
+                {!ai && <p className="basis-full text-xs text-slate-500">{t('bugApproveNeeds')}</p>}
                 {bug.status === 'REJECTED' || bug.status === 'DUPLICATE' ? null : (
                   <>
                     <button
@@ -473,7 +474,6 @@ export default function SuperBugDetailPage() {
                     </button>
                   </>
                 )}
-                {!ai && <p className="basis-full text-right text-xs text-slate-500">{t('bugApproveNeeds')}</p>}
               </div>
             ) : actionUi === 'close' ? (
               <div className="space-y-2">
@@ -642,7 +642,8 @@ export default function SuperBugDetailPage() {
           </section>
         )}
         {isTerminal && (
-          <div className="flex flex-col items-end gap-2">
+          // Left: the floating "Report a problem" button covers the right corner.
+          <div className="flex flex-col items-start gap-2">
             {actionError && <ErrorBanner message={actionError} />}
             <button
               type="button"
