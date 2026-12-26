@@ -346,12 +346,13 @@ describe('the server refuses a target outside the caller’s tenant tree', () =>
   ];
 
   for (const [name, who, scopeType, scopeId] of cases) {
-    it(`trigger: ${name} → 403, nothing written, nothing published`, async () => {
+    it(`trigger: ${name} → 403, only the refusal on record, nothing published`, async () => {
       const w = makeWorld();
       await expect(w.emergency.triggerEmergency(trigger(scopeType, scopeId), who)).rejects.toThrow(ForbiddenException);
       expect(w.overrides.size).toBe(0);
       expect(w.published).toEqual([]);
-      expect(w.auditLogs).toEqual([]);
+      // Only the refusal itself is on record, on the caller's own organisation (2026-12-26).
+      expect(w.auditLogs.map((a) => [a.action, a.tenantId])).toEqual([['TRIGGER_EMERGENCY_REFUSED', who.user.tenantId]]);
       expect(await emergencyMap(w)).toEqual(only([]));
     });
 

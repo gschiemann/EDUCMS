@@ -456,6 +456,53 @@ describe('GET /emergency/active when the organisations above cannot be read', ()
   });
 });
 
+describe('a refused scope leaves an audit row on the caller’s own organisation', () => {
+  const attempt = async (w: World, p: () => Promise<unknown>, status: number) => {
+    const audits = w.auditLogs.length;
+    const published = w.published.length;
+    await expect(p()).rejects.toMatchObject({ status });
+    expect(w.published).toHaveLength(published);
+    return w.auditLogs.slice(audits);
+  };
+
+  it.each([
+    ['the district', 'tenant', DISTRICT, 403],
+    ['a screen that does not exist', 'device', 'no-such-screen', 404],
+    ['a screen of another organisation', 'device', 'other-1', 403],
+  ] as const)('an all-clear for %s', async (_n, scopeType, scopeId, status) => {
+    const w = makeWorld();
+    const raised: any = await w.emergency.triggerEmergency(body(DISTRICT, 'lockdown'), districtAdmin);
+    const added = await attempt(
+      w,
+      () => w.emergency.clearEmergency(raised.overrideId, { ...clear(scopeType, scopeId), isDrill: true }, schoolAdmin),
+      status,
+    );
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ action: CLEAR_REFUSED_ACTION, tenantId: SCHOOL, userId: schoolAdmin.user.id, targetType: scopeType, targetId: scopeId });
+    expect(JSON.parse(added[0].details)).toMatchObject({ reason: 'SCOPE_REFUSED', status, isDrill: true, requestedAlertId: raised.overrideId });
+    expect(await emergencyMap(w)).toEqual(only(DISTRICT_SCREENS));
+  });
+
+  it.each([
+    ['a drill', true, 'TRIGGER_EMERGENCY_DRILL_REFUSED'],
+    ['a live alert', false, 'TRIGGER_EMERGENCY_REFUSED'],
+  ])('%s for the district, by a school', async (_n, isDrill, action) => {
+    const w = makeWorld();
+    const added = await attempt(w, () => w.emergency.triggerEmergency(body(DISTRICT, 'lockdown', isDrill), schoolAdmin), 403);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ action, tenantId: SCHOOL, userId: schoolAdmin.user.id, targetType: 'tenant', targetId: DISTRICT });
+    expect(JSON.parse(added[0].details)).toMatchObject({ reason: 'SCOPE_REFUSED', status: 403, isDrill });
+  });
+
+  it('the refusal stands when that row cannot be written, and a very long target is cut', async () => {
+    const w = makeWorld();
+    w.client.auditLog.create.mockRejectedValueOnce(new Error('db down'));
+    expect(await attempt(w, () => w.emergency.clearEmergency('ovr_x', clear('tenant', DISTRICT), schoolAdmin), 403)).toEqual([]);
+    const [row] = await attempt(w, () => w.emergency.clearEmergency('ovr_x', clear('tenant', 'x'.repeat(5000)), schoolAdmin), 403);
+    expect(row.targetId).toHaveLength(200);
+  });
+});
+
 describe('GET /tenants — the dashboard is told of an alert from above for as long as the screens show it', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { TenantsController } = require('../tenants/tenants.controller');

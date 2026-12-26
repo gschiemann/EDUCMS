@@ -14,6 +14,7 @@ import {
   NotFoundException,
   ConflictException,
   GoneException,
+  HttpException,
   Optional,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -133,10 +134,12 @@ import { SCREEN_ONLINE_GRACE_MS } from '../telemetry/online-grace';
 // LIVE path below stays byte-for-byte what it was.
 import {
   DRILL_BLOCKED_CODE,
+  DRILL_REFUSED_ACTION,
   DRILL_BLOCKED_MESSAGE,
   DRILL_CLEAR_ACTION,
   DRILL_ENDED_BY_LIVE_ACTION,
   DRILL_TRIGGER_ACTION,
+  TRIGGER_REFUSED_ACTION,
   drillTextBlob,
   liveAlertsBlockingDrill,
   pickScreenDrillContent,
@@ -445,9 +448,15 @@ export class EmergencyController {
    * override row their screens hold, shown or covered. Which screens the
    * drill would have overlapped is irrelevant. Checked BEFORE the fast-path
    * dispatch and before any write, so a refused drill reaches no screen and
-   * leaves no row. The live path never calls this.
+   * leaves no row but its audit row. The live path never calls this.
    */
-  private async refuseDrillOverLiveAlert(args: { tenantId: string }): Promise<void> {
+  private async refuseDrillOverLiveAlert(args: {
+    tenantId: string;
+    scopeType: string;
+    scopeId: string;
+    type: unknown;
+    req: any;
+  }): Promise<void> {
     const organisationIds = await collectOrganisationTenantIds(
       this.prisma.client.tenant as any,
       args.tenantId,
@@ -459,6 +468,19 @@ export class EmergencyController {
     const overrideRows = await this.overrideRowsFor({ in: organisationIds });
     const blocking = liveAlertsBlockingDrill({ tenants: tenantRows as any[], overrideRows });
     if (blocking.length > 0) {
+      await this.auditRefusal({
+        action: DRILL_REFUSED_ACTION,
+        tenantId: args.tenantId,
+        scopeType: args.scopeType,
+        scopeId: args.scopeId,
+        req: args.req,
+        details: {
+          reason: DRILL_BLOCKED_CODE,
+          isDrill: true,
+          type: args.type,
+          blockingCount: blocking.length,
+        },
+      });
       throw new ConflictException({
         code: DRILL_BLOCKED_CODE,
         message: DRILL_BLOCKED_MESSAGE,
@@ -1025,6 +1047,43 @@ export class EmergencyController {
   }
 
   /**
+   * `resolveScopeTenant` for a trigger or an all-clear, with an audit row when
+   * it refuses. The row goes on the caller's OWN organisation: the target is
+   * one they have no say in (or that does not exist).
+   */
+  private async resolveScopeOrAuditRefusal(
+    action: string,
+    scopeType: string,
+    scopeId: string,
+    req: any,
+    details: Record<string, unknown>,
+  ): Promise<string> {
+    try {
+      return await this.resolveScopeTenant(scopeType, scopeId, req.user);
+    } catch (e) {
+      // Anything else is a failure, not a refusal.
+      if (e instanceof HttpException) {
+        const answer = e.getResponse() as { code?: unknown } | string;
+        await this.auditRefusal({
+          action,
+          tenantId: this.callerTenantIdOf(req.user),
+          scopeType,
+          scopeId,
+          req,
+          details: {
+            reason: 'SCOPE_REFUSED',
+            status: e.getStatus(),
+            code: typeof answer === 'object' ? answer.code : undefined,
+            message: e.message.slice(0, 300),
+            ...details,
+          },
+        });
+      }
+      throw e;
+    }
+  }
+
+  /**
    * @deprecated Use resolveScopeTenant for all write endpoints.
    * Kept only for the read-path (resolveAuditTenantId is now a thin
    * wrapper that trusts the already-verified owningTenantId passed by
@@ -1076,7 +1135,14 @@ export class EmergencyController {
 
     // SECURITY: verify the caller owns the target scope before any mutation.
     // Throws 400 (unknown scopeType), 404 (scope not found), or 403 (cross-tenant).
-    const ownedTenantId = await this.resolveScopeTenant(scopeType, scopeId, req.user);
+    const drillAsked = overridePayload?.isDrill === true;
+    const ownedTenantId = await this.resolveScopeOrAuditRefusal(
+      drillAsked ? DRILL_REFUSED_ACTION : TRIGGER_REFUSED_ACTION,
+      scopeType,
+      scopeId,
+      req,
+      { isDrill: drillAsked, type: overridePayload?.type },
+    );
 
     // SECURITY (Lane-1 re-audit P0): verify the override's playlistId belongs
     // to the scope's tenant — same shape as the panic-settings fix in
@@ -1175,7 +1241,15 @@ export class EmergencyController {
       // A drill never goes out while a live alert is active ANYWHERE in the
       // organisation ("live alerts always win"). Checked BEFORE the fast-path
       // dispatch below so a refused drill reaches no screen.
-      if (isDrill) await this.refuseDrillOverLiveAlert({ tenantId: scopeId });
+      if (isDrill) {
+        await this.refuseDrillOverLiveAlert({
+          tenantId: scopeId,
+          scopeType,
+          scopeId,
+          type: overridePayload.type,
+          req,
+        });
+      }
 
       // Channels are known the instant the subtree is resolved — dispatch
       // now, in parallel with everything below. Cache invalidation rides
@@ -1491,7 +1565,15 @@ export class EmergencyController {
       // Drills (2026-10-10): refused BEFORE the fast-path dispatch while a
       // live alert is active anywhere in the organisation, so a refused drill
       // reaches no screen; the live path keeps its dispatch-first order.
-      if (isDrill) await this.refuseDrillOverLiveAlert({ tenantId: ownedTenantId });
+      if (isDrill) {
+        await this.refuseDrillOverLiveAlert({
+          tenantId: ownedTenantId,
+          scopeType,
+          scopeId,
+          type: overridePayload.type,
+          req,
+        });
+      }
       bumpTenantEmergencyEpoch({ redis: this.redisService }, ownedTenantId);
       fanout = this.dispatchEmergencyFanout(
         [`${scopeType}:${scopeId}`],
@@ -1925,7 +2007,13 @@ export class EmergencyController {
     const clearedBy = req.user?.id || 'admin_system';
 
     // SECURITY: verify the caller owns the target scope before any mutation.
-    const ownedTenantId = await this.resolveScopeTenant(scopeType, scopeId, req.user);
+    const ownedTenantId = await this.resolveScopeOrAuditRefusal(
+      CLEAR_REFUSED_ACTION,
+      scopeType,
+      scopeId,
+      req,
+      { requestedAlertId: overrideId, isDrill: body.isDrill === true },
+    );
 
     // ALL_CLEAR is classified as SENSITIVE on the player. The player
     // DROPS any SENSITIVE event missing a `signature` field — so if we
