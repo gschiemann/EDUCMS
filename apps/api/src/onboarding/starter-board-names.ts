@@ -69,7 +69,12 @@ export const STARTER_BOARD_NAMES: Readonly<Record<string, StarterBoardNames>> =
       smaller: { over: 16, fontSize: '36px', fields: ['brand.name'] },
     },
     'preset-sig-corporate-01': {
-      text: { ...NAME_ONLY, 'hero.eye': 'Welcome to {name}', m2v: 'GUEST' },
+      text: {
+        ...NAME_ONLY,
+        'brand.mono': '{initials}',
+        'hero.eye': 'Welcome to {name}',
+        m2v: 'GUEST',
+      },
       maxName: 44,
     },
     'preset-sig-office-01': { text: NAME_ONLY },
@@ -108,8 +113,13 @@ export const STARTER_BOARD_NAMES: Readonly<Record<string, StarterBoardNames>> =
       maxName: 44,
     },
     'preset-sig-museum-01': { text: { ...NAME_ONLY, 'wifi.value': 'Guest' } },
-    'preset-sig-menus-pos-01': { text: { ...NAME_ONLY, 'brand.tagline': '' } },
-    'preset-sig-menus-pos-06': { text: NAME_ONLY, maxName: 44 },
+    'preset-sig-menus-pos-01': {
+      text: { ...NAME_ONLY, 'brand.mark': '{initials}', 'brand.tagline': '' },
+    },
+    'preset-sig-menus-pos-06': {
+      text: { ...NAME_ONLY, 'brand.mark': '{initials}' },
+      maxName: 44,
+    },
     'preset-sig-worship-01': {
       text: { ...NAME_ONLY, 'brand.location': '' },
       maxName: 30,

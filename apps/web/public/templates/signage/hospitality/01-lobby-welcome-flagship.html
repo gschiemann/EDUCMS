@@ -204,7 +204,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 .wx .cond{width:198px;margin-left:24px;justify-content:flex-start;color:var(--brand-mute);
   font-family:var(--font-condensed),'DM Mono',monospace;
   font-size:var(--t-wxc);letter-spacing:.14em;text-transform:uppercase}
-.dt{font-size:var(--t-date);color:var(--brand-accent);justify-content:flex-end}
+/* block, not flex-end: Chromium only measures overflow past the right edge */
+.dt{display:block;text-align:right;line-height:90px;font-size:var(--t-date);color:var(--brand-accent)}
 .ck{font-size:var(--t-clock);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .ck .ck-hm{width:330px;justify-content:flex-end}
 .ck .ampm{width:112px;margin-left:14px;justify-content:flex-start;color:var(--brand-mute);

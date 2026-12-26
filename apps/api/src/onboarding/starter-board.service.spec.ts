@@ -47,39 +47,62 @@ function createInMemoryPrisma() {
 
   const client: any = {
     template: {
-      count: async ({ where }: any) => templates.filter((t) => matches(t, where)).length,
-      findFirst: async ({ where }: any) => templates.find((t) => matches(t, where)) || null,
+      count: async ({ where }: any) =>
+        templates.filter((t) => matches(t, where)).length,
+      findFirst: async ({ where }: any) =>
+        templates.find((t) => matches(t, where)) || null,
       create: async ({ data }: any) => {
         const { zones: zoneCreate, ...rest } = data;
-        const row = { id: `tpl-${templates.length + 1}`, createdAt: new Date(), ...rest };
+        const row = {
+          id: `tpl-${templates.length + 1}`,
+          createdAt: new Date(),
+          ...rest,
+        };
         templates.push(row);
         for (const z of zoneCreate?.create ?? []) {
-          zones.push({ id: `zone-${zones.length + 1}`, templateId: row.id, ...z });
+          zones.push({
+            id: `zone-${zones.length + 1}`,
+            templateId: row.id,
+            ...z,
+          });
         }
         return row;
       },
     },
     playlist: {
-      findFirst: async ({ where }: any) => playlists.find((p) => matches(p, where)) || null,
+      findFirst: async ({ where }: any) =>
+        playlists.find((p) => matches(p, where)) || null,
       create: async ({ data }: any) => {
-        const row = { id: `pl-${playlists.length + 1}`, createdAt: new Date(), ...data };
+        const row = {
+          id: `pl-${playlists.length + 1}`,
+          createdAt: new Date(),
+          ...data,
+        };
         playlists.push(row);
         return row;
       },
     },
     auditLog: {
       create: async ({ data }: any) => {
-        const row = { id: `audit-${auditLogs.length + 1}`, createdAt: new Date(), ...data };
+        const row = {
+          id: `audit-${auditLogs.length + 1}`,
+          createdAt: new Date(),
+          ...data,
+        };
         auditLogs.push(row);
         return row;
       },
     },
     tenantBranding: {
-      findUnique: async ({ where }: any) => branding.find((b) => matches(b, where)) || null,
+      findUnique: async ({ where }: any) =>
+        branding.find((b) => matches(b, where)) || null,
     },
   };
 
-  return { client, state: { templates, zones, playlists, schedules, auditLogs, branding } };
+  return {
+    client,
+    state: { templates, zones, playlists, schedules, auditLogs, branding },
+  };
 }
 
 function makeService(client: any) {
@@ -92,7 +115,12 @@ describe('StarterBoardService', () => {
       const mem = createInMemoryPrisma();
       const svc = makeService(mem.client);
 
-      await svc.seedForNewTenant('tenant-1', 'user-1', 'K12', 'Rosewood Elementary');
+      await svc.seedForNewTenant(
+        'tenant-1',
+        'user-1',
+        'K12',
+        'Rosewood Elementary',
+      );
 
       expect(mem.state.templates).toHaveLength(1);
       const tpl = mem.state.templates[0];
@@ -113,27 +141,50 @@ describe('StarterBoardService', () => {
       expect(mem.state.schedules).toHaveLength(0);
 
       // §16 — the mutation is on the record.
-      expect(mem.state.auditLogs.some((a) => a.action === 'STARTER_BOARD_SEEDED')).toBe(true);
+      expect(
+        mem.state.auditLogs.some((a) => a.action === 'STARTER_BOARD_SEEDED'),
+      ).toBe(true);
     });
 
     it('is IDEMPOTENT — a second run adds no template and no playlist', async () => {
       const mem = createInMemoryPrisma();
       const svc = makeService(mem.client);
 
-      await svc.seedForNewTenant('tenant-1', 'user-1', 'K12', 'Rosewood Elementary');
-      await svc.seedForNewTenant('tenant-1', 'user-1', 'K12', 'Rosewood Elementary');
+      await svc.seedForNewTenant(
+        'tenant-1',
+        'user-1',
+        'K12',
+        'Rosewood Elementary',
+      );
+      await svc.seedForNewTenant(
+        'tenant-1',
+        'user-1',
+        'K12',
+        'Rosewood Elementary',
+      );
 
       expect(mem.state.templates).toHaveLength(1);
       expect(mem.state.playlists).toHaveLength(1);
-      expect(mem.state.auditLogs.filter((a) => a.action === 'STARTER_BOARD_SEEDED')).toHaveLength(1);
+      expect(
+        mem.state.auditLogs.filter((a) => a.action === 'STARTER_BOARD_SEEDED'),
+      ).toHaveLength(1);
     });
 
     it('skips a tenant that already owns a template (not a brand-new tenant)', async () => {
       const mem = createInMemoryPrisma();
-      mem.state.templates.push({ id: 'existing', tenantId: 'tenant-1', name: 'Hand-built board' });
+      mem.state.templates.push({
+        id: 'existing',
+        tenantId: 'tenant-1',
+        name: 'Hand-built board',
+      });
       const svc = makeService(mem.client);
 
-      await svc.seedForNewTenant('tenant-1', 'user-1', 'K12', 'Rosewood Elementary');
+      await svc.seedForNewTenant(
+        'tenant-1',
+        'user-1',
+        'K12',
+        'Rosewood Elementary',
+      );
 
       expect(mem.state.templates).toHaveLength(1);
       expect(mem.state.playlists).toHaveLength(0);
@@ -141,20 +192,40 @@ describe('StarterBoardService', () => {
 
     it('still seeds a tenant whose SIBLING tenant already has templates (scope check)', async () => {
       const mem = createInMemoryPrisma();
-      mem.state.templates.push({ id: 'other', tenantId: 'tenant-2', name: 'Welcome — Other Co' });
+      mem.state.templates.push({
+        id: 'other',
+        tenantId: 'tenant-2',
+        name: 'Welcome — Other Co',
+      });
       const svc = makeService(mem.client);
 
-      await svc.seedForNewTenant('tenant-1', 'user-1', 'K12', 'Rosewood Elementary');
+      await svc.seedForNewTenant(
+        'tenant-1',
+        'user-1',
+        'K12',
+        'Rosewood Elementary',
+      );
 
-      expect(mem.state.templates.filter((t) => t.tenantId === 'tenant-1')).toHaveLength(1);
+      expect(
+        mem.state.templates.filter((t) => t.tenantId === 'tenant-1'),
+      ).toHaveLength(1);
     });
 
     it('re-uses an existing "My first playlist" instead of creating a second one', async () => {
       const mem = createInMemoryPrisma();
-      mem.state.playlists.push({ id: 'pl-existing', tenantId: 'tenant-1', name: STARTER_PLAYLIST_NAME });
+      mem.state.playlists.push({
+        id: 'pl-existing',
+        tenantId: 'tenant-1',
+        name: STARTER_PLAYLIST_NAME,
+      });
       const svc = makeService(mem.client);
 
-      await svc.seedForNewTenant('tenant-1', 'user-1', 'K12', 'Rosewood Elementary');
+      await svc.seedForNewTenant(
+        'tenant-1',
+        'user-1',
+        'K12',
+        'Rosewood Elementary',
+      );
 
       expect(mem.state.playlists).toHaveLength(1);
       expect(mem.state.templates).toHaveLength(1);
@@ -168,7 +239,12 @@ describe('StarterBoardService', () => {
       const svc = makeService(mem.client);
 
       await expect(
-        svc.seedForNewTenant('tenant-1', 'user-1', 'K12', 'Rosewood Elementary'),
+        svc.seedForNewTenant(
+          'tenant-1',
+          'user-1',
+          'K12',
+          'Rosewood Elementary',
+        ),
       ).resolves.toBeUndefined();
       expect(mem.state.playlists).toHaveLength(0);
     });
@@ -201,7 +277,12 @@ describe('StarterBoardService', () => {
       });
       const svc = makeService(mem.client);
 
-      await svc.seedForNewTenant('tenant-1', 'user-1', 'K12', 'Rosewood Elementary');
+      await svc.seedForNewTenant(
+        'tenant-1',
+        'user-1',
+        'K12',
+        'Rosewood Elementary',
+      );
 
       const tpl = mem.state.templates[0];
       expect(tpl.brandKit).toBeTruthy();
@@ -238,22 +319,36 @@ describe('StarterBoardService', () => {
     });
 
     it('covers every shipped vertical with its own candidate list', () => {
-      const uncovered = VERTICALS.filter((v) => !STARTER_PRESET_CANDIDATES[v]?.length);
+      const uncovered = VERTICALS.filter(
+        (v) => !STARTER_PRESET_CANDIDATES[v]?.length,
+      );
       expect(uncovered).toEqual([]);
     });
 
     it('falls back to the K12 welcome board for an unknown vertical', () => {
-      expect(resolveStarterPreset('NOT_A_VERTICAL')?.id).toBe('preset-lobby-animated-rainbow');
-      expect(resolveStarterPreset('')?.id).toBe('preset-lobby-animated-rainbow');
+      expect(resolveStarterPreset('NOT_A_VERTICAL')?.id).toBe(
+        'preset-lobby-animated-rainbow',
+      );
+      expect(resolveStarterPreset('')?.id).toBe(
+        'preset-lobby-animated-rainbow',
+      );
     });
   });
 
   describe('starterBoardName', () => {
     it('is deterministic — the same inputs always produce the guard name', () => {
-      expect(starterBoardName('K12', 'Acme District')).toBe('Welcome — Acme District');
-      expect(starterBoardName('k12', '  Acme District  ')).toBe('Welcome — Acme District');
-      expect(starterBoardName('BAR', 'The Anchor')).toBe('Tap List — The Anchor');
-      expect(starterBoardName('SPORTS', 'Ridge Arena')).toBe('Game Day — Ridge Arena');
+      expect(starterBoardName('K12', 'Acme District')).toBe(
+        'Welcome — Acme District',
+      );
+      expect(starterBoardName('k12', '  Acme District  ')).toBe(
+        'Welcome — Acme District',
+      );
+      expect(starterBoardName('BAR', 'The Anchor')).toBe(
+        'Tap List — The Anchor',
+      );
+      expect(starterBoardName('SPORTS', 'Ridge Arena')).toBe(
+        'Game Day — Ridge Arena',
+      );
     });
 
     it('degrades to the bare label when the tenant has no usable name', () => {
@@ -263,10 +358,17 @@ describe('StarterBoardService', () => {
   });
 
   describe('applyBrandToZoneConfig', () => {
-    const brand = { ink: '#111111', fontHeading: 'Inter', palette: { accent: '#ff0000' } };
+    const brand = {
+      ink: '#111111',
+      fontHeading: 'Inter',
+      palette: { accent: '#ff0000' },
+    };
 
     it('fills only blanks — a preset that art-directed its own color keeps it', () => {
-      const cfg = applyBrandToZoneConfig({ color: '#ffffff', title: 'Hi' }, brand);
+      const cfg = applyBrandToZoneConfig(
+        { color: '#ffffff', title: 'Hi' },
+        brand,
+      );
       expect(cfg.color).toBe('#ffffff');
       expect(cfg.fontFamily).toBe('Inter');
       expect(cfg.accentColor).toBe('#ff0000');
@@ -274,7 +376,10 @@ describe('StarterBoardService', () => {
     });
 
     it('writes NOTHING when the tenant has no brand yet (the signup-time case)', () => {
-      const cfg = applyBrandToZoneConfig({ title: 'Hi' }, { ink: null, fontHeading: null, palette: null });
+      const cfg = applyBrandToZoneConfig(
+        { title: 'Hi' },
+        { ink: null, fontHeading: null, palette: null },
+      );
       expect(cfg).toEqual({ title: 'Hi' });
     });
 
@@ -429,6 +534,37 @@ describe('the customer name on the first board', () => {
     expect(zoneFor('preset-sig-retail-02', "Joe's").textStyles).toBeUndefined();
   });
 
+  it('puts the customer initials on every drawn mark, never the sample ones', () => {
+    const marks: Record<string, string> = {
+      'preset-sig-corporate-01': 'brand.mono',
+      'preset-sig-menus-pos-01': 'brand.mark',
+      'preset-sig-menus-pos-06': 'brand.mark',
+    };
+    for (const [id, field] of Object.entries(marks)) {
+      expect(boardFields(boardHtml(id)).has(field)).toBe(true);
+      expect(zoneFor(id, 'Harborview Grill Group').textOverrides[field]).toBe(
+        'HG',
+      );
+      expect(zoneFor(id, "Joe's").textOverrides[field]).toBe('J');
+    }
+  });
+
+  /** A span holding one to three capitals and no data-field is nobody's mark. */
+  it('draws no initials a new customer cannot change', () => {
+    const fixed: string[] = [];
+    for (const id of htmlIds) {
+      const markup = boardHtml(id).replace(
+        /<(script|style)\b[\s\S]*?<\/\1>/g,
+        '',
+      );
+      for (const m of markup.matchAll(
+        /<span class="placeholder"([^>]*)>\s*([A-Z]{1,3})\s*</g,
+      ))
+        if (!m[1].includes('data-field')) fixed.push(`${id}:${m[2]}`);
+    }
+    expect(fixed).toEqual([]);
+  });
+
   it('writes the name into the zones of the board it seeds', async () => {
     const mem = createInMemoryPrisma();
     await makeService(mem.client).seedForNewTenant(
@@ -440,6 +576,7 @@ describe('the customer name on the first board', () => {
 
     const cfg = JSON.parse(mem.state.zones[0].defaultConfig);
     expect(cfg.textOverrides).toEqual({
+      'brand.mark': 'J',
       'brand.name': "Joe's",
       'brand.tagline': '',
     });
