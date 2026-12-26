@@ -8,7 +8,10 @@
  * the backdrop) is Cancel, never one of the two writes.
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { appChoose, AppDialogHost, type AppChoice } from '../app-dialog';
+import { __setTestLocale } from '../../../../test-mocks/next-intl';
+import es from '@/i18n/messages/es.json';
+import zh from '@/i18n/messages/zh.json';
+import { appChoose, appConfirm, AppDialogHost, type AppChoice } from '../app-dialog';
 
 function ask(): Promise<AppChoice> {
   let p!: Promise<AppChoice>;
@@ -110,5 +113,20 @@ describe('appChoose', () => {
     expect(document.activeElement?.textContent).toBe('Replace everything');
     fireEvent.keyDown(window, { key: 'Enter' });
     await expect(p).resolves.toBe('alternate');
+  });
+});
+
+// "Remove screen" names no cancel label of its own (2026-12-25).
+describe('a question that names only its own action', () => {
+  afterEach(() => __setTestLocale('en'));
+  it.each([['es', es, 'Cancelar'], ['zh', zh, '取消']])('offers the way out in the page language (%s)', async (locale, messages, cancel) => {
+    __setTestLocale(locale, messages as Record<string, unknown>);
+    render(<AppDialogHost />);
+    let p!: Promise<boolean>;
+    act(() => { p = appConfirm({ title: 'x', message: 'y', confirmLabel: 'z', tone: 'danger' }); });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    fireEvent.click(within(dialog).getByText(cancel));
+    await expect(p).resolves.toBe(false);
   });
 });

@@ -60,18 +60,14 @@ function filtersFromAddress(
   };
 }
 
-function CustomersRoster() {
+/** The list for one address. `query` never changes while it is mounted. */
+function CustomersRoster({ query }: { query: string }) {
   const t = useTranslations("customerConsole");
   const locale = useLocale();
   const tb = useTranslations("businessConsole");
   const user = useAppStore((s) => s.user);
   const mounted = useBusinessHydrated();
 
-  // The address names the list's filters: a tile on the overview links here
-  // with one, and the menu's "Customers" link asks for everyone. The router's
-  // own view of the address is read (not `window.location`, which still shows
-  // the page the person came from while an in-app link renders this one).
-  const query = useSearchParams()?.toString() ?? "";
   // SUPPORT ACCESS (2026-10-11): api-client sends a super admin here with
   // ?accessEnded=1 when the organisation they were working in is no longer
   // reachable.
@@ -82,14 +78,6 @@ function CustomersRoster() {
     ...filtersFromAddress(query),
   }));
   const [search, setSearch] = useState("");
-  // A link to this page while it is open changes only the address: the list
-  // starts again from what the new address asks for.
-  const [shownQuery, setShownQuery] = useState(query);
-  if (shownQuery !== query) {
-    setShownQuery(query);
-    setSearch("");
-    setFilters({ ...DEFAULT_FILTERS, ...filtersFromAddress(query) });
-  }
   // Debounce the search box so typing is one request, not one per keystroke.
   useEffect(() => {
     const id = window.setTimeout(
@@ -460,11 +448,25 @@ function CustomersRoster() {
   );
 }
 
+function CustomersAtAddress() {
+  // The address names the list's filters: a tile on the overview links here
+  // with one, and the menu's "Customers" link asks for everyone. The router's
+  // own view of the address is read (not `window.location`, which still shows
+  // the page the person came from while an in-app link renders this one).
+  const query = useSearchParams()?.toString() ?? "";
+  // Another address is another list: the key starts filters, search box and
+  // its pending delay again together. (Resetting them during render instead
+  // lost to the search box's delayed update: React replays a queued update on
+  // top of the value from before the reset, so Back and then Forward left the
+  // old filter on.)
+  return <CustomersRoster key={query} query={query} />;
+}
+
 export default function CustomersPage() {
   // `useSearchParams` needs a Suspense boundary above it.
   return (
     <Suspense fallback={null}>
-      <CustomersRoster />
+      <CustomersAtAddress />
     </Suspense>
   );
 }
