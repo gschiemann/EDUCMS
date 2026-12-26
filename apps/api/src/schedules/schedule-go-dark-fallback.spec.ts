@@ -411,6 +411,45 @@ describe('the fallback is never a draft nobody approved', () => {
   });
 });
 
+describe('a draft nobody approved does not go live by its id either', () => {
+  const on: Array<[string, (c: any) => Promise<any>]> = [
+    ['toggle', (c) => c.toggle(adminReq, 'draft')],
+    ['PUT isActive: true', (c) => c.update(adminReq, 'draft', { isActive: true })],
+  ];
+  const unapproved: Array<[string, any[], string[]]> = [
+    ['waits for review', [{ status: 'PENDING', scheduleIds: 'other,draft' }], []],
+    ['was rejected', [{ status: 'REJECTED', scheduleIds: 'draft' }], ['draft']],
+    ['was never sent', [], ['draft']],
+  ];
+
+  it.each(on.flatMap(([door, press]) => unapproved.map(([why, submissions, staged]) => ({ door, press, why, submissions, staged }))))(
+    '$door on one that $why: 409, and nothing is written', async ({ press, submissions, staged }) => {
+      const rows = [row({ id: 'draft' }), row({ id: 'waits', pendingMedia: true })];
+      const { controller, auditCreate, scheduleClient } = makeController(rows, submissions, staged);
+      await expect(press(controller)).rejects.toMatchObject({ status: 409, response: { code: 'SCHEDULE_PENDING_REVIEW' } });
+      expect(rows.map((r) => [r.isActive, r.pendingMedia])).toEqual([[false, false], [false, true]]);
+      expect([auditCreate, scheduleClient.update, scheduleClient.updateMany].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+    });
+
+  it.each(on)('%s on one that was approved, or that an administrator made, still works', async (_door, press) => {
+    for (const [submissions, staged] of [[[{ status: 'APPROVED', scheduleIds: 'draft' }], ['draft']], [[], []]] as any) {
+      const rows = [row({ id: 'draft' })];
+      await press(makeController(rows, submissions, staged).controller);
+      expect(rows[0].isActive).toBe(true);
+    }
+  });
+
+  it('an administrator may still edit such a draft, leave it off and delete it', async () => {
+    const rows = [row({ id: 'draft' })];
+    const { controller } = makeController(rows, [{ status: 'PENDING', scheduleIds: 'draft' }], ['draft']);
+    await controller.update(adminReq as any, 'draft', { timeStart: '08:00', timeEnd: '12:00' } as any);
+    await controller.update(adminReq as any, 'draft', { isActive: false } as any);
+    expect(rows[0]).toMatchObject({ isActive: false, timeStart: '08:00' });
+    await controller.remove(adminReq as any, 'draft');
+    expect(rows).toEqual([]);
+  });
+});
+
 describe('CC-2 — deactivating (not deleting) also keeps the screen lit', () => {
   it('toggle OFF the active schedule promotes the next-best one', async () => {
     const rows = [

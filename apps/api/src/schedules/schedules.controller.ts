@@ -33,7 +33,7 @@ import {
   startWhenLive,
   type DisplacedRule,
 } from './schedule-displacement';
-import { fileSubmission } from '../submissions/submission-bundle';
+import { fileSubmission, unapprovedDrafts } from '../submissions/submission-bundle';
 // The one rule for who plays when several schedules reach a screen, shared with
 // the dashboard. See the file header.
 import { isOnByDate, ruleOutcome, windowsCollide } from './schedule-window-overlap';
@@ -688,6 +688,22 @@ export class SchedulesController {
     }
   }
 
+  /**
+   * An Editor's draft goes live by its approval, not by its id (2026-12-26):
+   * toggle and PUT put a request that was still open, or had been rejected, on
+   * the wall. Editing it, leaving it off and deleting it stay possible.
+   */
+  private async refuseUnapprovedDraft(tx: Prisma.TransactionClient, rule: Schedule): Promise<void> {
+    if (!(await unapprovedDrafts(tx, rule.tenantId, [rule.id])).length) return;
+    throw new HttpException(
+      {
+        code: 'SCHEDULE_PENDING_REVIEW',
+        message: 'This schedule was sent for review and is not approved. Decide it under Reviews, or delete it.',
+      },
+      HttpStatus.CONFLICT,
+    );
+  }
+
   @Put(':id')
   @RequireRoles(AppRole.SUPER_ADMIN, AppRole.DISTRICT_ADMIN, AppRole.SCHOOL_ADMIN)
   async update(
@@ -798,6 +814,7 @@ export class SchedulesController {
       // Switched on or off by somebody else since the checks above. Only taking
       // it off needs none of them.
       if (schedule.isActive !== seen.isActive && body.isActive !== false) throw scheduleTargetBusy();
+      if (activatesDraft) await this.refuseUnapprovedDraft(tx, schedule);
       const isActiveChanging = body.isActive !== undefined && body.isActive !== schedule.isActive;
       const wasOn = schedule.isActive && isOnByDate(schedule);
       // Switched on again: the newest decision, so it begins now (or on its own
@@ -913,6 +930,7 @@ export class SchedulesController {
       if (switchesOn === (schedule.isActive || schedule.pendingMedia)) {
         return tx.schedule.findFirstOrThrow({ where: { id, tenantId: req.user.tenantId }, include });
       }
+      if (switchesOn) await this.refuseUnapprovedDraft(tx, schedule);
       const wasOn = schedule.isActive && isOnByDate(schedule);
       // Switched on again: the newest decision, so it begins now, and no publish
       // that still waits comes on over it.

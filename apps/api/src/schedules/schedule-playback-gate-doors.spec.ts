@@ -39,8 +39,9 @@ function make(prepare: jest.Mock) {
     screenGroup: { findFirst: jest.fn().mockResolvedValue({ id: 'grp' }) },
     playlist: { findFirst: jest.fn().mockResolvedValue({ id: 'pl' }) },
     tenant: { findUnique: jest.fn().mockResolvedValue({ requireContentApproval: false }) },
-    auditLog: { create: jest.fn().mockResolvedValue({}) },
-    submission: { create: jest.fn().mockResolvedValue({ id: 'sub1' }) },
+    // The draft here is an administrator's own: no request, no Editor.
+    auditLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
+    submission: { create: jest.fn().mockResolvedValue({ id: 'sub1' }), findMany: jest.fn().mockResolvedValue([]) },
     user: { findMany: jest.fn().mockResolvedValue([]) },
   };
   client.$transaction = jest.fn(async (fn: any) => fn(client));
