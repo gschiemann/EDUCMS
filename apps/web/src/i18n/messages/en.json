@@ -10531,7 +10531,11 @@
       "notAnImage": "Please choose an image file (PNG, JPG, SVG, or WebP).",
       "logoTooLarge": "That logo is too large — the limit is 2 MB.",
       "readFailed": "Could not read that file — try another.",
-      "adoptFailed": "Couldn’t save your brand. Try again."
+      "adoptFailed": "Couldn’t save your brand. Try again.",
+      "loadFailed": "We could not load your brand.",
+      "scanFailedFor": "We could not scan {address}. {reason}",
+      "paletteFailed": "We could not work out the colors. Try again.",
+      "badColor": "Enter a color like #0f766e."
     },
     "confidence": {
       "title": "How sure we are",
@@ -10636,7 +10640,8 @@
       "adopt": "Adopt branding",
       "adopting": "Applying…",
       "adoptDemo": "Adopt (sign-in required)",
-      "adoptDemoHint": "Sign in to adopt this branding"
+      "adoptDemoHint": "Sign in to adopt this branding",
+      "tryAgain": "Try again"
     },
     "footer": {
       "source": "Source:",
@@ -10748,7 +10753,8 @@
         }
       }
     },
-    "byHand": "No website to scan? Add your logo and colors here."
+    "byHand": "No website to scan? Add your logo and colors here.",
+    "loadingBrand": "Loading your brand..."
   },
   "playlistConflict": {
     "replaceTitleOne": "Replace on 1 screen?",

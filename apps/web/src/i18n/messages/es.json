@@ -10531,7 +10531,11 @@
       "notAnImage": "Elige un archivo de imagen (PNG, JPG, SVG o WebP).",
       "logoTooLarge": "Ese logotipo es demasiado grande: el límite es de 2 MB.",
       "readFailed": "No se pudo leer ese archivo: prueba con otro.",
-      "adoptFailed": "No se pudo guardar tu marca. Inténtalo de nuevo."
+      "adoptFailed": "No se pudo guardar tu marca. Inténtalo de nuevo.",
+      "loadFailed": "No pudimos cargar tu marca.",
+      "scanFailedFor": "No pudimos escanear {address}. {reason}",
+      "paletteFailed": "No pudimos calcular los colores. Inténtalo de nuevo.",
+      "badColor": "Escribe un color como #0f766e."
     },
     "confidence": {
       "title": "Qué tan seguros estamos",
@@ -10636,7 +10640,8 @@
       "adopt": "Usar esta marca",
       "adopting": "Aplicando…",
       "adoptDemo": "Usar (inicia sesión)",
-      "adoptDemoHint": "Inicia sesión para usar esta marca"
+      "adoptDemoHint": "Inicia sesión para usar esta marca",
+      "tryAgain": "Intentar de nuevo"
     },
     "footer": {
       "source": "Fuente:",
@@ -10748,7 +10753,8 @@
         }
       }
     },
-    "byHand": "¿No tienes un sitio web? Añade aquí tu logotipo y tus colores."
+    "byHand": "¿No tienes un sitio web? Añade aquí tu logotipo y tus colores.",
+    "loadingBrand": "Cargando tu marca..."
   },
   "playlistConflict": {
     "replaceTitleOne": "¿Reemplazar en 1 pantalla?",

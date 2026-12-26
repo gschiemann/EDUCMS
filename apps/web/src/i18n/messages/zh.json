@@ -10531,7 +10531,11 @@
       "notAnImage": "请选择图片文件（PNG、JPG、SVG 或 WebP）。",
       "logoTooLarge": "该标志文件过大——上限为 2 MB。",
       "readFailed": "无法读取该文件——请换一个试试。",
-      "adoptFailed": "无法保存你的品牌，请重试。"
+      "adoptFailed": "无法保存你的品牌，请重试。",
+      "loadFailed": "无法加载您的品牌。",
+      "scanFailedFor": "无法扫描 {address}。{reason}",
+      "paletteFailed": "无法计算颜色。请重试。",
+      "badColor": "请输入类似 #0f766e 的颜色。"
     },
     "confidence": {
       "title": "我们有多大把握",
@@ -10636,7 +10640,8 @@
       "adopt": "使用此品牌",
       "adopting": "正在应用…",
       "adoptDemo": "使用（需要登录）",
-      "adoptDemoHint": "登录后即可使用此品牌"
+      "adoptDemoHint": "登录后即可使用此品牌",
+      "tryAgain": "重试"
     },
     "footer": {
       "source": "来源：",
@@ -10748,7 +10753,8 @@
         }
       }
     },
-    "byHand": "没有可扫描的网站？请在这里添加您的徽标和颜色。"
+    "byHand": "没有可扫描的网站？请在这里添加您的徽标和颜色。",
+    "loadingBrand": "正在加载您的品牌..."
   },
   "playlistConflict": {
     "replaceTitleOne": "在 1 个屏幕上替换？",
