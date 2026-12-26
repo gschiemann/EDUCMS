@@ -502,6 +502,8 @@ export function paidTerm(currentEnd: Date | null, now: Date): { start: Date; end
 export interface PaidYearInput {
   /** The renewal date on the owner's screen. A second click, or a stale tab, no longer matches and is refused. */
   currentRenewalDate: Date | null;
+  /** The end of the paid term on the owner's screen, checked the same way. Undefined from an older page. */
+  currentExpiresAt?: Date | null;
   /** The invoice this payment settles, when there is one. */
   invoiceId: string | null;
 }
@@ -513,7 +515,8 @@ export function parsePaidYear(body: unknown): PaidYearInput {
   if (currentRenewalDate === undefined) {
     throw new PolicyError('CUSTOMER_TERM_REQUIRED', 'currentRenewalDate is required (null when there is none).');
   }
-  return { currentRenewalDate, invoiceId: optionalText(b.invoiceId, 'invoiceId', 60) ?? null };
+  const currentExpiresAt = optionalDate(b.currentExpiresAt, 'currentExpiresAt');
+  return { currentRenewalDate, currentExpiresAt, invoiceId: optionalText(b.invoiceId, 'invoiceId', 60) ?? null };
 }
 
 /** Marking an invoice PAID without a paid date stamps today; any other status clears a stale paid date. */

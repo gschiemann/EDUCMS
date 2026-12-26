@@ -128,6 +128,13 @@ function useBillingFormat() {
         ? '—'
         : date.toLocaleDateString(tag, { year: 'numeric', month: 'short', day: 'numeric' });
     },
+    /** A calendar date of the invoice account (renewal, issued, due): the UTC day, as the owner console shows it. */
+    day: (d: string | null | undefined) => {
+      const date = d ? new Date(d) : null;
+      return !date || Number.isNaN(date.getTime())
+        ? '—'
+        : date.toLocaleDateString(tag, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+    },
   };
 }
 
@@ -199,6 +206,8 @@ export default function BillingPage() {
     staleTime: 5 * 60_000,
   });
   const offline = account.data && account.data.cardCheckout === false ? account.data : null;
+  // Until that answer is here (a failed request is an answer: null), nothing about cards is shown.
+  const accountPending = account.isLoading;
 
   const stripeEnabled: boolean | null = billingStatus.data
     ? !!billingStatus.data.stripeEnabled
@@ -298,10 +307,13 @@ export default function BillingPage() {
     () => [
       { label: t('settings.cc.billing.searchPlan'), anchor: 'bill-plan', keywords: ['plan', 'tier', 'license', 'subscription'] },
       { label: t('settings.cc.billing.searchSeats'), anchor: 'bill-plan', keywords: ['seats', 'screens', 'usage', 'limit'] },
-      { label: t('settings.cc.billing.searchInvoices'), anchor: 'bill-invoices', keywords: ['invoice', 'receipt', 'payment', 'pdf'] },
+      // A complimentary organization has no invoices section to land on.
+      ...(offline && !offline.invoiceBilled
+        ? []
+        : [{ label: t('settings.cc.billing.searchInvoices'), anchor: 'bill-invoices', keywords: ['invoice', 'receipt', 'payment', 'pdf'] }]),
       { label: t('billingAi.sectionTitle'), anchor: 'bill-ai', keywords: ['ai', 'artificial intelligence', 'images', 'boards', 'designer'] },
     ],
-    [t],
+    [t, offline],
   );
 
   const context = (
@@ -314,30 +326,39 @@ export default function BillingPage() {
           ? t('settings.cc.billing.railSeatsUsed', { used: screens, limit: seatLimit })
           : t('settings.cc.billing.railSeatsNoLimit', { used: screens })}
       </ContextModule>
-      <ContextModule
-        label={t('settings.cc.billing.railNextInvoiceLabel')}
-        title={nextInvoice ? fmt.date(nextInvoice) : undefined}
-      >
-        {nextInvoice ? null : t('settings.cc.billing.railNextInvoiceNone')}
-      </ContextModule>
-      <ContextModule
-        label={t('settings.cc.billing.railServiceLabel')}
-        title={
-          stripeEnabled === null ? (
-            <StatusPill kind="unknown" label={t('settings.cc.billing.railServiceUnknown')} />
-          ) : stripeEnabled ? (
-            <StatusPill kind="connected" />
-          ) : (
-            <StatusPill kind="notConfigured" />
-          )
-        }
-      >
-        {stripeEnabled === null
-          ? null
-          : stripeEnabled
-            ? t('settings.cc.billing.railServiceOnBody')
-            : t('settings.cc.billing.railServiceOffBody')}
-      </ContextModule>
+      {/* No card: the one date that matters is the account's renewal date, and there is no payment service. */}
+      {offline ? (
+        offline.renewalDate && (
+          <ContextModule label={t('customerConsole.customerBilling.renews')} title={fmt.day(offline.renewalDate)} />
+        )
+      ) : accountPending ? null : (
+        <>
+          <ContextModule
+            label={t('settings.cc.billing.railNextInvoiceLabel')}
+            title={nextInvoice ? fmt.date(nextInvoice) : undefined}
+          >
+            {nextInvoice ? null : t('settings.cc.billing.railNextInvoiceNone')}
+          </ContextModule>
+          <ContextModule
+            label={t('settings.cc.billing.railServiceLabel')}
+            title={
+              stripeEnabled === null ? (
+                <StatusPill kind="unknown" label={t('settings.cc.billing.railServiceUnknown')} />
+              ) : stripeEnabled ? (
+                <StatusPill kind="connected" />
+              ) : (
+                <StatusPill kind="notConfigured" />
+              )
+            }
+          >
+            {stripeEnabled === null
+              ? null
+              : stripeEnabled
+                ? t('settings.cc.billing.railServiceOnBody')
+                : t('settings.cc.billing.railServiceOffBody')}
+          </ContextModule>
+        </>
+      )}
     </>
   );
 
@@ -359,7 +380,7 @@ export default function BillingPage() {
       {/* 2026-10-11 — where a self-serve customer stands + the one button that moves
           them forward (trial days left · Add payment · "You're all set" on return
           from Stripe · Update card). Nothing for invoice / PO / comp customers. */}
-      {!offline && <BillingStatusCard returnedFromCheckout={checkoutResult === 'success'} returnedFromCardUpdate={cardResult === 'updated'} />}
+      {!offline && !accountPending && <BillingStatusCard returnedFromCheckout={checkoutResult === 'success'} returnedFromCardUpdate={cardResult === 'updated'} />}
       {checkoutResult === 'cancelled' && (
         <div className="mb-5 rounded-[11px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800 flex items-start gap-2" role="status">
           <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden />
@@ -390,7 +411,7 @@ export default function BillingPage() {
           operator discover it by clicking a dead action. */}
       {offline && <OfflineBillingCard account={offline} />}
 
-      {stripeEnabled === false && !offline && (
+      {stripeEnabled === false && !offline && !accountPending && (
         <div className="mb-5 rounded-[11px] border border-slate-200 bg-slate-50 px-4 py-3.5">
           <strong className="block text-[13px] font-medium text-slate-900">
             {t('settings.cc.billing.notConfiguredTitle')}
@@ -410,11 +431,12 @@ export default function BillingPage() {
         title={t('settings.cc.billing.planTitle')}
         description={t('settings.cc.billing.planDesc')}
       >
-        {license.isLoading ? (
+        {license.isLoading || accountPending ? (
           <CardSpinner />
         ) : (
           <CurrentPlanCard
             license={lic}
+            offline={offline}
             screens={screens}
             onManage={manageBilling}
             managing={busy === 'portal'}
@@ -444,7 +466,7 @@ export default function BillingPage() {
         title={t('settings.cc.billing.invoicesTitle')}
         description={t('settings.cc.billing.invoicesDesc')}
       >
-        {invoices.isLoading ? (
+        {invoices.isLoading || accountPending ? (
           <CardSpinner />
         ) : (
           <InvoicesCard
@@ -461,10 +483,10 @@ export default function BillingPage() {
         id="bill-plans"
         title={hasPaidPlan ? t('settings.cc.billing.plansChangeTitle') : t('settings.cc.billing.plansTitle')}
         description={
-          stripeEnabled === true ? t('settings.cc.billing.plansDesc') : undefined
+          stripeEnabled === true && !accountPending ? t('settings.cc.billing.plansDesc') : undefined
         }
       >
-        {tiers.isLoading || stripeEnabled === null ? (
+        {tiers.isLoading || stripeEnabled === null || accountPending ? (
           <CardSpinner />
         ) : (
           <>
@@ -520,7 +542,7 @@ export default function BillingPage() {
       </>)}
 
       <p className="pt-4 border-t border-slate-200 text-[12px] leading-[17px] text-slate-400">
-        {t('billingCommerce.pricingFooter')}{' '}
+        {offline || accountPending ? t('billingCommerce.offlineFooter') : t('billingCommerce.pricingFooter')}{' '}
         <a href={`mailto:${SALES_EMAIL}`} className="underline underline-offset-2" style={{ color: 'var(--brand-primary)' }}>
           {SALES_EMAIL}
         </a>
@@ -540,12 +562,15 @@ function CardSpinner() {
 
 function CurrentPlanCard({
   license,
+  offline,
   screens,
   onManage,
   managing,
   showManage,
 }: {
   license: CurrentLicense | null | undefined;
+  /** Set when the organization pays by invoice or is complimentary: no monthly charge, no card. */
+  offline: BillingAccount | null;
   screens: number;
   onManage: () => void;
   managing: boolean;
@@ -573,7 +598,14 @@ function CurrentPlanCard({
             <StatusPill kind={statusKind} label={t('billingCommerce.licenseStatusLabel', { status })} />
           </div>
           <div className="text-[13px] text-slate-500">
-            {monthlyCost != null ? (
+            {offline ? (
+              perScreen != null && !offline.comp && (
+                <>
+                  <strong className="font-medium text-slate-700">{fmt.cents(perScreen)}</strong>{' '}
+                  {t('billingCommerce.perScreenPerMonth')}
+                </>
+              )
+            ) : monthlyCost != null ? (
               <>
                 <strong className="font-medium text-slate-700">{fmt.cents(monthlyCost)}</strong>{' '}
                 {t('billingCommerce.perMonth')}
@@ -602,7 +634,7 @@ function CurrentPlanCard({
       </div>
 
       {/* metrics strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 border-t border-slate-100 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+      <div className={`grid grid-cols-1 ${!offline ? 'sm:grid-cols-3' : offline.renewalDate ? 'sm:grid-cols-2' : ''} border-t border-slate-100 divide-y sm:divide-y-0 sm:divide-x divide-slate-100`}>
         <Metric
           icon={<Monitor className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} aria-hidden />}
           label={t('billingCommerce.screensInUse')}
@@ -628,22 +660,35 @@ function CurrentPlanCard({
             )
           }
         />
-        <Metric
-          icon={<CreditCard className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} aria-hidden />}
-          label={t('billingCommerce.thisMonth')}
-          value={monthlyCost != null ? fmt.cents(monthlyCost) : t('billingCommerce.free')}
-          sub={<span className="text-[12px] text-slate-400">{t('billingCommerce.billedPerScreen')}</span>}
-        />
-        <Metric
-          icon={<Star className="w-4 h-4 text-amber-500" aria-hidden />}
-          label={status === 'ACTIVE' ? t('billingCommerce.renews') : t('billingCommerce.periodEnds')}
-          value={<span className="text-[15px]">{fmt.date(renews)}</span>}
-          sub={
-            <span className="text-[12px] text-slate-400">
-              {showManage ? t('billingCommerce.autoRenews') : t('billingCommerce.noBillingDate')}
-            </span>
-          }
-        />
+        {offline ? (
+          offline.renewalDate && (
+            <Metric
+              icon={<Star className="w-4 h-4 text-amber-500" aria-hidden />}
+              label={t('customerConsole.customerBilling.renews')}
+              value={<span className="text-[15px]">{fmt.day(offline.renewalDate)}</span>}
+              sub={null}
+            />
+          )
+        ) : (
+          <>
+            <Metric
+              icon={<CreditCard className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} aria-hidden />}
+              label={t('billingCommerce.thisMonth')}
+              value={monthlyCost != null ? fmt.cents(monthlyCost) : t('billingCommerce.free')}
+              sub={<span className="text-[12px] text-slate-400">{t('billingCommerce.billedPerScreen')}</span>}
+            />
+            <Metric
+              icon={<Star className="w-4 h-4 text-amber-500" aria-hidden />}
+              label={status === 'ACTIVE' ? t('billingCommerce.renews') : t('billingCommerce.periodEnds')}
+              value={<span className="text-[15px]">{fmt.date(renews)}</span>}
+              sub={
+                <span className="text-[12px] text-slate-400">
+                  {showManage ? t('billingCommerce.autoRenews') : t('billingCommerce.noBillingDate')}
+                </span>
+              }
+            />
+          </>
+        )}
       </div>
     </div>
   );
@@ -916,12 +961,12 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
             <div><dt className="text-slate-500">{t('customerConsole.customerBilling.poNumber')}</dt><dd className="font-medium text-slate-900">{account.poNumber}</dd></div>
           )}
           {account.renewalDate && (
-            <div><dt className="text-slate-500">{t('customerConsole.customerBilling.renews')}</dt><dd className="font-medium text-slate-900">{fmt.date(account.renewalDate)}</dd></div>
+            <div><dt className="text-slate-500">{t('customerConsole.customerBilling.renews')}</dt><dd className="font-medium text-slate-900">{fmt.day(account.renewalDate)}</dd></div>
           )}
         </dl>
       )}
       {invoiceBilled && (
-        <div className="mt-4">
+        <div id="bill-invoices" className="mt-4 scroll-mt-24">
           <strong className="block text-[13px] font-medium text-slate-900">{t('customerConsole.customerBilling.invoicesTitle')}</strong>
           {account.invoices.length === 0 ? (
             <p className="mt-1 text-[12px] text-slate-500">{t('customerConsole.customerBilling.noInvoices')}</p>
@@ -933,7 +978,7 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
                   <div className="min-w-0">
                     <p className="text-[13px] font-medium text-slate-800 [overflow-wrap:anywhere]">{inv.number}</p>
                     <p className="mt-0.5 text-[12px] text-slate-500">
-                      {fmt.date(inv.sentAt)} · {t('customerConsole.customerBilling.due')} {fmt.date(inv.dueAt)}
+                      {fmt.day(inv.sentAt)} · {t('customerConsole.customerBilling.due')} {fmt.day(inv.dueAt)}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
@@ -961,8 +1006,8 @@ function OfflineBillingCard({ account }: { account: BillingAccount }) {
                   {account.invoices.map((inv) => (
                     <tr key={inv.number} className="border-b border-slate-50 last:border-0">
                       <td className="py-2 pr-3 font-medium text-slate-700">{inv.number}</td>
-                      <td className="py-2 pr-3 text-slate-600">{fmt.date(inv.sentAt)}</td>
-                      <td className="py-2 pr-3 text-slate-600">{fmt.date(inv.dueAt)}</td>
+                      <td className="py-2 pr-3 text-slate-600">{fmt.day(inv.sentAt)}</td>
+                      <td className="py-2 pr-3 text-slate-600">{fmt.day(inv.dueAt)}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">{fmt.cents(inv.amountCents)}</td>
                       <td className="py-2">
                         <StatusPill

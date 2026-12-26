@@ -303,6 +303,8 @@ export class CustomerConsoleService {
             monthlyPriceCents: lic.monthlyPriceCents,
             renewalDate: iso(renewalDateOf(lic)),
             contractRenewalDate: iso(lic.renewalDate),
+            // Set by "Paid – 12 months"; a typed renewal date alone leaves it empty.
+            expiresAt: iso(lic.expiresAt),
             poNumber: lic.poNumber,
             notes: lic.notes,
             suspendedAt: iso(lic.suspendedAt),
@@ -587,11 +589,14 @@ export class CustomerConsoleService {
       }
       if (current.billingMode === 'COMP') return refuse('CUSTOMER_COMPLIMENTARY', 'This customer is complimentary. Change the billing method to Invoice first.');
       const seen = input.currentRenewalDate?.getTime() ?? null;
-      if (seen !== (current.renewalDate?.getTime() ?? null)) {
+      const endMoved = input.currentExpiresAt !== undefined &&
+        (input.currentExpiresAt?.getTime() ?? null) !== (current.expiresAt?.getTime() ?? null);
+      if (endMoved || seen !== (current.renewalDate?.getTime() ?? null)) {
         return refuse('CUSTOMER_TERM_CHANGED', 'The renewal date changed since this page loaded. Check it, then try again.');
       }
 
-      const { start, end } = paidTerm(current.renewalDate ?? null, now);
+      // Only a term that was paid is extended. A renewal date typed by hand has no end date.
+      const { start, end } = paidTerm(current.expiresAt ?? null, now);
       const before = licenseSnapshot(current);
       const lic = await tx.license.update({
         where: { tenantId: id },
